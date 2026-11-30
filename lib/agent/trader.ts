@@ -48,7 +48,7 @@ export function afterClose(p: Position) {
 
 /** Which way the strategy would trade this market now, with the reason in words; null to wait. */
 export function decide(s: Strategy, r: MarketRead): { side: Side; why: string } | null {
-  const near = Math.max(0.015, r.atr1h ?? 0)
+  // It acts on moments, not states: a candle that just bounced off a level, or a pullback that just held.
   for (const side of s.sides) {
     const trendOk = !s.withTrendOnly || r.trend === (side === 'long' ? 'up' : 'down')
     if (!trendOk) continue
@@ -56,13 +56,13 @@ export function decide(s: Strategy, r: MarketRead): { side: Side; why: string } 
     if (side === 'long' ? move > s.maxMove1h : move < -s.maxMove1h) continue
     const rsi = r.rsi15m ?? 50
     if (s.entry === 'level') {
-      if (side === 'long' && r.support && (r.price - r.support) / r.price <= near && rsi < 50)
-        return { side, why: `Price came back near support at ${fmt(r.support)}${r.trend === 'up' ? ' with the 1-hour trend up' : ''}.` }
-      if (side === 'short' && r.resistance && (r.resistance - r.price) / r.price <= near && rsi > 50)
-        return { side, why: `Price came back near resistance at ${fmt(r.resistance)}${r.trend === 'down' ? ' with the 1-hour trend down' : ''}.` }
+      if (side === 'long' && r.bouncedSupport && rsi < 45 && r.support)
+        return { side, why: `Price dipped to support at ${fmt(r.support)} and closed back above it${r.trend === 'up' ? ', with the 1-hour trend up' : ''}.` }
+      if (side === 'short' && r.rejectedResistance && rsi > 55 && r.resistance)
+        return { side, why: `Price pushed into resistance at ${fmt(r.resistance)} and closed back below it${r.trend === 'down' ? ', with the 1-hour trend down' : ''}.` }
     } else {
-      if (side === 'long' && r.trend === 'up' && rsi >= 40 && rsi <= 55 && move >= -0.01) return { side, why: 'The 1-hour trend is up and price paused instead of spiking.' }
-      if (side === 'short' && r.trend === 'down' && rsi >= 45 && rsi <= 60 && move <= 0.01) return { side, why: 'The 1-hour trend is down and price paused instead of dropping hard.' }
+      if (side === 'long' && r.heldPullbackUp && rsi < 60) return { side, why: 'The 1-hour trend is up, and price pulled back to its 15-minute average and held.' }
+      if (side === 'short' && r.heldPullbackDown && rsi > 40) return { side, why: 'The 1-hour trend is down, and price bounced up to its 15-minute average and failed.' }
     }
   }
   return null

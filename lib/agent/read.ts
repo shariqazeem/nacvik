@@ -24,6 +24,14 @@ export type MarketRead = {
   resistance: number | null
   /** A normal hour's range (ATR 14 on 1h), as a fraction of price. */
   atr1h: number | null
+  /** Events on the last closed 15-minute candle, the moments the agent acts on: */
+  /** it wicked into support and closed back above it, */
+  bouncedSupport?: boolean
+  /** it wicked into resistance and closed back below it, */
+  rejectedResistance?: boolean
+  /** or it pulled back to the 15-minute EMA 20 in the trend's direction and held. */
+  heldPullbackUp?: boolean
+  heldPullbackDown?: boolean
 }
 
 /** Wilder's RSI on closes. */
@@ -57,7 +65,24 @@ export function readCandles(m15: Candle[], h1: Candle[], price: number): MarketR
   const support = found.filter(l => l.price < price).sort((a, b) => b.price - a.price)[0]?.price ?? null
   const resistance = found.filter(l => l.price > price).sort((a, b) => a.price - b.price)[0]?.price ?? null
   const a = h1.length >= 15 ? atr(h1, 14) : null
+  // The last closed candle (the one still forming would change under the agent's feet).
+  const k = m15.length >= 2 ? m15[m15.length - 2] : null
+  const tol = Math.max(0.0025, (a != null && price > 0 ? a / price : 0.01) * 0.3)
+  const ema15 = m15.length >= 40 ? ema(m15.slice(0, -1), 20) : null
+  // A real test of a level: price came to it from a distance in the last hour, not chop sitting on it.
+  const before = m15.slice(-6, -2)
+  const cameDown = support != null && before.some(c => c.c >= support * (1 + 2.5 * tol))
+  const cameUp = resistance != null && before.some(c => c.c <= resistance * (1 - 2.5 * tol))
+  const events = k
+    ? {
+        bouncedSupport: support != null && cameDown && k.l <= support * (1 + tol) && k.c > support,
+        rejectedResistance: resistance != null && cameUp && k.h >= resistance * (1 - tol) && k.c < resistance,
+        heldPullbackUp: trend === 'up' && ema15 != null && k.l <= ema15 && k.c > ema15 && k.c >= k.o,
+        heldPullbackDown: trend === 'down' && ema15 != null && k.h >= ema15 && k.c < ema15 && k.c <= k.o,
+      }
+    : {}
   return {
+    ...events,
     price,
     trend,
     move1h: hourAgo ? price / hourAgo - 1 : null,
