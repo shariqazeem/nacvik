@@ -113,7 +113,8 @@ const TF_SEC: Record<Tf, number> = { '5m': 300, '15m': 900, '1h': 3600, '4h': 14
 export async function pacCandles(symbol: string, tf: Tf, limit = 200): Promise<Candle[]> {
   const key = `${symbol}:${tf}:${limit}`
   const hit = candleCache.get(key)
-  if (hit && Date.now() - hit.at < 20_000) return hit.candles
+  // Short frames refresh faster; hourly and daily candles barely change within a minute.
+  if (hit && Date.now() - hit.at < (tf === '5m' || tf === '15m' ? 20_000 : 60_000)) return hit.candles
   const start = Date.now() - (limit + 1) * TF_SEC[tf] * 1000
   const rows = await get<{ t: number; o: string; h: string; l: string; c: string; v: string }[]>(
     `/kline?symbol=${encodeURIComponent(symbol)}&interval=${TF_PAC[tf]}&start_time=${start}`,

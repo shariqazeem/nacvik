@@ -143,7 +143,8 @@ const candleCache = new Map<string, { at: number; candles: Candle[] }>()
 export async function jupCandles(mint: string, tf: Tf, limit = 200): Promise<Candle[]> {
   const key = `${mint}:${tf}:${limit}`
   const hit = candleCache.get(key)
-  if (hit && Date.now() - hit.at < 20_000) return hit.candles
+  // Short frames refresh faster; hourly and daily candles barely change within a minute.
+  if (hit && Date.now() - hit.at < (tf === '5m' || tf === '15m' ? 20_000 : 60_000)) return hit.candles
   const body = await get<{ candles?: { time: number; open: number; high: number; low: number; close: number; volume: number }[] }>(
     `${DATA}/v2/charts/${mint}?interval=${TF_JUP[tf]}&to=${Date.now()}&candles=${limit}&type=price&quote=usd`,
   )
