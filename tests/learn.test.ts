@@ -1,0 +1,63 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { learn, noteFor, MIN_TRADES } from '../lib/agent/learn'
+import type { Position } from '../lib/practice/book'
+
+let n = 0
+const t0 = 1_800_000_000
+function trade(over: Partial<Position> & { ctx?: object }): Position {
+  n++
+  const { ctx, ...rest } = over
+  const base: Position = {
+    id: n, wallet: 'w', who: 'you', market_id: 'pac-SOL', symbol: 'SOL', kind: 'perp', side: 'long', leverage: 3, max_leverage: 20,
+    margin: 100, size: 300, qty: 3, entry: 100, liq: 69, stop: null, target: null, fee_open: 0.15, funding: 0, funded_at: t0,
+    liquidity: null, status: 'closed', opened_at: t0 + n * 7200, closed_at: t0 + n * 7200 + 1800, exit: 101, fee_close: 0.15,
+    pnl: 2.7, reason: 'manual', hi: 102, lo: 99, context: null, note: null,
+  }
+  return { ...base, ...rest, context: ctx ? JSON.stringify(ctx) : null }
+}
+
+const winners = [1, 2, 3].map(() =>
+  trade({ pnl: 12, leverage: 3, stop: 98, target: 104, exit: 104, reason: 'target', ctx: { side: 'long', leverage: 3, riskPct: 0.1, stopPct: 0.02, targetPct: 0.04, withTrend: true, atLevel: true, chased: false, atr1h: 0.012 } }),
+)
+const losers = [1, 2, 3].map(() =>
+  trade({ market_id: 'sol-BONKMINT', symbol: 'BONK', pnl: -60, leverage: 20, stop: null, exit: 97, ctx: { side: 'long', leverage: 20, riskPct: 0.3, stopPct: null, withTrend: false, chased: true, move1h: 0.07, atr1h: 0.02 } }),
+)
+
+test('needs five trades before it has a strategy', () => {
+  const l = learn(winners.slice(0, 2))
+  assert.equal(l.needed, MIN_TRADES - 2)
+  assert.equal(l.strategy, null)
+})
+
+test('finds the mistakes that cost money, biggest first', () => {
+  const l = learn([...winners, ...losers])
+  const keys = l.mistakes.map(m => m.key)
+  for (const k of ['leverage', 'no-stop', 'chasing', 'against-trend']) assert.ok(keys.includes(k), `missing ${k}: ${keys}`)
+  assert.ok(l.mistakes.every(m => m.impact < 0))
+  assert.equal(l.mistakes[0].impact <= l.mistakes[l.mistakes.length - 1].impact, true)
+})
+
+test('finds the best moves', () => {
+  const keys = learn([...winners, ...losers]).best.map(b => b.key)
+  for (const k of ['with-trend', 'at-level', 'planned', 'market', 'leverage-band']) assert.ok(keys.includes(k), `missing ${k}: ${keys}`)
+})
+
+test('the strategy keeps what works and fixes what costs', () => {
+  const s = learn([...winners, ...losers]).strategy!
+  assert.deepEqual(s.markets.map(m => m.symbol), ['SOL'])
+  assert.ok(s.leverage <= 5, `leverage ${s.leverage}`)
+  assert.equal(s.entry, 'level')
+  assert.equal(s.withTrendOnly, true)
+  assert.equal(s.maxMove1h, 0.02)
+  assert.ok(s.stopPct > 0 && s.targetPct >= 1.5 * s.stopPct)
+  assert.ok(s.rules.some(r => r.includes('chasing')))
+  assert.ok(s.rules.some(r => r.includes('high-leverage')))
+})
+
+test('a note for a liquidation without a stop says both', () => {
+  const p = trade({ pnl: -100, reason: 'liquidated', leverage: 20, liq: 97.5, stop: null })
+  const note = noteFor(p)
+  assert.match(note.bad[0], /Liquidated/)
+  assert.match(note.bad[1], /stop loss/)
+})

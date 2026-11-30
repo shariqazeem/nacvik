@@ -1,0 +1,97 @@
+'use client'
+
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import type { Learned } from '@/lib/agent/learn'
+import type { Market } from '@/lib/markets/types'
+import type { PositionView } from '@/lib/views'
+
+export type Book = {
+  balance: number
+  equity: number
+  inPositions: number
+  start: number
+  open: PositionView[]
+  closed: PositionView[]
+  stats: { trades: number; wins: number; pnl: number }
+}
+export type AgentStatus = 'learning' | 'ready' | 'trading' | 'paused'
+export type Me = {
+  wallet: string
+  you: Book
+  agent: Book & { status: AgentStatus; learned: Learned | null; startedAt: number | null; version: number }
+  events: { at: number; kind: string; text: string }[]
+}
+export type Prices = Record<string, { price: number; change24h: number | null; funding: number | null }>
+
+async function getJson<T>(url: string): Promise<T> {
+  const r = await fetch(url, { cache: 'no-store' })
+  const body = await r.json().catch(() => ({}))
+  if (!r.ok) throw new Error((body as { error?: string }).error ?? `Request failed (${r.status})`)
+  return body as T
+}
+
+export async function post<T>(url: string, body: unknown): Promise<T> {
+  const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+  const out = await r.json().catch(() => ({}))
+  if (!r.ok) throw new Error((out as { error?: string }).error ?? `Request failed (${r.status})`)
+  return out as T
+}
+
+export function useSession() {
+  return useQuery({ queryKey: ['session'], queryFn: () => getJson<{ wallet: string | null }>('/api/auth/me'), staleTime: 60_000 })
+}
+
+/** You and your agent, refreshed every few seconds while signed in. */
+export function useMe() {
+  const session = useSession()
+  return useQuery({
+    queryKey: ['me', session.data?.wallet],
+    queryFn: () => getJson<Me>('/api/me'),
+    enabled: Boolean(session.data?.wallet),
+    refetchInterval: 4_000,
+  })
+}
+
+export function useMarkets() {
+  return useQuery({ queryKey: ['markets'], queryFn: () => getJson<{ perps: Market[]; trending: Market[] }>('/api/markets'), staleTime: 30_000, refetchInterval: 30_000 })
+}
+
+export function useSearch(q: string) {
+  return useQuery({
+    queryKey: ['search', q],
+    queryFn: () => getJson<{ results: Market[] }>(`/api/markets?q=${encodeURIComponent(q)}`).then(r => r.results),
+    enabled: q.trim().length > 0,
+    staleTime: 60_000,
+  })
+}
+
+export function useMarket(id: string) {
+  return useQuery({ queryKey: ['market', id], queryFn: () => getJson<{ market: Market }>(`/api/market?id=${encodeURIComponent(id)}`).then(r => r.market), staleTime: 15_000, refetchInterval: 30_000 })
+}
+
+/** Live prices for the markets on screen, every two seconds. */
+export function usePrices(ids: string[]) {
+  const key = [...new Set(ids)].sort().join(',')
+  return useQuery({
+    queryKey: ['prices', key],
+    queryFn: () => getJson<{ prices: Prices }>(`/api/prices?ids=${encodeURIComponent(key)}`).then(r => r.prices),
+    enabled: key.length > 0,
+    refetchInterval: 2_000,
+  })
+}
+
+export function useTrade() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (body: Record<string, unknown>) => post<{ position: PositionView }>('/api/trade', body),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['me'] }),
+  })
+}
+
+export function useAgentAction() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (action: 'start' | 'pause') => post<{ ok: boolean }>('/api/agent', { action }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['me'] }),
+  })
+}

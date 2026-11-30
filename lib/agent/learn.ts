@@ -1,0 +1,399 @@
+import type { Position } from '@/lib/practice/book'
+import { maintenanceRate, type Side } from '@/lib/practice/math'
+import type { TradeContext } from './read'
+
+/**
+ * How the agent learns you. Every closed trade comes with the market read at the moment you took it,
+ * so the agent can compare: which setups you win with (your best moves), which habits cost you (your
+ * mistakes), and from both, a strategy that does more of the first and never the second. Plain
+ * arithmetic on your own trades, so every line it shows can be traced back to them.
+ */
+
+export const MIN_TRADES = 5
+
+export type Finding = {
+  key: string
+  kind: 'best' | 'mistake'
+  title: string
+  detail: string
+  /** The trades it comes from. */
+  trades: number[]
+  /** What it made (positive) or cost (negative), in USD. */
+  impact: number
+}
+
+export type Strategy = {
+  markets: { id: string; symbol: string; maxLeverage: number }[]
+  sides: Side[]
+  withTrendOnly: boolean
+  /** `level`: buys near support, shorts near resistance. `trend`: joins the trend after a pause. */
+  entry: 'level' | 'trend'
+  /** Skips a market that moved more than this in the last hour (as a fraction). */
+  maxMove1h: number
+  leverage: number
+  /** Margin per trade, as a share of the balance. */
+  marginPct: number
+  stopPct: number
+  targetPct: number
+  cooldownMin: number
+  maxPerDay: number
+  /** The strategy in plain sentences. */
+  rules: string[]
+}
+
+export type Learned = {
+  trades: number
+  wins: number
+  pnl: number
+  best: Finding[]
+  mistakes: Finding[]
+  strategy: Strategy | null
+  /** Trades still needed before it has a strategy. */
+  needed: number
+}
+
+type T = Position & { ctx: TradeContext | null }
+
+const ctxOf = (p: Position): TradeContext | null => {
+  try {
+    return p.context ? (JSON.parse(p.context) as TradeContext) : null
+  } catch {
+    return null
+  }
+}
+
+const money = (n: number) => `${n < 0 ? '−' : '+'}$${Math.abs(n).toFixed(2)}`
+const dollars = (n: number) => `$${Math.abs(n).toFixed(2)}`
+const pct = (f: number, dp = 1) => `${(f * 100).toFixed(dp).replace(/\.0$/, '')}%`
+const sum = (ts: T[]) => ts.reduce((s, t) => s + (t.pnl ?? 0), 0)
+const won = (t: T) => (t.pnl ?? 0) > 0
+const winsOf = (ts: T[]) => ts.filter(won).length
+const ids = (ts: T[]) => ts.map(t => t.id)
+const median = (xs: number[]) => {
+  if (!xs.length) return null
+  const s = [...xs].sort((a, b) => a - b)
+  const m = Math.floor(s.length / 2)
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2
+}
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
+const holdOf = (t: T) => (t.closed_at ?? t.opened_at) - t.opened_at
+
+function mistakes(all: T[]): Finding[] {
+  const out: Finding[] = []
+  const losers = all.filter(t => !won(t))
+  const lossTotal = Math.abs(sum(losers))
+
+  const liquidated = all.filter(t => t.reason === 'liquidated')
+  if (liquidated.length) {
+    const lev = median(liquidated.map(t => t.leverage))!
+    const room = median(liquidated.map(t => Math.abs(t.entry - t.liq) / t.entry))!
+    out.push({
+      key: 'liquidated',
+      kind: 'mistake',
+      title: `Liquidated ${liquidated.length === 1 ? 'once' : `${liquidated.length} times`}`,
+      detail: `At ${lev}x, a ${pct(room)} move against you wipes the margin. Liquidations cost you ${dollars(sum(liquidated))}.`,
+      trades: ids(liquidated),
+      impact: sum(liquidated),
+    })
+  }
+
+  const high = losers.filter(t => t.leverage >= 10)
+  if (high.length >= 2 && Math.abs(sum(high)) >= 0.4 * lossTotal) {
+    const low = all.filter(t => t.leverage < 10)
+    out.push({
+      key: 'leverage',
+      kind: 'mistake',
+      title: 'High leverage is costing you',
+      detail: `${plural(high.length, 'trade')} at 10x or more lost ${dollars(sum(high))}.${low.length ? ` Under 10x you ${sum(low) >= 0 ? 'made' : 'lost'} ${dollars(sum(low))}.` : ''}`,
+      trades: ids(high),
+      impact: sum(high),
+    })
+  }
+
+  const noStop = losers.filter(t => t.stop == null && t.reason !== 'stop')
+  if (noStop.length >= 2) {
+    const withStop = losers.filter(t => t.stop != null || t.reason === 'stop')
+    const avg = (ts: T[]) => median(ts.map(t => Math.abs(t.pnl ?? 0) / t.margin))!
+    out.push({
+      key: 'no-stop',
+      kind: 'mistake',
+      title: 'Trading without a stop loss',
+      detail: `${plural(noStop.length, 'losing trade')} had no stop and lost ${dollars(sum(noStop))}, about ${pct(avg(noStop), 0)} of the margin each.${withStop.length ? ` With a stop, your losses were about ${pct(avg(withStop), 0)}.` : ''}`,
+      trades: ids(noStop),
+      impact: sum(noStop),
+    })
+  }
+
+  const chased = all.filter(t => t.ctx?.chased)
+  if (chased.length >= 2 && (sum(chased) < 0 || winsOf(chased) / chased.length < winsOf(all) / all.length)) {
+    const longs = chased.filter(t => t.side === 'long').length >= chased.length / 2
+    const move = median(chased.map(t => Math.abs(t.ctx?.move1h ?? 0)))!
+    out.push({
+      key: 'chasing',
+      kind: 'mistake',
+      title: longs ? 'Buying after big pumps' : 'Shorting after big dumps',
+      detail: `${plural(chased.length, 'time')} you got in after a ${pct(move)} move in the hour before. You won ${winsOf(chased)} of them and ${sum(chased) >= 0 ? 'made' : 'lost'} ${dollars(sum(chased))}.`,
+      trades: ids(chased),
+      impact: sum(chased),
+    })
+  }
+
+  const revenge = all.filter(t => t.ctx?.lastResult === 'loss' && t.ctx.sinceLastMin != null && t.ctx.sinceLastMin <= 15)
+  if (revenge.length >= 2 && sum(revenge) < 0) {
+    const bigger = revenge.filter(t => (t.ctx?.sizeVsLast ?? 0) >= 1.5).length
+    out.push({
+      key: 'revenge',
+      kind: 'mistake',
+      title: 'Jumping back in after a loss',
+      detail: `${plural(revenge.length, 'trade')} opened within 15 minutes of a loss lost ${dollars(sum(revenge))}${bigger ? `, ${bigger} of them bigger than the trade before` : ''}.`,
+      trades: ids(revenge),
+      impact: sum(revenge),
+    })
+  }
+
+  const winners = all.filter(won)
+  if (winners.length >= 2 && losers.length >= 2) {
+    const avgWin = sum(winners) / winners.length
+    const avgLoss = Math.abs(sum(losers)) / losers.length
+    if (avgLoss > 1.5 * avgWin) {
+      const holdWin = median(winners.map(holdOf))!
+      const holdLoss = median(losers.map(holdOf))!
+      const longer = holdWin > 0 && holdLoss > 1.3 * holdWin ? ` You hold losers ${(holdLoss / holdWin).toFixed(1)}× longer than winners.` : ''
+      out.push({
+        key: 'small-wins',
+        kind: 'mistake',
+        title: 'Small wins, big losses',
+        detail: `Your average win is ${dollars(avgWin)} and your average loss ${dollars(avgLoss)}.${longer}`,
+        trades: ids(losers),
+        impact: -(avgLoss - avgWin) * losers.length,
+      })
+    }
+  }
+
+  const against = all.filter(t => t.ctx?.withTrend === false)
+  const along = all.filter(t => t.ctx?.withTrend === true)
+  if (against.length >= 2 && (sum(against) < 0 || (along.length >= 2 && winsOf(against) / against.length < winsOf(along) / along.length))) {
+    out.push({
+      key: 'against-trend',
+      kind: 'mistake',
+      title: 'Trading against the trend',
+      detail: `Against the 1-hour trend you won ${winsOf(against)} of ${against.length} and ${sum(against) >= 0 ? 'made' : 'lost'} ${dollars(sum(against))}.${along.length ? ` With it, you won ${winsOf(along)} of ${along.length}.` : ''}`,
+      trades: ids(against),
+      impact: sum(against),
+    })
+  }
+
+  const sorted = [...all].sort((a, b) => a.opened_at - b.opened_at)
+  let burst: T[] = []
+  for (let i = 0; i < sorted.length; i++) {
+    const win = sorted.filter(t => t.opened_at >= sorted[i].opened_at && t.opened_at < sorted[i].opened_at + 3600)
+    if (win.length > burst.length) burst = win
+  }
+  if (burst.length >= 6 && sum(burst) < 0) {
+    out.push({
+      key: 'overtrading',
+      kind: 'mistake',
+      title: 'Too many trades at once',
+      detail: `${burst.length} trades inside one hour lost ${dollars(sum(burst))} together.`,
+      trades: ids(burst),
+      impact: sum(burst),
+    })
+  }
+
+  return out.sort((a, b) => a.impact - b.impact)
+}
+
+function bestMoves(all: T[]): Finding[] {
+  const out: Finding[] = []
+
+  const along = all.filter(t => t.ctx?.withTrend === true)
+  if (along.length >= 2 && sum(along) > 0 && winsOf(along) / along.length >= 0.5) {
+    out.push({
+      key: 'with-trend',
+      kind: 'best',
+      title: 'You win with the trend',
+      detail: `With the 1-hour trend you won ${winsOf(along)} of ${along.length} and made ${money(sum(along))}.`,
+      trades: ids(along),
+      impact: sum(along),
+    })
+  }
+
+  const atLevel = all.filter(t => t.ctx?.atLevel === true)
+  if (atLevel.length >= 2 && sum(atLevel) > 0) {
+    const longs = atLevel.filter(t => t.side === 'long').length >= atLevel.length / 2
+    out.push({
+      key: 'at-level',
+      kind: 'best',
+      title: longs ? 'Good entries near support' : 'Good entries near resistance',
+      detail: `Entering close to a level price had already respected, you won ${winsOf(atLevel)} of ${atLevel.length}: ${money(sum(atLevel))}.`,
+      trades: ids(atLevel),
+      impact: sum(atLevel),
+    })
+  }
+
+  const planned = all.filter(t => t.stop != null && t.target != null && Math.abs(t.target - t.entry) >= 1.5 * Math.abs(t.entry - t.stop))
+  if (planned.length >= 2 && sum(planned) > 0) {
+    out.push({
+      key: 'planned',
+      kind: 'best',
+      title: 'Your stop and take profit plan works',
+      detail: `Trades with a stop and a take profit at least 1.5× further away made ${money(sum(planned))} over ${plural(planned.length, 'trade')}.`,
+      trades: ids(planned),
+      impact: sum(planned),
+    })
+  }
+
+  const byMarket = new Map<string, T[]>()
+  for (const t of all) byMarket.set(t.market_id, [...(byMarket.get(t.market_id) ?? []), t])
+  const top = [...byMarket.values()].filter(ts => ts.length >= 2 && sum(ts) > 0).sort((a, b) => sum(b) - sum(a))[0]
+  if (top) {
+    out.push({
+      key: 'market',
+      kind: 'best',
+      title: `${top[0].symbol} is your market`,
+      detail: `You won ${winsOf(top)} of ${top.length} on ${top[0].symbol}: ${money(sum(top))}.`,
+      trades: ids(top),
+      impact: sum(top),
+    })
+  }
+
+  const bands: [string, (l: number) => boolean][] = [
+    ['1–3x', l => l <= 3],
+    ['4–7x', l => l > 3 && l <= 7],
+    ['8–15x', l => l > 7 && l <= 15],
+    ['16x and up', l => l > 15],
+  ]
+  const band = bands
+    .map(([name, f]) => ({ name, ts: all.filter(t => f(t.leverage)) }))
+    .filter(b => b.ts.length >= 2 && sum(b.ts) > 0)
+    .sort((a, b) => sum(b.ts) - sum(a.ts))[0]
+  if (band) {
+    out.push({
+      key: 'leverage-band',
+      kind: 'best',
+      title: `Your sweet spot is ${band.name}`,
+      detail: `At ${band.name} you made ${money(sum(band.ts))} over ${plural(band.ts.length, 'trade')}.`,
+      trades: ids(band.ts),
+      impact: sum(band.ts),
+    })
+  }
+
+  return out.sort((a, b) => b.impact - a.impact)
+}
+
+const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x))
+
+function strategyFrom(all: T[], best: Finding[], bad: Finding[]): Strategy {
+  const has = (key: string) => bad.some(f => f.key === key)
+  const good = (key: string) => best.some(f => f.key === key)
+  const winners = all.filter(won)
+  const basis = winners.length >= 2 ? winners : all
+
+  // Where: the markets you make money on, else the ones you trade most.
+  const byMarket = new Map<string, T[]>()
+  for (const t of all) byMarket.set(t.market_id, [...(byMarket.get(t.market_id) ?? []), t])
+  const ranked = [...byMarket.values()].sort((a, b) => sum(b) + 0.01 * b.length - (sum(a) + 0.01 * a.length))
+  const profitable = ranked.filter(ts => sum(ts) > 0)
+  const chosen = (profitable.length ? profitable : ranked).slice(0, 3)
+  const markets = chosen.map(ts => ({ id: ts[0].market_id, symbol: ts[0].symbol, maxLeverage: ts[0].max_leverage }))
+
+  // Which way: the sides that pay you; with the trend unless going against it pays.
+  const longs = all.filter(t => t.side === 'long')
+  const shorts = all.filter(t => t.side === 'short')
+  let sides: Side[] = []
+  if (longs.length && sum(longs) >= 0) sides.push('long')
+  if (shorts.length && sum(shorts) >= 0) sides.push('short')
+  if (!sides.length) sides = longs.length >= shorts.length ? ['long'] : ['short']
+  const against = all.filter(t => t.ctx?.withTrend === false)
+  const withTrendOnly = !(against.length >= 2 && sum(against) > 0)
+
+  const entry: Strategy['entry'] = good('at-level') ? 'level' : 'trend'
+  const maxMove1h = has('chasing') ? 0.02 : 0.04
+
+  // How big: your winning leverage and size, cut back where they hurt you.
+  const maxLev = Math.min(...markets.map(m => m.maxLeverage))
+  let leverage = Math.round(median(basis.map(t => t.leverage)) ?? 3)
+  if (has('leverage') || has('liquidated')) leverage = Math.min(leverage, 5)
+  leverage = clamp(leverage, 1, Math.max(1, maxLev))
+  let marginPct = clamp(median(basis.map(t => t.ctx?.riskPct ?? 0.1)) ?? 0.1, 0.02, 0.2)
+  if (has('small-wins') || has('liquidated')) marginPct = Math.min(marginPct, 0.1)
+
+  // Exits: your winners' stop and target distances; always a stop, always further to the target.
+  const atr = median(all.map(t => t.ctx?.atr1h).filter((x): x is number => x != null))
+  let stopPct = median(basis.map(t => t.ctx?.stopPct).filter((x): x is number => x != null)) ?? (atr ? 1.5 * atr : 0.02)
+  stopPct = clamp(stopPct, 0.005, 0.08)
+  // The stop must trigger well before liquidation.
+  while (leverage > 1 && stopPct >= 0.8 * (1 / leverage - maintenanceRate(maxLev))) leverage -= 1
+  const rr = has('small-wins') ? 2 : 1.5
+  const targetPct = Math.max(rr * stopPct, median(basis.map(t => t.ctx?.targetPct).filter((x): x is number => x != null)) ?? 0)
+  const cooldownMin = has('revenge') ? 60 : 15
+  const maxPerDay = has('overtrading') ? 3 : 6
+
+  const names = markets.map(m => m.symbol)
+  const list = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0]
+  const rules: string[] = []
+  rules.push(`Trades ${list}${profitable.length ? ', the markets you make money on' : ', the markets you trade most'}.`)
+  if (sides.length === 2) rules.push(withTrendOnly ? 'Goes long when the 1-hour trend is up and short when it is down, never against it.' : 'Goes long and short, like you.')
+  else rules.push(`Only goes ${sides[0]}${withTrendOnly ? `, and only when the 1-hour trend is ${sides[0] === 'long' ? 'up' : 'down'}` : ''}. Your ${sides[0] === 'long' ? 'shorts' : 'longs'} ${(sides[0] === 'long' ? shorts : longs).length ? 'lost money' : 'are untested'}.`)
+  rules.push(entry === 'level' ? 'Waits for price to come back near support before buying, or near resistance before shorting, like your winning entries.' : 'Enters with the trend after a pause, not in the middle of a spike.')
+  rules.push(`Skips anything that moved more than ${pct(maxMove1h, 0)} in the last hour${has('chasing') ? ': you lost chasing those moves' : ''}.`)
+  rules.push(`Uses ${leverage}x and puts ${pct(marginPct, 0)} of the balance in each trade${has('leverage') || has('liquidated') ? ': your high-leverage trades were your biggest losses' : ''}.`)
+  rules.push(`Every trade gets a stop loss ${pct(stopPct)} away and a take profit ${pct(targetPct)} away${has('no-stop') ? ': your trades without a stop lost the most' : ''}.`)
+  rules.push(`Waits ${cooldownMin} minutes after a loss before trading again${has('revenge') ? ': you lost money jumping straight back in' : ''}.`)
+  rules.push(`At most ${maxPerDay} trades a day.`)
+
+  return { markets, sides, withTrendOnly, entry, maxMove1h, leverage, marginPct, stopPct, targetPct, cooldownMin, maxPerDay, rules }
+}
+
+/** Everything the agent can say about your closed trades. */
+export function learn(closed: Position[]): Learned {
+  const all: T[] = closed.filter(p => p.status === 'closed' && p.pnl != null).map(p => ({ ...p, ctx: ctxOf(p) }))
+  const bad = mistakes(all)
+  const best = bestMoves(all)
+  const needed = Math.max(0, MIN_TRADES - all.length)
+  return {
+    trades: all.length,
+    wins: winsOf(all),
+    pnl: sum(all),
+    best,
+    mistakes: bad,
+    strategy: needed === 0 ? strategyFrom(all, best, bad) : null,
+    needed,
+  }
+}
+
+export type Note = { good: string[]; bad: string[]; numbers: string }
+
+/** The agent's take on one closed trade: what went right, what went wrong, and the costs. */
+export function noteFor(p: Position): Note {
+  const ctx = ctxOf(p)
+  const good: string[] = []
+  const bad: string[] = []
+  const pnl = p.pnl ?? 0
+  const worst = p.side === 'long' ? (p.entry - p.lo) / p.entry : (p.hi - p.entry) / p.entry
+  const bestRun = p.side === 'long' ? (p.hi - p.entry) / p.entry : (p.entry - p.lo) / p.entry
+  const moved = p.exit != null ? (p.side === 'long' ? p.exit / p.entry - 1 : 1 - p.exit / p.entry) : 0
+
+  if (p.reason === 'liquidated') {
+    bad.push(`Liquidated. At ${p.leverage}x your liquidation was ${pct(Math.abs(p.entry - p.liq) / p.entry)} away, and price got there.`)
+    if (p.stop == null) bad.push('A stop loss before the liquidation price would have kept part of the margin.')
+  } else if (p.reason === 'stop') {
+    good.push(`Your stop did its job: you lost ${pct(Math.abs(pnl) / p.margin, 0)} of the margin, not all of it.`)
+  } else if (p.reason === 'target') {
+    good.push('Took profit at your target, as planned.')
+  } else if (pnl < 0 && p.stop == null) {
+    bad.push(worst >= 0.002 ? `No stop loss. At worst it was ${pct(worst)} against you${p.leverage > 1 ? `, ${pct(worst * p.leverage, 0)} of the margin at ${p.leverage}x` : ''}.` : 'No stop loss: only liquidation would have closed it.')
+  }
+  if (pnl > 0 && bestRun > 2 * Math.max(moved, 0.001) && bestRun > 0.01) good.push(`It ran ${pct(bestRun)} your way at best; you closed at ${pct(moved)}.`)
+  if (ctx?.chased) bad.push(`You got in after a ${pct(Math.abs(ctx.move1h ?? 0))} move in the hour before.`)
+  if (ctx?.lastResult === 'loss' && ctx.sinceLastMin != null && ctx.sinceLastMin <= 15) bad.push(`${ctx.sinceLastMin < 1 ? 'Opened right after a loss' : `Opened ${plural(ctx.sinceLastMin, 'minute')} after a loss`}${(ctx.sizeVsLast ?? 0) >= 1.5 ? ', and bigger than that trade' : ''}.`)
+  if (ctx?.withTrend === false && pnl < 0) bad.push('It went against the 1-hour trend.')
+  if (ctx?.withTrend === true && pnl > 0) good.push('With the 1-hour trend.')
+  if (ctx?.atLevel && pnl > 0) good.push(p.side === 'long' ? 'Bought close to support.' : 'Shorted close to resistance.')
+  if (p.leverage >= 10 && pnl < 0 && p.reason !== 'liquidated') bad.push(`At ${p.leverage}x, a ${pct(Math.abs(moved))} move cost ${pct(Math.abs(pnl) / p.margin, 0)} of the margin.`)
+
+  const fees = p.fee_open + (p.fee_close ?? 0)
+  if (fees >= 0.01 * p.margin && p.leverage >= 10) bad.push(`Fees were ${pct(fees / p.margin, 1)} of your margin: at ${p.leverage}x you pay fees on the whole ${dollars(p.size)} position.`)
+  const numbers = `${money(pnl)} after fees ${dollars(fees)}${Math.abs(p.funding) >= 0.005 ? ` and funding ${p.funding > 0 ? dollars(p.funding) : `+${dollars(p.funding)}`}` : ''}.`
+  return { good: good.slice(0, 2), bad: bad.slice(0, 2), numbers }
+}

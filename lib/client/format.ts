@@ -1,0 +1,45 @@
+export { px } from '@/lib/chart/drawing'
+
+/** Account money, to the cent. */
+export function usd(n: number | null | undefined, opts: { sign?: boolean } = {}): string {
+  if (n == null || !Number.isFinite(n)) return '—'
+  const cents = Math.round(n * 100) / 100
+  const sign = opts.sign ? (cents > 0 ? '+' : cents < 0 ? '−' : '') : cents < 0 ? '−' : ''
+  return `${sign}$${Math.abs(cents).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+}
+
+/** Big numbers the short way: $1.2M, $840K. */
+export function compact(n: number | null | undefined): string {
+  if (n == null || !Number.isFinite(n)) return '—'
+  const a = Math.abs(n)
+  if (a >= 1e9) return `$${(n / 1e9).toFixed(1)}B`
+  if (a >= 1e6) return `$${(n / 1e6).toFixed(1)}M`
+  if (a >= 1e3) return `$${(n / 1e3).toFixed(0)}K`
+  return `$${n.toFixed(0)}`
+}
+
+/** A fraction as a percentage: 0.0523 → 5.23%. */
+export function pct(f: number | null | undefined, opts: { sign?: boolean; dp?: number } = {}): string {
+  if (f == null || !Number.isFinite(f)) return '—'
+  const v = f * 100
+  const dp = opts.dp ?? (Math.abs(v) >= 10 ? 1 : 2)
+  const sign = opts.sign ? (v > 0 ? '+' : v < 0 ? '−' : '') : v < 0 ? '−' : ''
+  return `${sign}${Math.abs(v).toFixed(dp)}%`
+}
+
+export const shortWallet = (w: string | null | undefined) => (w ? `${w.slice(0, 4)}…${w.slice(-4)}` : '')
+
+export function ago(sec: number, now: number): string {
+  const d = Math.max(0, now - sec)
+  if (d < 60) return 'just now'
+  if (d < 3600) return `${Math.floor(d / 60)}m ago`
+  if (d < 86_400) return `${Math.floor(d / 3600)}h ago`
+  return `${Math.floor(d / 86_400)}d ago`
+}
+
+export function held(sec: number): string {
+  if (sec < 60) return `${sec}s`
+  if (sec < 3600) return `${Math.floor(sec / 60)}m`
+  if (sec < 86_400) return `${Math.floor(sec / 3600)}h ${Math.floor((sec % 3600) / 60)}m`
+  return `${Math.floor(sec / 86_400)}d ${Math.floor((sec % 86_400) / 3600)}h`
+}

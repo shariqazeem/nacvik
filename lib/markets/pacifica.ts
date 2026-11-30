@@ -1,0 +1,173 @@
+import type { Candle, Category, Tf } from './types'
+
+/**
+ * Pacifica, a perps exchange on Solana: its markets, live prices and candles from the public API.
+ * Every read is cached briefly so many screens share one request.
+ */
+
+export const PACIFICA_API = 'https://api.pacifica.fi/api/v1'
+
+export type PacMarket = {
+  symbol: string
+  maxLeverage: number
+  minOrder: number
+  tick: number
+  lot: number
+  funding: number
+}
+
+export type PacPrice = {
+  symbol: string
+  mark: number
+  mid: number
+  oracle: number
+  /** Funding per hour, as a fraction. */
+  funding: number
+  openInterest: number
+  volume24h: number
+  yesterday: number
+  at: number
+}
+
+async function get<T>(path: string): Promise<T> {
+  const r = await fetch(`${PACIFICA_API}${path}`, { signal: AbortSignal.timeout(10_000), cache: 'no-store' })
+  if (!r.ok) throw new Error(`Pacifica answered ${r.status}`)
+  const body = (await r.json()) as { success?: boolean; data?: T; error?: string }
+  if (body.success === false || body.data == null) throw new Error(body.error ?? 'Pacifica had no data')
+  return body.data
+}
+
+let marketsCache: { at: number; list: PacMarket[] } | null = null
+let marketsLoading: Promise<PacMarket[]> | null = null
+
+/** Every perpetual market Pacifica lists (cached for 10 minutes). */
+export async function pacMarkets(): Promise<PacMarket[]> {
+  if (marketsCache && Date.now() - marketsCache.at < 600_000) return marketsCache.list
+  marketsLoading ??= get<Record<string, string | number | boolean>[]>('/info')
+    .then(rows => {
+      const list = rows
+        .filter(r => r.instrument_type === 'perpetual' && Number(r.max_leverage) > 1)
+        .map(r => ({
+          symbol: String(r.symbol),
+          maxLeverage: Number(r.max_leverage),
+          minOrder: Number(r.min_order_size),
+          tick: Number(r.tick_size),
+          lot: Number(r.lot_size),
+          funding: Number(r.funding_rate),
+        }))
+      marketsCache = { at: Date.now(), list }
+      return list
+    })
+    .finally(() => {
+      marketsLoading = null
+    })
+  try {
+    return await marketsLoading
+  } catch (e) {
+    if (marketsCache) return marketsCache.list
+    throw e
+  }
+}
+
+let pricesCache: { at: number; map: Map<string, PacPrice> } | null = null
+let pricesLoading: Promise<Map<string, PacPrice>> | null = null
+
+/** Live mark prices, funding and 24h numbers for every market, at most `maxAgeMs` old. */
+export async function pacPrices(maxAgeMs = 2_000): Promise<Map<string, PacPrice>> {
+  if (pricesCache && Date.now() - pricesCache.at < maxAgeMs) return pricesCache.map
+  pricesLoading ??= get<Record<string, string | number>[]>('/info/prices')
+    .then(rows => {
+      const map = new Map<string, PacPrice>()
+      for (const r of rows) {
+        map.set(String(r.symbol), {
+          symbol: String(r.symbol),
+          mark: Number(r.mark),
+          mid: Number(r.mid),
+          oracle: Number(r.oracle),
+          funding: Number(r.funding),
+          openInterest: Number(r.open_interest),
+          volume24h: Number(r.volume_24h),
+          yesterday: Number(r.yesterday_price),
+          at: Number(r.timestamp),
+        })
+      }
+      pricesCache = { at: Date.now(), map }
+      return map
+    })
+    .finally(() => {
+      pricesLoading = null
+    })
+  try {
+    return await pricesLoading
+  } catch (e) {
+    if (pricesCache) return pricesCache.map
+    throw e
+  }
+}
+
+const candleCache = new Map<string, { at: number; candles: Candle[] }>()
+const TF_PAC: Record<Tf, string> = { '5m': '5m', '15m': '15m', '1h': '1h', '4h': '4h', '1d': '1d' }
+const TF_SEC: Record<Tf, number> = { '5m': 300, '15m': 900, '1h': 3600, '4h': 14_400, '1d': 86_400 }
+
+/** The last `limit` candles of a market, oldest first (cached for 20 seconds). */
+export async function pacCandles(symbol: string, tf: Tf, limit = 200): Promise<Candle[]> {
+  const key = `${symbol}:${tf}:${limit}`
+  const hit = candleCache.get(key)
+  if (hit && Date.now() - hit.at < 20_000) return hit.candles
+  const start = Date.now() - (limit + 1) * TF_SEC[tf] * 1000
+  const rows = await get<{ t: number; o: string; h: string; l: string; c: string; v: string }[]>(
+    `/kline?symbol=${encodeURIComponent(symbol)}&interval=${TF_PAC[tf]}&start_time=${start}`,
+  )
+  const candles = rows.map(k => ({ ts: k.t, o: Number(k.o), h: Number(k.h), l: Number(k.l), c: Number(k.c), v: Number(k.v) })).sort((a, b) => a.ts - b.ts)
+  candleCache.set(key, { at: Date.now(), candles })
+  return candles
+}
+
+// What each market is, where it isn't obvious from the symbol. Anything not listed reads as crypto.
+const NAMES: Record<string, [string, Category]> = {
+  BTC: ['Bitcoin', 'crypto'],
+  ETH: ['Ethereum', 'crypto'],
+  SOL: ['Solana', 'crypto'],
+  kBONK: ['Bonk ×1000', 'meme'],
+  kPEPE: ['Pepe ×1000', 'meme'],
+  kSHIB: ['Shiba Inu ×1000', 'meme'],
+  WIF: ['dogwifhat', 'meme'],
+  FARTCOIN: ['Fartcoin', 'meme'],
+  PENGU: ['Pudgy Penguins', 'meme'],
+  TRUMP: ['Official Trump', 'meme'],
+  PIPPIN: ['Pippin', 'meme'],
+  USELESS: ['Useless Coin', 'meme'],
+  DOGE: ['Dogecoin', 'meme'],
+  PUMP: ['Pump.fun', 'crypto'],
+  JUP: ['Jupiter', 'crypto'],
+  HYPE: ['Hyperliquid', 'crypto'],
+  XRP: ['XRP', 'crypto'],
+  BNB: ['BNB', 'crypto'],
+  NVDA: ['Nvidia', 'stock'],
+  TSLA: ['Tesla', 'stock'],
+  GOOGL: ['Alphabet', 'stock'],
+  PLTR: ['Palantir', 'stock'],
+  HOOD: ['Robinhood', 'stock'],
+  CRCL: ['Circle', 'stock'],
+  MSTR: ['Strategy', 'stock'],
+  META: ['Meta', 'stock'],
+  MU: ['Micron', 'stock'],
+  SAMSUNG: ['Samsung', 'stock'],
+  SKHYNIX: ['SK hynix', 'stock'],
+  SNDK: ['SanDisk', 'stock'],
+  XAU: ['Gold', 'commodity'],
+  XAG: ['Silver', 'commodity'],
+  PAXG: ['PAX Gold', 'commodity'],
+  COPPER: ['Copper', 'commodity'],
+  PLATINUM: ['Platinum', 'commodity'],
+  NATGAS: ['Natural gas', 'commodity'],
+  CL: ['Crude oil', 'commodity'],
+  USDJPY: ['US dollar / yen', 'fx'],
+  EURUSD: ['Euro / US dollar', 'fx'],
+  SP500: ['S&P 500', 'index'],
+  QQQ: ['Nasdaq 100', 'index'],
+  URNM: ['Uranium miners', 'index'],
+}
+
+export const pacName = (symbol: string) => NAMES[symbol]?.[0] ?? symbol
+export const pacCategory = (symbol: string): Category => NAMES[symbol]?.[1] ?? 'crypto'

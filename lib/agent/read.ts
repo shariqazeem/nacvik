@@ -1,0 +1,130 @@
+import { atr, ema } from '@/lib/ta/indicators'
+import { levels } from '@/lib/ta/structure'
+import { candlesFor } from '@/lib/markets/universe'
+import type { Candle } from '@/lib/markets/types'
+import type { Side } from '@/lib/practice/math'
+
+/**
+ * What the market looked like at a moment: trend, how far price just moved, RSI, the nearest
+ * support and resistance, and how much it usually moves. The agent reads this at every trade you
+ * make, so it can tell which setups you win with and which ones cost you.
+ */
+
+export type MarketRead = {
+  price: number
+  /** The 1-hour trend: EMA 20 against EMA 50. */
+  trend: 'up' | 'down' | 'flat' | null
+  /** Price change over the last hour and day, as fractions. */
+  move1h: number | null
+  move24h: number | null
+  rsi15m: number | null
+  rsi1h: number | null
+  /** Nearest support below and resistance above, from levels price respected at least twice (1h). */
+  support: number | null
+  resistance: number | null
+  /** A normal hour's range (ATR 14 on 1h), as a fraction of price. */
+  atr1h: number | null
+}
+
+/** Wilder's RSI on closes. */
+export function rsi(candles: Candle[], period = 14): number | null {
+  if (candles.length < period + 1) return null
+  let gain = 0
+  let loss = 0
+  for (let i = 1; i <= period; i++) {
+    const d = candles[i].c - candles[i - 1].c
+    if (d >= 0) gain += d
+    else loss -= d
+  }
+  gain /= period
+  loss /= period
+  for (let i = period + 1; i < candles.length; i++) {
+    const d = candles[i].c - candles[i - 1].c
+    gain = (gain * (period - 1) + Math.max(d, 0)) / period
+    loss = (loss * (period - 1) + Math.max(-d, 0)) / period
+  }
+  if (loss === 0) return 100
+  return 100 - 100 / (1 + gain / loss)
+}
+
+export function readCandles(m15: Candle[], h1: Candle[], price: number): MarketRead {
+  const e20 = h1.length >= 50 ? ema(h1, 20) : null
+  const e50 = h1.length >= 50 ? ema(h1, 50) : null
+  const trend = e20 != null && e50 != null ? (e20 > e50 * 1.002 ? 'up' : e20 < e50 * 0.998 ? 'down' : 'flat') : null
+  const hourAgo = m15.length >= 5 ? m15[m15.length - 4].o : null
+  const dayAgo = h1.length >= 25 ? h1[h1.length - 24].o : null
+  const found = h1.length >= 30 ? levels(h1.slice(-130)).filter(l => l.touches >= 2) : []
+  const support = found.filter(l => l.price < price).sort((a, b) => b.price - a.price)[0]?.price ?? null
+  const resistance = found.filter(l => l.price > price).sort((a, b) => a.price - b.price)[0]?.price ?? null
+  const a = h1.length >= 15 ? atr(h1, 14) : null
+  return {
+    price,
+    trend,
+    move1h: hourAgo ? price / hourAgo - 1 : null,
+    move24h: dayAgo ? price / dayAgo - 1 : null,
+    rsi15m: rsi(m15.slice(-100)),
+    rsi1h: rsi(h1.slice(-100)),
+    support,
+    resistance,
+    atr1h: a != null && price > 0 ? a / price : null,
+  }
+}
+
+/** Reads a market now. Null when its candles can't be had. */
+export async function readMarket(id: string, price: number): Promise<MarketRead | null> {
+  try {
+    const [m15, h1] = await Promise.all([candlesFor(id, '15m', 120), candlesFor(id, '1h', 160)])
+    if (!m15.length || !h1.length) return null
+    return readCandles(m15, h1, price)
+  } catch {
+    return null
+  }
+}
+
+/** A trade's own facts next to the market read: what the agent compares across your trades. */
+export type TradeContext = Partial<MarketRead> & {
+  side: Side
+  leverage: number
+  /** The margin as a share of everything in the account at the time. */
+  riskPct: number
+  stopPct: number | null
+  targetPct: number | null
+  /** Minutes since your previous trade closed, and how it ended. */
+  sinceLastMin: number | null
+  lastResult: 'win' | 'loss' | null
+  /** This trade's margin against the previous one's. */
+  sizeVsLast: number | null
+  withTrend: boolean | null
+  /** Bought after a big run up, or shorted after a big drop. */
+  chased: boolean | null
+  /** Bought near support, or shorted near resistance. */
+  atLevel: boolean | null
+  hourUtc: number
+}
+
+export function tradeContext(
+  read: MarketRead | null,
+  t: { side: Side; leverage: number; margin: number; equity: number; entry: number; stop: number | null; target: number | null },
+  prev: { closedAt: number; pnl: number; margin: number } | null,
+  nowSec: number,
+): TradeContext {
+  const room = read?.atr1h != null ? Math.max(0.03, 2 * read.atr1h) : 0.03
+  const near = read?.atr1h != null ? Math.max(0.015, read.atr1h) : 0.015
+  const toSupport = read?.support ? (t.entry - read.support) / t.entry : null
+  const toResistance = read?.resistance ? (read.resistance - t.entry) / t.entry : null
+  return {
+    ...(read ?? {}),
+    side: t.side,
+    leverage: t.leverage,
+    riskPct: t.equity > 0 ? t.margin / t.equity : 0,
+    stopPct: t.stop != null ? Math.abs(t.entry - t.stop) / t.entry : null,
+    targetPct: t.target != null ? Math.abs(t.target - t.entry) / t.entry : null,
+    sinceLastMin: prev ? Math.round((nowSec - prev.closedAt) / 60) : null,
+    lastResult: prev ? (prev.pnl >= 0 ? 'win' : 'loss') : null,
+    sizeVsLast: prev && prev.margin > 0 ? t.margin / prev.margin : null,
+    withTrend: read?.trend == null || read.trend === 'flat' ? null : (t.side === 'long') === (read.trend === 'up'),
+    chased: read?.move1h == null ? null : t.side === 'long' ? read.move1h > room : read.move1h < -room,
+    atLevel: t.side === 'long' ? (toSupport != null ? toSupport >= 0 && toSupport <= near : null) : toResistance != null ? toResistance >= 0 && toResistance <= near : null,
+    hourUtc: new Date(nowSec * 1000).getUTCHours(),
+  }
+}

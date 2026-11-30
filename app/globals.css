@@ -1,0 +1,123 @@
+@import "tailwindcss";
+
+@theme inline {
+  --color-border: #E6E6E3;
+
+  /* Typography */
+  /* Self-hosted by next/font in app/layout.tsx: preloaded, no render-blocking request, no layout shift. */
+  --font-heading: var(--font-inter-tight), 'Inter Tight', sans-serif;
+  --font-sans: var(--font-inter), 'Inter', sans-serif;
+  --font-mono: var(--font-plex-mono), 'IBM Plex Mono', monospace;
+  --font-data: var(--font-plex-mono), 'IBM Plex Mono', monospace;
+
+  /* ParallaxPay: paper and ink, with signal colours for right and wrong. */
+  --color-ink: #0B0B0C;
+  --color-ink-2: #3F3F46;
+  --color-ink-3: #8A8A92;
+  --color-line: #E6E6E3;
+  --color-paper-2: #F6F6F4;
+  --color-up: #12A150;
+  --color-down: #E5484D;
+  --color-up-d: #3DDC84;
+  --color-down-d: #FF6B6B;
+}
+
+/* In the base layer, so a heading's own weight utility (font-black) is not overridden. */
+@layer base {
+  * {
+    @apply border-border;
+  }
+
+  body {
+    @apply bg-white text-ink antialiased;
+    font-family: var(--font-sans);
+  }
+
+  h1, h2, h3, h4, h5, h6 {
+    font-family: var(--font-heading);
+    font-weight: 700;
+  }
+}
+
+/* Scrollbars, quiet. */
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track { background: #F6F6F4; border-radius: 10px; }
+::-webkit-scrollbar-thumb { background: #D6D6D2; border-radius: 10px; }
+::-webkit-scrollbar-thumb:hover { background: #8A8A92; }
+
+/* ---- ParallaxPay ------------------------------------------------------------------------- */
+/* In the components layer so any utility on the same element (tracking, size, colour) wins. */
+
+@keyframes radar-sweep { to { transform: rotate(360deg); } }
+@keyframes soft-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
+/* Entrances move, they never fade from nothing, so content is readable even if animation never runs. */
+@keyframes rise { from { transform: translateY(8px); } to { transform: none; } }
+@keyframes flash-up { from { background-color: rgba(61, 220, 132, .28); } to { background-color: transparent; } }
+@keyframes flash-down { from { background-color: rgba(255, 107, 107, .28); } to { background-color: transparent; } }
+/*
+ * The agent's drawing sequence: candles print left to right, levels draw across, trendlines extend,
+ * labels settle, money flow traces. Time-based CSS whose final state is the element's own state
+ * (fill-mode backwards), so a drawing is complete even if the animation never runs.
+ */
+@keyframes dr-print { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
+@keyframes dr-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes dr-pop { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }
+@keyframes dr-breathe { 0%, 100% { transform: scale(1); opacity: .35; } 50% { transform: scale(1.7); opacity: .12; } }
+@keyframes tick-in { from { transform: scale(.4); } to { transform: none; } }
+/* "Watch it read": the bar under what it is saying fills while it says it. */
+@keyframes walk-fill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+/* The seal landing on a signed mandate. */
+@keyframes stamp { from { transform: scale(1.9) rotate(-28deg); opacity: 0; } to { transform: rotate(-12deg); opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
+
+@layer components {
+  .tight { letter-spacing: -0.022em; }
+
+  /* Numbers read like a ledger. */
+  .num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+  /* Small mono labels in capitals: eyebrows, statuses, receipts. */
+  .label { font-family: var(--font-mono); font-size: 11px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; }
+  /* Every tappable thing answers the finger at once. */
+  .press { transition: transform .12s ease, background-color .15s ease, color .15s ease, border-color .15s ease; -webkit-tap-highlight-color: transparent; }
+  .press:active { transform: scale(.97); }
+  /* A price that just moved flashes its direction, then settles. */
+  .dr-print { animation: dr-print .65s cubic-bezier(.3, .7, .2, 1) backwards; }
+  .dr-draw { animation: dr-draw .8s cubic-bezier(.3, .7, .2, 1) backwards; }
+  .dr-pop { animation: dr-pop .38s cubic-bezier(.2, .8, .2, 1) backwards; }
+  .dr-breathe { animation: dr-breathe 2.4s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+  .dr-lv { cursor: help; }
+  .dr-lv:hover .dr-ln { stroke-width: 2.4; opacity: 1; }
+  /* A check that passes lands with a small pop, one after another. */
+  .tick-in { animation: tick-in .32s cubic-bezier(.2, 1.4, .4, 1) backwards; }
+  .walk-fill { width: 100%; transform-origin: left; animation: walk-fill linear both; }
+  .flash-up { animation: flash-up .6s ease-out; }
+  .flash-down { animation: flash-down .6s ease-out; }
+
+  /*
+   * The holographic seal. The brand colours appear only as foil, and foil only marks what is sealed,
+   * live or yours: the mark, a sealed call, the countdown, the active tab, a setup forming.
+   */
+  .foil { background: conic-gradient(from 210deg, #7C3AED, #EC4899, #3B82F6, #22D3EE, #7C3AED); }
+  .foil-line { background: linear-gradient(90deg, #7C3AED, #EC4899, #3B82F6, #22D3EE); }
+  .foil-glow { filter: drop-shadow(0 0 6px rgba(236, 72, 153, 0.6)); }
+
+  /* A ticket's tear line, edge to edge between its padded sections; the notches take the page's colour. */
+  .perf { position: relative; height: 0; border-top: 1.5px dashed rgba(255, 255, 255, 0.16); margin: 0 14px; }
+  .perf::before, .perf::after { content: ''; position: absolute; top: -10.75px; width: 20px; height: 20px; border-radius: 9999px; background: var(--notch, #fff); }
+  .perf::before { left: -24px; }
+  .perf::after { right: -24px; }
+
+  /* Room for a page's sticky action above the phone tab bar. */
+  .above-tabs { bottom: calc(62px + env(safe-area-inset-bottom) + 12px); }
+  @media (min-width: 768px) { .above-tabs { bottom: 24px; } }
+
+  .no-scrollbar { scrollbar-width: none; }
+  .no-scrollbar::-webkit-scrollbar { display: none; }
+
+  .radar-sweep { transform-origin: 50% 50%; animation: radar-sweep 6s linear infinite; }
+  .soft-pulse { animation: soft-pulse 1.6s ease-in-out infinite; }
+
+  @media (prefers-reduced-motion: reduce) {
+    .radar-sweep, .soft-pulse, .dr-breathe { animation: none; }
+  }
+}
