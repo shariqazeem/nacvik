@@ -21,6 +21,7 @@ rsync -az --delete -e "ssh -o StrictHostKeyChecking=no -i $KEY" \
 
 echo "== secrets (made on the VM once, never copied)"
 S "cd $R && test -f .env.local || { umask 077; printf 'SESSION_SECRET=%s\nNEXT_PUBLIC_SITE_URL=%s\n' \"\$(openssl rand -hex 32)\" '$SITE' > .env.local; echo made .env.local; }"
+S "cd $R && grep -q '^LIVE_KEY_SECRET=' .env.local || { umask 077; printf 'LIVE_KEY_SECRET=%s\n' \"\$(openssl rand -hex 32)\" >> .env.local; echo added LIVE_KEY_SECRET; }"
 
 echo "== install"
 S "cd $R && export PATH=$NODE:\$PATH && npm ci --no-audit --no-fund 2>&1 | tail -1"

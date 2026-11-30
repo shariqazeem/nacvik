@@ -6,8 +6,8 @@
 
 export type Side = 'long' | 'short'
 
-/** Taker fee on each side of the trade, as a fraction of its size. */
-export const TAKER_FEE = 0.0005
+/** Taker fee on each side of the trade, as a fraction of its size: Pacifica's base taker fee (0.04%). */
+export const TAKER_FEE = 0.0004
 /** Slippage on a perp: about half the spread of a busy order book. */
 export const PERP_SLIPPAGE = 0.0002
 /** Funding per hour on a token with no perp of its own: a typical rate, so holding still costs something. */

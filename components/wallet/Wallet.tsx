@@ -17,7 +17,8 @@ import { shortWallet } from '@/lib/client/format'
  * lives in a cookie, so coming back doesn't need the wallet until you take your agent live.
  */
 
-const RPC = process.env.NEXT_PUBLIC_SOLANA_RPC ?? 'https://api.mainnet-beta.solana.com'
+// The browser's RPC is this app's narrow /api/solana route, so deposits never hit a public rate limit.
+const RPC = typeof window !== 'undefined' ? `${window.location.origin}/api/solana` : 'https://api.mainnet-beta.solana.com'
 
 type SignIn = { open: () => void; signOut: () => Promise<void>; busy: boolean }
 const Ctx = createContext<SignIn>({ open: () => {}, signOut: async () => {}, busy: false })

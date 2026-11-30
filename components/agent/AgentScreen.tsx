@@ -12,6 +12,7 @@ import { ActionButton, Eyebrow, useNow } from '../kit'
 import { Mark } from '../shell/Mark'
 import { cx } from '../ui'
 import { useSignIn } from '../wallet/Wallet'
+import { GoLive } from '../live/GoLive'
 
 /** Your agent: what it learned from you, how it trades, how it's doing next to you, and the road to live. */
 export function AgentScreen() {
@@ -155,7 +156,10 @@ export function AgentScreen() {
           <Check ok={a.stats.trades >= 10 && a.stats.pnl > 0} text="It made money on practice" />
           <Check ok={a.stats.trades >= 10 && a.stats.pnl > d.you.stats.pnl} text="It made more than you" />
         </div>
-        <p className="text-[13.5px] text-ink-2 mt-4 leading-snug">Live trading runs on Pacifica, a perps exchange on Solana, from your own wallet with the limits you set. It opens here once your agent is ready.</p>
+        <p className="text-[13.5px] text-ink-2 mt-4 leading-snug">Live trading runs on Pacifica, a perps exchange on Solana, from your own account with the limits you set. Every order goes out with its stop loss and take profit on the exchange.</p>
+        <div className="mt-4">
+          <GoLive ready={a.stats.trades >= 10 && a.stats.pnl > 0 && a.stats.pnl > d.you.stats.pnl} />
+        </div>
       </section>
     </div>
   )

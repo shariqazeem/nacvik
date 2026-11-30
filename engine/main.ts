@@ -1,4 +1,5 @@
 import { afterClose, agentsTick } from '@/lib/agent/trader'
+import { liveTick } from '@/lib/live/live'
 import { pricesFor } from '@/lib/markets/universe'
 import { allOpen, tick } from '@/lib/practice/book'
 
@@ -41,6 +42,8 @@ async function loop() {
       try {
         const n = await agentsTick()
         if (n) log(`agents opened ${n}`)
+        const live = await liveTick()
+        if (live) log(`live orders placed ${live}`)
       } catch (e) {
         log('agents failed', e instanceof Error ? e.message : e)
       }
