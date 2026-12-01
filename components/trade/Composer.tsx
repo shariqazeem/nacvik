@@ -6,6 +6,7 @@ import toast from 'react-hot-toast'
 import type { Market } from '@/lib/markets/types'
 import type { Rule } from '@/lib/agent/learn'
 import { liquidationPrice, TAKER_FEE, TOKEN_FUNDING, type Side } from '@/lib/practice/math'
+import { BECAUSE, type Because } from '@/lib/practice/draft'
 import { pct, px, usd } from '@/lib/client/format'
 import { useGuest, useTrade, type Me } from '@/lib/client/hooks'
 import type { ChartLevel, ChartZone } from '../chart/PriceChart'
@@ -25,6 +26,15 @@ export type Draft = { side: Side; amount: number; lev: number; stopPct: number |
 export type Preview = { levels: ChartLevel[]; zone: ChartZone | null }
 type Word = 'side' | 'market' | 'amount' | 'lev' | 'stop' | 'target'
 type Nudge = { word: Word; text: string; fix?: { label: string; to: Partial<Draft> }; keep: string }
+const WORD_KEYS: [keyof Draft, Word][] = [
+  ['side', 'side'],
+  ['amount', 'amount'],
+  ['lev', 'lev'],
+  ['stopPct', 'stop'],
+  ['targetPct', 'target'],
+]
+/** Your reason, one tap. Optional, and your agent learns which reasons pay you. */
+const BECAUSE_LABEL: Record<Because, string> = { trend: 'Trend', level: 'Level', dip: 'Dip', pump: 'Pump', 'after-loss': 'After a loss', hunch: 'Hunch' }
 
 
 function levChoices(max: number): number[] {
@@ -86,8 +96,17 @@ export function Composer({
   }
   const [nudgeAt, setNudgeAt] = useState(0)
   const [kept, setKept] = useState<Word[]>([])
-  const set = (p: Partial<Draft>) => setD(x => ({ ...x, ...p }))
-  useEffect(() => set({ lev: Math.min(d.lev, maxLev) }), [maxLev]) // eslint-disable-line react-hooks/exhaustive-deps
+  // What happened while you wrote it: words you changed and advice you took or kept. It goes with the
+  // trade, so your agent learns the leverage you backed off from, not only how trades ended.
+  const [log, setLog] = useState<{ edits: { word: string; from: number | string | null; to: number | string | null }[]; nudges: { word: string; action: 'fix' | 'keep' }[] }>({ edits: [], nudges: [] })
+  const [because, setBecause] = useState<Because | null>(null)
+  const set = (p: Partial<Draft>) => {
+    const changed = WORD_KEYS.filter(([k]) => k in p && p[k] !== d[k]).map(([k, word]) => ({ word, from: d[k], to: p[k] ?? null }))
+    if (changed.length) setLog(l => ({ ...l, edits: [...l.edits, ...changed].slice(-30) }))
+    setD(x => ({ ...x, ...p }))
+  }
+  const noteNudge = (word: Word, action: 'fix' | 'keep') => setLog(l => ({ ...l, nudges: [...l.nudges, { word, action }].slice(-10) }))
+  useEffect(() => setD(x => ({ ...x, lev: Math.min(x.lev, maxLev) })), [maxLev])
 
   const n = useMemo(() => {
     if (price == null) return null
@@ -147,8 +166,10 @@ export function Composer({
     if (demo) return onOpened?.(d)
     try {
       if (!hasSession) await guest.mutateAsync()
-      await trade.mutateAsync({ action: 'open', market: market.id, side: d.side, margin: d.amount, leverage: d.lev, stop: n.stop, target: n.target })
+      await trade.mutateAsync({ action: 'open', market: market.id, side: d.side, margin: d.amount, leverage: d.lev, stop: n.stop, target: n.target, draft: { ...log, because } })
       toast.success(`${d.side === 'long' ? 'Long' : 'Short'} ${market.symbol} ${d.lev}× is open. Your agent is watching it.`)
+      setLog({ edits: [], nudges: [] })
+      setBecause(null)
       onOpened?.(d)
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Couldn’t open the trade.')
@@ -213,10 +234,11 @@ export function Composer({
 
   // ---- the sentence ----------------------------------------------------------------------------------
   // A word of the sentence: a render function, not a component, so taps never remount the buttons.
-  const word = (w: Word, children: ReactNode) => (
+  const word = (w: Word, children: ReactNode, label: string) => (
     <span key={w} className="relative inline-flex flex-col items-stretch align-baseline">
       <button
         type="button"
+        aria-label={label}
         onClick={() => {
           tapped()
           if (w === 'market') onPickMarket()
@@ -238,15 +260,16 @@ export function Composer({
     <div className="grid gap-4">
       {hint && <div className="text-[13px] font-semibold text-ink-3 -mb-2">Tap any word to change it</div>}
       <div className="font-heading font-black tight text-[26px] sm:text-[30px] md:text-[34px] leading-[1.36] text-ink">
-        {word('side', d.side === 'long' ? 'Long' : 'Short')}{' '}
+        {word('side', d.side === 'long' ? 'Long' : 'Short', d.side === 'long' ? 'Long' : 'Short')}{' '}
         {word(
           'market',
           <>
             <TokenIcon src={market.icon} symbol={market.symbol} size={26} />
             {market.symbol}
           </>,
+          `Market: ${market.symbol}`,
         )}{' '}
-        <span className="text-ink-3">with</span> {word('amount', usd(d.amount).replace('.00', ''))} <span className="text-ink-3">at</span> {word('lev', <span className="num">{d.lev}×</span>)}
+        <span className="text-ink-3">with</span> {word('amount', usd(d.amount).replace('.00', ''), `Amount: ${usd(d.amount)}`)} <span className="text-ink-3">at</span> {word('lev', <span className="num">{d.lev}×</span>, `Leverage: ${d.lev}×`)}
         <span className="text-ink-3">,</span>{' '}
         {word(
           'stop',
@@ -257,6 +280,7 @@ export function Composer({
           ) : (
             'no stop loss'
           ),
+          d.stopPct != null ? `Stop loss: ${pct(d.stopPct, { dp: 0 })}` : 'No stop loss',
         )}
         {d.targetPct != null ? (
           <>
@@ -266,6 +290,7 @@ export function Composer({
               <span>
                 take profit <span className="num">{pct(d.targetPct, { dp: 0 })}</span>
               </span>,
+              `Take profit: ${pct(d.targetPct, { dp: 0 })}`,
             )}
           </>
         ) : null}
@@ -302,17 +327,46 @@ export function Composer({
           <p className="mt-2 text-[16px] font-semibold text-ink leading-snug">{nudge.text}</p>
           <div className="mt-3 flex gap-2 flex-wrap">
             {nudge.fix && (
-              <button onClick={() => set(nudge.fix!.to)} className="h-11 px-4 rounded-[13px] bg-ink text-white text-[15px] font-semibold press">
+              <button
+                onClick={() => {
+                  noteNudge(nudge.word, 'fix')
+                  set(nudge.fix!.to)
+                }}
+                className="h-11 px-4 rounded-[13px] bg-ink text-white text-[15px] font-semibold press"
+              >
                 {nudge.fix.label}
               </button>
             )}
-            <button onClick={() => setKept(k => [...k, nudge.word])} className="h-11 px-4 rounded-[13px] border border-line bg-white text-[15px] font-semibold press">
+            <button
+              onClick={() => {
+                noteNudge(nudge.word, 'keep')
+                setKept(k => [...k, nudge.word])
+              }}
+              className="h-11 px-4 rounded-[13px] border border-line bg-white text-[15px] font-semibold press"
+            >
               {nudge.keep}
             </button>
           </div>
         </div>
       ) : active && active !== 'market' ? null : (
         <p className="text-[14.5px] text-ink-2 leading-snug">{consequence(d.stopPct != null ? 'stop' : 'lev')}</p>
+      )}
+
+      {!demo && (
+        <div className="flex items-center gap-1.5 flex-wrap" role="group" aria-label="Because">
+          <span className="text-[13px] font-semibold text-ink-3 mr-1">Because</span>
+          {BECAUSE.map(k => (
+            <button
+              key={k}
+              type="button"
+              aria-pressed={because === k}
+              onClick={() => setBecause(b => (b === k ? null : k))}
+              className={cx('h-9 px-3 rounded-full text-[14px] font-semibold press transition-colors', because === k ? 'bg-ink text-white' : 'bg-paper-2 text-ink hover:bg-[#EDEDEA]')}
+            >
+              {BECAUSE_LABEL[k]}
+            </button>
+          ))}
+        </div>
       )}
 
       {n && (

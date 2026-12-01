@@ -76,12 +76,13 @@ export function seenBy(wallet: string): Set<string> {
 
 const playedAny = (wallet: string) => Boolean(db().prepare("SELECT 1 FROM day_runs WHERE wallet = ? AND who = 'you' AND finished_at IS NOT NULL").get(wallet))
 
-/** Your first Hard Day: the worst day SOL, BTC or ETH ever had, whichever you haven't seen. */
+/** Your first Hard Day: the worst day SOL ever had (the FTX collapse), else BTC's or ETH's, unseen. */
 function firstDay(seen: Set<string>): string | null {
-  const ids = ['solana', 'bitcoin', 'ethereum']
-    .map(c => (db().prepare("SELECT id FROM days WHERE coin = ? AND kind = 'crash' ORDER BY move ASC LIMIT 1").get(c) as { id: string } | undefined)?.id)
-    .filter((x): x is string => x != null && !seen.has(x))
-  return ids.length ? ids[crypto.randomInt(ids.length)] : null
+  return (
+    ['solana', 'bitcoin', 'ethereum']
+      .map(c => (db().prepare("SELECT id FROM days WHERE coin = ? AND kind = 'crash' ORDER BY move ASC LIMIT 1").get(c) as { id: string } | undefined)?.id)
+      .find((x): x is string => x != null && !seen.has(x)) ?? null
+  )
 }
 
 function freeDay(seen: Set<string>, kind: DayKind | null): string | null {
