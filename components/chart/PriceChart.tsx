@@ -126,11 +126,11 @@ export function PriceChart({
             </clipPath>
           </defs>
 
-          {/* price grid, very quiet */}
+          {/* price grid, very quiet; an axis label gives way to any price tag sitting on it */}
           {frame.ticks.map(t => (
             <g key={t}>
               <line x1={0} x2={frame.plotW} y1={frame.y(t)} y2={frame.y(t)} stroke="#EFEFEC" />
-              {axis && (
+              {axis && ![...levels.filter(l => l.tag !== false).map(l => frame.clampY(l.price)), ...(live != null ? [frame.y(live)] : [])].some(yy => Math.abs(yy - frame.y(t)) < 16) && (
                 <text x={frame.plotW + 8} y={frame.y(t)} dominantBaseline="central" fontSize={11} fill={PENCIL} className="num">
                   {px(t)}
                 </text>
