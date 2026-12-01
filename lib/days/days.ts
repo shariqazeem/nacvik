@@ -550,6 +550,7 @@ function practiceTrade(p: Position): CurveTrade | null {
     id: p.id,
     at: p.closed_at ?? p.opened_at,
     pnl: p.pnl ?? 0,
+    label: `${p.side === 'long' ? 'Long' : 'Short'} ${p.symbol} ${p.leverage}×`,
     facts: {
       stopPct: ctx.stopPct ?? null,
       riskPct: ctx.riskPct,
@@ -567,7 +568,7 @@ function practiceTrade(p: Position): CurveTrade | null {
 
 /** Hard Day trades count on the day you played them, so playing days can't fill a curve faster than practice. */
 function hardDayTrades(wallet: string, who: 'you' | 'agent'): CurveTrade[] {
-  return dayRuns(wallet, who).flatMap(r => r.trades.map((t, i) => ({ id: `day-${r.id}-${i}`, at: r.finished_at + i, facts: dayFacts(t), pnl: t.pnl })))
+  return dayRuns(wallet, who).flatMap(r => r.trades.map((t, i) => ({ id: `day-${r.id}-${i}`, at: r.finished_at + i, facts: dayFacts(t), pnl: t.pnl, label: `${t.side === 'long' ? 'Long' : 'Short'} ${r.symbol} ${t.leverage}× on a Hard Day` })))
 }
 
 export function curves(wallet: string) {

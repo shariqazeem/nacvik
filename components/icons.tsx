@@ -198,6 +198,14 @@ export const IconCandles = (p: P) => (
     <rect x="13.5" y="8" width="5" height="10" rx="1" fill="currentColor" />
   </Svg>
 )
+/** Graduate: the curve rising to the line at the top. */
+export const IconCurve = (p: P) => (
+  <Svg {...p}>
+    <path d="M3 4.5h18" />
+    <path d="M3.5 20c6.5 0 9.5-3.5 11.5-8.5" />
+    <circle cx="17.2" cy="8.2" r="2.4" />
+  </Svg>
+)
 /** Hard Days: a day, and the line that fell through it. */
 export const IconHardDay = (p: P) => (
   <Svg {...p}>

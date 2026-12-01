@@ -16,8 +16,8 @@ export const CURVE = {
   cleanPerDay: 3,
 }
 
-export type CurveTrade = { id: number | string; at: number; facts: TradeFacts; pnl: number }
-export type CurveStep = { id: number | string; at: number; delta: number; value: number; clean: boolean; broken: RuleKey[]; why: string; pnl: number }
+export type CurveTrade = { id: number | string; at: number; facts: TradeFacts; pnl: number; label?: string }
+export type CurveStep = { id: number | string; at: number; delta: number; value: number; clean: boolean; broken: RuleKey[]; why: string; pnl: number; label?: string }
 export type Curve = { value: number; steps: CurveStep[]; cleanCount: number; brokenCount: number; pnl: number; passedFive: boolean; graduated: boolean }
 
 const day = (sec: number) => Math.floor(sec / 86_400)
@@ -49,7 +49,7 @@ export function curveOf(trades: CurveTrade[], passedFive: boolean): Curve {
       why = RULE_TEXT[broken[0]]
     }
     value += delta
-    steps.push({ id: t.id, at: t.at, delta, value, clean, broken, why, pnl: t.pnl })
+    steps.push({ id: t.id, at: t.at, delta, value, clean, broken, why, pnl: t.pnl, label: t.label })
   }
   if (passedFive) value = Math.min(100, value + CURVE.five)
   return { value, steps, cleanCount, brokenCount, pnl, passedFive, graduated: passedFive && value >= 100 }

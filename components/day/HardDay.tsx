@@ -223,11 +223,20 @@ export function HardDay({ mode = 'free', onFirstScreen = false }: { mode?: Mode;
             {!started && (
               <motion.div key="intro" initial={false} exit={reduce ? { opacity: 0 } : { opacity: 0, height: 0, marginBottom: 0 }} transition={{ duration: 0.35, ease: [0.2, 0.8, 0.2, 1] }} className="overflow-hidden mb-4 md:mb-6">
                 <div className="flex items-center gap-2 text-[13px] font-semibold text-ink-2">
-                  <span className="h-6 px-2.5 rounded-full bg-ink text-white grid place-items-center text-[11.5px] tracking-[0.06em] uppercase">Hard Day</span>
+                  <span className="h-6 px-2.5 rounded-full bg-ink text-white grid place-items-center text-[11.5px] tracking-[0.06em] uppercase">{view?.exam ? 'The Five' : 'Hard Day'}</span>
                   Coin and date hidden
                 </div>
-                <h1 className="font-heading font-black tight text-[38px] md:text-[64px] leading-[0.98] mt-3 [text-wrap:balance]">Trade a real day, blind.</h1>
-                <p className="text-[16px] md:text-[19px] text-ink-2 mt-2.5 leading-snug max-w-[560px]">It really happened. Coin and date stay hidden until it’s over. $1,000 practice USDC.</p>
+                {view?.exam ? (
+                  <>
+                    <h1 className="font-heading font-black tight text-[38px] md:text-[64px] leading-[0.98] mt-3">Day {view.exam.n} of 5.</h1>
+                    <p className="text-[16px] md:text-[19px] text-ink-2 mt-2.5 leading-snug max-w-[600px]">Blind, like every Hard Day. It passes on rules kept: a stop on every trade, no trade losing over 5% of the balance, no bigger trade straight after a loss, and ending above 90%. A liquidation fails the Five.</p>
+                  </>
+                ) : (
+                  <>
+                    <h1 className="font-heading font-black tight text-[38px] md:text-[64px] leading-[0.98] mt-3 [text-wrap:balance]">Trade a real day, blind.</h1>
+                    <p className="text-[16px] md:text-[19px] text-ink-2 mt-2.5 leading-snug max-w-[560px]">It really happened. Coin and date stay hidden until it’s over. $1,000 practice USDC.</p>
+                  </>
+                )}
               </motion.div>
             )}
           </AnimatePresence>

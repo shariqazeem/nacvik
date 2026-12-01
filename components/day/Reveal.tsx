@@ -148,7 +148,17 @@ export function Reveal({ view, onAgain }: { view: DayView; onAgain: () => void }
           )}
 
           <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 2.9, duration: 0.4 }} className="mt-6">
-            {hasWallet ? (
+            {view.exam ? (
+              view.exam.n < 5 ? (
+                <button onClick={onAgain} className="h-[54px] w-full rounded-[16px] bg-ink text-white text-[16px] font-semibold press">
+                  Day {view.exam.n + 1} of the Five
+                </button>
+              ) : (
+                <Link href="/graduate" className="h-[54px] w-full rounded-[16px] bg-ink text-white text-[16px] font-semibold press grid place-items-center">
+                  See how you did in the Five
+                </Link>
+              )
+            ) : hasWallet ? (
               <div className="grid grid-cols-2 gap-2">
                 <button onClick={onAgain} className="h-[54px] rounded-[16px] bg-ink text-white text-[16px] font-semibold press">
                   Play another day

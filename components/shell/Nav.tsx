@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { motion } from 'framer-motion'
-import { IconAgentLine, IconCandles, IconHardDay, IconLiveRing } from '../icons'
+import { IconAgentLine, IconCandles, IconCurve, IconHardDay } from '../icons'
 import { cx } from '../ui'
 import { AccountButton } from '../wallet/Wallet'
 import { useMe } from '@/lib/client/hooks'
@@ -14,7 +14,7 @@ const ITEMS = [
   { href: '/day', label: 'Hard Days', icon: IconHardDay, match: (p: string) => p === '/' || p.startsWith('/day') },
   { href: '/trade', label: 'Practice', icon: IconCandles, match: (p: string) => p.startsWith('/trade') },
   { href: '/agent', label: 'Your agent', icon: IconAgentLine, match: (p: string) => p.startsWith('/agent') },
-  { href: '/live', label: 'Live', icon: IconLiveRing, match: (p: string) => p.startsWith('/live') },
+  { href: '/graduate', label: 'Graduate', icon: IconCurve, match: (p: string) => p.startsWith('/graduate') || p.startsWith('/live') },
 ]
 
 /** The desktop bar. */
@@ -113,8 +113,8 @@ export function Footer() {
           <Link href="/agent" className="hover:text-ink">
             Your agent
           </Link>
-          <Link href="/live" className="hover:text-ink">
-            Live
+          <Link href="/graduate" className="hover:text-ink">
+            Graduate
           </Link>
           {CODE_URL && (
             <a href={CODE_URL} target="_blank" rel="noreferrer" className="hover:text-ink">
