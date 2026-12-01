@@ -1,5 +1,6 @@
 import { db, event, now } from '@/lib/db'
-import { agentOf, decide } from '@/lib/agent/trader'
+import { agentOf } from '@/lib/agent/trader'
+import { decide } from '@/lib/agent/decide'
 import { readMarket } from '@/lib/agent/read'
 import { pacMarkets, pacPrices } from '@/lib/markets/pacifica'
 import { messageFor, PACIFICA_EXPIRY_MS } from './sign'
