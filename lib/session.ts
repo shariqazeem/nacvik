@@ -69,4 +69,18 @@ export function walletOf(token: string | undefined | null): string | null {
 
 export const sessionWallet = (req: NextRequest) => walletOf(req.cookies.get(COOKIE)?.value)
 
+/**
+ * Practice without a wallet: a guest session gets the same $1,000 practice USDC and an agent that
+ * learns. Signing in with a wallet later moves everything across (lib/practice/guest.ts). Going live
+ * needs a real wallet, so guests can't.
+ */
+export const GUEST_PREFIX = 'guest_'
+export const isGuest = (id: string | null | undefined): boolean => Boolean(id && id.startsWith(GUEST_PREFIX))
+
+export function newGuestToken(): { id: string; token: string } {
+  const id = GUEST_PREFIX + crypto.randomBytes(12).toString('hex')
+  const body = `${id}.${now() + DAYS * 86_400}`
+  return { id, token: `${body}.${mac(body)}` }
+}
+
 export const cookieOptions = { httpOnly: true, sameSite: 'lax' as const, secure: process.env.NODE_ENV === 'production', path: '/', maxAge: DAYS * 86_400 }

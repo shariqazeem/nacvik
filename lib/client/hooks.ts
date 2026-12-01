@@ -37,8 +37,21 @@ export async function post<T>(url: string, body: unknown): Promise<T> {
   return out as T
 }
 
+export type Session = { wallet: string | null; guest: boolean }
 export function useSession() {
-  return useQuery({ queryKey: ['session'], queryFn: () => getJson<{ wallet: string | null }>('/api/auth/me'), staleTime: 60_000 })
+  return useQuery({ queryKey: ['session'], queryFn: () => getJson<Session>('/api/auth/me'), staleTime: 60_000 })
+}
+
+/** Start practising with no wallet (a guest session); a wallet sign-in later keeps everything. */
+export function useGuest() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: () => post<{ wallet: string; guest: boolean }>('/api/auth/guest', {}),
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: ['session'] })
+      await qc.invalidateQueries({ queryKey: ['me'] })
+    },
+  })
 }
 
 /** You and your agent, refreshed every few seconds while signed in. */

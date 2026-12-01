@@ -1,6 +1,7 @@
 import type { NextRequest } from 'next/server'
 import { fail, json, signedIn } from '@/lib/api'
 import { completeBind, liveView, prepareBind, setLimits, setLive } from '@/lib/live/live'
+import { isGuest } from '@/lib/session'
 
 export const dynamic = 'force-dynamic'
 
@@ -8,6 +9,7 @@ export const dynamic = 'force-dynamic'
 export async function GET(req: NextRequest) {
   const wallet = signedIn(req)
   if (!wallet) return fail('Sign in first.', 401)
+  if (isGuest(wallet)) return fail('Connect your Solana wallet to go live. Your practice comes with you.', 403)
   return json(await liveView(wallet))
 }
 
@@ -16,6 +18,7 @@ type Body = { action?: string; signature?: string; timestamp?: number; expiryWin
 export async function POST(req: NextRequest) {
   const wallet = signedIn(req)
   if (!wallet) return fail('Sign in first.', 401)
+  if (isGuest(wallet)) return fail('Connect your Solana wallet to go live. Your practice comes with you.', 403)
   const b = (await req.json().catch(() => ({}))) as Body
   try {
     switch (b.action) {
