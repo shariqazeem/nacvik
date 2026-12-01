@@ -4,9 +4,11 @@ import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { liquidationPrice } from '@/lib/practice/math'
 import { usd } from '@/lib/client/format'
-import { useGuest, useSession } from '@/lib/client/hooks'
+import { useGuest, useMe, useSession } from '@/lib/client/hooks'
+import { MIN_TRADES } from '@/lib/agent/learn'
 import { startDay, stepDay, useDayPreview, type Act, type DayView, type Mode } from '@/lib/client/days'
 import { RollingNumber } from '../motion'
+import { AgentLine, AgentRing, LearningRing } from '../agent/AgentMarks'
 import { cx } from '../ui'
 import { DayChart, pctLabel, type DayLevel, type DayMark } from './DayChart'
 import { Reveal } from './Reveal'
@@ -42,6 +44,11 @@ export function HardDay({ mode = 'free', kind = null, onFirstScreen = false }: {
   const [shake, setShake] = useState(0)
   const [ticket, setTicket] = useState<Ticket>({ amount: 100, lev: 10, stopPct: null })
   const [word, setWord] = useState<Word | null>(null)
+  const me = useMe()
+  const strategy = me.data?.agent.learned?.strategy ?? null
+  const learnedFrom = me.data?.agent.learned?.trades ?? 0
+  const [kept, setKept] = useState<Word[]>([])
+  const nudged = useRef<{ word: string; action: 'fix' | 'keep' }[]>([])
   const edits = useRef<{ word: string; from: number | string | null; to: number | string | null }[]>([])
   const inflight = useRef(false)
   const creating = useRef(false)
@@ -137,10 +144,12 @@ export function HardDay({ mode = 'free', kind = null, onFirstScreen = false }: {
   const go = async (side: 'long' | 'short') => {
     setWord(null)
     setFlash(null)
-    const draft = { edits: edits.current.slice(-30), nudges: [] }
+    const draft = { edits: edits.current.slice(-30), nudges: nudged.current.slice(-10) }
     const next = await send({ kind: 'open', side, leverage: ticket.lev, margin: Math.min(ticket.amount, view?.state.balance ?? 1000), stopPct: ticket.stopPct, targetPct: null, draft }, 0)
     if (next) {
       edits.current = []
+      nudged.current = []
+      setKept([])
       setPlaying(true)
     }
   }
@@ -196,6 +205,21 @@ export function HardDay({ mode = 'free', kind = null, onFirstScreen = false }: {
       zone: null,
     }
   }, [done, candles, open, last, ticket.lev, maxLev]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Your agent's word on this trade, from your own record. Silent until it has learned you.
+  const nudge = useMemo(() => {
+    if (!strategy || open || done || !candles) return null
+    const why = (key: string) => strategy.lines?.find(l => l.key === key)?.why
+    if (ticket.lev > strategy.leverage && !kept.includes('lev')) {
+      const dd = liqDist(ticket.lev)
+      return { word: 'lev' as Word, text: `${why('leverage') ?? `Your strategy uses ${strategy.leverage}×.`} At ${ticket.lev}×, a ${(dd * 100).toFixed(dd < 0.1 ? 1 : 0)}% move takes all ${usd(ticket.amount).replace('.00', '')}.`, fix: { label: `Make it ${Math.min(strategy.leverage, maxLev)}×`, to: { lev: Math.min(strategy.leverage, maxLev) } as Partial<Ticket> }, keep: `Keep ${ticket.lev}×` }
+    }
+    if (ticket.stopPct == null && !kept.includes('stop')) {
+      const sp = Math.min(strategy.stopPct, liqDist(ticket.lev) * 0.8)
+      return { word: 'stop' as Word, text: why('stop') ?? 'Your strategy always sets a stop loss.', fix: { label: `Add a ${stopTxt(sp)} stop`, to: { stopPct: Math.round(sp * 1000) / 1000 } as Partial<Ticket> }, keep: 'No stop' }
+    }
+    return null
+  }, [strategy, open, done, candles, ticket, kept, maxLev]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const marks: DayMark[] = useMemo(() => {
     if (!view) return []
@@ -336,10 +360,10 @@ export function HardDay({ mode = 'free', kind = null, onFirstScreen = false }: {
           ) : (
             <div className={cx(!started && 'lg:mt-[150px]')}>
               <div className="font-heading font-black tight text-[25px] md:text-[28px] leading-[1.36] text-ink">
-                {wordBtn('amount', `Amount: ${usd(ticket.amount)}`, word, setWord, <span className="num">{usd(ticket.amount).replace('.00', '')}</span>)} <span className="text-ink-3">at</span>{' '}
-                {wordBtn('lev', `Leverage: ${ticket.lev}×`, word, setWord, <span className="num">{ticket.lev}×</span>)}
+                {wordBtn('amount', `Amount: ${usd(ticket.amount)}`, word, setWord, <span className="num">{usd(ticket.amount).replace('.00', '')}</span>, nudge?.word === 'amount')} <span className="text-ink-3">at</span>{' '}
+                {wordBtn('lev', `Leverage: ${ticket.lev}×`, word, setWord, <span className="num">{ticket.lev}×</span>, nudge?.word === 'lev')}
                 <span className="text-ink-3">,</span>{' '}
-                {wordBtn('stop', ticket.stopPct != null ? `Stop loss ${Math.round(ticket.stopPct * 100)}%` : 'No stop loss', word, setWord, ticket.stopPct != null ? <span>stop loss <span className="num">{Math.round(ticket.stopPct * 100)}%</span></span> : 'no stop loss')}
+                {wordBtn('stop', ticket.stopPct != null ? `Stop loss ${stopTxt(ticket.stopPct)}` : 'No stop loss', word, setWord, ticket.stopPct != null ? <span>stop loss <span className="num">{stopTxt(ticket.stopPct)}</span></span> : 'no stop loss', nudge?.word === 'stop')}
                 <span className="text-ink-3">.</span>
               </div>
 
@@ -379,17 +403,53 @@ export function HardDay({ mode = 'free', kind = null, onFirstScreen = false }: {
                 )}
               </AnimatePresence>
 
-              <p className="text-[14.5px] text-ink-2 leading-snug mt-3">
-                {ticket.stopPct != null
-                  ? `If it moves ${Math.round(ticket.stopPct * 100)}% against you, your stop takes you out for about ${usd(ticket.amount * ticket.lev * ticket.stopPct)}, not ${usd(ticket.amount)}.`
-                  : `At ${ticket.lev}×, a ${(d * 100).toFixed(d < 0.1 ? 1 : 0)}% move against you takes all ${usd(ticket.amount).replace('.00', '')}.`}
-              </p>
+              {nudge ? (
+                <div className="rounded-[20px] bg-paper-2 p-4 mt-4">
+                  <div className="flex items-center gap-2 text-[13px] font-semibold text-ink-3">
+                    <AgentRing size={14} />
+                    Your agent, from your {learnedFrom} trades
+                  </div>
+                  <p className="mt-2 text-[15.5px] font-semibold text-ink leading-snug">{nudge.text}</p>
+                  <div className="mt-3 flex gap-2 flex-wrap">
+                    <button
+                      onClick={() => {
+                        nudged.current.push({ word: nudge.word, action: 'fix' })
+                        setT(nudge.fix.to)
+                      }}
+                      className="h-11 px-4 rounded-[13px] bg-ink text-white text-[15px] font-semibold press"
+                    >
+                      {nudge.fix.label}
+                    </button>
+                    <button
+                      onClick={() => {
+                        nudged.current.push({ word: nudge.word, action: 'keep' })
+                        setKept(k => [...k, nudge.word])
+                      }}
+                      className="h-11 px-4 rounded-[13px] border border-line bg-white text-[15px] font-semibold press"
+                    >
+                      {nudge.keep}
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <p className="text-[14.5px] text-ink-2 leading-snug mt-3">
+                  {ticket.stopPct != null
+                    ? `If it moves ${stopTxt(ticket.stopPct)} against you, your stop takes you out for about ${usd(ticket.amount * ticket.lev * ticket.stopPct)}, not ${usd(ticket.amount)}.`
+                    : `At ${ticket.lev}×, a ${(d * 100).toFixed(d < 0.1 ? 1 : 0)}% move against you takes all ${usd(ticket.amount).replace('.00', '')}.`}
+                </p>
+              )}
 
               <div className={cx('grid gap-2 mt-4', started ? 'grid-cols-2' : 'grid-cols-3')}>
                 <Big onClick={() => go('long')} disabled={busy || !candles} title="Long" note="wins if it rises" arrow="↗" primary />
                 <Big onClick={() => go('short')} disabled={busy || !candles} title="Short" note="wins if it falls" arrow="↘" primary />
                 {!started && <Big onClick={watch} disabled={busy || !candles} title="Watch" note="no trade yet" />}
               </div>
+              {signedIn && me.data && !onFirstScreen && (
+                <div className="flex items-center gap-2.5 mt-3.5 text-[13px] text-ink-2 leading-snug">
+                  {strategy ? <AgentRing size={18} /> : <LearningRing done={Math.min(MIN_TRADES, learnedFrom)} size={20} />}
+                  <span>{strategy ? 'Your agent sits this day too, on the strategy it learned from you. You see its trades at the end.' : `Your agent is watching. It learns from every trade you make, here and in practice: ${Math.min(MIN_TRADES, learnedFrom)} of ${MIN_TRADES}.`}</span>
+                </div>
+              )}
               {!started && (
                 <p className="text-[12.5px] text-ink-3 mt-3">
                   {onFirstScreen ? 'No account needed. About 90 seconds. ' : ''}Real prices from CoinGecko, played one hour at a time.
@@ -424,9 +484,11 @@ export function HardDay({ mode = 'free', kind = null, onFirstScreen = false }: {
   )
 }
 
-function wordBtn(w: Word, label: string, active: Word | null, setActive: (fn: (a: Word | null) => Word | null) => void, children: ReactNode) {
+const stopTxt = (p: number) => `${(p * 100).toFixed(p < 0.1 && Math.round(p * 1000) % 10 !== 0 ? 1 : 0)}%`
+
+function wordBtn(w: Word, label: string, active: Word | null, setActive: (fn: (a: Word | null) => Word | null) => void, children: ReactNode, flagged = false) {
   return (
-    <span className="relative inline-flex align-baseline">
+    <span className="relative inline-flex flex-col items-stretch align-baseline">
       <button
         type="button"
         aria-label={label}
@@ -439,6 +501,7 @@ function wordBtn(w: Word, label: string, active: Word | null, setActive: (fn: (a
           <path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
       </button>
+      {flagged && active !== w && <AgentLine className="absolute left-2 right-2 -bottom-[9px]" />}
     </span>
   )
 }
