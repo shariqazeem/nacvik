@@ -8,6 +8,7 @@ import { IconSearch } from '../icons'
 import { Sheet, TokenIcon } from '../kit'
 import { cx } from '../ui'
 
+/** Pacifica's categories, in plain words. */
 const GROUPS: { key: Market['category'] | 'all'; label: string }[] = [
   { key: 'all', label: 'All' },
   { key: 'crypto', label: 'Crypto' },
@@ -18,7 +19,7 @@ const GROUPS: { key: Market['category'] | 'all'; label: string }[] = [
   { key: 'fx', label: 'FX' },
 ]
 
-/** Pick what to trade: Pacifica's perps (live-ready), what's trending on Solana, or search any token. */
+/** Pick what to trade: Pacifica's perps (your agent can take these live), what's trending on Solana, or any token. */
 export function MarketPicker({ open, onClose, onPick }: { open: boolean; onClose: () => void; onPick: (id: string) => void }) {
   const [q, setQ] = useState('')
   const [debounced, setDebounced] = useState('')
@@ -49,7 +50,7 @@ export function MarketPicker({ open, onClose, onPick }: { open: boolean; onClose
           <div className="mt-3 grid grid-cols-2 gap-1 p-1 rounded-[12px] bg-paper-2">
             {(
               [
-                ['perps', 'Perps · live-ready'],
+                ['perps', 'Perps on Pacifica'],
                 ['trending', 'Trending on Solana'],
               ] as const
             ).map(([k, label]) => (
@@ -68,7 +69,7 @@ export function MarketPicker({ open, onClose, onPick }: { open: boolean; onClose
             </div>
           )}
           <p className="mt-2 text-[12px] text-ink-3 leading-snug">
-            {tab === 'perps' ? 'Perps on Pacifica: practise them here, and your agent can trade them live.' : 'Any Solana token with enough liquidity can be practised as a perp, priced live from Jupiter.'}
+            {tab === 'perps' ? 'Perps on Pacifica, a perps exchange on Solana: practise them here, and your agent can trade them live.' : 'Any Solana token with enough liquidity can be practised as a perp, at real-time prices from Jupiter.'}
           </p>
         </>
       )}
@@ -81,13 +82,13 @@ export function MarketPicker({ open, onClose, onPick }: { open: boolean; onClose
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1.5">
                 <span className="font-semibold text-[14.5px] truncate">{m.symbol}</span>
-                <span className={cx('text-[10.5px] font-bold uppercase tracking-[0.05em] px-1.5 py-0.5 rounded-[5px]', m.kind === 'perp' ? 'bg-ink text-white' : 'bg-paper-2 text-ink-3')}>{m.kind === 'perp' ? `${m.maxLeverage}x · live` : `${m.maxLeverage}x · practice`}</span>
+                <span className={cx('text-[10.5px] font-bold uppercase tracking-[0.05em] px-1.5 py-0.5 rounded-[5px]', m.kind === 'perp' ? 'bg-ink text-white' : 'bg-paper-2 text-ink-3')}>{m.kind === 'perp' ? `up to ${m.maxLeverage}× · can go live` : `up to ${m.maxLeverage}× · practice`}</span>
               </div>
               <div className="text-[12px] text-ink-3 truncate">{m.kind === 'perp' ? m.name : `${m.name} · liquidity ${compact(m.liquidity)}`}</div>
             </div>
             <div className="text-right shrink-0">
-              <div className="num text-[13.5px] font-semibold">{m.price != null ? px(m.price) : '—'}</div>
-              <div className={cx('num text-[12px]', (m.change24h ?? 0) >= 0 ? 'text-up' : 'text-down')}>{pct(m.change24h, { sign: true, dp: 2 })}</div>
+              <div className="num text-[13.5px] font-semibold">{m.price != null ? px(m.price) : ''}</div>
+              {m.change24h != null && <div className={cx('num text-[12px]', m.change24h >= 0 ? 'text-up' : 'text-down')}>{pct(m.change24h, { sign: true, dp: 2 })}</div>}
             </div>
           </button>
         ))}
