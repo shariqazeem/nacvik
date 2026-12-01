@@ -12,6 +12,7 @@ import { AgentLine, AgentRing, LearningRing } from '../agent/AgentMarks'
 import { cx } from '../ui'
 import { DayChart, pctLabel, type DayLevel, type DayMark } from './DayChart'
 import { Reveal } from './Reveal'
+import { CurvePreview } from '../graduate/CurvePreview'
 
 /**
  * A Hard Day: a real day from crypto history, played blind with $1,000 practice USDC. It opens at the
@@ -439,6 +440,22 @@ export function HardDay({ mode = 'free', kind = null, onFirstScreen = false }: {
                 </p>
               )}
 
+              {signedIn && !onFirstScreen && view && (
+                <CurvePreview
+                  className="mt-3.5"
+                  facts={(() => {
+                    const lastT = view.state.closed[view.state.closed.length - 1]
+                    return {
+                      stopPct: ticket.stopPct,
+                      riskPct: Math.min(ticket.amount, view.state.balance) / Math.max(1, view.state.equity),
+                      leverage: ticket.lev,
+                      lastResult: lastT ? (lastT.pnl >= 0 ? ('win' as const) : ('loss' as const)) : null,
+                      sinceLastMin: lastT?.closedAt != null ? (at - lastT.closedAt) * 60 * view.hoursPerCandle : null,
+                      sizeVsLast: lastT && lastT.margin > 0 ? ticket.amount / lastT.margin : null,
+                    }
+                  })()}
+                />
+              )}
               <div className={cx('grid gap-2 mt-4', started ? 'grid-cols-2' : 'grid-cols-3')}>
                 <Big onClick={() => go('long')} disabled={busy || !candles} title="Long" note="wins if it rises" arrow="↗" primary />
                 <Big onClick={() => go('short')} disabled={busy || !candles} title="Short" note="wins if it falls" arrow="↘" primary />

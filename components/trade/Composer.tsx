@@ -7,6 +7,8 @@ import type { Market } from '@/lib/markets/types'
 import type { Rule } from '@/lib/agent/learn'
 import { liquidationPrice, TAKER_FEE, TOKEN_FUNDING, type Side } from '@/lib/practice/math'
 import { BECAUSE, type Because } from '@/lib/practice/draft'
+import type { TradeFacts } from '@/lib/graduation/rules'
+import { CurvePreview } from '../graduate/CurvePreview'
 import { pct, px, usd } from '@/lib/client/format'
 import { useGuest, useTrade, type Me } from '@/lib/client/hooks'
 import type { ChartLevel, ChartZone } from '../chart/PriceChart'
@@ -378,6 +380,21 @@ export function Composer({
       {tooMuch && <p className="text-[13px] text-down">That’s more than your {usd(balance)} practice USDC.</p>}
       {n?.stopTooFar && <p className="text-[13px] text-down">That stop sits past your liquidation price. Pick a closer one or lower the leverage.</p>}
 
+      {!demo && n && (
+        <CurvePreview
+          facts={((): TradeFacts => {
+            const last = me?.you.closed?.[0]
+            return {
+              stopPct: d.stopPct,
+              riskPct: d.amount / Math.max(1, me?.you.equity ?? balance),
+              leverage: d.lev,
+              lastResult: last ? ((last.pnl ?? 0) >= 0 ? 'win' : 'loss') : null,
+              sinceLastMin: last?.closed_at ? (now - last.closed_at) / 60 : null,
+              sizeVsLast: last && last.margin > 0 ? d.amount / last.margin : null,
+            }
+          })()}
+        />
+      )}
       <BigButton onClick={open} disabled={demo ? price == null : !canOpen}>
         {demo ? 'Start with $1,000 practice USDC' : busy ? 'Opening…' : `Open ${d.side} · risk ${usd(n?.risk ?? d.amount)}`}
       </BigButton>
