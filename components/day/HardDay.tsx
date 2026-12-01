@@ -27,7 +27,7 @@ const STEP_MS = 1700
 const LEVS = [1, 2, 3, 5, 10, 20]
 const AMOUNTS = [50, 100, 250, 500]
 
-export function HardDay({ mode = 'free', onFirstScreen = false }: { mode?: Mode; onFirstScreen?: boolean }) {
+export function HardDay({ mode = 'free', kind = null, onFirstScreen = false }: { mode?: Mode; kind?: 'crash' | 'pump' | 'quiet' | null; onFirstScreen?: boolean }) {
   const reduce = useReducedMotion()
   const session = useSession()
   const guest = useGuest()
@@ -50,13 +50,13 @@ export function HardDay({ mode = 'free', onFirstScreen = false }: { mode?: Mode;
   useEffect(() => {
     if (!signedIn || view || creating.current) return
     let gone = false
-    startDay(mode)
+    startDay(mode, kind)
       .then(v => !gone && setView(v))
       .catch(e => !gone && setError(e instanceof Error ? e.message : 'Couldn’t open a Hard Day.'))
     return () => {
       gone = true
     }
-  }, [signedIn, mode, view])
+  }, [signedIn, mode, kind, view])
 
   const candles = view?.candles ?? pv.data?.candles ?? null
   const before = view?.before ?? pv.data?.before ?? 24
@@ -97,7 +97,7 @@ export function HardDay({ mode = 'free', onFirstScreen = false }: { mode?: Mode;
         if (!cur) {
           creating.current = true
           if (!signedIn) await guest.mutateAsync()
-          cur = await startDay(mode)
+          cur = await startDay(mode, kind)
         }
         const next = await stepDay(cur.id, act, n)
         apply(next, cur)
@@ -111,7 +111,7 @@ export function HardDay({ mode = 'free', onFirstScreen = false }: { mode?: Mode;
         setBusy(false)
       }
     },
-    [view, signedIn, guest, mode, apply],
+    [view, signedIn, guest, mode, kind, apply],
   )
 
   // The clock: an hour every couple of seconds while playing; it stops when you look away.
@@ -192,7 +192,7 @@ export function HardDay({ mode = 'free', onFirstScreen = false }: { mode?: Mode;
         { price: hi, tone: 'liq', label: `Shorts liquidated +${pctTxt}`, tag: false, labelAt: 'end' },
         { price: lo, tone: 'liq', label: `Longs liquidated −${pctTxt}`, tag: false, labelAt: 'end' },
       ] as DayLevel[],
-      band: { lo, hi },
+      band: { lo, hi, label: `Your room at ${ticket.lev}×` },
       zone: null,
     }
   }, [done, candles, open, last, ticket.lev, maxLev]) // eslint-disable-line react-hooks/exhaustive-deps

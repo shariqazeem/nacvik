@@ -1,10 +1,8 @@
 import type { Metadata } from 'next'
-import { HardDay } from '@/components/day/HardDay'
+import { DaysHub } from '@/components/day/DaysHub'
 
-export const metadata: Metadata = { title: 'Hard Days · Nacvik', description: 'Trade a real day from crypto history, blind, with $1,000 practice USDC.' }
+export const metadata: Metadata = { title: 'Hard Days · Nacvik', description: 'Real days from crypto history, played blind with practice USDC: today’s day, crashes, pumps and quiet days, and your record.' }
 
-/** Hard Days: the one you left, a new one you haven't seen, or the next day of your Five. */
-export default async function Page({ searchParams }: { searchParams: Promise<{ mode?: string }> }) {
-  const { mode } = await searchParams
-  return <HardDay key={mode ?? 'free'} mode={mode === 'exam' ? 'exam' : mode === 'daily' ? 'daily' : 'free'} />
+export default function Page() {
+  return <DaysHub />
 }

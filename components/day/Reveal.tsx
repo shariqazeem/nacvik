@@ -163,8 +163,8 @@ export function Reveal({ view, onAgain }: { view: DayView; onAgain: () => void }
                 <button onClick={onAgain} className="h-[54px] rounded-[16px] bg-ink text-white text-[16px] font-semibold press">
                   Play another day
                 </button>
-                <Link href="/trade" className="h-[54px] rounded-[16px] border border-line text-[16px] font-semibold press grid place-items-center hover:border-ink">
-                  Practise today
+                <Link href="/day" className="h-[54px] rounded-[16px] border border-line text-[16px] font-semibold press grid place-items-center hover:border-ink">
+                  All Hard Days
                 </Link>
               </div>
             ) : (

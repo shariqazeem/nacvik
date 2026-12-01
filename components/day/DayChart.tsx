@@ -71,7 +71,7 @@ export function DayChart({
   levels?: DayLevel[]
   zone?: { from: number; to: number; tone: 'liq' | 'risk' } | null
   /** The corridor: the room between the two liquidation lines at the chosen leverage. */
-  band?: { lo: number; hi: number } | null
+  band?: { lo: number; hi: number; label?: string } | null
   marks?: DayMark[]
   /** At the reveal: the real price at the open, and each candle's time (unix seconds), for real labels. */
   real?: { open: number; ts: number[] } | null
@@ -173,6 +173,11 @@ export function DayChart({
                 transition={reduce ? { duration: 0 } : { type: 'spring', stiffness: 220, damping: 30 }}
                 fill="#F4F4F1"
               />
+              {band.label && (
+                <motion.text initial={false} animate={{ y: (f.clampY(band.hi) + f.y(last)) / 2 }} transition={reduce ? { duration: 0 } : { type: 'spring', stiffness: 220, damping: 30 }} x={before * f.sx + 10} dominantBaseline="central" fontSize={12} fontWeight={700} fill="#A1A1A8">
+                  {band.label}
+                </motion.text>
+              )}
             </g>
           )}
 

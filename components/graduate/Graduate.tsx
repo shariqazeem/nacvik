@@ -206,7 +206,7 @@ function Steps({ steps }: { steps: CurveStep[] }) {
         <div className="font-heading font-black text-[20px] tight">Nothing on your curve yet.</div>
         <p className="text-[14.5px] text-ink-2 mt-1.5 leading-snug">Your next trade with a stop, 5× or less, risking 5% or less of your balance, adds 8.</p>
         <div className="grid grid-cols-2 gap-2 mt-4">
-          <Link href="/day" className="h-[50px] rounded-[16px] bg-ink text-white text-[15.5px] font-semibold grid place-items-center press">
+          <Link href="/day/play" className="h-[50px] rounded-[16px] bg-ink text-white text-[15.5px] font-semibold grid place-items-center press">
             Play a Hard Day
           </Link>
           <Link href="/trade" className="h-[50px] rounded-[16px] border border-line text-[15.5px] font-semibold grid place-items-center press hover:border-ink">
@@ -246,7 +246,7 @@ function Five({ exam, practice, cap, passed, signedIn }: { exam: Exam | null; pr
     try {
       await post('/api/exam', {})
       await qc.invalidateQueries({ queryKey: ['curves'] })
-      router.push('/day?mode=exam')
+      router.push('/day/play?mode=exam')
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Couldn’t start the Five.')
     } finally {
@@ -290,7 +290,7 @@ function Five({ exam, practice, cap, passed, signedIn }: { exam: Exam | null; pr
             </div>
           )}
           {open ? (
-            <Link href="/day?mode=exam" className="mt-4 h-[52px] rounded-[16px] bg-ink text-white text-[16px] font-semibold grid place-items-center press">
+            <Link href="/day/play?mode=exam" className="mt-4 h-[52px] rounded-[16px] bg-ink text-white text-[16px] font-semibold grid place-items-center press">
               Play day {Math.min(5, open.days.filter(d => d.done).length + 1)}
             </Link>
           ) : practice >= cap && signedIn ? (

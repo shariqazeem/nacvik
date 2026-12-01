@@ -457,7 +457,22 @@ export function daysHome(wallet: string) {
   const dailyRun = daily ? (d.prepare("SELECT id, finished_at, result FROM day_runs WHERE wallet = ? AND who = 'you' AND mode = 'daily' AND day_id = ? AND created_at >= ? ORDER BY id DESC LIMIT 1").get(wallet, daily, startOfDay()) as { id: number; finished_at: number | null; result: string | null } | undefined) : undefined
   const played = (d.prepare("SELECT COUNT(*) AS n FROM day_runs WHERE wallet = ? AND who = 'you' AND finished_at IS NOT NULL").get(wallet) as { n: number }).n
   const res = dailyRun?.result ? (JSON.parse(dailyRun.result) as DayResult) : null
+  // Your record: the days you've played, newest first, each with what it was and how you did.
+  const record = (
+    d
+      .prepare("SELECT r.id, r.mode, r.result, r.finished_at, d.symbol, d.name, d.kind, d.candles, d.warmup FROM day_runs r JOIN days d ON d.id = r.day_id WHERE r.wallet = ? AND r.who = 'you' AND r.finished_at IS NOT NULL ORDER BY r.id DESC LIMIT 24")
+      .all(wallet) as { id: number; mode: Mode; result: string; finished_at: number; symbol: string; name: string; kind: DayKind; candles: string; warmup: number }[]
+  ).map(r => {
+    const x = JSON.parse(r.result) as DayResult
+    const cs = JSON.parse(r.candles) as Candle[]
+    const base = cs[r.warmup - 1].c
+    // A tiny line of the day for the tile: 24 points, blind-scaled.
+    const day = cs.slice(r.warmup - 1)
+    const spark = Array.from({ length: 24 }, (_, i) => Math.round((day[Math.floor((i / 23) * (day.length - 1))].c / base) * 1000) / 10)
+    return { run: r.id, mode: r.mode, symbol: r.symbol, name: r.name, kind: r.kind, openTs: sec(cs[r.warmup - 1].ts), pnl: x.pnl, kept: x.verdict.pass, trades: x.trades.length, liquidated: x.verdict.liquidated, spark, playedAt: r.finished_at }
+  })
   return {
+    record,
     playing: playing ? { id: playing.id, mode: playing.mode, at: playing.at } : null,
     daily: { ready: Boolean(daily), run: dailyRun?.id ?? null, done: Boolean(dailyRun?.finished_at), pnl: res?.pnl ?? null, kept: res ? res.verdict.pass : null },
     played,
