@@ -78,3 +78,35 @@ test('the strategy reads as a few short rules, each with its own numbers, costli
   const lastCost = lines.map(l => l.impact != null && l.impact < 0).lastIndexOf(true)
   assert.ok(firstPlain === -1 || lastCost < firstPlain)
 })
+
+const ctx = (over: object = {}) => ({ side: 'long', leverage: 3, riskPct: 0.1, stopPct: 0.02, ...over })
+
+test('your reasons: the one that pays and the one that costs, from the “because” you gave', () => {
+  const dips = [1, 2].map(() => trade({ pnl: 15, ctx: ctx({ because: 'dip' }) }))
+  const hunches = [1, 2].map(() => trade({ pnl: -20, ctx: ctx({ because: 'hunch' }) }))
+  const l = learn([...dips, ...hunches, trade({ pnl: 1 })])
+  assert.ok(l.best.some(b => b.key === 'because-dip' && b.title === 'Your “dip” trades pay'), JSON.stringify(l.best.map(b => b.key)))
+  assert.ok(l.mistakes.some(m => m.key === 'because-hunch' && m.impact === -40))
+})
+
+test('leverage you backed off from pays, and advice you kept costs', () => {
+  const lowered = [1, 2].map(() => trade({ pnl: 10, leverage: 3, ctx: ctx({ draft: { edits: [{ word: 'lev', from: 10, to: 3 }], nudges: [{ word: 'lev', action: 'fix' }] } }) }))
+  const kept = [1, 2].map(() => trade({ pnl: -30, leverage: 10, ctx: ctx({ leverage: 10, draft: { edits: [], nudges: [{ word: 'lev', action: 'keep' }] } }) }))
+  const l = learn([...lowered, ...kept, trade({ pnl: 1 })])
+  assert.ok(l.best.some(b => b.key === 'backed-off'))
+  assert.ok(l.mistakes.some(m => m.key === 'kept-advice' && m.impact === -60))
+  assert.ok(l.strategy!.leverage <= 3)
+})
+
+test('a stop moved further away mid-trade is named', () => {
+  const l = learn([trade({ pnl: -25, ctx: ctx({ widened: true }) })])
+  assert.ok(l.mistakes.some(m => m.key === 'widened'))
+})
+
+test('losing “pump” trades make the agent skip big moves', () => {
+  const pumps = [1, 2].map(() => trade({ pnl: -15, ctx: ctx({ because: 'pump' }) }))
+  const rest = [1, 2, 3].map(() => trade({ pnl: 8, ctx: ctx() }))
+  const s = learn([...pumps, ...rest]).strategy!
+  assert.equal(s.maxMove1h, 0.02)
+  assert.ok(s.rules.some(r => r.includes('“pump” trades lost')))
+})

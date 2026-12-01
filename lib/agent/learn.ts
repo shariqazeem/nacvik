@@ -1,6 +1,7 @@
 import type { Position } from '@/lib/practice/book'
 import { maintenanceRate, type Side } from '@/lib/practice/math'
 import type { TradeContext } from './read'
+import { BECAUSE, type Because } from '@/lib/practice/draft'
 
 /**
  * How the agent learns you. Every closed trade comes with the market read at the moment you took it,
@@ -57,15 +58,33 @@ export type Learned = {
   needed: number
 }
 
-type T = Position & { ctx: TradeContext | null }
+/** The read at entry, plus what was logged with the decision: your reason, what you changed, the advice you kept. */
+type Ctx = TradeContext & {
+  because?: Because | null
+  draft?: { edits?: { word: string; from: unknown; to: unknown }[]; nudges?: { word: string; action: string }[] } | null
+  widened?: boolean
+}
+type T = Position & { ctx: Ctx | null }
 
-const ctxOf = (p: Position): TradeContext | null => {
+const ctxOf = (p: Position): Ctx | null => {
   try {
-    return p.context ? (JSON.parse(p.context) as TradeContext) : null
+    return p.context ? (JSON.parse(p.context) as Ctx) : null
   } catch {
     return null
   }
 }
+
+/** How a reason reads in a title, and in a sentence. */
+const REASON: Record<Because, [string, string]> = {
+  trend: ['trend', 'with the trend'],
+  level: ['level', 'at a level'],
+  dip: ['dip', 'on a dip'],
+  pump: ['pump', 'on a pump'],
+  'after-loss': ['after a loss', 'straight after a loss'],
+  hunch: ['hunch', 'on a hunch'],
+}
+const byReason = (all: T[]) =>
+  BECAUSE.map(reason => ({ reason, ts: all.filter(t => t.ctx?.because === reason) })).filter(r => r.ts.length >= 2)
 
 const money = (n: number) => `${n < 0 ? '−' : '+'}$${Math.abs(n).toFixed(2)}`
 const dollars = (n: number) => `$${Math.abs(n).toFixed(2)}`
@@ -205,6 +224,46 @@ function mistakes(all: T[]): Finding[] {
     })
   }
 
+  // From the decision log: advice you kept, stops you moved away, and the reason that costs you most.
+  const kept = all.filter(t => t.ctx?.draft?.nudges?.some(x => x.action === 'keep'))
+  if (kept.length >= 2 && sum(kept) < 0) {
+    out.push({
+      key: 'kept-advice',
+      kind: 'mistake',
+      title: 'Opening trades your agent flagged',
+      detail: `${plural(kept.length, 'time')} you kept the trade after your agent underlined a word. Those trades lost ${dollars(sum(kept))}.`,
+      trades: ids(kept),
+      impact: sum(kept),
+    })
+  }
+
+  const widened = all.filter(t => t.ctx?.widened)
+  if (widened.length >= 1 && sum(widened) < 0) {
+    out.push({
+      key: 'widened',
+      kind: 'mistake',
+      title: 'Moving your stop further away',
+      detail: `${plural(widened.length, 'time')} you moved a stop further from the price mid-trade. Those trades lost ${dollars(sum(widened))}.`,
+      trades: ids(widened),
+      impact: sum(widened),
+    })
+  }
+
+  const worst = byReason(all)
+    .filter(r => sum(r.ts) < 0)
+    .sort((a, b) => sum(a.ts) - sum(b.ts))[0]
+  if (worst) {
+    const [name, phrase] = REASON[worst.reason]
+    out.push({
+      key: `because-${worst.reason}`,
+      kind: 'mistake',
+      title: `Your “${name}” trades lose`,
+      detail: `${plural(worst.ts.length, 'trade')} you took ${phrase} lost ${dollars(sum(worst.ts))}. You won ${winsOf(worst.ts)} of them.`,
+      trades: ids(worst.ts),
+      impact: sum(worst.ts),
+    })
+  }
+
   return out.sort((a, b) => a.impact - b.impact)
 }
 
@@ -283,6 +342,34 @@ function bestMoves(all: T[]): Finding[] {
     })
   }
 
+  // From the decision log: the reason that pays you, and the leverage you backed off from.
+  const paying = byReason(all)
+    .filter(r => sum(r.ts) > 0)
+    .sort((a, b) => sum(b.ts) - sum(a.ts))[0]
+  if (paying) {
+    const [name, phrase] = REASON[paying.reason]
+    out.push({
+      key: `because-${paying.reason}`,
+      kind: 'best',
+      title: `Your “${name}” trades pay`,
+      detail: `${plural(paying.ts.length, 'trade')} you took ${phrase}: you won ${winsOf(paying.ts)} and made ${money(sum(paying.ts))}.`,
+      trades: ids(paying.ts),
+      impact: sum(paying.ts),
+    })
+  }
+
+  const backedOff = all.filter(t => t.ctx?.draft?.edits?.some(e => e.word === 'lev' && typeof e.from === 'number' && typeof e.to === 'number' && e.to < e.from))
+  if (backedOff.length >= 2 && sum(backedOff) >= 0) {
+    out.push({
+      key: 'backed-off',
+      kind: 'best',
+      title: 'Lowering leverage works for you',
+      detail: `${plural(backedOff.length, 'time')} you lowered the leverage before opening. You won ${winsOf(backedOff)} of them and made ${money(sum(backedOff))}.`,
+      trades: ids(backedOff),
+      impact: sum(backedOff),
+    })
+  }
+
   return out.sort((a, b) => b.impact - a.impact)
 }
 
@@ -314,12 +401,15 @@ function strategyFrom(all: T[], best: Finding[], bad: Finding[]): Strategy {
   const withTrendOnly = !(against.length >= 2 && sum(against) > 0)
 
   const entry: Strategy['entry'] = good('at-level') ? 'level' : 'trend'
-  const maxMove1h = has('chasing') ? 0.02 : 0.04
+  const maxMove1h = has('chasing') || has('because-pump') ? 0.02 : 0.04
 
   // How big: your winning leverage and size, cut back where they hurt you.
   const maxLev = Math.min(...markets.map(m => m.maxLeverage))
   let leverage = Math.round(median(basis.map(t => t.leverage)) ?? 3)
   if (has('leverage') || has('liquidated')) leverage = Math.min(leverage, 5)
+  // When lowering leverage before opening pays you, it keeps to the leverage you lowered to.
+  const lowered = median(all.flatMap(t => (t.ctx?.draft?.edits ?? []).filter(e => e.word === 'lev' && typeof e.to === 'number' && typeof e.from === 'number' && e.to < e.from).map(e => e.to as number)))
+  if (good('backed-off') && lowered != null) leverage = Math.min(leverage, Math.round(lowered))
   leverage = clamp(leverage, 1, Math.max(1, maxLev))
   let marginPct = clamp(median(basis.map(t => t.ctx?.riskPct ?? 0.1)) ?? 0.1, 0.02, 0.2)
   if (has('small-wins') || has('liquidated')) marginPct = Math.min(marginPct, 0.1)
@@ -332,7 +422,7 @@ function strategyFrom(all: T[], best: Finding[], bad: Finding[]): Strategy {
   while (leverage > 1 && stopPct >= 0.8 * (1 / leverage - maintenanceRate(maxLev))) leverage -= 1
   const rr = has('small-wins') ? 2 : 1.5
   const targetPct = Math.max(rr * stopPct, median(basis.map(t => t.ctx?.targetPct).filter((x): x is number => x != null)) ?? 0)
-  const cooldownMin = has('revenge') ? 60 : 15
+  const cooldownMin = has('revenge') || has('because-after-loss') ? 60 : 15
   const maxPerDay = has('overtrading') ? 3 : 6
 
   const names = markets.map(m => m.symbol)
@@ -342,10 +432,10 @@ function strategyFrom(all: T[], best: Finding[], bad: Finding[]): Strategy {
   if (sides.length === 2) rules.push(withTrendOnly ? 'Goes long when the 1-hour trend is up and short when it is down, never against it.' : 'Goes long and short, like you.')
   else rules.push(`Only goes ${sides[0]}${withTrendOnly ? `, and only when the 1-hour trend is ${sides[0] === 'long' ? 'up' : 'down'}` : ''}. Your ${sides[0] === 'long' ? 'shorts' : 'longs'} ${(sides[0] === 'long' ? shorts : longs).length ? 'lost money' : 'are untested'}.`)
   rules.push(entry === 'level' ? 'Waits for price to come back near support before buying, or near resistance before shorting, like your winning entries.' : 'Enters with the trend after a pause, not in the middle of a spike.')
-  rules.push(`Skips anything that moved more than ${pct(maxMove1h, 0)} in the last hour${has('chasing') ? ': you lost chasing those moves' : ''}.`)
+  rules.push(`Skips anything that moved more than ${pct(maxMove1h, 0)} in the last hour${has('chasing') ? ': you lost chasing those moves' : has('because-pump') ? ': your “pump” trades lost' : ''}.`)
   rules.push(`Uses ${leverage}× and puts ${pct(marginPct, 0)} of the balance in each trade${has('leverage') || has('liquidated') ? ': your high-leverage trades were your biggest losses' : ''}.`)
   rules.push(`Every trade gets a stop loss ${pct(stopPct)} away and a take profit ${pct(targetPct)} away${has('no-stop') ? ': your trades without a stop lost the most' : ''}.`)
-  rules.push(`Waits ${cooldownMin} minutes after a loss before trading again${has('revenge') ? ': you lost money jumping straight back in' : ''}.`)
+  rules.push(`Waits ${cooldownMin} minutes after a loss before trading again${has('revenge') ? ': you lost money jumping straight back in' : has('because-after-loss') ? ': your “after a loss” trades lost' : ''}.`)
   rules.push(`At most ${maxPerDay} trades a day.`)
 
   const lines = plainLines({ list, sides, withTrendOnly, entry, leverage, stopPct, cooldownMin, maxPerDay }, best, bad)
@@ -381,12 +471,13 @@ function plainLines(
     const liq = bad.find(y => y.key === 'liquidated')
     const hi = bad.find(y => y.key === 'leverage')
     const band = best.find(y => y.key === 'leverage-band')
-    const from = hi ?? liq ?? band
-    const why = hi ? `${n(hi)} at 10× or more lost ${dollars(hi.impact)}.` : liq ? `${liq.title}: ${dollars(liq.impact)} gone.` : band ? `Your wins were ${band.title.replace('Your sweet spot is ', '')}.` : undefined
+    const low = best.find(y => y.key === 'backed-off')
+    const from = hi ?? liq ?? low ?? band
+    const why = hi ? `${n(hi)} at 10× or more lost ${dollars(hi.impact)}.` : liq ? `${liq.title}: ${dollars(liq.impact)} gone.` : low ? `When you lowered it before opening, you made ${dollars(low.impact)}.` : band ? `Your wins were ${band.title.replace('Your sweet spot is ', '')}.` : undefined
     add('leverage', `${s.leverage}× or less.`, from, why)
   }
   {
-    const r = bad.find(y => y.key === 'revenge')
+    const r = bad.find(y => y.key === 'revenge') ?? bad.find(y => y.key === 'because-after-loss')
     add('wait', `After a loss, wait ${s.cooldownMin >= 60 ? 'an hour' : `${s.cooldownMin} minutes`}.`, r, r ? `${n(r)} straight after a loss lost ${dollars(r.impact)}.` : undefined)
   }
   {
