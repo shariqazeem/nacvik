@@ -97,7 +97,7 @@ export function Footer() {
     <footer className="border-t border-line mt-16">
       <div className="max-w-[1320px] mx-auto px-5 md:px-8 py-8 flex flex-col md:flex-row md:items-center justify-between gap-4 text-sm text-ink-3">
         <div className="flex items-center gap-3">
-          <Mark size={22} />
+          <Mark size={12} />
           <span>
             <b className="font-semibold text-ink-2">Nacvik.</b> Practise perps on Solana with practice USDC and real-time prices. Live trades run on Pacifica, a perps exchange on Solana, with your real USDC. Not financial advice.
           </span>
