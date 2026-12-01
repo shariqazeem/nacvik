@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'react'
 
 /**
  * Small shared parts. Nacvik's look lives in components/kit.tsx and app/globals.css: paper and ink,
- * B612 numbers, and the agent's magenta only on what is the agent's.
+ * Archivo tabular numbers, and the agent's magenta only on what is the agent's.
  */
 
 export const cx = (...parts: (string | false | null | undefined)[]) => parts.filter(Boolean).join(' ')

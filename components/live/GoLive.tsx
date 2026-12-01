@@ -1,19 +1,26 @@
 'use client'
 
-import { useState } from 'react'
+import Link from 'next/link'
+import { useState, type ReactNode } from 'react'
 import { useConnection, useWallet } from '@solana/wallet-adapter-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import bs58 from 'bs58'
 import toast from 'react-hot-toast'
 import { MIN_DEPOSIT, depositTransaction, usdcAccountOf } from '@/lib/live/deposit'
 import { usd } from '@/lib/client/format'
-import { post } from '@/lib/client/hooks'
-import { IconCheck } from '../icons'
+import { post, useMe, useSession } from '@/lib/client/hooks'
+import { AgentRing } from '../agent/AgentMarks'
+import { LIVE_AFTER, raceOf } from '../agent/AgentScreen'
+import { Race } from '../agent/Race'
+import { useNow } from '../kit'
 import { cx } from '../ui'
+import { useSignIn } from '../wallet/Wallet'
 
 /**
- * Going live, in four steps on one card: put USDC on Pacifica from your wallet, connect your agent with
- * one signature, set your limits, start. Your USDC stays in your own Pacifica account.
+ * Going live, in the order it happens: the moment your agent beats you on practice; your limits as one
+ * sentence you can read back ("Trade my strategy with up to $30 a trade, at up to 3×. Stop for the day
+ * at −$10."); then put USDC on Pacifica from your wallet, connect your agent with one signature, and
+ * start. Live trades use your real USDC, and the screen says so.
  */
 
 type Live = {
@@ -24,6 +31,74 @@ type Live = {
   status: 'off' | 'on' | 'paused'
   limits: { maxLeverage: number; maxPositionUsd: number; dailyLossUsd: number }
   orders: { id: number; symbol: string; side: string; notional: number; leverage: number; stop: string; target: string; why: string; error: string | null; at: number }[]
+}
+type Limits = Live['limits']
+
+const CHOICES: Record<keyof Limits, number[]> = { maxPositionUsd: [10, 20, 30, 50, 100], maxLeverage: [1, 2, 3, 5], dailyLossUsd: [5, 10, 20, 50] }
+
+export function LiveScreen() {
+  const session = useSession()
+  const me = useMe()
+  const now = useNow(5_000)
+  const { open: signIn, busy } = useSignIn()
+  const wallet = session.data?.wallet
+  const guest = Boolean(session.data?.guest)
+  const r = raceOf(me.data, now)
+  const hasAgent = me.data?.agent.status === 'trading' || me.data?.agent.status === 'paused'
+
+  return (
+    <div className="max-w-[1100px] mx-auto px-4 md:px-8 pt-5 md:pt-10 pb-28 md:pb-16">
+      <div className="grid md:grid-cols-[minmax(0,1fr)_440px] gap-10 items-start">
+        <div className="min-w-0">
+          {r && hasAgent && r.ready ? (
+            <>
+              <div className="text-[14px] font-semibold text-ink-3">Same $1,000, same prices · {r.youTrades} trades by you, {r.agentTrades} by your agent</div>
+              <h1 className="font-heading font-black tight text-[36px] md:text-[52px] leading-[1.02] mt-2">
+                Your agent beat you by <span className="text-up num">{usd(r.ahead)}</span>.
+              </h1>
+              <Race you={r.you} agent={r.agent} youOpen={r.youOpen} agentOpen={r.agentOpen} from={r.from} to={now} className="h-[230px] md:h-[320px] mt-6" big />
+            </>
+          ) : (
+            <>
+              <div className="flex items-center gap-2.5">
+                <AgentRing size={16} />
+                <span className="text-[14px] font-semibold text-ink-3">Live, on Pacifica, a perps exchange on Solana</span>
+              </div>
+              <h1 className="font-heading font-black tight text-[36px] md:text-[52px] leading-[1.02] mt-3">Your agent goes live when it beats you.</h1>
+              <p className="text-[17px] text-ink-2 mt-4 leading-snug max-w-[560px]">
+                It trades your strategy on practice USDC first, beside you. Once it has closed {LIVE_AFTER} trades of its own and it’s ahead of you, take it live with your real USDC, inside limits you set.
+              </p>
+              {r && hasAgent ? (
+                <>
+                  <Race you={r.you} agent={r.agent} youOpen={r.youOpen} agentOpen={r.agentOpen} from={r.from} to={now} className="h-[200px] md:h-[260px] mt-6" />
+                  <p className="text-[14px] text-ink-3 mt-3">
+                    {r.agentTrades} of {LIVE_AFTER} agent trades · {Math.abs(r.ahead) < 0.005 ? 'even so far' : r.ahead > 0 ? `it’s ${usd(r.ahead)} ahead` : `you’re ${usd(-r.ahead)} ahead`}
+                  </p>
+                </>
+              ) : (
+                <Link href="/agent" className="mt-6 h-[52px] px-7 rounded-[15px] bg-ink text-white text-[16px] font-semibold inline-grid place-items-center press">
+                  See your agent
+                </Link>
+              )}
+            </>
+          )}
+        </div>
+        <aside className="md:sticky md:top-[92px]">
+          {!wallet || guest ? (
+            <div className="rounded-[24px] bg-paper-2 p-5 md:p-6">
+              <h2 className="font-heading font-black tight text-[24px] leading-tight">Going live needs your wallet</h2>
+              <p className="text-[15px] text-ink-2 mt-2 leading-snug">Connect your Solana wallet: Phantom, Solflare or Backpack. You sign one message, with no transaction and no fee. {guest ? 'Your practice trades and your agent come with you.' : ''}</p>
+              <button onClick={signIn} disabled={busy} className="mt-5 h-[54px] w-full rounded-[16px] bg-ink text-white text-[16px] font-semibold press disabled:opacity-50">
+                {busy ? 'Check your wallet…' : 'Connect wallet'}
+              </button>
+            </div>
+          ) : (
+            <GoLive ready={Boolean(r?.ready && hasAgent)} />
+          )}
+        </aside>
+      </div>
+    </div>
+  )
 }
 
 export function GoLive({ ready }: { ready: boolean }) {
@@ -44,8 +119,9 @@ export function GoLive({ ready }: { ready: boolean }) {
     },
     refetchInterval: 20_000,
   })
-  const [amount, setAmount] = useState('20')
-  const [lim, setLim] = useState<Live['limits'] | null>(null)
+  const [amount, setAmount] = useState(20)
+  const [lim, setLim] = useState<Limits | null>(null)
+  const [editing, setEditing] = useState<keyof Limits | null>(null)
   const refresh = () => qc.invalidateQueries({ queryKey: ['live'] })
   const l = live.data
   const limits = lim ?? l?.limits ?? { maxLeverage: 3, maxPositionUsd: 30, dailyLossUsd: 10 }
@@ -53,9 +129,8 @@ export function GoLive({ ready }: { ready: boolean }) {
   const deposit = useMutation({
     mutationFn: async () => {
       if (!publicKey) throw new Error('Connect your wallet first.')
-      const n = Number(amount)
-      if (!(n >= MIN_DEPOSIT)) throw new Error(`Pacifica’s smallest deposit is $${MIN_DEPOSIT}.`)
-      const sig = await sendTransaction(depositTransaction(publicKey, n), connection)
+      if (!(amount >= MIN_DEPOSIT)) throw new Error(`Pacifica’s smallest deposit is $${MIN_DEPOSIT}.`)
+      const sig = await sendTransaction(depositTransaction(publicKey, amount), connection)
       await connection.confirmTransaction(sig, 'confirmed')
       return sig
     },
@@ -88,119 +163,119 @@ export function GoLive({ ready }: { ready: boolean }) {
   })
 
   const funded = (l?.pacifica?.equity ?? 0) >= MIN_DEPOSIT
-  const steps = [
-    { done: connected, title: 'Your wallet', body: connected ? publicKey!.toBase58().slice(0, 4) + '…' + publicKey!.toBase58().slice(-4) : 'Connect the wallet you signed in with.' },
-    { done: funded, title: 'USDC on Pacifica', body: l?.pacifica ? `${usd(l.pacifica.equity)} in your Pacifica account` : 'Nothing there yet.' },
-    { done: Boolean(l?.bound), title: 'Your agent connected', body: l?.bound ? 'It can place trades on your Pacifica account.' : 'One signature, no transaction.' },
-    { done: l?.status === 'on', title: 'Live', body: l?.status === 'on' ? 'Trading your strategy inside your limits.' : l?.status === 'paused' ? 'Paused.' : 'Not started.' },
-  ]
+  const word = (k: keyof Limits, text: string) => (
+    <button onClick={() => setEditing(e => (e === k ? null : k))} aria-expanded={editing === k} className={cx('rounded-[12px] px-2 py-0 -my-0.5 press inline-flex items-center gap-1 border align-baseline', editing === k ? 'bg-ink text-white border-ink' : 'bg-white border-transparent hover:border-line text-ink')}>
+      <span className="num">{text}</span>
+      <svg width="11" height="11" viewBox="0 0 12 12" aria-hidden className={editing === k ? 'text-white/70' : 'text-ink-3'}>
+        <path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    </button>
+  )
+  const pickLimit = (k: keyof Limits, v: number) => {
+    const next = { ...limits, [k]: v }
+    setLim(next)
+    if (l?.bound) act.mutate({ action: 'limits', ...next }, { onSuccess: () => setLim(null) })
+  }
 
   return (
-    <div className="rounded-[22px] border border-line p-4 md:p-5">
-      <div className="grid gap-2.5">
-        {steps.map((s, i) => (
-          <div key={s.title} className="flex items-start gap-3">
-            <span className={cx('w-6 h-6 rounded-full grid place-items-center shrink-0 text-[12px] font-semibold', s.done ? 'bg-ink text-white' : 'border border-line text-ink-3')}>{s.done ? <IconCheck size={12} /> : i + 1}</span>
-            <div className="min-w-0">
-              <div className="font-semibold text-[14.5px]">{s.title}</div>
-              <div className="text-[13px] text-ink-3">{s.body}</div>
-            </div>
+    <div className="rounded-[24px] bg-paper-2 p-5 md:p-6 grid gap-5">
+      <div>
+        <div className="text-[13px] font-semibold text-ink-3">Your limits, in one sentence</div>
+        <p className="font-heading font-extrabold tight text-[22px] leading-[1.45] mt-2 text-ink-3">
+          <span className="text-ink">Trade my strategy with up to</span> {word('maxPositionUsd', `$${limits.maxPositionUsd}`)} <span className="text-ink">a trade, at up to</span> {word('maxLeverage', `${limits.maxLeverage}×`)}
+          <span className="text-ink">. Stop for the day at</span> {word('dailyLossUsd', `−$${limits.dailyLossUsd}`)}
+          <span className="text-ink">.</span>
+        </p>
+        {editing && (
+          <div className="flex gap-2 mt-3 flex-wrap">
+            {CHOICES[editing].map(v => (
+              <button key={v} onClick={() => pickLimit(editing, v)} className={cx('h-11 min-w-[56px] px-3 rounded-[14px] text-[15px] font-semibold num press', limits[editing] === v ? 'bg-ink text-white' : 'bg-white text-ink')}>
+                {editing === 'maxLeverage' ? `${v}×` : editing === 'dailyLossUsd' ? `−$${v}` : `$${v}`}
+              </button>
+            ))}
           </div>
-        ))}
+        )}
       </div>
 
-      <div className="mt-4 border-t border-line pt-4 grid gap-3">
-        {!connected ? (
-          <button onClick={() => (wallet ? connect().catch(() => {}) : toast('Use “Connect wallet” at the top first.'))} className="h-11 rounded-[12px] bg-ink text-white text-[14px] font-semibold press">
-            Connect wallet
-          </button>
-        ) : (
-          <>
-            <div>
-              <div className="text-[12.5px] font-semibold text-ink-2">Deposit USDC to Pacifica</div>
-              <div className="flex gap-2 mt-1.5">
-                <div className="flex items-center gap-1 rounded-[12px] border border-line px-3 h-11 flex-1 focus-within:border-ink">
-                  <span className="text-ink-3">$</span>
-                  <input inputMode="decimal" value={amount} onChange={e => setAmount(e.target.value.replace(/[^\d.]/g, ''))} className="num text-[15px] font-semibold w-full outline-none bg-transparent" aria-label="USDC to deposit" />
-                </div>
-                <button onClick={() => deposit.mutate()} disabled={deposit.isPending} className="h-11 px-4 rounded-[12px] bg-ink text-white text-[14px] font-semibold press disabled:opacity-50">
+      <ol className="grid gap-4">
+        <Step n={1} done={funded} title="Put USDC on Pacifica" body={l?.pacifica ? `${usd(l.pacifica.equity)} in your Pacifica account.` : `From your Solana wallet, $${MIN_DEPOSIT} minimum. You withdraw on Pacifica whenever you like.`}>
+          {!connected ? (
+            <button onClick={() => (wallet ? connect().catch(() => {}) : toast('Use “Connect wallet” at the top first.'))} className="h-11 px-4 rounded-[13px] bg-ink text-white text-[14px] font-semibold press">
+              Connect wallet
+            </button>
+          ) : (
+            <div className="grid gap-2">
+              <div className="flex gap-2">
+                {[10, 20, 50].map(v => (
+                  <button key={v} onClick={() => setAmount(v)} className={cx('h-11 flex-1 rounded-[13px] text-[15px] font-semibold num press', amount === v ? 'bg-ink text-white' : 'bg-white text-ink')}>
+                    ${v}
+                  </button>
+                ))}
+                <button onClick={() => deposit.mutate()} disabled={deposit.isPending || (usdcBal.data ?? 0) < amount} className="h-11 px-4 rounded-[13px] bg-ink text-white text-[14px] font-semibold press disabled:opacity-40">
                   {deposit.isPending ? 'Check your wallet…' : 'Deposit'}
                 </button>
               </div>
-              <p className="text-[12px] text-ink-3 mt-1.5">
-                In your wallet: {usdcBal.data != null ? usd(usdcBal.data) : '…'} USDC. Minimum $10. It goes to your own Pacifica account; you withdraw on Pacifica whenever you like.
-              </p>
+              <p className="text-[12.5px] text-ink-3 num">In your wallet: {usdcBal.data != null ? usd(usdcBal.data) : '…'} USDC</p>
             </div>
-            {!l?.bound && (
-              <button onClick={() => bind.mutate()} disabled={bind.isPending || !funded} className="h-11 rounded-[12px] bg-ink text-white text-[14px] font-semibold press disabled:opacity-40">
-                {bind.isPending ? 'Check your wallet…' : 'Connect your agent'}
+          )}
+        </Step>
+        <Step n={2} done={Boolean(l?.bound)} title="Connect your agent" body={l?.bound ? 'It can place trades on your Pacifica account, inside your limits.' : 'One signature in your wallet, with no transaction and no fee.'}>
+          {!l?.bound && connected && (
+            <button onClick={() => bind.mutate()} disabled={bind.isPending || !funded} className="h-11 px-4 rounded-[13px] bg-ink text-white text-[14px] font-semibold press disabled:opacity-40">
+              {bind.isPending ? 'Check your wallet…' : 'Connect your agent'}
+            </button>
+          )}
+        </Step>
+        <Step n={3} done={l?.status === 'on'} title={l?.status === 'on' ? 'Live' : 'Go live'} body={l?.status === 'on' ? 'Trading your strategy inside your limits. Every order goes out with its stop loss and take profit.' : l?.status === 'paused' ? 'Paused.' : ready ? 'It beat you on practice.' : 'It hasn’t beaten you on practice yet. You can still start, with small limits.'}>
+          {l?.bound &&
+            (l.status === 'on' ? (
+              <button onClick={() => act.mutate({ action: 'pause' })} className="h-11 px-4 rounded-[13px] border border-line bg-white text-[14px] font-semibold press">
+                Pause live trading
               </button>
-            )}
-          </>
-        )}
-
-        {l?.bound && (
-          <div className="grid gap-2">
-            <div className="text-[12.5px] font-semibold text-ink-2">Your limits</div>
-            <div className="grid grid-cols-3 gap-2">
-              {(
-                [
-                  ['maxLeverage', 'Max leverage', 'x'],
-                  ['maxPositionUsd', 'Max position', '$'],
-                  ['dailyLossUsd', 'Daily loss stop', '$'],
-                ] as const
-              ).map(([k, label, unit]) => (
-                <label key={k} className="grid gap-1 text-[11.5px] text-ink-3">
-                  {label}
-                  <div className="flex items-center gap-1 rounded-[10px] border border-line px-2 h-10 focus-within:border-ink">
-                    {unit === '$' && <span className="text-ink-3 text-[12px]">$</span>}
-                    <input inputMode="decimal" value={String(limits[k])} onChange={e => setLim({ ...limits, [k]: Number(e.target.value.replace(/[^\d.]/g, '')) || 0 })} className="num text-[14px] font-semibold text-ink w-full outline-none bg-transparent" />
-                    {unit === 'x' && <span className="text-ink-3 text-[12px]">x</span>}
-                  </div>
-                </label>
-              ))}
-            </div>
-            <div className="flex gap-2">
-              {lim && (
-                <button onClick={() => act.mutate({ action: 'limits', ...lim }, { onSuccess: () => { setLim(null); toast.success('Limits saved.') } })} className="h-10 px-3 rounded-[10px] border border-line text-[13px] font-semibold press">
-                  Save limits
-                </button>
-              )}
-              {l.status === 'on' ? (
-                <button onClick={() => act.mutate({ action: 'pause' })} className="h-10 px-4 rounded-[10px] border border-line text-[13px] font-semibold press ml-auto">
-                  Pause live trading
-                </button>
-              ) : (
-                <button onClick={() => act.mutate({ action: 'start' })} disabled={!ready && false} className="h-10 px-4 rounded-[10px] bg-ink text-white text-[13px] font-semibold press ml-auto">
-                  Start live trading
-                </button>
-              )}
-            </div>
-            {!ready && l.status !== 'on' && <p className="text-[12px] text-down">Your agent hasn’t beaten you on practice yet. You can still start it live, with small limits.</p>}
-          </div>
-        )}
-
-        {l && (l.positions.length > 0 || l.orders.length > 0) && (
-          <div className="border-t border-line pt-3 grid gap-1.5">
-            <div className="text-[12.5px] font-semibold text-ink-2">Live on Pacifica</div>
-            {l.positions.map(p => (
-              <div key={p.symbol} className="flex items-center justify-between text-[13px]">
-                <span className="font-semibold">
-                  {p.symbol} {p.side === 'bid' ? 'long' : 'short'}
-                </span>
-                <span className="num text-ink-2">
-                  {p.amount} @ {p.entry_price}
-                </span>
-              </div>
+            ) : (
+              <button onClick={() => act.mutate({ action: 'start' })} className="h-11 px-5 rounded-[13px] bg-ink text-white text-[14px] font-semibold press">
+                Go live
+              </button>
             ))}
-            {l.orders.slice(0, 5).map(o => (
-              <div key={o.id} className="text-[12px] text-ink-3 leading-snug">
-                {o.error ? <span className="text-down">Order failed on {o.symbol}: {o.error}</span> : <>{o.side === 'long' ? 'Long' : 'Short'} {o.symbol} {usd(o.notional)} at {o.leverage}x · stop {o.stop} · target {o.target}. {o.why}</>}
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
+        </Step>
+      </ol>
+      <p className="text-[13px] text-ink-2 leading-snug border-t border-line pt-4">Live trades use your real USDC, and you can lose it. Practice results don’t promise live ones. Pause any time.</p>
+
+      {l && (l.positions.length > 0 || l.orders.length > 0) && (
+        <div className="grid gap-1.5">
+          <div className="text-[13px] font-semibold text-ink-3">On Pacifica now</div>
+          {l.positions.map(p => (
+            <div key={p.symbol} className="flex items-center justify-between text-[14px]">
+              <span className="font-semibold">
+                {p.side === 'bid' ? 'Long' : 'Short'} {p.symbol}
+              </span>
+              <span className="num text-ink-2">
+                {p.amount} from {p.entry_price}
+              </span>
+            </div>
+          ))}
+          {l.orders.slice(0, 5).map(o => (
+            <div key={o.id} className="text-[13px] text-ink-2 leading-snug">
+              {o.error ? <span className="text-down">An order on {o.symbol} failed: {o.error}</span> : <>{o.side === 'long' ? 'Long' : 'Short'} {o.symbol} {usd(o.notional)} at {o.leverage}×, stop loss {o.stop}, take profit {o.target}.</>}
+            </div>
+          ))}
+        </div>
+      )}
     </div>
+  )
+}
+
+function Step({ n, done, title, body, children }: { n: number; done: boolean; title: string; body: string; children?: ReactNode }) {
+  return (
+    <li className="flex gap-3">
+      <span className={cx('w-7 h-7 rounded-full grid place-items-center shrink-0 text-[13px] font-bold', done ? 'bg-ink text-white' : 'bg-white text-ink-3')}>{done ? '✓' : n}</span>
+      <div className="min-w-0 flex-1 grid gap-2">
+        <div>
+          <div className="font-bold text-[16px]">{title}</div>
+          <div className="text-[14px] text-ink-2 leading-snug">{body}</div>
+        </div>
+        {children}
+      </div>
+    </li>
   )
 }

@@ -7,8 +7,8 @@
   /* Self-hosted by next/font in app/layout.tsx: preloaded, no render-blocking request, no layout shift. */
   --font-heading: var(--font-archivo), 'Archivo', sans-serif;
   --font-sans: var(--font-archivo), 'Archivo', sans-serif;
-  --font-mono: var(--font-b612), 'B612', ui-monospace, monospace;
-  --font-data: var(--font-b612), 'B612', ui-monospace, monospace;
+  --font-mono: var(--font-archivo), 'Archivo', sans-serif;
+  --font-data: var(--font-archivo), 'Archivo', sans-serif;
 
   /* Nacvik: paper and ink are you; magenta is only ever your agent; up and down are only profit and loss. */
   --color-ink: #0B0B0C;
@@ -76,10 +76,10 @@
 @layer components {
   .tight { letter-spacing: -0.022em; }
 
-  /* Numbers read like a ledger. */
-  .num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
-  /* Small mono labels in capitals: eyebrows, statuses, receipts. */
-  .label { font-family: var(--font-mono); font-size: 11px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; }
+  /* Numbers in Archivo's tabular figures, so live values and columns never jiggle. */
+  .num { font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+  /* Small labels in capitals: eyebrows and the quiet EXAMPLE stamp. */
+  .label { font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; }
   /* Every tappable thing answers the finger at once. */
   .press { transition: transform .12s ease, background-color .15s ease, color .15s ease, border-color .15s ease; -webkit-tap-highlight-color: transparent; }
   .press:active { transform: scale(.97); }

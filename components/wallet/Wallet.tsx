@@ -77,12 +77,12 @@ function SignInProvider({ children }: { children: ReactNode }) {
         if (!r.ok) throw new Error(c.error ?? 'Couldn’t start sign-in.')
         const sig = await signMessage(new TextEncoder().encode(c.message))
         const v = await fetch('/api/auth/verify', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ wallet: address, nonce: c.nonce, signature: bs58.encode(sig) }) })
-        const out = (await v.json()) as { error?: string }
+        const out = (await v.json()) as { error?: string; adopted?: boolean }
         if (!v.ok) throw new Error(out.error ?? 'Couldn’t sign in.')
         await qc.invalidateQueries({ queryKey: ['session'] })
         await qc.invalidateQueries({ queryKey: ['me'] })
         setSheet(false)
-        toast.success('Signed in. You have $1,000 in practice USDC.')
+        toast.success(out.adopted ? 'Wallet connected. Your practice trades and your agent came with you.' : 'Wallet connected. You have $1,000 in practice USDC.')
       } catch (e) {
         const m = e instanceof Error ? e.message : String(e)
         toast.error(/reject|cancel|denied|declined/i.test(m) ? 'Sign-in cancelled in the wallet.' : m.slice(0, 140))
@@ -113,7 +113,7 @@ function SignInProvider({ children }: { children: ReactNode }) {
     <Ctx.Provider value={value}>
       {children}
       <Sheet open={sheet} onClose={() => setSheet(false)} title="Connect a wallet">
-        <p className="text-[14px] text-ink-2 leading-snug -mt-1">You sign one message to sign in. No transaction, no fee, nothing leaves your wallet.</p>
+        <p className="text-[14px] text-ink-2 leading-snug -mt-1">You sign one message. No transaction, no fee, nothing leaves your wallet. Practice trades you’ve made here come with you.</p>
         {installed.length ? (
           <div className="mt-4 grid gap-2">
             {installed.map(w => (
@@ -154,11 +154,11 @@ export function AccountButton({ className = '' }: { className?: string }) {
   const session = useSession()
   const { open, signOut, busy } = useSignIn()
   const [menu, setMenu] = useState(false)
-  const wallet = session.data?.wallet
+  const wallet = session.data?.guest ? null : session.data?.wallet
   if (session.isLoading) return <div className={cx('h-10 w-36 rounded-[12px] bg-paper-2 animate-pulse', className)} aria-hidden />
   if (!wallet)
     return (
-      <button onClick={open} disabled={busy} className={cx('h-10 px-4 rounded-[12px] bg-ink text-white text-[14px] font-semibold flex items-center gap-2 press disabled:opacity-60', className)}>
+      <button onClick={open} disabled={busy} className={cx('h-10 px-4 rounded-full border border-line bg-white text-ink text-[14px] font-semibold flex items-center gap-2 press hover:border-ink disabled:opacity-60', className)}>
         <IconWallet size={15} />
         {busy ? 'Check your wallet…' : 'Connect wallet'}
       </button>
@@ -166,7 +166,7 @@ export function AccountButton({ className = '' }: { className?: string }) {
   return (
     <div className={cx('relative', className)}>
       <button onClick={() => setMenu(m => !m)} className="h-10 px-3.5 rounded-[12px] border border-line bg-white text-[14px] font-semibold flex items-center gap-2 hover:border-ink press">
-        <span className="w-2 h-2 rounded-full foil" />
+        <span className="w-2 h-2 rounded-full bg-ink" />
         <span className="num">{shortWallet(wallet)}</span>
       </button>
       {menu && (

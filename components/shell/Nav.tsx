@@ -3,15 +3,17 @@
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { motion } from 'framer-motion'
-import { IconAgents, IconChart, IconToday } from '../icons'
+import { IconAgentLine, IconCandles, IconLiveRing } from '../icons'
 import { cx } from '../ui'
 import { AccountButton } from '../wallet/Wallet'
+import { useMe } from '@/lib/client/hooks'
+import { usd } from '@/lib/client/format'
 import { Logo, Mark } from './Mark'
 
 const ITEMS = [
-  { href: '/', label: 'Home', icon: IconToday, match: (p: string) => p === '/' },
-  { href: '/trade', label: 'Trade', icon: IconChart, match: (p: string) => p.startsWith('/trade') },
-  { href: '/agent', label: 'Your agent', icon: IconAgents, match: (p: string) => p.startsWith('/agent') },
+  { href: '/trade', label: 'Trade', icon: IconCandles, match: (p: string) => p.startsWith('/trade') },
+  { href: '/agent', label: 'Your agent', icon: IconAgentLine, match: (p: string) => p.startsWith('/agent') },
+  { href: '/live', label: 'Live', icon: IconLiveRing, match: (p: string) => p.startsWith('/live') },
 ]
 
 /** The desktop bar. */
@@ -24,22 +26,32 @@ export function TopNav() {
           <Logo size={23} />
         </Link>
         <nav className="flex items-center gap-1">
-          {ITEMS.slice(1).map(item => {
+          {ITEMS.map(item => {
             const active = item.match(path)
             const Icon = item.icon
             return (
               <Link key={item.href} href={item.href} className={cx('relative h-16 px-3.5 text-[15px] flex items-center gap-2 transition-colors', active ? 'text-ink font-semibold' : 'text-ink-3 font-medium hover:text-ink')}>
-                {active && <motion.span layoutId="topnav-line" className="absolute left-3 right-3 -bottom-px h-[2.5px] rounded-full foil-line" transition={{ type: 'spring', stiffness: 500, damping: 40 }} />}
-                <Icon size={17} />
+                {active && <motion.span layoutId="topnav-line" className="absolute left-3 right-3 -bottom-px h-[2.5px] rounded-full bg-ink" transition={{ type: 'spring', stiffness: 500, damping: 40 }} />}
                 <span>{item.label}</span>
               </Link>
             )
           })}
         </nav>
-        <AccountButton />
+        <div className="flex items-center gap-3">
+          <Balance />
+          <AccountButton />
+        </div>
       </div>
     </header>
   )
+}
+
+/** Your practice USDC, always in view on desktop once you've started. */
+function Balance() {
+  const me = useMe()
+  const b = me.data?.you
+  if (!b) return null
+  return <span className="h-10 px-3.5 rounded-full bg-paper-2 text-[14px] font-semibold num grid place-items-center">{usd(b.equity)} practice USDC</span>
 }
 
 /** The phone's top bar: the mark and the wallet. Navigation lives in the tab bar. */
@@ -67,7 +79,7 @@ export function TabBar() {
           const Icon = item.icon
           return (
             <Link key={item.href} href={item.href} className={cx('relative flex flex-col items-center justify-center gap-1 transition-colors', active ? 'text-ink' : 'text-[#A1A1AA] active:text-ink-3')}>
-              {active && <motion.span layoutId="tab-dot" className="absolute top-0 h-[2.5px] w-7 rounded-b-full foil-line" transition={{ type: 'spring', stiffness: 500, damping: 40 }} />}
+              {active && <motion.span layoutId="tab-dot" className="absolute top-0 h-[2.5px] w-7 rounded-b-full bg-ink" transition={{ type: 'spring', stiffness: 500, damping: 40 }} />}
               <Icon size={23} weight={active ? 2.2 : 1.9} />
               <span className={cx('text-[10.5px] leading-none', active ? 'font-semibold' : 'font-medium')}>{item.label}</span>
             </Link>
@@ -87,7 +99,7 @@ export function Footer() {
         <div className="flex items-center gap-3">
           <Mark size={22} />
           <span>
-            <b className="font-semibold text-ink-2">Nacvik.</b> Practice uses live prices and practice USDC. Live trades run on Pacifica. Not financial advice.
+            <b className="font-semibold text-ink-2">Nacvik.</b> Practise perps on Solana with practice USDC and real-time prices. Live trades run on Pacifica, a perps exchange on Solana, with your real USDC. Not financial advice.
           </span>
         </div>
         <div className="flex flex-wrap items-center gap-x-5 gap-y-2 font-medium">
@@ -96,6 +108,9 @@ export function Footer() {
           </Link>
           <Link href="/agent" className="hover:text-ink">
             Your agent
+          </Link>
+          <Link href="/live" className="hover:text-ink">
+            Live
           </Link>
           {CODE_URL && (
             <a href={CODE_URL} target="_blank" rel="noreferrer" className="hover:text-ink">

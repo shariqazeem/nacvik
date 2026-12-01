@@ -57,12 +57,12 @@ export function decide(s: Strategy, r: MarketRead): { side: Side; why: string } 
     const rsi = r.rsi15m ?? 50
     if (s.entry === 'level') {
       if (side === 'long' && r.bouncedSupport && rsi < 45 && r.support)
-        return { side, why: `Price dipped to support at ${fmt(r.support)} and closed back above it${r.trend === 'up' ? ', with the 1-hour trend up' : ''}.` }
+        return { side, why: `Price dipped to ${fmt(r.support)}, a level it bounced off before, and closed back above it${r.trend === 'up' ? ', with the 1-hour trend up' : ''}.` }
       if (side === 'short' && r.rejectedResistance && rsi > 55 && r.resistance)
-        return { side, why: `Price pushed into resistance at ${fmt(r.resistance)} and closed back below it${r.trend === 'down' ? ', with the 1-hour trend down' : ''}.` }
+        return { side, why: `Price rose to ${fmt(r.resistance)}, a level it turned down from before, and closed back below it${r.trend === 'down' ? ', with the 1-hour trend down' : ''}.` }
     } else {
-      if (side === 'long' && r.heldPullbackUp && rsi < 60) return { side, why: 'The 1-hour trend is up, and price pulled back to its 15-minute average and held.' }
-      if (side === 'short' && r.heldPullbackDown && rsi > 40) return { side, why: 'The 1-hour trend is down, and price bounced up to its 15-minute average and failed.' }
+      if (side === 'long' && r.heldPullbackUp && rsi < 60) return { side, why: 'The 1-hour trend is up, and price dipped to its recent average and held.' }
+      if (side === 'short' && r.heldPullbackDown && rsi > 40) return { side, why: 'The 1-hour trend is down, and price bounced up to its recent average and turned down.' }
     }
   }
   return null

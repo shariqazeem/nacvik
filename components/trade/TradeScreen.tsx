@@ -1,186 +1,122 @@
 'use client'
 
-import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
-import { useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import type { Tf } from '@/lib/markets/types'
-import { MIN_TRADES } from '@/lib/agent/learn'
-import { compact, pct, px, usd } from '@/lib/client/format'
-import { useMarket, useMe, usePrices, useSession, type Me } from '@/lib/client/hooks'
-import { AgentDrawing, type DrawMarker } from '../chart/Chart'
-import { IconChevron } from '../icons'
-import { Eyebrow, TokenIcon } from '../kit'
+import type { Side } from '@/lib/practice/math'
+import type { PositionView } from '@/lib/views'
+import { pct, px } from '@/lib/client/format'
+import { useMarket, useMe, usePrices, useSession } from '@/lib/client/hooks'
+import { PriceChart, type ChartMark } from '../chart/PriceChart'
+import { TokenIcon } from '../kit'
 import { LivePrice } from '../motion'
 import { cx } from '../ui'
-import { Mark } from '../shell/Mark'
+import { Composer, type Preview } from './Composer'
 import { MarketPicker } from './MarketPicker'
-import { OrderPanel } from './OrderPanel'
-import { Positions } from './Positions'
+import { Trades } from './Trades'
 
-const TFS: Tf[] = ['5m', '15m', '1h', '4h', '1d']
+const TFS: Tf[] = ['15m', '1h', '4h', '1d']
 
-/** The trade screen: the market and its chart, the order panel, your positions, and your agent beside you. */
+/**
+ * The trade screen: the market and its real chart, the trade as one sentence, and your trades in plain
+ * words. On a phone they stack in that order; on a desktop the sentence sits beside the chart.
+ */
 export function TradeScreen() {
   const router = useRouter()
   const params = useSearchParams()
   const id = params.get('m') ?? 'pac-SOL'
+  const sideParam = params.get('side')
+  const initialSide: Side | null = sideParam === 'long' || sideParam === 'short' ? sideParam : null
+  // A sentence played with on the first screen arrives here as the trade to place.
+  const amt = Number(params.get('amt'))
+  const lev = Number(params.get('lev'))
+  const stopParam = params.get('stop')
+  const initial = useMemo(
+    () => ({ ...(amt > 0 ? { amount: amt } : {}), ...(lev > 0 ? { lev } : {}), ...(stopParam === 'none' ? { stopPct: null } : Number(stopParam) > 0 ? { stopPct: Number(stopParam) } : {}) }),
+    [amt, lev, stopParam],
+  )
   const [tf, setTf] = useState<Tf>('15m')
   const [picker, setPicker] = useState(false)
+  const [preview, setPreview] = useState<Preview>({ levels: [], zone: null })
+  const onPreview = useCallback((p: Preview) => setPreview(p), [])
   const session = useSession()
   const me = useMe()
   const market = useMarket(id)
   const openIds = useMemo(() => [...(me.data?.you.open ?? []), ...(me.data?.agent.open ?? [])].map(p => p.market_id), [me.data])
   const prices = usePrices([id, ...openIds])
   const price = prices.data?.[id]?.price ?? market.data?.price ?? null
+  const change = prices.data?.[id]?.change24h ?? market.data?.change24h ?? null
   const m = market.data
   const pick = (next: string) => router.replace(`/trade?m=${encodeURIComponent(next)}`, { scroll: false })
 
-  const mine = (me.data?.you.open ?? []).find(p => p.market_id === id) ?? null
-  const markers: DrawMarker[] = useMemo(() => {
-    const ps = [...(me.data?.you.open ?? []), ...(me.data?.you.closed ?? [])].filter(p => p.market_id === id).slice(0, 12)
-    const out: DrawMarker[] = []
-    for (const p of ps) {
-      out.push({ at: p.opened_at, price: p.entry, label: `${p.side === 'long' ? 'Long' : 'Short'} ${p.leverage}x`, tone: 'in' })
-      if (p.closed_at && p.exit) out.push({ at: p.closed_at, price: p.exit, label: usd(p.pnl ?? 0, { sign: true }), tone: 'out' })
+  // Your trades on this market are ink dots; your agent's are magenta rings.
+  const marks: ChartMark[] = useMemo(() => {
+    const out: ChartMark[] = []
+    const add = (who: 'you' | 'agent', ps: PositionView[]) => {
+      for (const p of ps.filter(p => p.market_id === id).slice(0, 12)) {
+        out.push({ at: p.opened_at, price: p.entry, who, kind: 'in' })
+        if (p.closed_at && p.exit) out.push({ at: p.closed_at, price: p.exit, who, kind: 'out' })
+      }
+    }
+    if (me.data) {
+      add('you', [...me.data.you.open, ...me.data.you.closed])
+      add('agent', [...me.data.agent.open, ...me.data.agent.closed])
     }
     return out
   }, [me.data, id])
 
   return (
-    <div className="max-w-[1320px] mx-auto px-4 md:px-6 lg:px-8 pt-4 md:pt-6 pb-10">
-      {/* the market */}
-      <div className="flex items-center gap-3 flex-wrap">
-        <button onClick={() => setPicker(true)} className="flex items-center gap-3 rounded-[16px] border border-line pl-2 pr-3 py-2 hover:border-ink press">
-          {m ? <TokenIcon src={m.icon} symbol={m.symbol} size={36} /> : <span className="w-9 h-9 rounded-full bg-paper-2 animate-pulse" />}
-          <div className="text-left">
-            <div className="flex items-center gap-1.5">
-              <span className="font-heading font-black text-[20px] tight leading-none">{m?.symbol ?? '…'}</span>
-              <IconChevron size={14} className="rotate-90 text-ink-3" />
-            </div>
-            <div className="text-[12px] text-ink-3 mt-0.5 truncate max-w-[180px]">{m?.name ?? 'Loading'}</div>
-          </div>
-        </button>
+    <div className="max-w-[1240px] mx-auto px-4 md:px-8 pt-3 md:pt-7 pb-28 md:pb-16">
+      <div className="grid lg:grid-cols-[minmax(0,1fr)_430px] gap-x-12 gap-y-6 items-start">
+        {/* the market and its chart */}
         <div className="min-w-0">
-          {price != null ? <LivePrice value={price} format={px} className="num text-[26px] md:text-[30px] font-semibold tracking-[-0.02em]" /> : <span className="num text-[26px] text-ink-3">—</span>}
-          <div className={cx('num text-[13px]', (m?.change24h ?? prices.data?.[id]?.change24h ?? 0) >= 0 ? 'text-up' : 'text-down')}>{pct(prices.data?.[id]?.change24h ?? m?.change24h, { sign: true, dp: 2 })} today</div>
-        </div>
-        {m && (
-          <div className="flex flex-wrap gap-1.5 md:ml-auto">
-            <span className={cx('text-[12px] font-semibold px-2.5 py-1 rounded-full', m.kind === 'perp' ? 'bg-ink text-white' : 'bg-paper-2 text-ink-2')}>{m.kind === 'perp' ? 'Perp on Pacifica · live-ready' : 'Solana token · practice'}</span>
-            <span className="text-[12px] font-semibold px-2.5 py-1 rounded-full bg-paper-2 text-ink-2">up to {m.maxLeverage}x</span>
-            {m.kind === 'perp' && m.funding != null && <span className="text-[12px] font-semibold px-2.5 py-1 rounded-full bg-paper-2 text-ink-2 num">funding {pct(m.funding, { dp: 4 })}/h</span>}
-            {m.kind === 'token' && m.liquidity != null && <span className="text-[12px] font-semibold px-2.5 py-1 rounded-full bg-paper-2 text-ink-2 num">liquidity {compact(m.liquidity)}</span>}
-          </div>
-        )}
-      </div>
-
-      <div className="grid lg:grid-cols-[minmax(0,1fr)_380px] gap-4 mt-4 items-start">
-        <div className="min-w-0 grid gap-4">
-          {/* the chart, with the agent's levels and your trades on it */}
-          <section className="rounded-[22px] bg-ink text-white overflow-hidden relative">
-            <span className="absolute top-0 inset-x-0 h-[3px] foil-line" />
-            <div className="flex items-center justify-between px-3 md:px-4 pt-3">
-              <div className="flex gap-1">
-                {TFS.map(t => (
-                  <button key={t} onClick={() => setTf(t)} className={cx('h-8 px-2.5 rounded-[9px] text-[12.5px] font-semibold num press', tf === t ? 'bg-white text-ink' : 'text-[#A1A1AA] hover:text-white')}>
-                    {t}
-                  </button>
-                ))}
+          <div className="flex items-center gap-3">
+            <button onClick={() => setPicker(true)} className="flex items-center gap-3 rounded-[16px] -ml-1.5 pl-1.5 pr-2.5 py-1.5 hover:bg-paper-2 press min-w-0" aria-label="Change market">
+              {m ? <TokenIcon src={m.icon} symbol={m.symbol} size={40} /> : <span className="w-10 h-10 rounded-full bg-paper-2 animate-pulse" />}
+              <div className="text-left min-w-0">
+                <div className="flex items-center gap-1.5">
+                  <span className="font-heading font-black text-[22px] tight leading-none truncate">{m?.symbol ?? '…'}</span>
+                  <svg width="14" height="14" viewBox="0 0 12 12" aria-hidden className="text-ink-3 shrink-0">
+                    <path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                </div>
+                <div className="text-[13px] text-ink-3 mt-1 truncate">{m ? (m.kind === 'perp' ? `Pacifica perp · up to ${m.maxLeverage}×` : `Solana token · up to ${m.maxLeverage}×`) : 'Loading'}</div>
               </div>
-              <span className="text-[11.5px] text-[#8A8A92] hidden sm:block">Support and resistance drawn by your agent</span>
+            </button>
+            <div className="ml-auto text-right shrink-0">
+              {price != null ? <LivePrice value={price} format={px} className="num text-[24px] md:text-[28px] font-extrabold tracking-[-0.02em]" /> : <span className="num text-[24px] text-ink-3">…</span>}
+              <div className="text-[13px] text-ink-3 num">
+                real-time{change != null && <> · <span className={cx(change >= 0 ? 'text-up' : 'text-down')}>{pct(change, { sign: true, dp: 2 })} today</span></>}
+              </div>
             </div>
-            <AgentDrawing
-              key={`${id}-${tf}`}
-              coin={id}
-              tf={tf}
-              size="stage"
-              live={price}
-              markers={markers}
-              plan={mine ? { entry: mine.entry, stop: mine.stop, target: mine.target, from: mine.opened_at } : null}
-              focus={mine ? { price: mine.liq, label: `Liquidation ${px(mine.liq)}` } : null}
-              className="h-[340px] md:h-[470px]"
-              label={`${m?.symbol ?? ''} chart`}
-            />
-          </section>
-          <Positions me={me.data} prices={prices.data} onPick={pick} />
+          </div>
+
+          <PriceChart market={id} tf={tf} live={price} levels={preview.levels} zone={preview.zone} marks={marks} className="h-[280px] md:h-[440px] mt-4" label={`${m?.symbol ?? ''} chart, ${tf}`} />
+          <div className="flex items-center gap-1 mt-2">
+            {TFS.map(t => (
+              <button key={t} onClick={() => setTf(t)} className={cx('h-8 px-3 rounded-full text-[13px] font-semibold num press', tf === t ? 'bg-ink text-white' : 'text-ink-3 hover:text-ink')}>
+                {t}
+              </button>
+            ))}
+            <span className="ml-auto text-[12px] text-ink-3">Hollow candles rose, solid fell</span>
+          </div>
         </div>
 
-        <aside className="grid gap-4 content-start lg:sticky lg:top-[84px]">
-          {m ? <OrderPanel key={m.id} market={m} price={price} balance={me.data?.you.balance ?? null} signedIn={Boolean(session.data?.wallet)} /> : <div className="h-[520px] rounded-[22px] bg-paper-2 animate-pulse" />}
-          <AgentCard me={me.data} signedIn={Boolean(session.data?.wallet)} />
+        {/* the trade, as one sentence */}
+        <aside className="lg:col-start-2 lg:row-start-1 lg:row-span-2 lg:sticky lg:top-[92px]">
+          {m ? (
+            <Composer key={m.id} market={m} price={price} me={me.data} hasSession={Boolean(session.data?.wallet)} initialSide={initialSide} initial={initial} onPreview={onPreview} onPickMarket={() => setPicker(true)} />
+          ) : (
+            <div className="h-[420px] rounded-[22px] bg-paper-2 animate-pulse" />
+          )}
         </aside>
+
+        {/* your trades */}
+        <div className="min-w-0 lg:col-start-1 lg:row-start-2">
+          <Trades me={me.data} prices={prices.data} onPick={pick} />
+        </div>
       </div>
       <MarketPicker open={picker} onClose={() => setPicker(false)} onPick={pick} />
-    </div>
-  )
-}
-
-/** Your agent, always beside the trade: learning, ready, or trading next to you. */
-function AgentCard({ me, signedIn }: { me: Me | undefined; signedIn: boolean }) {
-  const a = me?.agent
-  const learned = a?.learned
-  const done = learned?.trades ?? 0
-  return (
-    <section className="rounded-[22px] bg-ink text-white p-4 relative overflow-hidden">
-      <span className="absolute top-0 inset-x-0 h-[3px] foil-line" />
-      <div className="flex items-center gap-3">
-        <Mark size={36} dark />
-        <div className="min-w-0">
-          <div className="font-semibold text-[15px]">Your agent</div>
-          <div className="text-[12.5px] text-[#A1A1AA]">
-            {!signedIn ? 'Learns from every trade you close' : a?.status === 'trading' ? 'Trading your strategy next to you' : a?.status === 'paused' ? 'Paused' : a?.status === 'ready' ? 'Has a strategy from your trades' : `Learning · ${done} of ${MIN_TRADES} trades`}
-          </div>
-        </div>
-      </div>
-      {!signedIn ? (
-        <p className="mt-3 text-[13.5px] text-[#D4D4D8] leading-snug">It reads the chart at every trade you take: the trend, the move before you got in, your leverage, your stop. Then it shows you your best moves and your mistakes, and trades your way.</p>
-      ) : a?.status === 'learning' ? (
-        <>
-          <div className="mt-3 flex gap-1.5">
-            {Array.from({ length: MIN_TRADES }).map((_, i) => (
-              <span key={i} className={cx('h-1.5 flex-1 rounded-full', i < done ? 'foil-line' : 'bg-white/15')} />
-            ))}
-          </div>
-          <p className="mt-3 text-[13.5px] text-[#D4D4D8] leading-snug">
-            Close {MIN_TRADES - done} more {MIN_TRADES - done === 1 ? 'trade' : 'trades'} and it writes its strategy from yours: what you do when you win, and the mistakes it will never repeat.
-          </p>
-        </>
-      ) : (
-        <div className="mt-3 grid gap-2">
-          {learned?.best[0] && <Line tone="up" title={learned.best[0].title} />}
-          {learned?.mistakes[0] && <Line tone="down" title={learned.mistakes[0].title} />}
-          {a?.status === 'trading' && (
-            <div className="grid grid-cols-2 gap-2 mt-1">
-              <Stat label="You" value={me?.you.stats.pnl ?? 0} />
-              <Stat label="Your agent" value={a.stats.pnl} />
-            </div>
-          )}
-        </div>
-      )}
-      {signedIn && (
-        <Link href="/agent" className="mt-4 h-10 rounded-[12px] bg-white text-ink text-[14px] font-semibold grid place-items-center press">
-          {a?.status === 'ready' ? 'See its strategy' : 'Open your agent'}
-        </Link>
-      )}
-    </section>
-  )
-}
-
-function Line({ tone, title }: { tone: 'up' | 'down'; title: string }) {
-  return (
-    <div className="flex items-center gap-2 text-[13.5px]">
-      <span className={cx('w-1.5 h-1.5 rounded-full shrink-0', tone === 'up' ? 'bg-up-d' : 'bg-down-d')} />
-      <Eyebrow className="!text-[#8A8A92] shrink-0">{tone === 'up' ? 'Best move' : 'Mistake'}</Eyebrow>
-      <span className="truncate">{title}</span>
-    </div>
-  )
-}
-
-function Stat({ label, value }: { label: string; value: number }) {
-  return (
-    <div className="rounded-[12px] bg-white/[0.07] px-3 py-2">
-      <div className="text-[11.5px] text-[#8A8A92]">{label}</div>
-      <div className={cx('num font-semibold', value >= 0 ? 'text-up-d' : 'text-down-d')}>{usd(value, { sign: true })}</div>
     </div>
   )
 }

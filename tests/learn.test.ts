@@ -61,3 +61,20 @@ test('a note for a liquidation without a stop says both', () => {
   assert.match(note.bad[0], /Liquidated/)
   assert.match(note.bad[1], /stop loss/)
 })
+
+test('the strategy reads as a few short rules, each with its own numbers, costliest first', () => {
+  const s = learn([...winners, ...losers]).strategy!
+  const lines = s.lines!
+  assert.ok(lines.length >= 4 && lines.length <= 6, `${lines.length} lines`)
+  const stop = lines.find(l => l.key === 'stop')!
+  assert.match(stop.text, /^Always set a stop loss, about 2% away\.$/)
+  assert.match(stop.why ?? '', /3 trades without one lost \$180\.00/)
+  const lev = lines.find(l => l.key === 'leverage')!
+  assert.match(lev.text, /^\d+× or less\.$/)
+  // Every line is short enough to read in a glance.
+  assert.ok(lines.every(l => l.text.length <= 60), lines.map(l => l.text).join(' | '))
+  // A rule that cut a mistake comes before one that didn't.
+  const firstPlain = lines.findIndex(l => !(l.impact != null && l.impact < 0))
+  const lastCost = lines.map(l => l.impact != null && l.impact < 0).lastIndexOf(true)
+  assert.ok(firstPlain === -1 || lastCost < firstPlain)
+})

@@ -1,4 +1,17 @@
-export { px } from '@/lib/chart/drawing'
+const SUB = '₀₁₂₃₄₅₆₇₈₉'
+
+/** Prices for humans: $58,980 · $1,647.3 · $73.54 · $1.234 · $0.0₈8893 (subscript zeros, never exponents). */
+export function px(p: number): string {
+  if (!Number.isFinite(p)) return '—'
+  if (p >= 10_000) return `$${Math.round(p).toLocaleString('en-US')}`
+  if (p >= 1000) return `$${p.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}`
+  if (p >= 10) return `$${p.toFixed(2)}`
+  if (p >= 1) return `$${p.toFixed(3)}`
+  if (p >= 0.0001 || p <= 0) return `$${Number(p.toPrecision(4))}`
+  const zeros = -Math.floor(Math.log10(p)) - 1
+  const digits = Math.round(p * 10 ** (zeros + 4)).toString().replace(/0+$/, '') || '0'
+  return `$0.0${[...String(zeros)].map(d => SUB[Number(d)]).join('')}${digits}`
+}
 
 /** Account money, to the cent. */
 export function usd(n: number | null | undefined, opts: { sign?: boolean } = {}): string {

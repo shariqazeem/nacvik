@@ -189,3 +189,27 @@ export const IconLive = (p: P) => (
     <circle cx="12" cy="12" r="2" />
   </Svg>
 )
+
+/** Trade: two candles, one hollow (rose) and one solid (fell), like the chart. */
+export const IconCandles = (p: P) => (
+  <Svg {...p}>
+    <path d="M8 3v3M8 16v5M16 6v2M16 18v3" />
+    <rect x="5.5" y="6" width="5" height="10" rx="1" />
+    <rect x="13.5" y="8" width="5" height="10" rx="1" fill="currentColor" />
+  </Svg>
+)
+/** Your agent: the mark's line with its two hollow rings. */
+export const IconAgentLine = (p: P) => (
+  <Svg {...p}>
+    <path d="M2 12h3.6M11.4 12h1.2M18.4 12H22" />
+    <circle cx="8.5" cy="12" r="2.9" />
+    <circle cx="15.5" cy="12" r="2.9" />
+  </Svg>
+)
+/** Live: a ring with a dot, on when your agent trades real USDC. */
+export const IconLiveRing = (p: P) => (
+  <Svg {...p}>
+    <circle cx="12" cy="12" r="8.5" />
+    <circle cx="12" cy="12" r="3.2" fill="currentColor" />
+  </Svg>
+)

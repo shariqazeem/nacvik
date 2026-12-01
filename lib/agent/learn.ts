@@ -39,7 +39,12 @@ export type Strategy = {
   maxPerDay: number
   /** The strategy in plain sentences. */
   rules: string[]
+  /** The same strategy as a few short rules, each with the trades and money behind it. */
+  lines?: Rule[]
 }
+
+/** One short rule of the strategy, with what your own trades say about it. */
+export type Rule = { key: string; text: string; why?: string; impact?: number }
 
 export type Learned = {
   trades: number
@@ -91,7 +96,7 @@ function mistakes(all: T[]): Finding[] {
       key: 'liquidated',
       kind: 'mistake',
       title: `Liquidated ${liquidated.length === 1 ? 'once' : `${liquidated.length} times`}`,
-      detail: `At ${lev}x, a ${pct(room)} move against you wipes the margin. Liquidations cost you ${dollars(sum(liquidated))}.`,
+      detail: `At ${lev}×, a ${pct(room)} move against you wipes the margin. Liquidations cost you ${dollars(sum(liquidated))}.`,
       trades: ids(liquidated),
       impact: sum(liquidated),
     })
@@ -104,7 +109,7 @@ function mistakes(all: T[]): Finding[] {
       key: 'leverage',
       kind: 'mistake',
       title: 'High leverage is costing you',
-      detail: `${plural(high.length, 'trade')} at 10x or more lost ${dollars(sum(high))}.${low.length ? ` Under 10x you ${sum(low) >= 0 ? 'made' : 'lost'} ${dollars(sum(low))}.` : ''}`,
+      detail: `${plural(high.length, 'trade')} at 10× or more lost ${dollars(sum(high))}.${low.length ? ` Under 10× you ${sum(low) >= 0 ? 'made' : 'lost'} ${dollars(sum(low))}.` : ''}`,
       trades: ids(high),
       impact: sum(high),
     })
@@ -224,7 +229,7 @@ function bestMoves(all: T[]): Finding[] {
     out.push({
       key: 'at-level',
       kind: 'best',
-      title: longs ? 'Good entries near support' : 'Good entries near resistance',
+      title: longs ? 'Good entries at levels that held' : 'Good shorts at levels that turned price down',
       detail: `Entering close to a level price had already respected, you won ${winsOf(atLevel)} of ${atLevel.length}: ${money(sum(atLevel))}.`,
       trades: ids(atLevel),
       impact: sum(atLevel),
@@ -258,10 +263,10 @@ function bestMoves(all: T[]): Finding[] {
   }
 
   const bands: [string, (l: number) => boolean][] = [
-    ['1–3x', l => l <= 3],
-    ['4–7x', l => l > 3 && l <= 7],
-    ['8–15x', l => l > 7 && l <= 15],
-    ['16x and up', l => l > 15],
+    ['1–3×', l => l <= 3],
+    ['4–7×', l => l > 3 && l <= 7],
+    ['8–15×', l => l > 7 && l <= 15],
+    ['16× and up', l => l > 15],
   ]
   const band = bands
     .map(([name, f]) => ({ name, ts: all.filter(t => f(t.leverage)) }))
@@ -337,12 +342,69 @@ function strategyFrom(all: T[], best: Finding[], bad: Finding[]): Strategy {
   else rules.push(`Only goes ${sides[0]}${withTrendOnly ? `, and only when the 1-hour trend is ${sides[0] === 'long' ? 'up' : 'down'}` : ''}. Your ${sides[0] === 'long' ? 'shorts' : 'longs'} ${(sides[0] === 'long' ? shorts : longs).length ? 'lost money' : 'are untested'}.`)
   rules.push(entry === 'level' ? 'Waits for price to come back near support before buying, or near resistance before shorting, like your winning entries.' : 'Enters with the trend after a pause, not in the middle of a spike.')
   rules.push(`Skips anything that moved more than ${pct(maxMove1h, 0)} in the last hour${has('chasing') ? ': you lost chasing those moves' : ''}.`)
-  rules.push(`Uses ${leverage}x and puts ${pct(marginPct, 0)} of the balance in each trade${has('leverage') || has('liquidated') ? ': your high-leverage trades were your biggest losses' : ''}.`)
+  rules.push(`Uses ${leverage}× and puts ${pct(marginPct, 0)} of the balance in each trade${has('leverage') || has('liquidated') ? ': your high-leverage trades were your biggest losses' : ''}.`)
   rules.push(`Every trade gets a stop loss ${pct(stopPct)} away and a take profit ${pct(targetPct)} away${has('no-stop') ? ': your trades without a stop lost the most' : ''}.`)
   rules.push(`Waits ${cooldownMin} minutes after a loss before trading again${has('revenge') ? ': you lost money jumping straight back in' : ''}.`)
   rules.push(`At most ${maxPerDay} trades a day.`)
 
-  return { markets, sides, withTrendOnly, entry, maxMove1h, leverage, marginPct, stopPct, targetPct, cooldownMin, maxPerDay, rules }
+  const lines = plainLines({ list, sides, withTrendOnly, entry, leverage, stopPct, cooldownMin, maxPerDay }, best, bad)
+  return { markets, sides, withTrendOnly, entry, maxMove1h, leverage, marginPct, stopPct, targetPct, cooldownMin, maxPerDay, rules, lines }
+}
+
+/**
+ * The strategy as four to six short rules a newcomer reads in a glance ("Always set a stop loss, about
+ * 2% away."), each carrying the trades and money from your own record that put it there. Rules that
+ * cut a mistake come first, the most expensive first.
+ */
+function plainLines(
+  s: { list: string; sides: Side[]; withTrendOnly: boolean; entry: Strategy['entry']; leverage: number; stopPct: number; cooldownMin: number; maxPerDay: number },
+  best: Finding[],
+  bad: Finding[],
+): Rule[] {
+  const f = (key: string) => bad.find(x => x.key === key) ?? best.find(x => x.key === key)
+  const n = (x: Finding) => plural(x.trades.length, 'trade')
+  const out: Rule[] = []
+  const add = (key: string, text: string, from?: Finding, why?: string) => out.push({ key, text, why: why ?? from?.detail, impact: from?.impact })
+
+  if (s.withTrendOnly) {
+    const a = bad.find(x => x.key === 'against-trend')
+    const w = best.find(x => x.key === 'with-trend')
+    add('trend', 'Trade with the 1-hour trend.', a ?? w, a ? `${n(a)} against it ${a.impact < 0 ? 'lost' : 'made'} ${dollars(a.impact)}.` : w ? `With it, you won ${w.detail.match(/won (\d+ of \d+)/)?.[1] ?? 'most'}.` : undefined)
+  }
+  {
+    const x = bad.find(y => y.key === 'no-stop')
+    const p = best.find(y => y.key === 'planned')
+    add('stop', `Always set a stop loss, about ${pct(s.stopPct)} away.`, x ?? p, x ? `${n(x)} without one lost ${dollars(x.impact)}.` : p ? `Your stop and take profit plan made ${dollars(p.impact)}.` : undefined)
+  }
+  {
+    const liq = bad.find(y => y.key === 'liquidated')
+    const hi = bad.find(y => y.key === 'leverage')
+    const band = best.find(y => y.key === 'leverage-band')
+    const from = hi ?? liq ?? band
+    const why = hi ? `${n(hi)} at 10× or more lost ${dollars(hi.impact)}.` : liq ? `${liq.title}: ${dollars(liq.impact)} gone.` : band ? `Your wins were ${band.title.replace('Your sweet spot is ', '')}.` : undefined
+    add('leverage', `${s.leverage}× or less.`, from, why)
+  }
+  {
+    const r = bad.find(y => y.key === 'revenge')
+    add('wait', `After a loss, wait ${s.cooldownMin >= 60 ? 'an hour' : `${s.cooldownMin} minutes`}.`, r, r ? `${n(r)} straight after a loss lost ${dollars(r.impact)}.` : undefined)
+  }
+  {
+    const c = bad.find(y => y.key === 'chasing')
+    const lv = best.find(y => y.key === 'at-level')
+    if (s.entry === 'level') add('entry', s.sides.length === 2 ? 'Buy dips to levels that held, short rallies that failed.' : s.sides[0] === 'long' ? 'Buy dips to a level that held before.' : 'Short rallies into a level that turned price down before.', lv, lv ? `Near a level, you ${lv.detail.match(/won \d+ of \d+/)?.[0] ?? 'did best'}.` : undefined)
+    else if (c) add('entry', 'Never chase a big move.', c, `Getting in after a big move ${c.impact < 0 ? 'lost' : 'made'} ${dollars(c.impact)}.`)
+  }
+  {
+    const m = best.find(y => y.key === 'market')
+    const o = bad.find(y => y.key === 'overtrading')
+    const side = s.sides.length === 2 ? 'long and short' : `${s.sides[0]} only`
+    add('where', `${s.list}, ${side}. ${s.maxPerDay} trades a day at most.`, o ?? m, o ? `${o.trades.length} trades in one hour lost ${dollars(o.impact)}.` : m ? `${m.title}: ${dollars(m.impact)}.` : undefined)
+  }
+  // Rules that cut a mistake first (most expensive first), then the rest in order.
+  return out
+    .map((r, i) => ({ r, i }))
+    .sort((a, b) => (a.r.impact != null && a.r.impact < 0 ? a.r.impact : 0) - (b.r.impact != null && b.r.impact < 0 ? b.r.impact : 0) || a.i - b.i)
+    .map(x => x.r)
 }
 
 /** Everything the agent can say about your closed trades. */
@@ -375,25 +437,25 @@ export function noteFor(p: Position): Note {
   const moved = p.exit != null ? (p.side === 'long' ? p.exit / p.entry - 1 : 1 - p.exit / p.entry) : 0
 
   if (p.reason === 'liquidated') {
-    bad.push(`Liquidated. At ${p.leverage}x your liquidation was ${pct(Math.abs(p.entry - p.liq) / p.entry)} away, and price got there.`)
+    bad.push(`Liquidated. At ${p.leverage}× your liquidation was ${pct(Math.abs(p.entry - p.liq) / p.entry)} away, and price got there.`)
     if (p.stop == null) bad.push('A stop loss before the liquidation price would have kept part of the margin.')
   } else if (p.reason === 'stop') {
     good.push(`Your stop did its job: you lost ${pct(Math.abs(pnl) / p.margin, 0)} of the margin, not all of it.`)
   } else if (p.reason === 'target') {
     good.push('Took profit at your target, as planned.')
   } else if (pnl < 0 && p.stop == null) {
-    bad.push(worst >= 0.002 ? `No stop loss. At worst it was ${pct(worst)} against you${p.leverage > 1 ? `, ${pct(worst * p.leverage, 0)} of the margin at ${p.leverage}x` : ''}.` : 'No stop loss: only liquidation would have closed it.')
+    bad.push(worst >= 0.002 ? `No stop loss. At worst it was ${pct(worst)} against you${p.leverage > 1 ? `, ${pct(worst * p.leverage, 0)} of the margin at ${p.leverage}×` : ''}.` : 'No stop loss: only liquidation would have closed it.')
   }
   if (pnl > 0 && bestRun > 2 * Math.max(moved, 0.001) && bestRun > 0.01) good.push(`It ran ${pct(bestRun)} your way at best; you closed at ${pct(moved)}.`)
   if (ctx?.chased) bad.push(`You got in after a ${pct(Math.abs(ctx.move1h ?? 0))} move in the hour before.`)
   if (ctx?.lastResult === 'loss' && ctx.sinceLastMin != null && ctx.sinceLastMin <= 15) bad.push(`${ctx.sinceLastMin < 1 ? 'Opened right after a loss' : `Opened ${plural(ctx.sinceLastMin, 'minute')} after a loss`}${(ctx.sizeVsLast ?? 0) >= 1.5 ? ', and bigger than that trade' : ''}.`)
   if (ctx?.withTrend === false && pnl < 0) bad.push('It went against the 1-hour trend.')
   if (ctx?.withTrend === true && pnl > 0) good.push('With the 1-hour trend.')
-  if (ctx?.atLevel && pnl > 0) good.push(p.side === 'long' ? 'Bought close to support.' : 'Shorted close to resistance.')
-  if (p.leverage >= 10 && pnl < 0 && p.reason !== 'liquidated') bad.push(`At ${p.leverage}x, a ${pct(Math.abs(moved))} move cost ${pct(Math.abs(pnl) / p.margin, 0)} of the margin.`)
+  if (ctx?.atLevel && pnl > 0) good.push(p.side === 'long' ? 'Bought at a level that held before.' : 'Shorted at a level that turned price down before.')
+  if (p.leverage >= 10 && pnl < 0 && p.reason !== 'liquidated') bad.push(`At ${p.leverage}×, a ${pct(Math.abs(moved))} move cost ${pct(Math.abs(pnl) / p.margin, 0)} of the margin.`)
 
   const fees = p.fee_open + (p.fee_close ?? 0)
-  if (fees >= 0.01 * p.margin && p.leverage >= 10) bad.push(`Fees were ${pct(fees / p.margin, 1)} of your margin: at ${p.leverage}x you pay fees on the whole ${dollars(p.size)} position.`)
+  if (fees >= 0.01 * p.margin && p.leverage >= 10) bad.push(`Fees were ${pct(fees / p.margin, 1)} of your margin: at ${p.leverage}× you pay fees on the whole ${dollars(p.size)} position.`)
   const numbers = `${money(pnl)} after fees ${dollars(fees)}${Math.abs(p.funding) >= 0.005 ? ` and funding ${p.funding > 0 ? dollars(p.funding) : `+${dollars(p.funding)}`}` : ''}.`
   return { good: good.slice(0, 2), bad: bad.slice(0, 2), numbers }
 }
