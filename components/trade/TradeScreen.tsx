@@ -7,6 +7,7 @@ import type { Side } from '@/lib/practice/math'
 import type { PositionView } from '@/lib/views'
 import { pct, px } from '@/lib/client/format'
 import { useMarket, useMe, usePrices, useSession } from '@/lib/client/hooks'
+import { AgentStatus } from '../agent/AgentStatus'
 import { PriceChart, type ChartMark } from '../chart/PriceChart'
 import { TokenIcon } from '../kit'
 import { LivePrice } from '../motion'
@@ -109,6 +110,9 @@ export function TradeScreen() {
           ) : (
             <div className="h-[420px] rounded-[22px] bg-paper-2 animate-pulse" />
           )}
+          <div className="mt-6">
+            <AgentStatus me={me.data} />
+          </div>
         </aside>
 
         {/* your trades */}

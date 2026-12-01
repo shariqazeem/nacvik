@@ -5,9 +5,7 @@ import toast from 'react-hot-toast'
 import type { PositionView } from '@/lib/views'
 import { held, pct, px, usd } from '@/lib/client/format'
 import { useTrade, type Me, type Prices } from '@/lib/client/hooks'
-import Link from 'next/link'
-import { MIN_TRADES } from '@/lib/agent/learn'
-import { AgentRing, LearningRing } from '../agent/AgentMarks'
+import { AgentRing } from '../agent/AgentMarks'
 import { Sheet, useNow } from '../kit'
 import { cx } from '../ui'
 
@@ -31,22 +29,8 @@ export function Trades({ me, prices, onPick }: { me: Me | undefined; prices: Pri
   const agentOpen = me.agent.open
   const closed = me.you.closed
   if (!open.length && !agentOpen.length && !closed.length) return null
-  const learning = me.agent.status === 'learning' || !me.agent.learned?.strategy
-  const done = Math.min(MIN_TRADES, me.agent.learned?.trades ?? closed.length)
   return (
     <section className="grid gap-6">
-      {learning && (
-        <Link href="/agent" className="flex items-center gap-4 rounded-[20px] bg-paper-2 px-4 py-3.5 press">
-          <LearningRing done={done} size={40} />
-          <div className="min-w-0 flex-1">
-            <div className="font-semibold text-[15px]">Your agent is learning you</div>
-            <div className="text-[13.5px] text-ink-2 leading-snug">
-              {done} of {MIN_TRADES} closed trades. {done < MIN_TRADES ? 'It learns from each trade you close, wins and losses.' : 'It’s writing your strategy.'}
-            </div>
-          </div>
-          <span className="text-ink-3 text-[18px]">→</span>
-        </Link>
-      )}
       {open.length > 0 && (
         <div className="grid gap-2.5">
           <h3 className="text-[13px] font-semibold text-ink-3">Open now</h3>
