@@ -100,7 +100,7 @@ export function Footer() {
         <div className="flex items-center gap-3">
           <Mark size={12} />
           <span>
-            <b className="font-semibold text-ink-2">Nacvik.</b> Practise perps on Solana with practice USDC and real-time prices. Live trades run on Pacifica, a perps exchange on Solana, with your real USDC. Not financial advice.
+            <b className="font-semibold text-ink-2">Nacvik.</b> Learn perps on Solana with practice USDC: real days from crypto history and real-time prices. Hard Day prices from CoinGecko. Not financial advice.
           </span>
         </div>
         <div className="flex flex-wrap items-center gap-x-5 gap-y-2 font-medium">

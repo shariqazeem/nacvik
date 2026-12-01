@@ -469,7 +469,25 @@ export function daysHome(wallet: string) {
     // A tiny line of the day for the tile: 24 points, blind-scaled.
     const day = cs.slice(r.warmup - 1)
     const spark = Array.from({ length: 24 }, (_, i) => Math.round((day[Math.floor((i / 23) * (day.length - 1))].c / base) * 1000) / 10)
-    return { run: r.id, mode: r.mode, symbol: r.symbol, name: r.name, kind: r.kind, openTs: sec(cs[r.warmup - 1].ts), pnl: x.pnl, kept: x.verdict.pass, trades: x.trades.length, liquidated: x.verdict.liquidated, spark, playedAt: r.finished_at }
+    const t0 = x.trades[0]
+    const n0 = x.notes?.[0]
+    return {
+      run: r.id,
+      mode: r.mode,
+      symbol: r.symbol,
+      name: r.name,
+      kind: r.kind,
+      openTs: sec(cs[r.warmup - 1].ts),
+      pnl: x.pnl,
+      kept: x.verdict.pass,
+      trades: x.trades.length,
+      liquidated: x.verdict.liquidated,
+      spark,
+      playedAt: r.finished_at,
+      // Your agent's first note on the day, for what it noticed.
+      label: t0 ? `${t0.side === 'long' ? 'Long' : 'Short'} ${r.symbol} ${t0.leverage}× on a Hard Day` : null,
+      note: n0 ? (n0.bad[0] ?? n0.good[0] ?? null) : null,
+    }
   })
   return {
     record,
