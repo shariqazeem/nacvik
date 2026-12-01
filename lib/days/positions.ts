@@ -63,46 +63,45 @@ export function dayRuns(wallet: string, who: 'you' | 'agent') {
   return rows.map(r => ({ id: r.id, finished_at: r.finished_at, symbol: r.symbol, max_leverage: r.max_leverage, day_id: r.day_id, trades: (JSON.parse(r.result) as { trades: DayTrade[] }).trades }))
 }
 
-export function dayPositions(wallet: string, who: 'you' | 'agent' = 'you'): Position[] {
-  const out: Position[] = []
-  for (const r of dayRuns(wallet, who)) {
-    const m = PRACTICE_MARKET[r.symbol] ?? { id: `day-${r.symbol}`, symbol: r.symbol }
-    r.trades.forEach((t, i) => {
-      const feeOpen = t.size * TAKER_FEE
-      out.push({
-        id: dayTradeId(r.id, i),
-        wallet,
-        who,
-        market_id: m.id,
-        symbol: m.symbol,
-        kind: 'perp',
-        side: t.side,
-        leverage: t.leverage,
-        max_leverage: r.max_leverage,
-        margin: t.margin,
-        size: t.size,
-        qty: t.qty,
-        entry: t.entry,
-        liq: t.liq,
-        stop: t.stop,
-        target: t.target,
-        fee_open: feeOpen,
-        funding: t.funding,
-        funded_at: t.closeTs ?? t.openTs,
-        liquidity: null,
-        status: 'closed',
-        opened_at: t.openTs,
-        closed_at: t.closeTs,
-        exit: t.exit,
-        fee_close: Math.max(0, t.fees - feeOpen),
-        pnl: t.pnl,
-        reason: t.reason === 'closed' || t.reason === 'end' ? 'manual' : t.reason,
-        hi: t.hi,
-        lo: t.lo,
-        context: JSON.stringify({ ...t.ctx, day: r.day_id, because: t.because, draft: t.draft }),
-        note: null,
-      })
-    })
+/** A Hard Day trade in the shape of a practice position: what the learner and the trade notes read. */
+export function dayTradeToPosition(t: DayTrade, o: { id: number; wallet: string; who: 'you' | 'agent'; symbol: string; maxLeverage: number; dayId: string }): Position {
+  const m = PRACTICE_MARKET[o.symbol] ?? { id: `day-${o.symbol}`, symbol: o.symbol }
+  const feeOpen = t.size * TAKER_FEE
+  return {
+    id: o.id,
+    wallet: o.wallet,
+    who: o.who,
+    market_id: m.id,
+    symbol: m.symbol,
+    kind: 'perp',
+    side: t.side,
+    leverage: t.leverage,
+    max_leverage: o.maxLeverage,
+    margin: t.margin,
+    size: t.size,
+    qty: t.qty,
+    entry: t.entry,
+    liq: t.liq,
+    stop: t.stop,
+    target: t.target,
+    fee_open: feeOpen,
+    funding: t.funding,
+    funded_at: t.closeTs ?? t.openTs,
+    liquidity: null,
+    status: 'closed',
+    opened_at: t.openTs,
+    closed_at: t.closeTs,
+    exit: t.exit,
+    fee_close: Math.max(0, t.fees - feeOpen),
+    pnl: t.pnl,
+    reason: t.reason === 'closed' || t.reason === 'end' ? 'manual' : t.reason,
+    hi: t.hi,
+    lo: t.lo,
+    context: JSON.stringify({ ...t.ctx, day: o.dayId, because: t.because, draft: t.draft }),
+    note: null,
   }
-  return out
+}
+
+export function dayPositions(wallet: string, who: 'you' | 'agent' = 'you'): Position[] {
+  return dayRuns(wallet, who).flatMap(r => r.trades.map((t, i) => dayTradeToPosition(t, { id: dayTradeId(r.id, i), wallet, who, symbol: r.symbol, maxLeverage: r.max_leverage, dayId: r.day_id })))
 }

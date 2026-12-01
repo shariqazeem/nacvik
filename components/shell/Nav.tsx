@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { motion } from 'framer-motion'
-import { IconAgentLine, IconCandles, IconLiveRing } from '../icons'
+import { IconAgentLine, IconCandles, IconHardDay, IconLiveRing } from '../icons'
 import { cx } from '../ui'
 import { AccountButton } from '../wallet/Wallet'
 import { useMe } from '@/lib/client/hooks'
@@ -11,7 +11,8 @@ import { usd } from '@/lib/client/format'
 import { Logo, Mark } from './Mark'
 
 const ITEMS = [
-  { href: '/trade', label: 'Trade', icon: IconCandles, match: (p: string) => p.startsWith('/trade') },
+  { href: '/day', label: 'Hard Days', icon: IconHardDay, match: (p: string) => p === '/' || p.startsWith('/day') },
+  { href: '/trade', label: 'Practice', icon: IconCandles, match: (p: string) => p.startsWith('/trade') },
   { href: '/agent', label: 'Your agent', icon: IconAgentLine, match: (p: string) => p.startsWith('/agent') },
   { href: '/live', label: 'Live', icon: IconLiveRing, match: (p: string) => p.startsWith('/live') },
 ]
@@ -73,7 +74,7 @@ export function TabBar() {
   const path = usePathname() ?? '/'
   return (
     <nav className="md:hidden fixed bottom-0 inset-x-0 z-50 bg-white/95 backdrop-blur-xl border-t border-line pb-[env(safe-area-inset-bottom)]" aria-label="Main">
-      <div className="grid grid-cols-3 h-[62px]">
+      <div className="grid grid-cols-4 h-[62px]">
         {ITEMS.map(item => {
           const active = item.match(path)
           const Icon = item.icon
@@ -103,8 +104,11 @@ export function Footer() {
           </span>
         </div>
         <div className="flex flex-wrap items-center gap-x-5 gap-y-2 font-medium">
+          <Link href="/day" className="hover:text-ink">
+            Hard Days
+          </Link>
           <Link href="/trade" className="hover:text-ink">
-            Trade
+            Practice
           </Link>
           <Link href="/agent" className="hover:text-ink">
             Your agent

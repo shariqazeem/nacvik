@@ -1,11 +1,11 @@
 import { cookies } from 'next/headers'
 import { redirect } from 'next/navigation'
-import { Home } from '@/components/home/Home'
+import { HardDay } from '@/components/day/HardDay'
 import { COOKIE, walletOf } from '@/lib/session'
 
-/** New visitors get the first screen; anyone already practising goes straight to their trades. */
+/** A stranger lands inside a Hard Day, no account needed; anyone already practising goes to their trades. */
 export default async function Page() {
   const jar = await cookies()
   if (walletOf(jar.get(COOKIE)?.value)) redirect('/trade')
-  return <Home />
+  return <HardDay mode="free" onFirstScreen />
 }

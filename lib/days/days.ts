@@ -12,7 +12,9 @@ import { CURVE, curveOf, type CurveTrade } from '@/lib/graduation/curve'
 import { cleanCheck, type TradeFacts } from '@/lib/graduation/rules'
 import { positionsOf, type Position } from '@/lib/practice/book'
 import { cleanDraft, type Draft, type RawDraft } from '@/lib/practice/draft'
-import { dayRuns, type DayTrade } from './positions'
+import { dayRuns, dayTradeToPosition, type DayTrade } from './positions'
+import { EVENTS } from './events'
+import { noteFor, type Note } from '@/lib/agent/learn'
 
 /**
  * Hard Days: a real past day, played blind. It's shown one candle at a time, and every decision is
@@ -248,6 +250,7 @@ function revealOf(day: Day) {
     low: Math.min(...d.map(c => c.l)),
     high: Math.max(...d.map(c => c.h)),
     move: day.move,
+    event: EVENTS[day.id] ?? null,
     long: lineOf(day, day.warmup - 1, 'long'),
     short: lineOf(day, day.warmup - 1, 'short'),
     candles: day.candles.slice(day.warmup - CONTEXT).map(c => ({ ts: sec(c.ts), o: c.o, h: c.h, l: c.l, c: c.c })),
@@ -354,6 +357,21 @@ export const dayFacts = (t: DayTrade): TradeFacts => ({
   liquidated: t.reason === 'liquidated',
 })
 
+/**
+ * The same trade at every leverage, held to the end of the day with no stop: which ones survive, what
+ * each made or lost, and when the others were liquidated. Played by the same engine as your own trades.
+ */
+function lanesOf(day: Day, from: number, side: 'long' | 'short', margin: number, own: number | null) {
+  const levs = [...new Set([...[1, 2, 3, 5, 10, 20].filter(l => l <= day.max_leverage), ...(own != null ? [own] : [])])].sort((a, b) => a - b)
+  const rows = levs.map(lev => {
+    const t = runSession(day.candles, [{ at: from, kind: 'open', order: { side, leverage: lev, margin, stopPct: null, targetPct: null } }], sessionOpts(day)).trades[0]
+    const liquidated = t?.reason === 'liquidated'
+    return { lev, pnl: t?.pnl ?? 0, liquidated, when: liquidated && t.closedAt != null ? rel(day, t.closedAt) : null, whenTs: liquidated && t.closedAt != null ? sec(day.candles[t.closedAt].ts) : null }
+  })
+  return { side, from: rel(day, from), margin, own, rows }
+}
+export type Lanes = ReturnType<typeof lanesOf>
+
 type AgentDay = { balance: number; pnl: number; equity: number[]; trades: (DayTrade & { why: string })[]; verdict: ReturnType<typeof dayVerdict>; hoursPerCandle: number }
 export type DayResult = {
   balance: number
@@ -365,6 +383,10 @@ export type DayResult = {
   clean: number
   agent: AgentDay | null
   hoursPerCandle: number
+  /** Your first trade (or a long from the open, a short on a pump day) at every leverage. */
+  lanes: Lanes
+  /** Your agent's note on each of your trades, the same notes it writes in practice. */
+  notes: Note[]
   curve?: { before: number; after: number }
 }
 
@@ -390,7 +412,10 @@ function finishRun(run: RunRow, day: Day) {
   // end, on the strategy it had when the exam began.
   const s = run.mode !== 'exam' ? (agentOf(run.wallet)?.learned?.strategy ?? null) : null
   const agent = s ? agentSits(run.wallet, day, s, run.mode, null) : null
-  const result: DayResult = { balance: r.balance, pnl: r.balance - START_BALANCE, equity: r.equity, trades, waits: r.waits.length, verdict, clean: trades.filter(t => cleanCheck(dayFacts(t)).clean).length, agent, hoursPerCandle: day.hours_per_candle }
+  const first = r.trades[0]
+  const lanes = first ? lanesOf(day, first.openAt, first.side, first.margin, first.leverage) : lanesOf(day, day.warmup - 1, day.kind === 'pump' ? 'short' : 'long', 100, null)
+  const notes = trades.map((t, i) => noteFor(dayTradeToPosition(t, { id: -(i + 1), wallet: run.wallet, who: 'you', symbol: day.symbol, maxLeverage: day.max_leverage, dayId: day.id })))
+  const result: DayResult = { balance: r.balance, pnl: r.balance - START_BALANCE, equity: r.equity, trades, waits: r.waits.length, verdict, clean: trades.filter(t => cleanCheck(dayFacts(t)).clean).length, agent, hoursPerCandle: day.hours_per_candle, lanes, notes }
   const t = now()
   db().prepare('UPDATE day_runs SET result = ?, finished_at = ?, at = ? WHERE id = ?').run(JSON.stringify(result), t, len(day) - 1, run.id)
   if (run.exam_id != null) finishExamIfDone(run.wallet)
@@ -398,6 +423,24 @@ function finishRun(run: RunRow, day: Day) {
   result.curve = { before, after: curves(run.wallet).you.value }
   db().prepare('UPDATE day_runs SET result = ? WHERE id = ?').run(JSON.stringify(result), run.id)
   return viewOf({ ...run, result: JSON.stringify(result), finished_at: t, at: len(day) - 1 }, day)
+}
+
+/**
+ * The blind hours before the day a newcomer plays first, for the first screen. Nothing is saved, and
+ * nothing past the open is sent.
+ */
+export function preview() {
+  const id = firstDay(new Set())
+  const day = id ? getDay(id) : null
+  if (!day) return null
+  const sc = blindScale(day)
+  return {
+    candles: day.candles.slice(day.warmup - CONTEXT, day.warmup).map(c => ({ o: sc(c.o), h: sc(c.h), l: sc(c.l), c: sc(c.c) })),
+    before: CONTEXT,
+    hours: len(day),
+    maxLeverage: day.max_leverage,
+    balance: START_BALANCE,
+  }
 }
 
 export function runView(wallet: string, id: number) {

@@ -198,6 +198,13 @@ export const IconCandles = (p: P) => (
     <rect x="13.5" y="8" width="5" height="10" rx="1" fill="currentColor" />
   </Svg>
 )
+/** Hard Days: a day, and the line that fell through it. */
+export const IconHardDay = (p: P) => (
+  <Svg {...p}>
+    <rect x="3" y="4" width="18" height="16" rx="3.5" />
+    <path d="M6.5 9.5 10 12.5l3-2.5 4.5 5.5" />
+  </Svg>
+)
 /** Your agent: the mark's line with its two hollow rings. */
 export const IconAgentLine = (p: P) => (
   <Svg {...p}>
