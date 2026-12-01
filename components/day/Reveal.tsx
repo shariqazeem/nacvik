@@ -3,6 +3,8 @@
 import Link from 'next/link'
 import { motion, useReducedMotion } from 'framer-motion'
 import { useEffect, useMemo, useState } from 'react'
+import toast from 'react-hot-toast'
+import { post } from '@/lib/client/hooks'
 import { usd } from '@/lib/client/format'
 import { useSession } from '@/lib/client/hooks'
 import type { DayView, Lanes } from '@/lib/client/days'
@@ -116,6 +118,30 @@ export function Reveal({ view, onAgain }: { view: DayView; onAgain: () => void }
           <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.9, duration: 0.4 }}>
             <div className={cx('font-heading font-black tight text-[32px] md:text-[36px] leading-[1.02]', r.pnl >= 0.005 ? 'text-up' : liq.length ? 'text-down' : 'text-ink')}>{headline}</div>
             <p className="text-[15px] text-ink-2 mt-1.5 leading-snug">{sub}</p>
+            <button
+              onClick={async () => {
+                try {
+                  const { path } = await post<{ path: string }>(`/api/days/${view.id}/share`, {})
+                  const url = `${window.location.origin}${path}`
+                  const text = `${rv.symbol}, ${range(rv.openTs, rv.closeTs)}. ${headline} Played blind on Nacvik.`
+                  if (typeof navigator.share === 'function') {
+                    await navigator.share({ title: 'A Hard Day on Nacvik', text, url }).catch(() => {})
+                  } else {
+                    await navigator.clipboard?.writeText(url).catch(() => {})
+                    window.open(`https://x.com/intent/post?text=${encodeURIComponent(text)}&url=${encodeURIComponent(url)}`, '_blank', 'noopener,noreferrer')
+                    toast.success('Link copied')
+                  }
+                } catch (e) {
+                  toast.error(e instanceof Error ? e.message : 'Couldn’t share this day.')
+                }
+              }}
+              className="mt-3 h-10 px-4 rounded-full border border-line text-[14px] font-semibold inline-flex items-center gap-2 press hover:border-ink"
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                <path d="M12 3v12M7 8l5-5 5 5M5 14v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5" />
+              </svg>
+              Share this day
+            </button>
           </motion.div>
 
           <LanesView lanes={r.lanes} hours={view.hours} />

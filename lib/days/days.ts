@@ -295,7 +295,7 @@ function viewOf(run: RunRow, day: Day = getDay(run.day_id)!) {
     done,
   }
   if (!done || !run.result) return { ...view, result: null, reveal: null }
-  return { ...view, result: JSON.parse(run.result) as DayResult, reveal: revealOf(day) }
+  return { ...view, result: completeResult(JSON.parse(run.result) as DayResult, day), reveal: revealOf(day) }
 }
 
 // ---- When a day ends ----------------------------------------------------------------------------
@@ -371,6 +371,16 @@ function lanesOf(day: Day, from: number, side: 'long' | 'short', margin: number,
   return { side, from: rel(day, from), margin, own, rows }
 }
 export type Lanes = ReturnType<typeof lanesOf>
+
+/** A finished day's result with anything added since it was played filled in from the real candles. */
+export function completeResult(res: DayResult, day: Day): DayResult {
+  if (!res.lanes) {
+    const t = res.trades[0]
+    res.lanes = t ? lanesOf(day, abs(day, t.openAt), t.side, t.margin, t.leverage) : lanesOf(day, day.warmup - 1, day.kind === 'pump' ? 'short' : 'long', 100, null)
+  }
+  if (!res.notes) res.notes = []
+  return res
+}
 
 type AgentDay = { balance: number; pnl: number; equity: number[]; trades: (DayTrade & { why: string })[]; verdict: ReturnType<typeof dayVerdict>; hoursPerCandle: number }
 export type DayResult = {
