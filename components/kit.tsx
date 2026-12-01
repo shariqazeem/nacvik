@@ -111,11 +111,26 @@ export function Eyebrow({ children, className = '' }: { children: ReactNode; cla
 }
 
 /** A token's icon, or its first letters on a plain disc when it has none. */
+/**
+ * Token icons often live on IPFS or Arweave gateways that rate-limit, redirect or answer with text,
+ * which the browser blocks. Those go through an image CDN that caches and resizes them; Jupiter's own
+ * icon CDN is fine as it is.
+ */
+function iconUrl(src: string, size: number): string {
+  try {
+    const u = new URL(src)
+    if (u.host === 'static.datapi.jup.ag' || u.origin === (typeof window !== 'undefined' ? window.location.origin : '')) return src
+    return `https://wsrv.nl/?url=${encodeURIComponent(src)}&w=${size * 2}&h=${size * 2}&fit=cover&output=webp`
+  } catch {
+    return src
+  }
+}
+
 export function TokenIcon({ src, symbol, size = 28, className = '' }: { src?: string | null; symbol: string; size?: number; className?: string }) {
   const [broken, setBroken] = useState(false)
   if (src && !broken)
     // eslint-disable-next-line @next/next/no-img-element
-    return <img src={src} alt="" width={size} height={size} onError={() => setBroken(true)} className={cx('rounded-full bg-paper-2 shrink-0 object-cover', className)} style={{ width: size, height: size }} />
+    return <img src={iconUrl(src, size)} alt="" width={size} height={size} loading="lazy" onError={() => setBroken(true)} className={cx('rounded-full bg-paper-2 shrink-0 object-cover', className)} style={{ width: size, height: size }} />
   const letters = symbol.replace(/^k(?=[A-Z])/, '').slice(0, 3)
   return (
     <span className={cx('rounded-full bg-ink text-white grid place-items-center shrink-0 font-semibold', className)} style={{ width: size, height: size, fontSize: Math.max(8, size * 0.32) }}>

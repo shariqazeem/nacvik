@@ -7,6 +7,7 @@ import { PriceChart } from '../chart/PriceChart'
 import { AgentLine, LearningRing } from '../agent/AgentMarks'
 import { TokenIcon } from '../kit'
 import { Composer, type Draft, type Preview } from '../trade/Composer'
+import { MarketPicker } from '../trade/MarketPicker'
 
 /**
  * The first screen a stranger sees: perps on Solana in words, a real SOL chart, and a trade written as
@@ -17,12 +18,16 @@ import { Composer, type Draft, type Preview } from '../trade/Composer'
 export function Home() {
   const router = useRouter()
   const markets = useMarkets()
-  const sol = useMarket('pac-SOL')
-  const prices = usePrices(['pac-SOL'])
-  const price = prices.data?.['pac-SOL']?.price ?? sol.data?.price ?? null
+  // The market word works here too: pick any perp or Solana token and the chart and sentence follow.
+  const [mid, setMid] = useState('pac-SOL')
+  const [picker, setPicker] = useState(false)
+  const market = useMarket(mid)
+  const m = market.data?.id === mid ? market.data : undefined
+  const prices = usePrices([mid])
+  const price = prices.data?.[mid]?.price ?? m?.price ?? null
   const [preview, setPreview] = useState<Preview>({ levels: [], zone: null })
   const onPreview = useCallback((p: Preview) => setPreview(p), [])
-  const start = (d: Draft) => router.push(`/trade?m=pac-SOL&side=${d.side}&amt=${d.amount}&lev=${d.lev}`)
+  const start = (d: Draft) => router.push(`/trade?m=${encodeURIComponent(mid)}&side=${d.side}&amt=${d.amount}&lev=${d.lev}`)
   const icons = [...(markets.data?.perps ?? [])].filter(m => m.icon).slice(0, 6)
   const perpCount = markets.data?.perps.length ?? 81
 
@@ -50,15 +55,15 @@ export function Home() {
         <div className="min-w-0">
           <div className="rounded-[28px] border border-line p-4 md:p-6">
             <div className="flex items-center gap-2.5">
-              {sol.data && <TokenIcon src={sol.data.icon} symbol="SOL" size={28} />}
-              <span className="font-semibold text-[15px]">SOL perp</span>
-              <span className="text-[13px] text-ink-3">on Pacifica</span>
+              {m ? <TokenIcon src={m.icon} symbol={m.symbol} size={28} /> : <span className="w-7 h-7 rounded-full bg-paper-2" />}
+              <span className="font-semibold text-[15px] truncate">{m ? `${m.symbol} ${m.kind === 'perp' ? 'perp' : 'token'}` : '…'}</span>
+              <span className="text-[13px] text-ink-3 shrink-0">{m?.kind === 'token' ? 'on Solana' : 'on Pacifica'}</span>
               <span className="ml-auto text-[12px] font-semibold uppercase tracking-[0.08em] text-ink-3">Try it</span>
             </div>
-            <PriceChart market="pac-SOL" tf="15m" live={price} levels={preview.levels} zone={preview.zone} axis={false} className="h-[220px] md:h-[250px] mt-3" label="SOL, 15-minute candles" />
+            <PriceChart market={mid} tf="15m" live={price} levels={preview.levels} zone={preview.zone} axis={false} className="h-[220px] md:h-[250px] mt-3" label={m ? `${m.symbol}, 15-minute candles` : "Price chart"} />
             <div className="mt-4">
-              {sol.data ? (
-                <Composer market={sol.data} price={price} me={undefined} hasSession={false} initialSide="long" demo onPreview={onPreview} onPickMarket={() => {}} onOpened={start} />
+              {m ? (
+                <Composer key={m.id} market={m} price={price} me={undefined} hasSession={false} initialSide="long" demo onPreview={onPreview} onPickMarket={() => setPicker(true)} onOpened={start} />
               ) : (
                 <div className="h-[300px] rounded-[20px] bg-paper-2 animate-pulse" />
               )}
@@ -82,6 +87,7 @@ export function Home() {
           </div>
         </div>
       </div>
+      <MarketPicker open={picker} onClose={() => setPicker(false)} onPick={setMid} />
     </div>
   )
 }
