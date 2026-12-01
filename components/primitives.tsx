@@ -5,7 +5,7 @@ import { motion } from 'framer-motion'
 import { cx } from './ui'
 
 /**
- * The small set of controls every ParallaxPay screen is built from, so a toggle, a tab or an action
+ * The small set of controls every Nacvik screen is built from, so a toggle, a tab or an action
  * button looks and moves the same everywhere. Night versions sit on the agent's dark surfaces.
  */
 

@@ -139,7 +139,7 @@ export function AgentDrawing({
           canHold={canHold}
           onNeedOlder={needOlder}
           spotlight={spotlight}
-          label={label ?? `ParallaxPay's ${tf.toUpperCase()} drawing of ${coin}`}
+          label={label ?? `Your agent's ${tf.toUpperCase()} drawing of ${coin}`}
         />
       ) : (
         size !== 'thumb' && (
@@ -722,17 +722,13 @@ function Picture({
       >
         <defs>
           <linearGradient id={foil} x1="0" y1="0" x2="1" y2="0">
-            <stop offset="0" stopColor="#7C3AED" />
-            <stop offset="0.4" stopColor="#EC4899" />
-            <stop offset="0.75" stopColor="#3B82F6" />
-            <stop offset="1" stopColor="#22D3EE" />
+            <stop offset="0" stopColor="#F05BE3" />
+            <stop offset="1" stopColor="#F05BE3" />
           </linearGradient>
-          {/* A flat line has no height, so a gradient sized to its own box paints nothing: lines use one sized to the plot. */}
+          {/* The agent's colour on the dark chart. A flat line has no height, so lines use a paint sized to the plot. */}
           <linearGradient id={`${foil}l`} gradientUnits="userSpaceOnUse" x1={0} y1={0} x2={f.plotR} y2={0}>
-            <stop offset="0" stopColor="#7C3AED" />
-            <stop offset="0.4" stopColor="#EC4899" />
-            <stop offset="0.75" stopColor="#3B82F6" />
-            <stop offset="1" stopColor="#22D3EE" />
+            <stop offset="0" stopColor="#F05BE3" />
+            <stop offset="1" stopColor="#F05BE3" />
           </linearGradient>
           <clipPath id={clip}>
             <rect x={0} y={f.top} width={f.plotR} height={f.priceH} />

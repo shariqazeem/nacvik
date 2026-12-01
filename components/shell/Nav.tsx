@@ -6,7 +6,7 @@ import { motion } from 'framer-motion'
 import { IconAgents, IconChart, IconToday } from '../icons'
 import { cx } from '../ui'
 import { AccountButton } from '../wallet/Wallet'
-import { Mark } from './Mark'
+import { Logo, Mark } from './Mark'
 
 const ITEMS = [
   { href: '/', label: 'Home', icon: IconToday, match: (p: string) => p === '/' },
@@ -21,8 +21,7 @@ export function TopNav() {
     <header className="hidden md:block sticky top-0 z-50 bg-white/90 backdrop-blur-xl border-b border-line">
       <div className="max-w-[1320px] mx-auto px-6 lg:px-8 h-16 flex items-center justify-between gap-6">
         <Link href="/" className="flex items-center gap-2.5 shrink-0 group">
-          <Mark size={34} className="transition-transform group-hover:rotate-[-6deg]" />
-          <span className="font-heading text-[23px] font-black tight text-ink">ParallaxPay</span>
+          <Logo size={23} />
         </Link>
         <nav className="flex items-center gap-1">
           {ITEMS.slice(1).map(item => {
@@ -49,8 +48,7 @@ export function MobileTop() {
     <header className="md:hidden sticky top-0 z-50 bg-white/90 backdrop-blur-xl border-b border-line pt-[env(safe-area-inset-top)]">
       <div className="h-[52px] px-4 flex items-center justify-between gap-3">
         <Link href="/" className="flex items-center gap-2 press">
-          <Mark size={28} />
-          <span className="font-heading text-[18px] font-black tight">ParallaxPay</span>
+          <Logo size={19} />
         </Link>
         <AccountButton />
       </div>
@@ -89,7 +87,7 @@ export function Footer() {
         <div className="flex items-center gap-3">
           <Mark size={22} />
           <span>
-            <b className="font-semibold text-ink-2">ParallaxPay.</b> Practice uses live prices and practice USDC. Live trades run on Pacifica. Not financial advice.
+            <b className="font-semibold text-ink-2">Nacvik.</b> Practice uses live prices and practice USDC. Live trades run on Pacifica. Not financial advice.
           </span>
         </div>
         <div className="flex flex-wrap items-center gap-x-5 gap-y-2 font-medium">

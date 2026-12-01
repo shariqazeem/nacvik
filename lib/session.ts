@@ -32,7 +32,7 @@ export const isWallet = (s: string) => {
 /** A one-time message for this wallet to sign. */
 export function newChallenge(wallet: string, host: string): { nonce: string; message: string } {
   const nonce = crypto.randomBytes(16).toString('hex')
-  const message = `${host} wants you to sign in with your Solana account:\n${wallet}\n\nSign in to ParallaxPay. This costs nothing and sends no transaction.\n\nNonce: ${nonce}\nIssued At: ${new Date().toISOString()}`
+  const message = `${host} wants you to sign in with your Solana account:\n${wallet}\n\nSign in to Nacvik. This costs nothing and sends no transaction.\n\nNonce: ${nonce}\nIssued At: ${new Date().toISOString()}`
   const d = db()
   d.prepare('DELETE FROM nonces WHERE created_at < ?').run(now() - 600)
   d.prepare('INSERT INTO nonces (nonce, wallet, message, created_at) VALUES (?, ?, ?, ?)').run(nonce, wallet, message, now())

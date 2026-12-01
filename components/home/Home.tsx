@@ -63,7 +63,7 @@ export function Home() {
           <span className="absolute top-0 inset-x-0 h-[3px] foil-line" />
           <div className="flex items-center justify-between px-4 pt-4">
             <div className="flex items-center gap-2">
-              <Mark size={28} />
+              <Mark size={28} dark />
               <span className="text-[13px] font-semibold">SOL · 1h · drawn by your agent</span>
             </div>
             <span className="flex items-center gap-1.5 text-[12px] text-[#A1A1AA]">

@@ -1,31 +1,98 @@
 import { useId } from 'react'
 
 /**
- * The ParallaxPay mark: a white P with a foil P set behind it and a little offset. Two P's for
- * Parallax and Pay, and the offset is the parallax: the same letter seen from two points.
+ * Nacvik's mark, the struck question: your "?" crossed by your agent's line, with two hollow rings
+ * where the line meets the glyph. Geometry on a 100-unit grid (brand/design/flagship/NOTES.md):
+ * hook stroke 16, line 7 at y 42.5, rings r 6.4 at x 31 and 65.6, a 2.6 knockout around line and
+ * rings. Below 48 px it switches to the heavier small-size cut so it holds in a tab bar or favicon.
  */
-export function Mark({ size = 32, className = '' }: { size?: number; className?: string }) {
-  const id = useId().replace(/:/g, '')
+
+const HOOK = 'M31 47 L31 35 A19 19 0 0 1 69 35 C69 47 50 47 50 57 L50 64'
+export const AGENT = '#D21DBE'
+export const AGENT_ON_DARK = '#F05BE3'
+
+function Glyph({ size, dark, edge }: { size: number; dark: boolean; edge: boolean }) {
+  const id = 'k' + useId().replace(/[^a-zA-Z0-9]/g, '')
+  const small = size < 48
+  const sw = small ? 17 : 16
+  const h = small ? 8 : 7
+  const r = small ? 7 : 6.4
+  const rs = small ? 3.8 : 3.4
+  const gap = 2.6
+  const y = 42.5
+  // The line runs to the frame, or (in a tile) past it, where the tile's edge crops it.
+  const x0 = edge ? -20 : 4
+  const x1 = edge ? 120 : 96
+  const fg = dark ? '#FFFFFF' : '#0B0B0C'
+  const ln = dark ? AGENT_ON_DARK : AGENT
+  const rings = [31, 65.6]
   return (
-    <svg width={size} height={size} viewBox="0 0 64 64" className={className} role="img" aria-label="ParallaxPay">
+    <>
       <defs>
-        <linearGradient id={`m${id}`} x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stopColor="#7C3AED" />
-          <stop offset="0.45" stopColor="#EC4899" />
-          <stop offset="0.8" stopColor="#3B82F6" />
-          <stop offset="1" stopColor="#22D3EE" />
-        </linearGradient>
+        {/* A true knockout around the line and rings, and true holes in the rings: it sits on any ground. */}
+        <mask id={`${id}g`} maskUnits="userSpaceOnUse" x="-30" y="-30" width="160" height="160">
+          <rect x="-30" y="-30" width="160" height="160" fill="#fff" />
+          <rect x={x0} y={y - h / 2 - gap} width={x1 - x0} height={h + gap * 2} fill="#000" />
+          {rings.map(x => (
+            <circle key={x} cx={x} cy={y} r={r + gap} fill="#000" />
+          ))}
+        </mask>
+        <mask id={`${id}h`} maskUnits="userSpaceOnUse" x="-30" y="-30" width="160" height="160">
+          <rect x="-30" y="-30" width="160" height="160" fill="#fff" />
+          {rings.map(x => (
+            <circle key={x} cx={x} cy={y} r={r - rs} fill="#000" />
+          ))}
+        </mask>
       </defs>
-      <rect width="64" height="64" rx="16" fill="#0B0B0C" />
-      <g transform="translate(-1.5 0)">
-        <path d="M27 49 V19 H36.5 a9.5 9.5 0 0 1 0 19 H27" fill="none" stroke={`url(#m${id})`} strokeWidth="7" strokeLinecap="round" strokeLinejoin="round" />
-        {/* The front P keeps a black edge and a filled counter, so the foil only shows as the offset. */}
-        <path d="M21 15 H30.5 a9.5 9.5 0 0 1 0 19 H21 Z" fill="#0B0B0C" />
-        <path d="M21 45 V15 H30.5 a9.5 9.5 0 0 1 0 19 H21" fill="none" stroke="#0B0B0C" strokeWidth="12.5" strokeLinecap="round" strokeLinejoin="round" />
-        <path d="M21 45 V15 H30.5 a9.5 9.5 0 0 1 0 19 H21" fill="none" stroke="#FFFFFF" strokeWidth="7" strokeLinecap="round" strokeLinejoin="round" />
+      <g mask={`url(#${id}g)`}>
+        <path d={HOOK} fill="none" stroke={fg} strokeWidth={sw} />
+        <circle cx="50" cy="79.5" r={sw / 2 + 0.6} fill={fg} />
+      </g>
+      <g mask={`url(#${id}h)`} fill={ln}>
+        <rect x={x0} y={y - h / 2} width={x1 - x0} height={h} />
+        {rings.map(x => (
+          <circle key={x} cx={x} cy={y} r={r} />
+        ))}
+      </g>
+    </>
+  )
+}
+
+/** The mark on its own: ink on paper, or white with the on-dark line when `dark`. */
+export function Mark({ size = 28, dark = false, className = '', title = 'Nacvik' }: { size?: number; dark?: boolean; className?: string; title?: string }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 100 100" className={className} role="img" aria-label={title} style={{ overflow: 'visible' }}>
+      <Glyph size={size} dark={dark} edge={false} />
+    </svg>
+  )
+}
+
+/** The app-icon form: an ink tile, the mark at 78%, the line running to the tile's edges. */
+export function MarkTile({ size = 40, className = '', title = 'Nacvik' }: { size?: number; className?: string; title?: string }) {
+  const id = 'c' + useId().replace(/[^a-zA-Z0-9]/g, '')
+  return (
+    <svg width={size} height={size} viewBox="0 0 100 100" className={className} role="img" aria-label={title}>
+      <defs>
+        <clipPath id={id}>
+          <rect width="100" height="100" rx="24" />
+        </clipPath>
+      </defs>
+      <g clipPath={`url(#${id})`}>
+        <rect width="100" height="100" fill="#0B0B0C" />
+        <g transform="translate(50 51) scale(.78) translate(-50 -50)">
+          <Glyph size={size} dark edge />
+        </g>
       </g>
     </svg>
   )
 }
 
-export const MARK_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="ParallaxPay"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7C3AED"/><stop offset=".45" stop-color="#EC4899"/><stop offset=".8" stop-color="#3B82F6"/><stop offset="1" stop-color="#22D3EE"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="#0B0B0C"/><g transform="translate(-1.5 0)"><path d="M27 49 V19 H36.5 a9.5 9.5 0 0 1 0 19 H27" fill="none" stroke="url(#g)" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/><path d="M21 15 H30.5 a9.5 9.5 0 0 1 0 19 H21 Z" fill="#0B0B0C"/><path d="M21 45 V15 H30.5 a9.5 9.5 0 0 1 0 19 H21" fill="none" stroke="#0B0B0C" stroke-width="12.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M21 45 V15 H30.5 a9.5 9.5 0 0 1 0 19 H21" fill="none" stroke="#FFFFFF" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></g></svg>`
+/** The lockup: the mark and the lowercase wordmark in Archivo Black. */
+export function Logo({ size = 22, dark = false, className = '' }: { size?: number; dark?: boolean; className?: string }) {
+  return (
+    <span className={`inline-flex items-center font-heading font-black leading-none ${dark ? 'text-white' : 'text-ink'} ${className}`} style={{ fontSize: size, gap: size * 0.28, letterSpacing: `${-size * 0.035}px` }}>
+      <Mark size={Math.round(size * 1.12)} dark={dark} title="" />
+      nacvik
+    </span>
+  )
+}

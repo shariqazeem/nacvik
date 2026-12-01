@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="512" height="512">
+  <title>Nacvik — the struck query, for dark grounds</title>
+  <desc>Nacvik's mark: your "?" struck by your agent's level line. The line runs edge to edge of the frame; its two touch rings sit where it crosses the question. 100-unit grid: hook r 19, stroke 16, line 7 at y 42.5, rings r 6.4 (ring stroke 3.4) at x 31 and 65.6, knockout gap 2.6. Below 48 px use the small-size cut: stroke 17, line 8, rings r 7 (stroke 3.8).</desc>
+  <defs>
+    <mask id="gap" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100">
+      <rect width="100" height="100" fill="#fff"/>
+      <rect x="0" y="36.4" width="100" height="12.2" fill="#000"/>
+      <circle cx="31" cy="42.5" r="9" fill="#000"/><circle cx="65.6" cy="42.5" r="9" fill="#000"/>
+    </mask>
+    <mask id="holes" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100">
+      <rect width="100" height="100" fill="#fff"/>
+      <circle cx="31" cy="42.5" r="3" fill="#000"/><circle cx="65.6" cy="42.5" r="3" fill="#000"/>
+    </mask>
+  </defs>
+  <g transform="translate(50 51) scale(.9) translate(-50 -50)">
+    <g mask="url(#gap)"><path d="M31 47 L31 35 A19 19 0 0 1 69 35 C69 47 50 47 50 57 L50 64" fill="none" stroke="#FFFFFF" stroke-width="16"/><circle cx="50" cy="79.5" r="8.6" fill="#FFFFFF"/></g>
+  </g>
+  <g mask="url(#holes)" fill="#F05BE3" transform="translate(0 1.750) translate(50 42.5) scale(1 .9) translate(-50 -42.5)">
+    <rect x="0" y="39" width="100" height="7"/>
+    <circle cx="31" cy="42.5" r="6.4"/><circle cx="65.6" cy="42.5" r="6.4"/>
+  </g>
+</svg>

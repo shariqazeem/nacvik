@@ -9,7 +9,7 @@ import { useAgentAction, useMe, useSession, type Book } from '@/lib/client/hooks
 import type { PositionView } from '@/lib/views'
 import { IconCheck, IconX } from '../icons'
 import { ActionButton, Eyebrow, useNow } from '../kit'
-import { Mark } from '../shell/Mark'
+import { Mark, MarkTile } from '../shell/Mark'
 import { cx } from '../ui'
 import { useSignIn } from '../wallet/Wallet'
 import { GoLive } from '../live/GoLive'
@@ -24,7 +24,7 @@ export function AgentScreen() {
   if (!session.isLoading && !session.data?.wallet) {
     return (
       <div className="max-w-[720px] mx-auto px-5 pt-14 pb-20 text-center">
-        <Mark size={56} className="mx-auto" />
+        <MarkTile size={56} className="mx-auto" />
         <h1 className="font-heading font-black tight text-[34px] md:text-[44px] leading-[1.02] mt-5">Your agent learns from your trades</h1>
         <p className="text-[16px] text-ink-2 mt-3 leading-snug">Connect your wallet and trade with $1,000 in practice USDC. After five closed trades, your agent shows you your best moves and your mistakes, and trades your way.</p>
         <div className="max-w-[320px] mx-auto mt-6">
@@ -53,7 +53,7 @@ export function AgentScreen() {
         <span className="absolute top-0 inset-x-0 h-[3px] foil-line" />
         <div className="p-5 md:p-7">
           <div className="flex items-center gap-3">
-            <Mark size={44} />
+            <Mark size={44} dark />
             <div className="min-w-0 flex-1">
               <h1 className="font-heading font-black tight text-[26px] md:text-[32px] leading-none">Your agent</h1>
               <div className="text-[13px] text-[#A1A1AA] mt-1">

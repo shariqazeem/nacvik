@@ -124,7 +124,7 @@ function AgentCard({ me, signedIn }: { me: Me | undefined; signedIn: boolean }) 
     <section className="rounded-[22px] bg-ink text-white p-4 relative overflow-hidden">
       <span className="absolute top-0 inset-x-0 h-[3px] foil-line" />
       <div className="flex items-center gap-3">
-        <Mark size={36} />
+        <Mark size={36} dark />
         <div className="min-w-0">
           <div className="font-semibold text-[15px]">Your agent</div>
           <div className="text-[12.5px] text-[#A1A1AA]">

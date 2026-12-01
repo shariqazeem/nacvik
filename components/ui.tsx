@@ -4,8 +4,8 @@ import { motion } from 'framer-motion'
 import { useEffect, useRef, useState } from 'react'
 
 /**
- * Small shared parts. ParallaxPay's look lives in components/kit.tsx and app/globals.css: paper and ink,
- * ledger-style mono numbers, and the foil seal only on what is sealed, live or yours.
+ * Small shared parts. Nacvik's look lives in components/kit.tsx and app/globals.css: paper and ink,
+ * B612 numbers, and the agent's magenta only on what is the agent's.
  */
 
 export const cx = (...parts: (string | false | null | undefined)[]) => parts.filter(Boolean).join(' ')

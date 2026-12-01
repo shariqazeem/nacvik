@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Ship ParallaxPay to the VM without a downtime window: sync the code (never secrets), install, build into
+# Ship Nacvik to the VM without a downtime window: sync the code (never secrets), install, build into
 # .next-new while the live site keeps serving .next, swap, restart, verify.
 #   scripts/deploy-vm.sh            the web app and the engine
 #   scripts/deploy-vm.sh --web      only the web app (the engine keeps running)

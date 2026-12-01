@@ -5,21 +5,24 @@
 
   /* Typography */
   /* Self-hosted by next/font in app/layout.tsx: preloaded, no render-blocking request, no layout shift. */
-  --font-heading: var(--font-inter-tight), 'Inter Tight', sans-serif;
-  --font-sans: var(--font-inter), 'Inter', sans-serif;
-  --font-mono: var(--font-plex-mono), 'IBM Plex Mono', monospace;
-  --font-data: var(--font-plex-mono), 'IBM Plex Mono', monospace;
+  --font-heading: var(--font-archivo), 'Archivo', sans-serif;
+  --font-sans: var(--font-archivo), 'Archivo', sans-serif;
+  --font-mono: var(--font-b612), 'B612', ui-monospace, monospace;
+  --font-data: var(--font-b612), 'B612', ui-monospace, monospace;
 
-  /* ParallaxPay: paper and ink, with signal colours for right and wrong. */
+  /* Nacvik: paper and ink are you; magenta is only ever your agent; up and down are only profit and loss. */
   --color-ink: #0B0B0C;
   --color-ink-2: #3F3F46;
-  --color-ink-3: #8A8A92;
+  --color-ink-3: #8D8D94;
   --color-line: #E6E6E3;
   --color-paper-2: #F6F6F4;
-  --color-up: #12A150;
-  --color-down: #E5484D;
-  --color-up-d: #3DDC84;
-  --color-down-d: #FF6B6B;
+  --color-stage: #0E0E11;
+  --color-agent: #D21DBE;
+  --color-agent-d: #F05BE3;
+  --color-up: #12805A;
+  --color-down: #C8401C;
+  --color-up-d: #33C48D;
+  --color-down-d: #F26B3A;
 }
 
 /* In the base layer, so a heading's own weight utility (font-black) is not overridden. */
@@ -45,7 +48,7 @@
 ::-webkit-scrollbar-thumb { background: #D6D6D2; border-radius: 10px; }
 ::-webkit-scrollbar-thumb:hover { background: #8A8A92; }
 
-/* ---- ParallaxPay ------------------------------------------------------------------------- */
+/* ---- Nacvik ------------------------------------------------------------------------------ */
 /* In the components layer so any utility on the same element (tracking, size, colour) wins. */
 
 @keyframes radar-sweep { to { transform: rotate(360deg); } }
@@ -93,13 +96,9 @@
   .flash-up { animation: flash-up .6s ease-out; }
   .flash-down { animation: flash-down .6s ease-out; }
 
-  /*
-   * The holographic seal. The brand colours appear only as foil, and foil only marks what is sealed,
-   * live or yours: the mark, a sealed call, the countdown, the active tab, a setup forming.
-   */
-  .foil { background: conic-gradient(from 210deg, #7C3AED, #EC4899, #3B82F6, #22D3EE, #7C3AED); }
-  .foil-line { background: linear-gradient(90deg, #7C3AED, #EC4899, #3B82F6, #22D3EE); }
-  .foil-glow { filter: drop-shadow(0 0 6px rgba(236, 72, 153, 0.6)); }
+  /* Your agent's colour: one solid magenta, only on what is the agent's (its line, its status, its tab). */
+  .foil { background: #D21DBE; }
+  .foil-line { background: #D21DBE; }
 
   /* A ticket's tear line, edge to edge between its padded sections; the notches take the page's colour. */
   .perf { position: relative; height: 0; border-top: 1.5px dashed rgba(255, 255, 255, 0.16); margin: 0 14px; }

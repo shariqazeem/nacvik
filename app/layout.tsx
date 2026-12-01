@@ -1,23 +1,23 @@
 import type { Metadata, Viewport } from 'next'
-import { IBM_Plex_Mono, Inter, Inter_Tight } from 'next/font/google'
+import { Archivo, B612 } from 'next/font/google'
 import './globals.css'
 import { Providers } from '@/components/Providers'
 
 const site = process.env.NEXT_PUBLIC_SITE_URL ?? 'http://localhost:3100'
 
-const inter = Inter({ subsets: ['latin'], variable: '--font-inter', display: 'swap' })
-const interTight = Inter_Tight({ subsets: ['latin'], variable: '--font-inter-tight', display: 'swap' })
-const plexMono = IBM_Plex_Mono({ subsets: ['latin'], weight: ['400', '500', '600', '700'], variable: '--font-plex-mono', display: 'swap' })
+// Archivo for words (variable, 100–900), B612 for every number: Airbus's open cockpit face, tabular by default.
+const archivo = Archivo({ subsets: ['latin'], variable: '--font-archivo', display: 'swap' })
+const b612 = B612({ subsets: ['latin'], weight: ['400', '700'], variable: '--font-b612', display: 'swap' })
 
-const description = 'Trade perps on Solana with an agent that learns from you. Practice on any Solana token with real prices, see your best moves and your mistakes, and go live on Pacifica when your agent is ready.'
+const description = 'Practise perps on Solana with $1,000 in practice USDC at live prices. Your agent learns from your trades, your best moves and your mistakes, trades your strategy beside you, and goes live on Pacifica when it beats you.'
 
 export const metadata: Metadata = {
   metadataBase: new URL(site),
-  title: { default: 'ParallaxPay: perps with an agent that learns from you', template: '%s · ParallaxPay' },
+  title: { default: 'Nacvik: practise perps on Solana with an agent that learns from you', template: '%s · Nacvik' },
   description,
-  openGraph: { title: 'ParallaxPay', description, siteName: 'ParallaxPay' },
-  twitter: { card: 'summary_large_image', title: 'ParallaxPay', description },
-  appleWebApp: { capable: true, title: 'ParallaxPay', statusBarStyle: 'default' },
+  openGraph: { title: 'Nacvik', description, siteName: 'Nacvik' },
+  twitter: { card: 'summary_large_image', title: 'Nacvik', description, site: '@nacvik' },
+  appleWebApp: { capable: true, title: 'Nacvik', statusBarStyle: 'default' },
   icons: { apple: '/apple-touch-icon.png' },
 }
 
@@ -27,7 +27,7 @@ export const dynamic = 'force-dynamic'
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={`${inter.variable} ${interTight.variable} ${plexMono.variable}`}>
+    <html lang="en" className={`${archivo.variable} ${b612.variable}`}>
       <body className="font-sans antialiased">
         <Providers now={Math.floor(Date.now() / 1000)}>{children}</Providers>
       </body>
