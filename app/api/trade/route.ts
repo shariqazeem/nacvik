@@ -3,9 +3,10 @@ import { fail, json, signedIn } from '@/lib/api'
 import { readMarket, tradeContext } from '@/lib/agent/read'
 import { afterClose } from '@/lib/agent/trader'
 import { getMarket, livePrice, pricesFor } from '@/lib/markets/universe'
-import { TradeError, closePosition, equityOf, lastClosed, openPosition, positionById, positionsOf, setStops } from '@/lib/practice/book'
+import { TradeError, closePosition, equityOf, lastClosed, mergeContext, openPosition, positionById, positionsOf, setStops } from '@/lib/practice/book'
 import type { Side } from '@/lib/practice/math'
 import { now } from '@/lib/db'
+import { cleanDraft, type RawDraft } from '@/lib/practice/draft'
 
 export const dynamic = 'force-dynamic'
 
@@ -18,6 +19,8 @@ type Body = {
   stop?: number | null
   target?: number | null
   id?: number
+  /** What happened while you wrote the trade: words you changed, advice you took or kept, your reason. */
+  draft?: RawDraft
 }
 
 const num = (x: unknown) => (typeof x === 'number' && Number.isFinite(x) ? x : null)
@@ -55,7 +58,10 @@ export async function POST(req: NextRequest) {
         target,
         mark,
         equity,
-        context: (entry, eq) => tradeContext(read, { side, leverage, margin, equity: eq, entry, stop, target }, prev, now()),
+        context: (entry, eq) => {
+          const draft = cleanDraft(b.draft)
+          return { ...tradeContext(read, { side, leverage, margin, equity: eq, entry, stop, target }, prev, now()), ...(draft ? { draft: { edits: draft.edits, nudges: draft.nudges }, because: draft.because } : {}) }
+        },
       })
       return json({ position: p })
     }
@@ -67,7 +73,9 @@ export async function POST(req: NextRequest) {
       const mark = await livePrice(p.market_id)
       if (!mark) return fail('No live price right now. Try again in a moment.', 503)
       const closed = closePosition(p, mark, 'manual')
-      afterClose(closed)
+      // Closing a winner by hand before its take profit is something the agent learns from.
+      if ((closed.pnl ?? 0) > 0 && p.target != null) mergeContext(p.id, { earlyWin: true })
+      afterClose(positionById(p.id) ?? closed)
       return json({ position: positionById(p.id) })
     }
     return fail('Unknown action.')

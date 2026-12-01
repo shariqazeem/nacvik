@@ -81,6 +81,55 @@ CREATE TABLE IF NOT EXISTS events (
   data TEXT
 );
 CREATE INDEX IF NOT EXISTS events_by_wallet ON events (wallet, at);
+-- Hard Days: real past market days, found in CoinGecko history. Candles are stored with the warmup the
+-- agent needs before the day starts; the coin and the date stay hidden until the reveal.
+CREATE TABLE IF NOT EXISTS days (
+  id TEXT PRIMARY KEY,
+  coin TEXT NOT NULL,
+  symbol TEXT NOT NULL,
+  name TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('crash', 'pump', 'quiet')),
+  start_ts INTEGER NOT NULL,
+  end_ts INTEGER NOT NULL,
+  hours_per_candle REAL NOT NULL,
+  max_leverage REAL NOT NULL,
+  warmup INTEGER NOT NULL,
+  candles TEXT NOT NULL,
+  source TEXT NOT NULL,
+  move REAL NOT NULL,
+  created_at INTEGER NOT NULL
+);
+-- Every Hard Day played, yours or your agent's, on its own, as the daily, or as one of the Five. A day
+-- is shown one candle at a time: 'at' is the last candle of the day you've seen (-1: only the open),
+-- and each decision is stored at the candle it was made on before the next one is shown, so nobody can
+-- trade a candle they've already seen. The result is computed by the server when the day ends.
+CREATE TABLE IF NOT EXISTS day_runs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  wallet TEXT NOT NULL,
+  day_id TEXT NOT NULL,
+  who TEXT NOT NULL CHECK (who IN ('you', 'agent')),
+  mode TEXT NOT NULL DEFAULT 'free' CHECK (mode IN ('free', 'daily', 'exam')),
+  exam_id INTEGER,
+  at INTEGER NOT NULL DEFAULT -1,
+  decisions TEXT NOT NULL DEFAULT '[]',
+  result TEXT,
+  created_at INTEGER NOT NULL,
+  finished_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS day_runs_by_wallet ON day_runs (wallet, created_at);
+-- The Five. The agent sits it on the strategy it had when the exam started, so nothing you do during the
+-- exam teaches it the answers.
+CREATE TABLE IF NOT EXISTS exams (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  wallet TEXT NOT NULL,
+  day_ids TEXT NOT NULL,
+  strategy TEXT,
+  verdict TEXT,
+  agent_verdict TEXT,
+  created_at INTEGER NOT NULL,
+  finished_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS exams_by_wallet ON exams (wallet, created_at);
 `
 
 const g = globalThis as unknown as { __ppdb?: Database.Database }

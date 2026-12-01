@@ -112,11 +112,23 @@ export type SessionResult = {
   waits: number[]
 }
 
+export type SessionState = {
+  /** Trades closed so far, oldest first. */
+  trades: ReplayTrade[]
+  /** The trade still open at the last candle given, if any. */
+  open: ReplayTrade | null
+  balance: number
+  /** Balance after each candle, marked to market. */
+  equity: number[]
+  waits: number[]
+}
+
 /**
- * A whole session: decisions are made at the close of a candle and act from the next one. One
- * position at a time. Whatever is still open at the end of the day is closed at the last close.
+ * A session up to the last candle given: decisions are made at the close of a candle and act from the
+ * next one, one position at a time. Whatever is open at the end stays open, marked to market, so the
+ * same function shows a day in progress and (with `runSession`) a finished one.
  */
-export function runSession(candles: Candle[], decisions: Decision[], opts: { start: number; balance: number; maxLeverage: number; hoursPerCandle: number }): SessionResult {
+export function sessionState(candles: Candle[], decisions: Decision[], opts: { start: number; balance: number; maxLeverage: number; hoursPerCandle: number }): SessionState {
   const trades: ReplayTrade[] = []
   const equity: number[] = []
   const waits: number[] = []
@@ -146,13 +158,22 @@ export function runSession(candles: Candle[], decisions: Decision[], opts: { sta
     }
     equity.push(balance + (open ? markPnl(open, candles, i) : 0))
   }
-  if (open) {
-    open = closeAt(open, candles, candles.length - 1, 'end')
-    balance += open.pnl ?? 0
-    trades.push(open)
+  return { trades, open, balance, equity, waits }
+}
+
+/** A whole session: whatever is still open at the end of the day is closed at the last close. */
+export function runSession(candles: Candle[], decisions: Decision[], opts: { start: number; balance: number; maxLeverage: number; hoursPerCandle: number }): SessionResult {
+  const st = sessionState(candles, decisions, opts)
+  let { balance } = st
+  const trades = [...st.trades]
+  const equity = [...st.equity]
+  if (st.open) {
+    const t = closeAt(st.open, candles, candles.length - 1, 'end')
+    balance += t.pnl ?? 0
+    trades.push(t)
     equity[equity.length - 1] = balance
   }
-  return { trades, balance, equity, waits }
+  return { trades, balance, equity, waits: st.waits }
 }
 
 /**

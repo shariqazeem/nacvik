@@ -295,12 +295,13 @@ function strategyFrom(all: T[], best: Finding[], bad: Finding[]): Strategy {
   const basis = winners.length >= 2 ? winners : all
 
   // Where: the markets you make money on, else the ones you trade most.
+  // A Hard Day coin with no market to practise it on today teaches habits, never where to trade.
   const byMarket = new Map<string, T[]>()
-  for (const t of all) byMarket.set(t.market_id, [...(byMarket.get(t.market_id) ?? []), t])
+  for (const t of all) if (!t.market_id.startsWith('day-')) byMarket.set(t.market_id, [...(byMarket.get(t.market_id) ?? []), t])
   const ranked = [...byMarket.values()].sort((a, b) => sum(b) + 0.01 * b.length - (sum(a) + 0.01 * a.length))
   const profitable = ranked.filter(ts => sum(ts) > 0)
   const chosen = (profitable.length ? profitable : ranked).slice(0, 3)
-  const markets = chosen.map(ts => ({ id: ts[0].market_id, symbol: ts[0].symbol, maxLeverage: ts[0].max_leverage }))
+  const markets = chosen.length ? chosen.map(ts => ({ id: ts[0].market_id, symbol: ts[0].symbol, maxLeverage: ts[0].max_leverage })) : [{ id: 'pac-SOL', symbol: 'SOL', maxLeverage: 20 }]
 
   // Which way: the sides that pay you; with the trend unless going against it pays.
   const longs = all.filter(t => t.side === 'long')

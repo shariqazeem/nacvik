@@ -55,11 +55,16 @@ export function rsi(candles: Candle[], period = 14): number | null {
   return 100 - 100 / (1 + gain / loss)
 }
 
-export function readCandles(m15: Candle[], h1: Candle[], price: number): MarketRead {
+/**
+ * `m15` is the fine timeframe with the forming candle last: 15-minute candles live, and on an hourly Hard
+ * Day the hourly candles themselves (`fineMin` 60), so "the last hour" stays an hour either way.
+ */
+export function readCandles(m15: Candle[], h1: Candle[], price: number, fineMin = 15): MarketRead {
   const e20 = h1.length >= 50 ? ema(h1, 20) : null
   const e50 = h1.length >= 50 ? ema(h1, 50) : null
   const trend = e20 != null && e50 != null ? (e20 > e50 * 1.002 ? 'up' : e20 < e50 * 0.998 ? 'down' : 'flat') : null
-  const hourAgo = m15.length >= 5 ? m15[m15.length - 4].o : null
+  const back = Math.max(1, Math.round(60 / fineMin) - 1)
+  const hourAgo = m15.length >= back + 2 ? m15[m15.length - 1 - back].o : null
   const dayAgo = h1.length >= 25 ? h1[h1.length - 24].o : null
   const found = h1.length >= 30 ? levels(h1.slice(-130)).filter(l => l.touches >= 2) : []
   const support = found.filter(l => l.price < price).sort((a, b) => b.price - a.price)[0]?.price ?? null

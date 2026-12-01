@@ -14,9 +14,22 @@ import { aggregate, closeAt, markPnl, openAt, stepTrade, type ReplayTrade } from
 export type AgentTrade = ReplayTrade & { why: string }
 export type AgentRun = { trades: AgentTrade[]; balance: number; equity: number[]; reads: number }
 
+/**
+ * The market as anyone could read it at the close of candle i, from candles up to then only: the fine
+ * candles plus the current price as the forming one, and hourly candles once they've fully closed. Your
+ * agent decides on it, and your own Hard Day trades are read with it too, so it learns from both alike.
+ */
+export function readAt(candles: Candle[], i: number, hoursPerCandle: number) {
+  const per = Math.max(1, Math.round(1 / hoursPerCandle))
+  const price = candles[i].c
+  const m15 = [...candles.slice(Math.max(0, i - 160), i + 1), { ts: candles[i].ts + hoursPerCandle * 3_600_000, o: price, h: price, l: price, c: price, v: 0 }]
+  const closedHours = Math.floor((i + 1) / per) * per
+  const h1 = aggregate(candles.slice(Math.max(0, closedHours - 160 * per), closedHours), per)
+  return readCandles(m15, h1, price, hoursPerCandle * 60)
+}
+
 export function runAgentOnDay(candles: Candle[], start: number, s: Strategy, opts: { balance: number; maxLeverage: number; hoursPerCandle?: number }): AgentRun {
   const hpc = opts.hoursPerCandle ?? 0.25
-  const per = Math.round(1 / hpc) // 15-minute candles per hour
   const trades: AgentTrade[] = []
   const equity: number[] = []
   let balance = opts.balance
@@ -37,13 +50,7 @@ export function runAgentOnDay(candles: Candle[], start: number, s: Strategy, opt
     }
     const coolingDown = lastLossAt != null && (i - lastLossAt) * hpc * 60 < s.cooldownMin
     if (!open && opened < s.maxPerDay && !coolingDown) {
-      // What the agent can see at this close: closed 15-minute candles, plus the current price as the
-      // forming candle; hourly candles only once they've fully closed.
-      const price = candles[i].c
-      const m15 = [...candles.slice(Math.max(0, i - 160), i + 1), { ts: candles[i].ts + 900_000, o: price, h: price, l: price, c: price, v: 0 }]
-      const closedHours = Math.floor((i + 1) / per) * per
-      const h1 = aggregate(candles.slice(Math.max(0, closedHours - 160 * per), closedHours), per)
-      const read = readCandles(m15, h1, price)
+      const read = readAt(candles, i, hpc)
       reads++
       const call = decide(s, read)
       if (call) {

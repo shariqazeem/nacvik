@@ -183,11 +183,25 @@ export function closePosition(p: Position, mark: number, reason: NonNullable<Pos
 }
 
 /** Moves or removes a position's stop loss and take profit. */
+/** Adds facts to a position's recorded context (what the agent learns from), keeping what's there. */
+export function mergeContext(id: number, patch: Record<string, unknown>) {
+  const row = db().prepare('SELECT context FROM positions WHERE id = ?').get(id) as { context: string | null } | undefined
+  if (!row) return
+  let ctx: Record<string, unknown> = {}
+  try {
+    ctx = row.context ? (JSON.parse(row.context) as Record<string, unknown>) : {}
+  } catch {}
+  db().prepare('UPDATE positions SET context = ? WHERE id = ?').run(JSON.stringify({ ...ctx, ...patch }), id)
+}
+
 export function setStops(p: Position, stop: number | null, target: number | null): Position {
   if (p.status !== 'open') throw new TradeError('That position is already closed.')
   const problem = stopProblem(p.side, p.entry, p.liq, stop, target)
   if (problem) throw new TradeError(problem)
+  // Moving the stop further away, or taking it off, is something the agent learns from.
+  const widened = p.stop != null && (stop == null || (p.side === 'long' ? stop < p.stop : stop > p.stop))
   db().prepare('UPDATE positions SET stop = ?, target = ? WHERE id = ?').run(stop, target, p.id)
+  if (widened) mergeContext(p.id, { widened: true })
   return positionById(p.id)!
 }
 
