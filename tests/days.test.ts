@@ -113,3 +113,19 @@ test('a clean short with a stop fills the curve on the day it was played, and th
 test('the Five stays shut until the practice curve is full', () => {
   assert.throws(() => m.startExam('w6'), /opens when your curve reaches 80/)
 })
+
+test('a guest who only played a Hard Day keeps it when they connect a wallet', async () => {
+  const { adoptGuest } = await import('../lib/practice/guest')
+  const v0 = m.startPlay('guest_t1', 'free')
+  m.stepPlay('guest_t1', v0.id, { kind: 'open', side: 'short', leverage: 3, margin: 100, stopPct: 0.04, targetPct: 0.1 }, 0)
+  const done = m.stepPlay('guest_t1', v0.id, null, 10_000)
+  assert.ok(done.done)
+  assert.equal(adoptGuest('guest_t1', 'WalletT1'), true)
+  assert.equal(m.curves('WalletT1').you.cleanCount, 1)
+  assert.ok(m.seenBy('WalletT1').size >= 1)
+  assert.equal(m.runView('WalletT1', v0.id).done, true)
+  // And never into a wallet that already has a record of its own.
+  const g2 = m.startPlay('guest_t2', 'free')
+  m.stepPlay('guest_t2', g2.id, null, 10_000)
+  assert.equal(adoptGuest('guest_t2', 'WalletT1'), false)
+})

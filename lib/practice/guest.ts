@@ -2,16 +2,19 @@ import { db } from '@/lib/db'
 import { isGuest } from '@/lib/session'
 
 /**
- * When a guest signs in with a wallet, their practice comes with them: balances, every trade, what
- * the agent learned and its history. Only into a wallet that has no trades of its own yet, so signing
- * in on a new device never overwrites a real record.
+ * When a guest signs in with a wallet, everything they did comes with them: balances, every trade, the
+ * Hard Days they played and the Five, what the agent learned and its history. Only into a wallet with no
+ * record of its own yet, so signing in on a new device never overwrites a real record.
  */
 export function adoptGuest(guest: string | null, wallet: string): boolean {
   if (!guest || !isGuest(guest) || guest === wallet || isGuest(wallet)) return false
   const d = db()
-  const count = (w: string) => (d.prepare('SELECT COUNT(*) AS n FROM positions WHERE wallet = ?').get(w) as { n: number }).n
-  if (count(guest) === 0 || count(wallet) > 0) return false
+  const activity = (w: string) =>
+    (d.prepare('SELECT COUNT(*) AS n FROM positions WHERE wallet = ?').get(w) as { n: number }).n + (d.prepare('SELECT COUNT(*) AS n FROM day_runs WHERE wallet = ?').get(w) as { n: number }).n
+  if (activity(guest) === 0 || activity(wallet) > 0) return false
   d.transaction(() => {
+    d.prepare('UPDATE day_runs SET wallet = ? WHERE wallet = ?').run(wallet, guest)
+    d.prepare('UPDATE exams SET wallet = ? WHERE wallet = ?').run(wallet, guest)
     for (const who of ['you', 'agent'] as const) {
       const row = d.prepare('SELECT balance FROM accounts WHERE id = ?').get(`${who}:${guest}`) as { balance: number } | undefined
       if (row) d.prepare('UPDATE accounts SET balance = ? WHERE id = ?').run(row.balance, `${who}:${wallet}`)
