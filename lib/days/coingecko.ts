@@ -44,3 +44,15 @@ export async function simplePrice(ids: string[]): Promise<Record<string, number>
   const r = await get<Record<string, { usd?: number }>>('/simple/price', { ids: ids.join(','), vs_currencies: 'usd' })
   return Object.fromEntries(Object.entries(r).flatMap(([id, v]) => (v.usd != null ? [[id, v.usd]] : [])))
 }
+
+export type Mover = { id: string; symbol: string; name: string; change: number; rank: number }
+
+/** The biggest 24-hour movers among the top 1,000 coins, up or down, biggest first. */
+export async function topMovers(): Promise<Mover[]> {
+  type Row = { id: string; symbol: string; name: string; usd_24h_change: number; market_cap_rank: number }
+  const r = await get<{ top_gainers?: Row[]; top_losers?: Row[] }>('/coins/top_gainers_losers', { vs_currency: 'usd', duration: '24h', top_coins: 1000 })
+  return [...(r.top_gainers ?? []), ...(r.top_losers ?? [])]
+    .filter(c => Number.isFinite(c.usd_24h_change))
+    .map(c => ({ id: c.id, symbol: c.symbol, name: c.name, change: c.usd_24h_change / 100, rank: c.market_cap_rank }))
+    .sort((a, b) => Math.abs(b.change) - Math.abs(a.change))
+}

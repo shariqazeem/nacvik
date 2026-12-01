@@ -14,6 +14,7 @@ import { positionsOf, type Position } from '@/lib/practice/book'
 import { cleanDraft, type Draft, type RawDraft } from '@/lib/practice/draft'
 import { dayRuns, dayTradeToPosition, type DayTrade } from './positions'
 import { EVENTS } from './events'
+import { dailyIdFor } from './daily'
 import { noteFor, type Note } from '@/lib/agent/learn'
 
 /**
@@ -51,8 +52,10 @@ export function getDay(id: string): Day | null {
   return r ? { ...r, candles: JSON.parse(r.candles) as Candle[] } : null
 }
 
+/** Every day there is, except today's mover: that one is everyone's daily until midnight. */
 export function catalog(): CatalogDay[] {
-  return (db().prepare('SELECT id, kind FROM days ORDER BY id').all() as CatalogDay[]).map(d => ({ id: d.id, kind: d.kind }))
+  const today = dailyIdFor()
+  return (db().prepare('SELECT id, kind FROM days WHERE id != ? ORDER BY id').all(today) as CatalogDay[]).map(d => ({ id: d.id, kind: d.kind }))
 }
 
 const getRun = (id: number) => (db().prepare('SELECT * FROM day_runs WHERE id = ?').get(id) as RunRow | undefined) ?? null
@@ -92,9 +95,14 @@ function freeDay(seen: Set<string>, kind: DayKind | null): string | null {
   return pool.length ? pool[crypto.randomInt(pool.length)].id : null
 }
 
-/** Today's Hard Day: the same one for everyone, all day (UTC). Two days in three it's a crash. */
+/**
+ * Today's Hard Day: the same one for everyone, all day (UTC). Yesterday's biggest mover on CoinGecko
+ * when the engine has fetched it (lib/days/daily.ts); otherwise a catalogue day, two days in three a crash.
+ */
 export function dailyId(date = new Date()): string | null {
-  const all = catalog()
+  const mover = dailyIdFor(date)
+  if (db().prepare('SELECT 1 FROM days WHERE id = ?').get(mover)) return mover
+  const all = catalog().filter(d => !d.id.startsWith('daily-'))
   if (!all.length) return null
   const n = Math.floor(date.getTime() / 86_400_000)
   const crashes = all.filter(d => d.kind === 'crash')
@@ -250,7 +258,7 @@ function revealOf(day: Day) {
     low: Math.min(...d.map(c => c.l)),
     high: Math.max(...d.map(c => c.h)),
     move: day.move,
-    event: EVENTS[day.id] ?? null,
+    event: EVENTS[day.id] ?? (day.id.startsWith('daily-') ? `The biggest mover in CoinGecko’s top 1,000 coins that day.` : null),
     long: lineOf(day, day.warmup - 1, 'long'),
     short: lineOf(day, day.warmup - 1, 'short'),
     candles: day.candles.slice(day.warmup - CONTEXT).map(c => ({ ts: sec(c.ts), o: c.o, h: c.h, l: c.l, c: c.c })),
@@ -502,7 +510,7 @@ export function daysHome(wallet: string) {
   return {
     record,
     playing: playing ? { id: playing.id, mode: playing.mode, at: playing.at } : null,
-    daily: { ready: Boolean(daily), run: dailyRun?.id ?? null, done: Boolean(dailyRun?.finished_at), pnl: res?.pnl ?? null, kept: res ? res.verdict.pass : null },
+    daily: { ready: Boolean(daily), mover: Boolean(daily?.startsWith('daily-')), run: dailyRun?.id ?? null, done: Boolean(dailyRun?.finished_at), pnl: res?.pnl ?? null, kept: res ? res.verdict.pass : null },
     played,
     total: catalog().length,
   }

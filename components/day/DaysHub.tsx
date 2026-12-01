@@ -14,7 +14,7 @@ import { cx } from '../ui'
  */
 
 type Tile = { run: number; mode: string; symbol: string; name: string; kind: 'crash' | 'pump' | 'quiet'; openTs: number; pnl: number; kept: boolean; trades: number; liquidated: boolean; spark: number[]; playedAt: number }
-type Home = { record: Tile[]; playing: { id: number; mode: string; at: number } | null; daily: { ready: boolean; run: number | null; done: boolean; pnl: number | null; kept: boolean | null }; played: number; total: number }
+type Home = { record: Tile[]; playing: { id: number; mode: string; at: number } | null; daily: { ready: boolean; mover?: boolean; run: number | null; done: boolean; pnl: number | null; kept: boolean | null }; played: number; total: number }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const date = (s: number) => {
@@ -80,7 +80,7 @@ export function DaysHub() {
           {/* today's day: the same one for everyone */}
           <div className="rounded-[22px] border border-line p-5">
             <div className="font-heading font-black text-[24px] tight">Today’s Hard Day</div>
-            <p className="text-[14.5px] text-ink-2 mt-1 leading-snug">The same blind day for everyone, new at 00:00 UTC. One go each.</p>
+            <p className="text-[14.5px] text-ink-2 mt-1 leading-snug">{h?.daily.mover ? 'Yesterday’s biggest mover in CoinGecko’s top 1,000 coins, blind. The same day for everyone, new at 00:00 UTC.' : 'The same blind day for everyone, new at 00:00 UTC. One go each.'}</p>
             {h?.daily.done ? (
               <div className="mt-4 flex items-center justify-between gap-3 rounded-[16px] bg-paper-2 px-4 py-3">
                 <span className="text-[14.5px] font-semibold">{h.daily.kept ? 'You kept the rules' : 'You broke a rule'}</span>
