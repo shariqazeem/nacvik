@@ -130,6 +130,14 @@ CREATE TABLE IF NOT EXISTS exams (
   finished_at INTEGER
 );
 CREATE INDEX IF NOT EXISTS exams_by_wallet ON exams (wallet, created_at);
+-- Phoenix lab (docs/phoenix-test.md): one agent key per wallet. 'sealed' is the secret, encrypted with
+-- LIVE_KEY_SECRET (lib/live/keys.ts); it never leaves the server.
+CREATE TABLE IF NOT EXISTS phoenix_agents (
+  wallet TEXT PRIMARY KEY,
+  address TEXT NOT NULL,
+  sealed TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
 `
 
 const g = globalThis as unknown as { __ppdb?: Database.Database }
