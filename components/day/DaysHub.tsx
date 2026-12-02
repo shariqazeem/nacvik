@@ -129,7 +129,7 @@ export function DaysHub() {
                       <span className={cx('num text-[13.5px] font-bold', t.pnl >= 0 ? 'text-up' : 'text-down')}>{usd(t.pnl, { sign: true })}</span>
                     </div>
                     <div className="text-[12px] text-ink-3 mt-0.5 num">{date(t.openTs)}</div>
-                    <div className={cx('text-[12px] font-semibold mt-1', t.liquidated ? 'text-down' : t.kept ? 'text-ink' : 'text-ink-3')}>{t.liquidated ? 'Liquidated' : t.trades === 0 ? 'Sat it out' : t.kept ? 'Rules kept' : 'A rule broken'}</div>
+                    <div className={cx('text-[12px] font-semibold mt-1', t.liquidated ? 'text-down' : t.kept ? 'text-ink' : 'text-ink-3')}>{t.liquidated ? (t.pnl < 0 ? 'Liquidated' : 'Liquidated once, came back') : t.trades === 0 ? 'Sat it out' : t.kept ? 'Rules kept' : 'A rule broken'}</div>
                   </Link>
                 </motion.div>
               ))}
