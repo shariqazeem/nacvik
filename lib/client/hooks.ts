@@ -23,6 +23,8 @@ export type Me = {
   events: { at: number; kind: string; text: string }[]
   /** Your road to real money: clean practice trades so far, out of the few it takes. */
   path: RealPath
+  /** Whether your agent's AI (Claude) is switched on for this server. */
+  ai: boolean
 }
 export type Prices = Record<string, { price: number; change24h: number | null; funding: number | null }>
 

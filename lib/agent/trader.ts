@@ -5,6 +5,9 @@ import type { Side } from '@/lib/practice/math'
 import { learn, noteFor, type Learned } from './learn'
 import { decide } from './decide'
 import { readMarket, tradeContext, type MarketRead } from './read'
+import { claudeOn, callTrade } from './claude'
+import { overlay, refreshMind } from './mind'
+import { marketContext } from '@/lib/coingecko'
 
 /**
  * Your agent's life: it learns from every trade you close, and once you start it, it trades your
@@ -23,7 +26,9 @@ export function agentOf(wallet: string): AgentRow | null {
 
 /** Re-reads every trade you've closed and updates what the agent knows and its strategy. */
 export function relearn(wallet: string): Learned {
-  const learned = learn(positionsOf(wallet, 'you', 'closed', 500))
+  const raw = learn(positionsOf(wallet, 'you', 'closed', 500))
+  // Claude's strategy, written from your record, when it has one; it rewrites it in the background below.
+  const learned = overlay(raw, wallet)
   const cur = agentOf(wallet)
   const status: AgentStatus = !learned.strategy ? (cur?.status === 'trading' ? 'trading' : 'learning') : cur?.status === 'learning' || !cur ? 'ready' : cur.status
   const changed = (cur?.trained_on ?? 0) !== learned.trades
@@ -31,6 +36,10 @@ export function relearn(wallet: string): Learned {
     .prepare('UPDATE agents SET learned = ?, trained_on = ?, version = version + ?, status = ?, updated_at = ? WHERE wallet = ?')
     .run(JSON.stringify(learned), learned.trades, changed && learned.strategy ? 1 : 0, status, now(), wallet)
   if (cur?.status === 'learning' && status === 'ready') event(wallet, 'agent_ready', 'Your agent has a strategy from your trades. Start it to see how it does next to you.')
+  refreshMind(wallet, raw, () => {
+    const fresh = overlay(learn(positionsOf(wallet, 'you', 'closed', 500)), wallet)
+    db().prepare('UPDATE agents SET learned = ?, version = version + 1, updated_at = ? WHERE wallet = ?').run(JSON.stringify(fresh), now(), wallet)
+  })
   return learned
 }
 
@@ -68,6 +77,24 @@ export async function agentTick(wallet: string): Promise<number> {
     if (!read) continue
     const call = decide(s, read)
     if (!call) continue
+    // Claude decides whether this is a setup you'd take now, from your strategy, the read and CoinGecko's
+    // market context. It only ever says yes or no and why; size, stop and leverage stay your strategy's.
+    let why = call.why
+    if (claudeOn() && s.by === 'claude') {
+      const verdict = await callTrade({
+        strategy: { headline: s.headline, rules: s.lines?.map(l => l.text) ?? s.rules, sides: s.sides, entry: s.entry, withTrendOnly: s.withTrendOnly, leverage: s.leverage, stopPct: s.stopPct, targetPct: s.targetPct },
+        setup: { market: m.symbol, side: call.side, found: call.why },
+        read,
+        coingecko: await marketContext(m.symbol),
+        yourRecentTrades: positionsOf(wallet, 'agent', 'closed', 5).map(p => ({ symbol: p.symbol, side: p.side, pnl: p.pnl, how: p.reason })),
+        account: { balance: balanceOf(wallet, 'agent'), openTrades: open.length },
+      }).catch(() => null)
+      if (!verdict?.take) {
+        passed(wallet, m.symbol, verdict?.why ?? null)
+        continue
+      }
+      why = verdict.why
+    }
     const prices = await pricesFor(open.map(p => p.market_id))
     const { equity } = equityOf(wallet, 'agent', prices)
     const margin = Math.min(balanceOf(wallet, 'agent') * 0.98, equity * s.marginPct)
@@ -88,7 +115,7 @@ export async function agentTick(wallet: string): Promise<number> {
         target,
         mark,
         equity,
-        context: (entry, eq) => ({ ...tradeContext(read, { side: call.side, leverage, margin, equity: eq, entry, stop, target }, last, now()), why: call.why }),
+        context: (entry, eq) => ({ ...tradeContext(read, { side: call.side, leverage, margin, equity: eq, entry, stop, target }, last, now()), why }),
       })
       opened++
     } catch {
@@ -96,6 +123,15 @@ export async function agentTick(wallet: string): Promise<number> {
     }
   }
   return opened
+}
+
+// A pass is worth telling you, but not every minute: at most one note per market an hour.
+const lastPass = new Map<string, number>()
+function passed(wallet: string, symbol: string, why: string | null) {
+  const k = `${wallet}:${symbol}`
+  if (now() - (lastPass.get(k) ?? 0) < 3600) return
+  lastPass.set(k, now())
+  if (why) event(wallet, 'agent_pass', `${symbol}: ${why}`)
 }
 
 /** Every agent that's trading, one tick each. */

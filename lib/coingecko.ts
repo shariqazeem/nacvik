@@ -56,3 +56,52 @@ export async function topMovers(): Promise<Mover[]> {
     .map(c => ({ id: c.id, symbol: c.symbol, name: c.name, change: c.usd_24h_change / 100, rank: c.market_cap_rank }))
     .sort((a, b) => Math.abs(b.change) - Math.abs(a.change))
 }
+
+/** CoinGecko ids for the symbols practice and real trading use (Pacifica and Phoenix name them the same). */
+export const COINGECKO_ID: Record<string, string> = {
+  SOL: 'solana',
+  BTC: 'bitcoin',
+  ETH: 'ethereum',
+  JUP: 'jupiter-exchange-solana',
+  WIF: 'dogwifcoin',
+  BONK: 'bonk',
+  kBONK: 'bonk',
+  JTO: 'jito-governance-token',
+  PYTH: 'pyth-network',
+  RAY: 'raydium',
+  HYPE: 'hyperliquid',
+  SUI: 'sui',
+  XRP: 'ripple',
+  DOGE: 'dogecoin',
+  BNB: 'binancecoin',
+  AVAX: 'avalanche-2',
+  LINK: 'chainlink',
+  TRUMP: 'official-trump',
+  PENGU: 'pudgy-penguins',
+  FARTCOIN: 'fartcoin',
+  POPCAT: 'popcat',
+}
+
+export type MarketContext = { id: string; rank: number | null; marketCapUsd: number | null; volume24hUsd: number | null; change24h: number | null; change7d: number | null; athDrawdown: number | null }
+
+const ctxCache = new Map<string, { at: number; v: MarketContext | null }>()
+
+/** The coin's place in the market from CoinGecko: rank, size, volume, and how it moved over a day and a week. */
+export async function marketContext(symbol: string): Promise<MarketContext | null> {
+  const id = COINGECKO_ID[symbol]
+  if (!id || !process.env.COINGECKO_API_KEY) return null
+  const hit = ctxCache.get(id)
+  if (hit && Date.now() - hit.at < 5 * 60_000) return hit.v
+  try {
+    type Row = { id: string; market_cap_rank: number | null; market_cap: number | null; total_volume: number | null; price_change_percentage_24h_in_currency?: number | null; price_change_percentage_7d_in_currency?: number | null; ath_change_percentage: number | null }
+    const rows = await get<Row[]>('/coins/markets', { vs_currency: 'usd', ids: id, price_change_percentage: '24h,7d' })
+    const r = rows[0]
+    const v: MarketContext | null = r
+      ? { id, rank: r.market_cap_rank, marketCapUsd: r.market_cap, volume24hUsd: r.total_volume, change24h: r.price_change_percentage_24h_in_currency != null ? r.price_change_percentage_24h_in_currency / 100 : null, change7d: r.price_change_percentage_7d_in_currency != null ? r.price_change_percentage_7d_in_currency / 100 : null, athDrawdown: r.ath_change_percentage != null ? r.ath_change_percentage / 100 : null }
+      : null
+    ctxCache.set(id, { at: Date.now(), v })
+    return v
+  } catch {
+    return null
+  }
+}

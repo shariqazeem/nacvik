@@ -13,6 +13,7 @@ import { plain } from '../trade/Trades'
 import { cx } from '../ui'
 import { AgentRing, LearningRing } from './AgentMarks'
 import { Race, type RacePoint } from './Race'
+import { AskAgent } from './AskAgent'
 
 /** Agent trades it needs before going live is offered: one good week on practice isn't a record. */
 export const LIVE_AFTER = 5
@@ -34,9 +35,17 @@ export function AgentScreen() {
       </div>
     )
   const a = d.agent
-  if (a.status === 'learning' || !a.learned?.strategy) return <Learning me={d} />
-  if (a.status === 'ready') return <Ready me={d} />
-  return <Trading me={d} />
+  const body = a.status === 'learning' || !a.learned?.strategy ? <Learning me={d} /> : a.status === 'ready' ? <Ready me={d} /> : <Trading me={d} />
+  return (
+    <>
+      {body}
+      {d.ai && d.you.stats.trades > 0 && (
+        <div className="max-w-[1100px] mx-auto px-4 md:px-8 -mt-20 md:-mt-10 pb-28 md:pb-16">
+          <AskAgent trades={d.you.stats.trades} />
+        </div>
+      )}
+    </>
+  )
 }
 
 function Page({ children }: { children: React.ReactNode }) {
@@ -136,6 +145,13 @@ function Rules({ me }: { me: Me }) {
   if (!s) return null
   const lines: Rule[] = s.lines?.length ? s.lines : s.rules.map((t, i) => ({ key: String(i), text: t }))
   return (
+    <>
+    {s.headline && (
+      <div className="mb-4">
+        <p className="text-[19px] md:text-[21px] font-semibold leading-snug">{s.headline}</p>
+        <p className="text-[12.5px] text-ink-3 mt-1">Written by your agent from your {me.agent.learned?.trades ?? 0} trades</p>
+      </div>
+    )}
     <ol className="grid">
       {lines.map((r, i) => (
         <li key={r.key} className="flex gap-4 py-3.5 border-t border-line first:border-t-0">
@@ -148,6 +164,7 @@ function Rules({ me }: { me: Me }) {
         </li>
       ))}
     </ol>
+    </>
   )
 }
 

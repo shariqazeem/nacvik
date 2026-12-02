@@ -42,6 +42,10 @@ export type Strategy = {
   rules: string[]
   /** The same strategy as a few short rules, each with the trades and money behind it. */
   lines?: Rule[]
+  /** One sentence on how you trade, when Claude wrote the strategy from your record. */
+  headline?: string
+  /** Who wrote it: Claude from your record, or the rules worked out by arithmetic. */
+  by?: 'claude' | 'rules'
 }
 
 /** One short rule of the strategy, with what your own trades say about it. */
