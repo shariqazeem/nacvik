@@ -69,7 +69,7 @@ export function RealPathCard({ path, onPractise, signedIn }: { path: RealPath | 
       </div>
       <div className="grid gap-1 mt-3" style={{ gridTemplateColumns: `repeat(${needed}, minmax(0, 1fr))` }} aria-hidden>
         {Array.from({ length: needed }).map((_, i) => (
-          <motion.span key={i} className={cx('h-[6px] rounded-full', i < clean ? 'bg-ink' : 'bg-paper-2')} initial={reduce ? false : { scaleX: 0 }} animate={{ scaleX: 1 }} transition={{ delay: i * 0.06, duration: 0.3 }} style={{ originX: 0 }} />
+          <motion.span key={i} className={cx('h-[6px] rounded-full', i < clean ? 'bg-ink' : 'bg-[#E4E4E0]')} initial={reduce ? false : { scaleX: 0 }} animate={{ scaleX: 1 }} transition={{ delay: i * 0.06, duration: 0.3 }} style={{ originX: 0 }} />
         ))}
       </div>
       <div className="text-[13px] font-semibold text-ink mt-4">A clean trade has</div>

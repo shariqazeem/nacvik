@@ -15,12 +15,13 @@ import { Race } from '../agent/Race'
 import { useNow } from '../kit'
 import { cx } from '../ui'
 import { useSignIn } from '../wallet/Wallet'
+import { RealPathCard } from './RealPath'
 
 /**
- * Going live, in the order it happens: the moment your agent beats you on practice; your limits as one
+ * Real money, in the order it happens: five clean practice trades open it; then your limits as one
  * sentence you can read back ("Trade my strategy with up to $30 a trade, at up to 3×. Stop for the day
- * at −$10."); then put USDC on Pacifica from your wallet, connect your agent with one signature, and
- * start. Live trades use your real USDC, and the screen says so.
+ * at −$10."); put USDC in your trading account from your wallet, connect your agent with one signature,
+ * and start. Real trades use your real USDC, and the screen says so.
  */
 
 type Live = {
@@ -45,12 +46,29 @@ export function LiveScreen() {
   const guest = Boolean(session.data?.guest)
   const r = raceOf(me.data, now)
   const hasAgent = me.data?.agent.status === 'trading' || me.data?.agent.status === 'paused'
+  const path = me.data?.path ?? null
+  const open = Boolean(path?.ready)
 
   return (
     <div className="max-w-[1100px] mx-auto px-4 md:px-8 pt-5 md:pt-10 pb-28 md:pb-16">
       <div className="grid md:grid-cols-[minmax(0,1fr)_440px] gap-10 items-start">
         <div className="min-w-0">
-          {r && hasAgent && r.ready ? (
+          {!open ? (
+            <>
+              <div className="flex items-center gap-2 text-[13px] font-semibold text-ink-2">
+                <span className="w-1.5 h-1.5 rounded-full bg-ink" />
+                Real money on Solana
+              </div>
+              <h1 className="font-heading font-black tight text-[34px] md:text-[52px] leading-[1.02] mt-2 [text-wrap:balance]">Real money opens after five clean trades.</h1>
+              <p className="text-[16px] md:text-[18px] text-ink-2 mt-3 leading-snug max-w-[580px]">Your USDC, with small limits to start: a stop loss on every order and a daily loss stop. Trade it yourself, or let your agent trade the strategy it learned from you.</p>
+              <div className="mt-6 max-w-[520px]">
+                <RealPathCard path={path} signedIn={Boolean(wallet)} />
+              </div>
+              <Link href="/?mode=practice" className="mt-4 h-[52px] px-7 rounded-[15px] bg-ink text-white text-[16px] font-semibold inline-grid place-items-center press">
+                Practise a clean trade
+              </Link>
+            </>
+          ) : r && hasAgent && r.ready ? (
             <>
               <div className="text-[14px] font-semibold text-ink-3">Same $1,000, same prices · {r.youTrades} trades by you, {r.agentTrades} by your agent</div>
               <h1 className="font-heading font-black tight text-[36px] md:text-[52px] leading-[1.02] mt-2">
@@ -62,11 +80,11 @@ export function LiveScreen() {
             <>
               <div className="flex items-center gap-2.5">
                 <AgentRing size={16} />
-                <span className="text-[14px] font-semibold text-ink-3">Live, on Pacifica, a perps exchange on Solana</span>
+                <span className="text-[14px] font-semibold text-ink-3">Real money, on a perps exchange on Solana</span>
               </div>
-              <h1 className="font-heading font-black tight text-[36px] md:text-[52px] leading-[1.02] mt-3">Your agent goes live when it beats you.</h1>
+              <h1 className="font-heading font-black tight text-[36px] md:text-[52px] leading-[1.02] mt-3">You’re ready for real money.</h1>
               <p className="text-[17px] text-ink-2 mt-4 leading-snug max-w-[560px]">
-                It trades your strategy on practice USDC first, beside you. Once it has closed {LIVE_AFTER} trades of its own and it’s ahead of you, take it live with your real USDC, inside limits you set.
+                Set your limits, put in a small amount of USDC from your wallet, and let your agent trade the strategy it learned from you. It trades beside you on practice first; you can see how it does before it touches real money.
               </p>
               {r && hasAgent ? (
                 <>
@@ -84,7 +102,18 @@ export function LiveScreen() {
           )}
         </div>
         <aside className="md:sticky md:top-[92px]">
-          {!wallet || guest ? (
+          {!open ? (
+            <div className="rounded-[24px] bg-paper-2 p-5 md:p-6">
+              <h2 className="font-heading font-black tight text-[22px] leading-tight">What real money looks like</h2>
+              <ul className="mt-3 grid gap-2 text-[15px] text-ink-2">
+                <li><span className="font-semibold text-ink">Small to start:</span> about $25, up to 3×.</li>
+                <li><span className="font-semibold text-ink">A stop loss on every order</span>, held on the exchange.</li>
+                <li><span className="font-semibold text-ink">A daily loss stop:</span> trading pauses for the day when it’s hit.</li>
+                <li><span className="font-semibold text-ink">Your agent can trade it;</span> withdrawals always need your wallet, and one signature takes its key back.</li>
+              </ul>
+              <p className="text-[13px] text-ink-3 mt-3 leading-snug">Real USDC. Only what you put in your trading account is at risk, and you can lose it.</p>
+            </div>
+          ) : !wallet || guest ? (
             <div className="rounded-[24px] bg-paper-2 p-5 md:p-6">
               <h2 className="font-heading font-black tight text-[24px] leading-tight">Going live needs your wallet</h2>
               <p className="text-[15px] text-ink-2 mt-2 leading-snug">Connect your Solana wallet: Phantom, Solflare or Backpack. You sign one message, with no transaction and no fee. {guest ? 'Your practice trades and your agent come with you.' : ''}</p>
