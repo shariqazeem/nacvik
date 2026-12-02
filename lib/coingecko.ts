@@ -1,8 +1,8 @@
 import type { Candle } from '@/lib/markets/types'
 
 /**
- * CoinGecko API (pro, server-side only: the key never reaches the browser). Hard Days come from its
- * hourly history back to 2018; live orders get a second price from it before they go out.
+ * CoinGecko API (pro, server-side only: the key never reaches the browser): market context for your
+ * agent's reads, and a second price before a real order goes out.
  */
 
 const BASE = 'https://pro-api.coingecko.com/api/v3'

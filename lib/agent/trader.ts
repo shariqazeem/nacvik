@@ -3,7 +3,6 @@ import { getMarket, pricesFor } from '@/lib/markets/universe'
 import { balanceOf, equityOf, lastClosed, openPosition, positionsOf, saveNote, type Position } from '@/lib/practice/book'
 import type { Side } from '@/lib/practice/math'
 import { learn, noteFor, type Learned } from './learn'
-import { dayPositions } from '@/lib/days/positions'
 import { decide } from './decide'
 import { readMarket, tradeContext, type MarketRead } from './read'
 
@@ -22,9 +21,9 @@ export function agentOf(wallet: string): AgentRow | null {
   return { ...r, learned: r.learned ? (JSON.parse(r.learned) as Learned) : null }
 }
 
-/** Re-reads every trade you've closed, in practice and on Hard Days, and updates what the agent knows and its strategy. */
+/** Re-reads every trade you've closed and updates what the agent knows and its strategy. */
 export function relearn(wallet: string): Learned {
-  const learned = learn([...positionsOf(wallet, 'you', 'closed', 500), ...dayPositions(wallet, 'you')])
+  const learned = learn(positionsOf(wallet, 'you', 'closed', 500))
   const cur = agentOf(wallet)
   const status: AgentStatus = !learned.strategy ? (cur?.status === 'trading' ? 'trading' : 'learning') : cur?.status === 'learning' || !cur ? 'ready' : cur.status
   const changed = (cur?.trained_on ?? 0) !== learned.trades

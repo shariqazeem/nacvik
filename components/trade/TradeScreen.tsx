@@ -1,7 +1,7 @@
 'use client'
 
 import { useRouter, useSearchParams } from 'next/navigation'
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { Tf } from '@/lib/markets/types'
 import type { Side } from '@/lib/practice/math'
 import type { PositionView } from '@/lib/views'
@@ -15,12 +15,14 @@ import { cx } from '../ui'
 import { Composer, type Preview } from './Composer'
 import { MarketPicker } from './MarketPicker'
 import { Trades } from './Trades'
+import { ModeSwitch, RealPathCard, type Mode } from '../live/RealPath'
 
 const TFS: Tf[] = ['15m', '1h', '4h', '1d']
 
 /**
- * The trade screen: the market and its real chart, the trade as one sentence, and your trades in plain
- * words. On a phone they stack in that order; on a desktop the sentence sits beside the chart.
+ * Home: the market and its real chart, the trade as one sentence, and your trades in plain words. Practice
+ * or real money at the top of the ticket; real money opens after a few clean practice trades, and the
+ * switch carries your count until then. On a phone they stack; on a desktop the ticket sits beside the chart.
  */
 export function TradeScreen() {
   const router = useRouter()
@@ -37,6 +39,23 @@ export function TradeScreen() {
     [amt, lev, stopParam],
   )
   const [tf, setTf] = useState<Tf>('15m')
+  // Practice or real money, remembered per browser; a link can ask for one (?mode=real).
+  const [mode, setMode] = useState<Mode>('practice')
+  useEffect(() => {
+    const asked = params.get('mode')
+    let saved: string | null = null
+    try {
+      saved = localStorage.getItem('nv-mode')
+    } catch {}
+    const m = asked === 'real' || asked === 'practice' ? asked : saved === 'real' ? 'real' : 'practice'
+    setMode(m)
+  }, [params])
+  const pickMode = (m: Mode) => {
+    setMode(m)
+    try {
+      localStorage.setItem('nv-mode', m)
+    } catch {}
+  }
   const [picker, setPicker] = useState(false)
   const [preview, setPreview] = useState<Preview>({ levels: [], zone: null })
   const onPreview = useCallback((p: Preview) => setPreview(p), [])
@@ -68,6 +87,17 @@ export function TradeScreen() {
 
   return (
     <div className="max-w-[1240px] mx-auto px-4 md:px-8 pt-3 md:pt-7 pb-28 md:pb-16">
+      {/* For someone who hasn't traded yet: what this is, in one line, pointed at real money. */}
+      {!session.isLoading && (!session.data?.wallet || (me.data && me.data.you.stats.trades === 0 && me.data.you.open.length === 0)) && (
+        <div className="mb-5 md:mb-8">
+          <div className="flex items-center gap-2 text-[13px] font-semibold text-ink-2">
+            <span className="w-1.5 h-1.5 rounded-full bg-ink" />
+            Perps on Solana
+          </div>
+          <h1 className="font-heading font-black tight text-[32px] md:text-[56px] leading-[1] mt-2 [text-wrap:balance]">Practise free. Trade real money when you’re ready.</h1>
+          <p className="text-[15.5px] md:text-[18px] text-ink-2 mt-2.5 leading-snug max-w-[640px]">Your AI agent learns your strategy from every trade you make. After five clean trades, real money opens with small limits, and your agent can trade it for you.</p>
+        </div>
+      )}
       <div className="grid lg:grid-cols-[minmax(0,1fr)_430px] gap-x-12 gap-y-6 items-start">
         {/* the market and its chart */}
         <div className="min-w-0">
@@ -92,7 +122,7 @@ export function TradeScreen() {
             </div>
           </div>
 
-          <PriceChart market={id} tf={tf} live={price} levels={preview.levels} zone={preview.zone} marks={marks} className="h-[280px] md:h-[440px] mt-4" label={`${m?.symbol ?? ''} chart, ${tf}`} />
+          <PriceChart market={id} tf={tf} live={price} levels={mode === 'practice' ? preview.levels : []} zone={mode === 'practice' ? preview.zone : null} marks={marks} className="h-[280px] md:h-[440px] mt-4" label={`${m?.symbol ?? ''} chart, ${tf}`} />
           <div className="flex items-center gap-1 mt-2">
             {TFS.map(t => (
               <button key={t} onClick={() => setTf(t)} className={cx('h-8 px-3 rounded-full text-[13px] font-semibold num press', tf === t ? 'bg-ink text-white' : 'text-ink-3 hover:text-ink')}>
@@ -105,7 +135,12 @@ export function TradeScreen() {
 
         {/* the trade, as one sentence */}
         <aside className="lg:col-start-2 lg:row-start-1 lg:row-span-2 lg:sticky lg:top-[92px]">
-          {m ? (
+          <div className="mb-4">
+            <ModeSwitch mode={mode} onMode={pickMode} path={me.data?.path ?? null} />
+          </div>
+          {mode === 'real' ? (
+            <RealPathCard path={me.data?.path ?? null} signedIn={Boolean(session.data?.wallet)} onPractise={() => pickMode('practice')} />
+          ) : m ? (
             <Composer key={m.id} market={m} price={price} me={me.data} hasSession={Boolean(session.data?.wallet)} initialSide={initialSide} initial={initial} onPreview={onPreview} onPickMarket={() => setPicker(true)} />
           ) : (
             <div className="h-[420px] rounded-[22px] bg-paper-2 animate-pulse" />

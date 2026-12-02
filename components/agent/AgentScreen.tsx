@@ -1,7 +1,5 @@
 'use client'
 
-import { useQuery } from '@tanstack/react-query'
-
 import Link from 'next/link'
 import { useState } from 'react'
 import toast from 'react-hot-toast'
@@ -81,14 +79,11 @@ function Learning({ me }: { me: Me }) {
           <p className="text-[17px] text-ink-2 mt-5 leading-snug max-w-[560px]">
             {left === 0
               ? 'It has your 5 trades and is writing your strategy now.'
-              : `${left} more ${left === 1 ? 'trade' : 'trades'}, on a Hard Day or in practice. Then it writes your strategy from them, what you do when you win minus what cost you, and trades it beside you.`}
+              : `Close ${left} more ${left === 1 ? 'trade' : 'trades'}. Then it writes your strategy from them, what you do when you win minus what cost you, and trades it beside you.`}
           </p>
           <div className="mt-6 flex gap-2 flex-wrap">
-            <Link href="/day/play" className="h-[52px] px-6 rounded-[15px] bg-ink text-white text-[16px] font-semibold inline-grid place-items-center press">
-              Play a Hard Day
-            </Link>
-            <Link href="/trade" className="h-[52px] px-6 rounded-[15px] border border-line text-[16px] font-semibold inline-grid place-items-center press hover:border-ink">
-              Practise today
+            <Link href="/" className="h-[52px] px-6 rounded-[15px] bg-ink text-white text-[16px] font-semibold inline-grid place-items-center press">
+              Trade
             </Link>
           </div>
         </div>
@@ -101,43 +96,16 @@ function Learning({ me }: { me: Me }) {
   )
 }
 
-type DayNote = { run: number; label: string | null; note: string | null; pnl: number; playedAt: number }
-
-/** Its notes on your trades, practice and Hard Days together, newest first. */
+/** Its notes on your trades, newest first. */
 function NoticedList({ me }: { me: Me }) {
-  const days = useQuery({
-    queryKey: ['days-home', me.wallet],
-    queryFn: async () => {
-      const r = await fetch('/api/days', { cache: 'no-store' })
-      return r.ok ? ((await r.json()) as { record: DayNote[] }) : { record: [] }
-    },
-  })
-  const items = [
-    ...me.you.closed.map(p => ({ at: p.closed_at ?? p.opened_at, el: <Noticed key={`p${p.id}`} p={p} /> })),
-    ...(days.data?.record ?? [])
-      .filter(d => d.label)
-      .map(d => ({ at: d.playedAt, el: <NoticedDay key={`d${d.run}`} d={d} /> })),
-  ]
-    .sort((a, b) => b.at - a.at)
-    .slice(0, 5)
-  if (!items.length) return <p className="text-[15px] text-ink-2 leading-snug">Nothing yet. Every trade you make comes back here with its note: the trend you traded, your leverage, your stop, what went right and wrong.</p>
-  return <>{items.map(i => i.el)}</>
-}
-
-function NoticedDay({ d }: { d: DayNote }) {
+  const items = me.you.closed.slice(0, 5)
+  if (!items.length) return <p className="text-[15px] text-ink-2 leading-snug">Nothing yet. Every trade you close comes back here with its note: the trend you traded, your leverage, your stop, what went right and wrong.</p>
   return (
-    <Link href={`/day/${d.run}`} className="block rounded-[18px] bg-paper-2 px-4 py-3 press">
-      <div className="flex items-baseline gap-2">
-        <span className="font-semibold text-[15px]">{d.label}</span>
-        <span className={cx('num ml-auto font-bold', d.pnl >= 0 ? 'text-up' : 'text-down')}>{usd(d.pnl, { sign: true })}</span>
-      </div>
-      {d.note && (
-        <p className="mt-1 flex gap-2 text-[14px] text-ink-2 leading-snug">
-          <AgentRing size={12} className="mt-[4px]" />
-          {d.note}
-        </p>
-      )}
-    </Link>
+    <>
+      {items.map(p => (
+        <Noticed key={p.id} p={p} />
+      ))}
+    </>
   )
 }
 

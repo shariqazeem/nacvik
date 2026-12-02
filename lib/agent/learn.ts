@@ -382,7 +382,7 @@ function strategyFrom(all: T[], best: Finding[], bad: Finding[]): Strategy {
   const basis = winners.length >= 2 ? winners : all
 
   // Where: the markets you make money on, else the ones you trade most.
-  // A Hard Day coin with no market to practise it on today teaches habits, never where to trade.
+  // A market you can't trade today teaches habits, never where to trade.
   const byMarket = new Map<string, T[]>()
   for (const t of all) if (!t.market_id.startsWith('day-')) byMarket.set(t.market_id, [...(byMarket.get(t.market_id) ?? []), t])
   const ranked = [...byMarket.values()].sort((a, b) => sum(b) + 0.01 * b.length - (sum(a) + 0.01 * a.length))

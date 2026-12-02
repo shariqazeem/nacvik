@@ -6,6 +6,7 @@ import { pricesFor } from '@/lib/markets/universe'
 import { START_BALANCE } from '@/lib/practice/math'
 import { equityOf, positionsOf } from '@/lib/practice/book'
 import { view } from '@/lib/views'
+import { realPath } from '@/lib/path'
 
 export const dynamic = 'force-dynamic'
 
@@ -33,5 +34,6 @@ export async function GET(req: NextRequest) {
     you: side('you'),
     agent: { ...side('agent'), status: agent?.status ?? 'learning', learned: agent?.learned ?? null, startedAt: agent?.started_at ?? null, version: agent?.version ?? 0 },
     events,
+    path: realPath(positionsOf(wallet, 'you', 'closed', 500)),
   })
 }

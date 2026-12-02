@@ -393,6 +393,7 @@ export function Composer({
               sizeVsLast: last && last.margin > 0 ? d.amount / last.margin : null,
             }
           })()}
+          path={me?.path}
         />
       )}
       <BigButton onClick={open} disabled={demo ? price == null : !canOpen}>

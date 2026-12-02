@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { motion } from 'framer-motion'
-import { IconAgentLine, IconCandles, IconCurve, IconHardDay } from '../icons'
+import { IconAgentLine, IconCandles, IconLiveRing } from '../icons'
 import { cx } from '../ui'
 import { AccountButton } from '../wallet/Wallet'
 import { useMe } from '@/lib/client/hooks'
@@ -11,10 +11,9 @@ import { usd } from '@/lib/client/format'
 import { Logo, Mark } from './Mark'
 
 const ITEMS = [
-  { href: '/day', label: 'Hard Days', icon: IconHardDay, match: (p: string) => p === '/' || p.startsWith('/day') },
-  { href: '/trade', label: 'Practice', icon: IconCandles, match: (p: string) => p.startsWith('/trade') },
+  { href: '/', label: 'Trade', icon: IconCandles, match: (p: string) => p === '/' || p.startsWith('/trade') },
   { href: '/agent', label: 'Your agent', icon: IconAgentLine, match: (p: string) => p.startsWith('/agent') },
-  { href: '/graduate', label: 'Graduate', icon: IconCurve, match: (p: string) => p.startsWith('/graduate') || p.startsWith('/live') },
+  { href: '/live', label: 'Real money', icon: IconLiveRing, match: (p: string) => p.startsWith('/live') },
 ]
 
 /** The desktop bar. */
@@ -74,7 +73,7 @@ export function TabBar() {
   const path = usePathname() ?? '/'
   return (
     <nav className="md:hidden fixed bottom-0 inset-x-0 z-50 bg-white/95 backdrop-blur-xl border-t border-line pb-[env(safe-area-inset-bottom)]" aria-label="Main">
-      <div className="grid grid-cols-4 h-[62px]">
+      <div className="grid grid-cols-3 h-[62px]">
         {ITEMS.map(item => {
           const active = item.match(path)
           const Icon = item.icon
@@ -100,21 +99,18 @@ export function Footer() {
         <div className="flex items-center gap-3">
           <Mark size={12} />
           <span>
-            <b className="font-semibold text-ink-2">Nacvik.</b> Learn perps on Solana with practice USDC: real days from crypto history and real-time prices. Hard Day prices from CoinGecko. Not financial advice.
+            <b className="font-semibold text-ink-2">Nacvik.</b> Trade perps on Solana with an AI agent that learns your strategy. Practise free, then trade real money with small limits. Market data from CoinGecko. Not financial advice.
           </span>
         </div>
         <div className="flex flex-wrap items-center gap-x-5 gap-y-2 font-medium">
-          <Link href="/day" className="hover:text-ink">
-            Hard Days
-          </Link>
-          <Link href="/trade" className="hover:text-ink">
-            Practice
+          <Link href="/" className="hover:text-ink">
+            Trade
           </Link>
           <Link href="/agent" className="hover:text-ink">
             Your agent
           </Link>
-          <Link href="/graduate" className="hover:text-ink">
-            Graduate
+          <Link href="/live" className="hover:text-ink">
+            Real money
           </Link>
           {CODE_URL && (
             <a href={CODE_URL} target="_blank" rel="noreferrer" className="hover:text-ink">

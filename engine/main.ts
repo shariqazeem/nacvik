@@ -1,6 +1,5 @@
 import './env'
 import { afterClose, agentsTick } from '@/lib/agent/trader'
-import { ensureDaily } from '@/lib/days/daily'
 import { liveTick } from '@/lib/live/live'
 import { pricesFor } from '@/lib/markets/universe'
 import { allOpen, tick } from '@/lib/practice/book'
@@ -31,8 +30,6 @@ async function markAll() {
 }
 
 let lastAgents = 0
-let lastDaily = 0
-const DAILY_MS = 10 * 60_000
 async function loop() {
   for (;;) {
     const t = Date.now()
@@ -51,13 +48,6 @@ async function loop() {
       } catch (e) {
         log('agents failed', e instanceof Error ? e.message : e)
       }
-    }
-    // Today's Hard Day: yesterday's biggest mover, fetched once just after midnight UTC.
-    if (t - lastDaily >= DAILY_MS) {
-      lastDaily = t
-      ensureDaily()
-        .then(id => id && log(`daily ${id}`))
-        .catch(e => log('daily failed', e instanceof Error ? e.message : e))
     }
     await new Promise(r => setTimeout(r, Math.max(250, TICK_MS - (Date.now() - t))))
   }

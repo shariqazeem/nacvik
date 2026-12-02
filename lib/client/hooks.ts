@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { Learned } from '@/lib/agent/learn'
 import type { Market } from '@/lib/markets/types'
 import type { PositionView } from '@/lib/views'
+import type { RealPath } from '@/lib/path'
 
 export type Book = {
   balance: number
@@ -20,6 +21,8 @@ export type Me = {
   you: Book
   agent: Book & { status: AgentStatus; learned: Learned | null; startedAt: number | null; version: number }
   events: { at: number; kind: string; text: string }[]
+  /** Your road to real money: clean practice trades so far, out of the few it takes. */
+  path: RealPath
 }
 export type Prices = Record<string, { price: number; change24h: number | null; funding: number | null }>
 

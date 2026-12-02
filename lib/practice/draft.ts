@@ -1,6 +1,6 @@
 /**
  * What happened while you wrote a trade: the words you changed, the advice you took or kept, and the
- * reason you gave. Practice trades and Hard Day trades log it the same way, so your agent learns from
+ * reason you gave. It goes with every trade, so your agent learns from
  * the leverage you backed off from and the warnings you kept, not only from how trades ended.
  */
 

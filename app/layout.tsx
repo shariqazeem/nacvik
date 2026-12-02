@@ -8,11 +8,11 @@ const site = process.env.NEXT_PUBLIC_SITE_URL ?? 'http://localhost:3100'
 // Archivo for everything, words and numbers (its tabular figures), so a trade reads as one voice.
 const archivo = Archivo({ subsets: ['latin'], variable: '--font-archivo', display: 'swap' })
 
-const description = 'Practise perps on Solana with $1,000 in practice USDC at live prices. Your agent learns from your trades, your best moves and your mistakes, trades your strategy beside you, and goes live on Pacifica when it beats you.'
+const description = 'Trade perps on Solana. Practise free on live prices; your AI agent learns your strategy from every trade; after five clean trades, trade real money with small limits, or let your agent trade it for you.'
 
 export const metadata: Metadata = {
   metadataBase: new URL(site),
-  title: { default: 'Nacvik: practise perps on Solana with an agent that learns from you', template: '%s · Nacvik' },
+  title: { default: 'Nacvik: trade perps on Solana with an AI agent that learns your strategy', template: '%s · Nacvik' },
   description,
   openGraph: { title: 'Nacvik', description, siteName: 'Nacvik' },
   twitter: { card: 'summary_large_image', title: 'Nacvik', description, site: '@nacvik' },

@@ -16,6 +16,7 @@
     "test": "tsx --test tests/*.test.ts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.16.0",
     "@ellipsis-labs/rise": "0.11.1",
     "@solana/wallet-adapter-base": "^0.9.27",
     "@solana/wallet-adapter-react": "^0.15.39",
@@ -30,7 +31,8 @@
     "react-dom": "^19.1.0",
     "react-hot-toast": "^2.6.0",
     "tailwindcss": "^4.1.17",
-    "tweetnacl": "^1.0.3"
+    "tweetnacl": "^1.0.3",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/better-sqlite3": "^7.6.13",
