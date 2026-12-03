@@ -4,7 +4,7 @@ import { AnimatePresence, motion } from 'framer-motion'
 import { useRef, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { compact, pct, px, usd } from '@/lib/client/format'
-import { useWide } from '@/components/venue/lib'
+import { useWide, type AgentLevel } from '@/components/venue/lib'
 import { Chart } from './Chart'
 import { PublicSwitch, SeeReal } from './PublicAgent'
 import { Limits, Paused, useAgentNow, useJobLine, type AnyStep } from './Desk'
@@ -36,6 +36,15 @@ function Cell({ k, children, color }: { k: string; children?: ReactNode; color?:
     </div>
   )
 }
+/** A level's price, and under it what price did there: held, turned down, or turned. */
+const LevelValue = ({ l }: { l: AgentLevel }) => (
+  <>
+    {px(l.price)}
+    <span className="block mt-0.5 text-[12.5px] font-medium tracking-normal" style={{ color: 'var(--ink-2)' }} data-level-was>
+      {l.was} {l.touches}×
+    </span>
+  </>
+)
 const Plain = ({ children }: { children: ReactNode }) => (
   <p className="text-[15px] leading-snug" style={{ color: 'var(--ink-2)' }}>
     {children}
@@ -88,11 +97,11 @@ export function AgentView() {
       <>
         <div className="grid grid-cols-3 gap-3">
           <Cell k={`${sym} now`}>{v.price != null ? px(v.price) : undefined}</Cell>
-          <Cell k="Held" color="var(--agent-ink)">
-            {!h.read ? undefined : h.read.support ? `${px(h.read.support.price)} · ${h.read.support.touches}×` : 'no level yet'}
+          <Cell k="Below" color="var(--agent-ink)">
+            {!h.read ? undefined : h.read.support ? <LevelValue l={h.read.support} /> : 'no level yet'}
           </Cell>
-          <Cell k="Turned down" color="var(--agent-ink)">
-            {!h.read ? undefined : h.read.resistance ? `${px(h.read.resistance.price)} · ${h.read.resistance.touches}×` : 'no level yet'}
+          <Cell k="Above" color="var(--agent-ink)">
+            {!h.read ? undefined : h.read.resistance ? <LevelValue l={h.read.resistance} /> : 'no level yet'}
           </Cell>
         </div>
         <Chart market={v.marketId} tf="1h" live={v.price} quiet agent={[h.read?.resistance, h.read?.support].filter(Boolean).map(l => ({ price: l!.price, label: '', at: l!.at }))} agentKey="agentview" className="h-[124px] lg:h-[168px] mt-3" />

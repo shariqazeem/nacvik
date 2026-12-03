@@ -155,7 +155,7 @@ export function Picture({
               if (yy < 8 || yy > f.h - 8) return null
               // The label looks for clear paper: its own side of the line first, then the other, sliding
               // right until no candle, the candle-size buttons or the live price sits under it.
-              const full = `Agent · ${px(l.price)} · ${l.role === 'support' ? 'held' : 'turned down'} ${l.touches}×`
+              const full = `Agent · ${px(l.price)} · ${l.was} ${l.touches}×`
               const yLive = f.y(f.last)
               // The full words where they fit; on a narrow picture with price at the level, the price and count alone.
               const spot = (() => {

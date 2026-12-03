@@ -5,6 +5,7 @@ import { levels } from '@/lib/ta/structure'
 import type { Candle, Market } from '@/lib/markets/types'
 import type { PositionView } from '@/lib/views'
 import { pct } from '@/lib/client/format'
+import { levelWas, type LevelWas } from '@/lib/levels'
 
 /** Helpers the venue shares: how it prints a market, and what the agent reads on a chart and in your trades. */
 
@@ -39,7 +40,7 @@ export const venueName = (m: Pick<Market, 'kind' | 'symbol'>) => (m.kind === 'pe
 
 // ---- the agent's read of a chart -----------------------------------------------------------------
 
-export type AgentLevel = { price: number; role: 'support' | 'resistance'; touches: number; at: number[] }
+export type AgentLevel = { price: number; role: 'support' | 'resistance'; touches: number; was: LevelWas; at: number[] }
 export type AgentRead = { support: AgentLevel | null; resistance: AgentLevel | null; days: number }
 
 /**
@@ -51,7 +52,7 @@ export function agentRead(h1: Candle[] | undefined, price: number | null): Agent
   const win = h1.slice(-130)
   const found = levels(win).filter(l => l.touches >= 2)
   const toLevel = (l: (typeof found)[number] | undefined, role: AgentLevel['role']): AgentLevel | null =>
-    l ? { price: l.price, role, touches: l.touches, at: l.points.map(p => win[p.i]?.ts).filter((t): t is number => typeof t === 'number') } : null
+    l ? { price: l.price, role, touches: l.touches, was: levelWas(l), at: l.points.map(p => win[p.i]?.ts).filter((t): t is number => typeof t === 'number') } : null
   const sup = found.filter(l => l.price < price).sort((a, b) => b.price - a.price)[0]
   const res = found.filter(l => l.price > price).sort((a, b) => a.price - b.price)[0]
   const days = Math.max(1, Math.round((win[win.length - 1].ts - win[0].ts) / 86_400_000))
@@ -62,14 +63,13 @@ const times = (n: number) => (n === 1 ? 'once' : n === 2 ? 'twice' : `${n} times
 const WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten']
 const word = (n: number) => WORDS[n] ?? String(n)
 
-/** The agent's one line about a chart, in its own voice. */
+/** The agent's one line about a chart, in its own voice. Each level is worded by what price did there. */
 export function readLine(symbol: string, r: AgentRead | null, fmt: (n: number) => string): string {
   if (!r || (!r.support && !r.resistance)) return `I’m reading ${symbol}’s hourly chart for levels it respects. Nothing clean yet.`
   const span = r.days <= 1 ? 'today' : `in ${r.days} days`
-  if (r.support && r.resistance)
-    return `${symbol} held ${fmt(r.support.price)} ${times(r.support.touches)} and turned down at ${fmt(r.resistance.price)} ${times(r.resistance.touches)} ${span}. Between them is where I’d trade it.`
-  if (r.support) return `${symbol} held ${fmt(r.support.price)} ${times(r.support.touches)} ${span}. That’s the level I’m watching.`
-  return `${symbol} turned down at ${fmt(r.resistance!.price)} ${times(r.resistance!.touches)} ${span}. That’s the level I’m watching.`
+  const did = (l: AgentLevel) => (l.was === 'held' ? `held ${fmt(l.price)}` : `${l.was} at ${fmt(l.price)}`) + ` ${times(l.touches)}`
+  if (r.support && r.resistance) return `${symbol} ${did(r.support)} and ${did(r.resistance)} ${span}. Between them is where I’d trade it.`
+  return `${symbol} ${did((r.support ?? r.resistance)!)} ${span}. That’s the level I’m watching.`
 }
 
 /**

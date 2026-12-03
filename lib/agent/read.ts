@@ -1,5 +1,6 @@
 import { atr, ema } from '@/lib/ta/indicators'
 import { levels } from '@/lib/ta/structure'
+import { levelWas, type LevelWas } from '@/lib/levels'
 import { candlesFor } from '@/lib/markets/universe'
 import type { Candle } from '@/lib/markets/types'
 import type { Side } from '@/lib/practice/math'
@@ -22,6 +23,9 @@ export type MarketRead = {
   /** Nearest support below and resistance above, from levels price respected at least twice (1h). */
   support: number | null
   resistance: number | null
+  /** What price did at each of them before: held, turned down, or both (lib/levels.ts). */
+  supportWas?: LevelWas | null
+  resistanceWas?: LevelWas | null
   /** A normal hour's range (ATR 14 on 1h), as a fraction of price. */
   atr1h: number | null
   /** Events on the last closed 15-minute candle, the moments the agent acts on: */
@@ -67,8 +71,10 @@ export function readCandles(m15: Candle[], h1: Candle[], price: number, fineMin 
   const hourAgo = m15.length >= back + 2 ? m15[m15.length - 1 - back].o : null
   const dayAgo = h1.length >= 25 ? h1[h1.length - 24].o : null
   const found = h1.length >= 30 ? levels(h1.slice(-130)).filter(l => l.touches >= 2) : []
-  const support = found.filter(l => l.price < price).sort((a, b) => b.price - a.price)[0]?.price ?? null
-  const resistance = found.filter(l => l.price > price).sort((a, b) => a.price - b.price)[0]?.price ?? null
+  const below = found.filter(l => l.price < price).sort((a, b) => b.price - a.price)[0]
+  const above = found.filter(l => l.price > price).sort((a, b) => a.price - b.price)[0]
+  const support = below?.price ?? null
+  const resistance = above?.price ?? null
   const a = h1.length >= 15 ? atr(h1, 14) : null
   // The last closed candle (the one still forming would change under the agent's feet).
   const k = m15.length >= 2 ? m15[m15.length - 2] : null
@@ -96,6 +102,8 @@ export function readCandles(m15: Candle[], h1: Candle[], price: number, fineMin 
     rsi1h: rsi(h1.slice(-100)),
     support,
     resistance,
+    supportWas: below ? levelWas(below) : null,
+    resistanceWas: above ? levelWas(above) : null,
     atr1h: a != null && price > 0 ? a / price : null,
   }
 }

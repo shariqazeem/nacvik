@@ -137,10 +137,10 @@ $25 a trade, 3× at most, a stop on every order, and trading stops for the day a
 
 ## Tests
 
-`npm test` runs 123 tests in 19 files with `tsx --test`. They cover:
+`npm test` runs 126 tests in 20 files with `tsx --test`. They cover:
 - practice math;
 - graduation;
-- the learner;
+- the learner, and the words for the agent's levels (what price did there, never where price is now);
 - the agent's mind;
 - the step log;
 - Ask, and Claude's daily call budget with its shares for Ask, practice and real money;
@@ -197,6 +197,6 @@ The hackathon opened on 1 December 2026, and the repository's first commit is fr
   - Since you left.
 - **The CoinGecko price check** before real orders, and CoinGecko market context on screen.
 - **Guest practice** without a wallet, and the Nacvik name and design.
-- **Most of the 19 test files.**
+- **Most of the 20 test files.**
 
 MIT licensed.
