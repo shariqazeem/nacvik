@@ -25,8 +25,10 @@ export function usd(n: number | null | undefined, opts: { sign?: boolean } = {})
 export function compact(n: number | null | undefined): string {
   if (n == null || !Number.isFinite(n)) return '—'
   const a = Math.abs(n)
-  if (a >= 1e9) return `$${(n / 1e9).toFixed(1)}B`
-  if (a >= 1e6) return `$${(n / 1e6).toFixed(1)}M`
+  // One decimal only while it helps ($26.8M, $1.2B), never on three digits ($492M).
+  const short = (v: number, unit: string) => `$${Math.abs(v) >= 100 ? v.toFixed(0) : v.toFixed(1)}${unit}`
+  if (a >= 1e9) return short(n / 1e9, 'B')
+  if (a >= 1e6) return short(n / 1e6, 'M')
   if (a >= 1e3) return `$${(n / 1e3).toFixed(0)}K`
   return `$${n.toFixed(0)}`
 }

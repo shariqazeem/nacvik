@@ -51,12 +51,16 @@ export function AgentScreen() {
           </header>
           <p className="mt-5 text-[19px] lg:text-[22px] leading-[1.3] font-semibold [text-wrap:pretty]">{line}</p>
           {!v.signedIn && (
-            <Btn className="mt-5" onClick={() => v.open('onboard')}>
-              Start with $1,000 practice USDC
-            </Btn>
+            <>
+              {/* Before you start it is already working: its read of the chart you're on, in its own words. */}
+              {v.market && <p className="mt-3 text-[15px] lg:text-[16px] text-ink-2 leading-snug [text-wrap:pretty]">{readLine(v.market.symbol, read, px)}</p>}
+              <Btn className="mt-5" onClick={() => v.open('onboard')}>
+                Start with $1,000 practice USDC
+              </Btn>
+            </>
           )}
 
-          {v.signedIn && <Noticed />}
+          <Noticed />
           {v.signedIn && <Strategy />}
           {v.signedIn && <Beside />}
         </div>
@@ -64,7 +68,7 @@ export function AgentScreen() {
         <aside className="mt-9 lg:mt-0 grid gap-6 lg:sticky lg:top-[84px]">
           {v.signedIn && <AskAgent trades={v.practice.trades} />}
           {v.realOpen && <RealMode />}
-          {!v.realOpen && v.signedIn && (
+          {!v.realOpen && (
             <button onClick={() => v.open('road')} className="rounded-[22px] border-[1.5px] border-dashed border-[#B9B9BE] p-4 text-left press">
               <div className="text-[14px] font-semibold">Real money, with your agent</div>
               <p className="text-[13.5px] text-ink-2 mt-1 leading-snug">Once your real account is open you choose: off, ask me first, or on its own. Your agent only places orders.</p>

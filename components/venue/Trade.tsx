@@ -274,6 +274,8 @@ function LiveRing({ size = 30 }: { size?: number }) {
 
 function Noted() {
   const v = useVenue()
+  // No "0 noted": the count arrives with the first thing it notes.
+  if (v.noted === 0) return null
   return (
     <span className="shrink-0 flex items-center gap-1 h-6 px-2 rounded-full bg-paper-2 text-[11.5px] font-semibold text-ink-3 num">
       <motion.span key={v.noted} initial={{ y: -6, opacity: 0 }} animate={{ y: 0, opacity: 1 }} className="text-ink">
@@ -507,7 +509,7 @@ function AgentColumn(p: VoiceProps) {
         </div>
       ) : (
         <section className="rounded-[20px] border border-line p-4">
-          <h3 className="font-heading font-black tight text-[17px]">How it learns you</h3>
+          <h3 className="font-heading font-black tight text-[17px]">How it learns</h3>
           <p className="mt-1.5 text-[13.5px] text-ink-2 leading-snug">Every practice trade you build goes to your agent with the market read at that moment, your reason and each word you changed. After five trades it writes your strategy and trades it beside you on its own $1,000.</p>
         </section>
       )}
@@ -516,11 +518,11 @@ function AgentColumn(p: VoiceProps) {
 }
 
 export function statusLine(status: string | undefined, trades: number, signedIn: boolean): string {
-  if (!signedIn) return 'Reading the chart. It learns you from your first trade.'
+  if (!signedIn) return 'Reading the chart. It starts learning from your first trade.'
   if (status === 'trading') return 'Trading beside you on its own $1,000'
   if (status === 'paused') return `Paused · ${trades} ${trades === 1 ? 'trade' : 'trades'} read`
   if (status === 'ready') return `Knows your strategy · ${trades} trades read`
-  return `Learning you · ${trades} ${trades === 1 ? 'trade' : 'trades'} read`
+  return `Learning how you trade · ${trades} ${trades === 1 ? 'trade' : 'trades'} read`
 }
 
 // ---- open positions, compact ------------------------------------------------------------------------

@@ -127,11 +127,37 @@ function iconUrl(src: string, size: number): string {
 }
 
 export function TokenIcon({ src, symbol, size = 28, className = '' }: { src?: string | null; symbol: string; size?: number; className?: string }) {
-  const [broken, setBroken] = useState(false)
-  if (src && !broken)
-    // eslint-disable-next-line @next/next/no-img-element
-    return <img src={iconUrl(src, size)} alt="" width={size} height={size} loading="lazy" onError={() => setBroken(true)} className={cx('rounded-full bg-paper-2 shrink-0 object-cover', className)} style={{ width: size, height: size }} />
+  // Kept per address, so a new market's logo gets its own chance to load or fail.
+  const [loaded, setLoaded] = useState<string | null>(null)
+  const [failed, setFailed] = useState<string | null>(null)
   const letters = symbol.replace(/^k(?=[A-Z])/, '').slice(0, 3)
+  const url = src ? iconUrl(src, size) : null
+  if (url && failed !== url)
+    // While the logo loads (a cold image cache can take a second) its letters hold the place: never an empty circle.
+    return (
+      <span className={cx('relative rounded-full bg-paper-2 shrink-0 overflow-hidden grid place-items-center', className)} style={{ width: size, height: size }}>
+        {loaded !== url && (
+          <span aria-hidden className="font-semibold text-ink-3" style={{ fontSize: Math.max(8, size * 0.3) }}>
+            {letters}
+          </span>
+        )}
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          ref={el => {
+            // A cached logo can finish before the page wakes up and never fire onLoad.
+            if (el?.complete && el.naturalWidth > 0 && loaded !== url) setLoaded(url)
+          }}
+          src={url}
+          alt=""
+          width={size}
+          height={size}
+          loading="lazy"
+          onLoad={() => setLoaded(url)}
+          onError={() => setFailed(url)}
+          className="absolute inset-0 w-full h-full object-cover"
+        />
+      </span>
+    )
   return (
     <span className={cx('rounded-full bg-ink text-white grid place-items-center shrink-0 font-semibold', className)} style={{ width: size, height: size, fontSize: Math.max(8, size * 0.32) }}>
       {letters}

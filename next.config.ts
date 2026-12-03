@@ -11,6 +11,13 @@ const nextConfig: NextConfig = {
   // Native modules stay on the server and out of the bundle.
   serverExternalPackages: ['better-sqlite3'],
   eslint: { ignoreDuringBuilds: true },
+  // Old addresses keep working: Trade is the front door now and real money lives in Account. The query (?m=) comes along.
+  async redirects() {
+    return [
+      { source: '/trade', destination: '/', permanent: false },
+      { source: '/live', destination: '/account', permanent: false },
+    ]
+  },
 }
 
 export default nextConfig
