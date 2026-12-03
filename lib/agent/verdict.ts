@@ -103,7 +103,7 @@ export async function verdictFor(o: VerdictAsk): Promise<Verdict | null> {
 
 /** Once a UTC day per account, why a setup it found went nowhere. */
 function paused(wallet: string, account: Account) {
-  step(wallet, account, 'manage', 'I’ve hit today’s Claude limit, and I don’t trade without Claude, so no trades or asks from me until 00:00 UTC.', {
+  step(wallet, account, 'manage', 'I’ve reached today’s limit for Claude calls. I don’t trade without Claude, so I’m paused until 00:00 UTC.', {
     key: `budget:${Math.floor(now() / 86_400)}:${account}`,
     skipped: true,
   })

@@ -53,7 +53,7 @@ export function Under() {
             <Beside r={r} height={118} />
           </div>
         ) : (
-          <Empty lines={['Your line starts with your first close.', 'Your agent’s starts once it trades practice USDC beside you.']} />
+          <Empty lines={['Your line starts with your first close.', 'Your agent’s line starts once it trades practice USDC beside you.']} />
         )}
       </section>
       <section>

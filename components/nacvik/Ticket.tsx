@@ -13,7 +13,7 @@ import type { Fan } from './Picture'
 import { TokenIcon } from '@/components/kit'
 import { marketIntent } from './MarketSheet'
 import { PictureArea } from './PictureArea'
-import { Ex, HoldButton } from './bits'
+import { Ex, HoldButton, priceChecks } from './bits'
 import { useHx } from './state'
 
 /**
@@ -162,6 +162,8 @@ export function Ticket() {
       if (real) {
         if (d.stopPct == null) return
         const out = await v.money.place({ market: market.id, side: d.side, marginUsd: d.amount, leverage: lev, stopPct: d.stopPct, targetPct: d.targetPct, log: { ...log, because }, price })
+        const ck = (out as { check?: { pacifica: number; coingecko: number | null } }).check
+        if (ck) priceChecks.set(market.id, ck)
         setSent({ fill: out.fill })
         setTimeout(() => setSent(null), 2600)
       } else {
@@ -241,7 +243,7 @@ export function Ticket() {
     <>
       <div data-area="you" className="min-w-0">
         <h1 className="sent text-[27px] lg:text-[34px] leading-[1.42] lg:leading-[1.42]" data-sentence>
-          {word('side', d.side === 'long' ? 'Long' : 'Short', `Side: ${d.side}`)} <button type="button" data-word="market" aria-label={`Market: ${sym}. Change it`} onClick={() => ((marketIntent.tab = 'all'), v.open('market'))} className="press relative inline-flex items-center gap-[0.25em] rounded-[10px] px-[9px] h-[1.3em] leading-none align-baseline" style={{ background: 'var(--panel)' }}>{market && <TokenIcon src={market.icon} symbol={sym} size={22} />}{sym}</button> <span style={{ color: 'var(--ink-3)' }}>with</span> {word('amount', <span className="num">{money(d.amount)}</span>, `Amount ${money(d.amount)}`)} <span style={{ color: 'var(--ink-3)' }}>at</span> {word('lev', <span className="num">{lev}×</span>, `Leverage ${lev}×`)}
+          {word('side', d.side === 'long' ? 'Long' : 'Short', `Side: ${d.side}`)} <button type="button" data-word="market" aria-label={`Market: ${sym}. Change it`} onClick={() => ((marketIntent.tab = 'all'), v.open('market'))} className="press relative inline-flex items-center gap-[0.25em] rounded-[10px] px-[9px] h-[1.3em] leading-none align-baseline" style={{ background: 'var(--panel)' }}>{market ? <TokenIcon src={market.icon} symbol={sym} size={22} /> : <span aria-hidden className="skel inline-block shrink-0 !rounded-full" style={{ width: 22, height: 22 }} />}{sym}</button> <span style={{ color: 'var(--ink-3)' }}>with</span> {word('amount', <span className="num">{money(d.amount)}</span>, `Amount ${money(d.amount)}`)} <span style={{ color: 'var(--ink-3)' }}>at</span> {word('lev', <span className="num">{lev}×</span>, `Leverage ${lev}×`)}
           <span style={{ color: 'var(--ink-3)' }}>,</span> {word('stop', d.stopPct != null ? <span className="whitespace-nowrap">stop <span className="num">{pctText(d.stopPct)}</span></span> : <span className="whitespace-nowrap">no stop</span>, d.stopPct != null ? `Stop loss ${pctText(d.stopPct)}` : 'No stop loss')}
           {d.targetPct != null && (
             <>
@@ -292,10 +294,10 @@ export function Ticket() {
             Add USDC
           </button>
         ) : (
-          <HoldButton data-cta="open" onDone={open} busy={busy} disabled={!n || tooMuch || Boolean(n?.stopTooFar) || Boolean(realBlock)} hint="Hold to open" label={busy ? 'Opening…' : `${real ? 'Place real' : 'Open'} ${d.side} · risk ${usd(n?.risk ?? d.amount)}`} />
+          <HoldButton data-cta="open" onDone={open} busy={busy} disabled={!n || tooMuch || Boolean(n?.stopTooFar) || Boolean(realBlock)} hint="Hold to open" label={busy ? 'Opening…' : n ? `${real ? 'Place real' : 'Open'} ${d.side} · risk ${usd(n.risk)}` : <span className="flex items-center gap-2" data-cta-waiting>{real ? 'Place real' : 'Open'} {d.side} · risk <span aria-hidden className="inline-block h-[15px] w-[58px] rounded-[5px]" style={{ background: 'var(--on-ink)', opacity: 0.28 }} /></span>} />
         )}
-        <p className="mt-1.5 text-center text-[12.5px] num" style={{ color: 'var(--ink-3)' }}>
-          {note}
+        <p className="mt-1.5 text-center text-[12.5px] num min-h-[18px]" style={{ color: 'var(--ink-3)' }}>
+          {!n && !sent && !realBlock ? <span aria-hidden className="skel inline-block h-[12px] w-[230px] max-w-full align-middle" data-note-waiting /> : note}
         </p>
       </div>
     </>

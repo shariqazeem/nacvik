@@ -16,7 +16,7 @@ cd "$(dirname "$0")/.."
 echo "== sync"
 S "mkdir -p $R/var"
 rsync -az --delete -e "ssh -o StrictHostKeyChecking=no -i $KEY" \
-  --exclude node_modules --exclude .next --exclude '.next-*' --exclude var --exclude '.env*' --exclude .git --exclude .claude \
+  --exclude node_modules --exclude .next --exclude '.next-*' --exclude var --exclude '.env*' --exclude .git --exclude .claude --exclude scripts/seed-public-agent.ts \
   ./ "$VM:$R/"
 
 echo "== secrets (made on the VM once, never copied)"

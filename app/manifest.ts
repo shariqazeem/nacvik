@@ -5,7 +5,7 @@ export default function manifest(): MetadataRoute.Manifest {
   return {
     name: 'Nacvik',
     short_name: 'Nacvik',
-    description: 'Practise perps on Solana. Your agent learns from your trades and goes live on Pacifica when it beats you.',
+    description: 'Learn perps on Solana by trading them. Your agent learns how you trade, then trades for you in small amounts on Pacifica.',
     start_url: '/',
     display: 'standalone',
     background_color: '#FFFFFF',

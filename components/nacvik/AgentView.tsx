@@ -6,7 +6,8 @@ import { useQuery } from '@tanstack/react-query'
 import { compact, pct, px, usd } from '@/lib/client/format'
 import { useWide } from '@/components/venue/lib'
 import { Chart } from './Chart'
-import { Limits, useAgentNow, useJobLine, type AnyStep } from './Desk'
+import { PublicSwitch, SeeReal } from './PublicAgent'
+import { Limits, Paused, useAgentNow, useJobLine, type AnyStep } from './Desk'
 import { Beside } from './PassView'
 import { Costs } from './PictureArea'
 import { ProposalCard, Rules, useCoaching } from './Proposal'
@@ -219,11 +220,12 @@ export function AgentView() {
         </span>
         {a.left != null && (
           <span className="text-[13.5px] font-medium num whitespace-nowrap" style={{ color: 'var(--agent-ink)' }} data-next-look>
-            Next look in {mmss(a.left)}
+            {a.left > 0 ? `Next look in ${mmss(a.left)}` : 'Looking now'}
           </span>
         )}
       </div>
-      <AnimatePresence mode="wait" initial={false}>
+<Paused className="mt-2" />
+            <AnimatePresence mode="wait" initial={false}>
         <motion.h1 key={a.text} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.22 }} className="voice text-[26px] lg:text-[34px] leading-[1.16] mt-3 min-h-[60px]" style={{ color: 'var(--ink)' }} data-agent-sentence>
           {a.waiting || !a.text ? (
             <span className="grid gap-3 py-2">
@@ -240,6 +242,7 @@ export function AgentView() {
         <span className="text-[13.5px] font-medium" style={{ color: 'var(--ink-2)' }}>
           {h.agentJobs} of 8 jobs are your agent’s now.
         </span>
+        {!h.example && v.guest && <SeeReal />}
         {pr && (
           <button onClick={toAsks} className="press h-9 px-3.5 rounded-full text-[13.5px] font-semibold lg:hidden" style={{ background: 'var(--ink)', color: 'var(--on-ink)' }}>
             It asks you now
@@ -266,7 +269,7 @@ export function AgentView() {
             <Dot size={9} /> Your line starts with your first close.
           </div>
           <div className="flex items-center gap-3 text-[14.5px]" style={{ color: 'var(--ink-2)' }}>
-            <Ring size={11} /> Your agent’s starts once it trades practice USDC beside you.
+            <Ring size={11} /> Your agent’s line starts once it trades practice USDC beside you.
           </div>
         </div>
       )}
@@ -416,6 +419,7 @@ export function AgentView() {
             {Panel({ k: 'record', children: record })}
             {Panel({ k: 'playbook', children: playbook })}
             {Panel({ k: 'ask', children: <Ask /> })}
+      {!h.example && Panel({ k: 'public', children: <PublicSwitch /> })}
             {toPass}
           </div>
         </div>
@@ -429,6 +433,7 @@ export function AgentView() {
       {Panel({ k: 'playbook', children: playbook })}
       {Panel({ k: 'log', children: log })}
       {Panel({ k: 'ask', children: <Ask /> })}
+      {!h.example && Panel({ k: 'public', children: <PublicSwitch /> })}
       {toPass}
     </div>
   )

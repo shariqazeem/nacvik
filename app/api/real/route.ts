@@ -38,11 +38,11 @@ export async function POST(req: NextRequest) {
     switch (b.action) {
       case 'prepare-bind':
         requireOpen(wallet)
-        return json(prepareBind(wallet))
+        return json(prepareBind(wallet, { declared: b.declared === true }))
       case 'bind':
         requireOpen(wallet)
         if (typeof b.signature !== 'string' || !b.timestamp || !b.expiryWindow) return fail('Approve in your wallet first.')
-        await completeBind(wallet, b.signature, Number(b.timestamp), Number(b.expiryWindow))
+        await completeBind(wallet, b.signature, Number(b.timestamp), Number(b.expiryWindow), { declared: b.declared === true })
         return json({ ok: true })
       case 'order': {
         const market = typeof b.market === 'string' ? b.market : ''
@@ -53,7 +53,7 @@ export async function POST(req: NextRequest) {
           { symbol: market.slice(4), side: b.side as Side, marginUsd: Number(b.marginUsd), leverage: Number(b.leverage), stopPct: num(b.stopPct), targetPct: num(b.targetPct), log: b.log },
           { waitFill: true },
         )
-        return json({ orderId: res.orderId, fill: res.fill })
+        return json({ orderId: res.orderId, fill: res.fill, check: { pacifica: res.check.pacifica, coingecko: res.check.coingecko, gap: res.check.gap } })
       }
       case 'close':
         return json(await closePosition(wallet, typeof b.symbol === 'string' ? b.symbol : ''))
@@ -70,7 +70,7 @@ export async function POST(req: NextRequest) {
       case 'take-back':
         return json({ ok: true, ...takeKeyBack(wallet) })
       case 'deposit':
-        recordDeposit(wallet, typeof b.tx === 'string' ? b.tx : '', Number(b.amount))
+        recordDeposit(wallet, typeof b.tx === 'string' ? b.tx : '', Number(b.amount), { declared: b.declared === true })
         return json({ ok: true })
       case 'prepare-withdraw':
         return json(await prepareWithdraw(wallet, Number(b.amount)))

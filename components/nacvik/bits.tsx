@@ -171,3 +171,6 @@ export function HoldButton({ label, onDone, disabled = false, ms = 800, busy = f
     </button>
   )
 }
+
+/** The CoinGecko price check that came back with your last real order on each market, for the open-trade card. */
+export const priceChecks = new Map<string, { pacifica: number; coingecko: number | null }>()

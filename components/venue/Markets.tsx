@@ -231,7 +231,7 @@ export function MarketPane() {
         </div>
       </div>
       <div className="grid grid-cols-[minmax(0,1fr)_auto] px-4 pb-1.5 text-[12px] font-semibold text-ink-3 border-b border-line">
-        <span>{debounced.trim() ? 'Results' : group === 'tokens' ? `${v.trending.length} Solana tokens · practice` : `${rows.length} perps on Pacifica`}</span>
+        <span>{debounced.trim() ? 'Results' : group === 'tokens' ? `${v.trending.length} Solana tokens · practice` : rows.length ? `${rows.length} perps on Pacifica` : 'Perps on Pacifica'}</span>
         <span>Price · 24h</span>
       </div>
       <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain">

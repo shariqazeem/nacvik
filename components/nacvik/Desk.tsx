@@ -18,7 +18,8 @@ import type { Fan } from './Picture'
 import { PictureArea, Under } from './PictureArea'
 import { ProposalActions, ProposalCard, useCoaching, type Coaching } from './Proposal'
 import { Ticket } from './Ticket'
-import { clock, cx, Dot, Ex, Ring, signed, SPRING, tone, Voice } from './bits'
+import { TellMe } from './Push'
+import { clock, cx, Dot, Ex, HoldButton, priceChecks, Ring, signed, SPRING, tone, Voice } from './bits'
 import { JOBS, useHx, type JobKey } from './state'
 
 /**
@@ -81,7 +82,7 @@ function MarketHead({ wide }: { wide: boolean }) {
     return (
       <button data-area="head" data-market onClick={() => v.open('market')} className="press min-w-0 w-full h-[44px] flex items-center gap-2.5 text-left" style={{ borderBottom: '1px solid var(--line)' }} aria-label="This market. Open it">
         {m ? <TokenIcon src={m.icon} symbol={m.symbol} size={26} /> : <span className="skel block w-[26px] h-[26px] !rounded-full" />}
-        <span className="sent text-[16px] leading-none">{m ? venueName(m) : ''}</span>
+        <span className="sent text-[16px] leading-none">{m ? venueName(m) : 'SOL-PERP'}</span>
         {m?.kind === 'perp' && (
           <span className="num text-[11.5px] font-semibold px-1.5 h-[18px] rounded-[6px] flex items-center" style={{ background: 'var(--ink)', color: 'var(--on-ink)' }}>
             {m.maxLeverage}×
@@ -91,8 +92,8 @@ function MarketHead({ wide }: { wide: boolean }) {
           <path d="M2 3.5 5 6.5 8 3.5" fill="none" stroke="var(--ink-3)" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
         <span className="ml-auto flex items-baseline gap-2.5 text-[13px]">
-          <span className="num sent text-[17px]">{v.price != null ? px(v.price) : ''}</span>
-          {change}
+          <span className="num sent text-[17px]">{v.price != null ? px(v.price) : <span aria-hidden className="skel inline-block h-[14px] w-[58px] align-middle" />}</span>
+          {change || <span aria-hidden className="skel inline-block h-[12px] w-[72px] align-middle" />}
         </span>
       </button>
     )
@@ -102,7 +103,7 @@ function MarketHead({ wide }: { wide: boolean }) {
         {m ? <TokenIcon src={m.icon} symbol={m.symbol} size={44} /> : <span className="skel block w-[44px] h-[44px] !rounded-full" />}
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2.5">
-            <h1 className="wide text-[26px] leading-none">{m ? venueName(m) : ''}</h1>
+            <h1 className="wide text-[26px] leading-none">{m ? venueName(m) : 'SOL-PERP'}</h1>
             {m?.kind === 'perp' && (
               <span className="num text-[12.5px] font-semibold px-2 h-[22px] rounded-[7px] flex items-center" style={{ background: 'var(--ink)', color: 'var(--on-ink)' }}>
                 {m.maxLeverage}×
@@ -110,7 +111,13 @@ function MarketHead({ wide }: { wide: boolean }) {
             )}
           </div>
           <button onClick={() => v.open('market')} data-market className="press mt-1.5 text-[13.5px] num flex items-center gap-1.5" style={{ color: 'var(--ink-3)' }}>
-            {m?.kind === 'perp' ? 'Pacifica · Solana mainnet' : 'Solana token · practice'} · Vol {compact(m?.volume24h)} {m?.kind === 'perp' ? `· Funding ${fundingText(funding)}/h` : ''} {m?.minOrder != null ? `· Min $${m.minOrder}` : ''}
+            {m ? (
+              <>
+                {m.kind === 'perp' ? 'Pacifica · Solana mainnet' : 'Solana token · practice'} · Vol {compact(m.volume24h)} {m.kind === 'perp' ? `· Funding ${fundingText(funding)}/h` : ''} {m.minOrder != null ? `· Min $${m.minOrder}` : ''}
+              </>
+            ) : (
+              <span aria-hidden className="skel inline-block h-[13px] w-[300px] max-w-full" />
+            )}
             <svg width="8" height="10" viewBox="0 0 8 10" aria-hidden>
               <path d="M2 1.5 6 5 2 8.5" fill="none" stroke="var(--ink-3)" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
             </svg>
@@ -189,6 +196,7 @@ function Position({ p }: { p: Pos }) {
   // The stop while a finger is moving it; saved when it lets go.
   const [dragged, setDragged] = useState<number | null>(null)
   const last = useRef<number | null>(null)
+  const checked = priceChecks.get(p.marketId) ?? null
   const fee = p.row?.fee_open ?? 0
   const mark = p.real?.mark ?? v.price
   const pnl = p.real?.upnl ?? livePnl(p, mark, fee)
@@ -296,6 +304,11 @@ function Position({ p }: { p: Pos }) {
             </>
           )}
         </p>
+        {p.real && checked && (
+          <p className="text-[13px] leading-snug num mt-1.5" style={{ color: 'var(--ink-3)' }} data-price-check>
+            Checked: {p.symbol} {px(checked.pacifica)} on Pacifica{checked.coingecko != null ? `, ${px(checked.coingecko)} on CoinGecko` : ''}.
+          </p>
+        )}
         {canMove && (
           <div className="mt-2.5 lg:mt-3">
             <div className="flex gap-2">
@@ -360,6 +373,7 @@ function Debrief({ p }: { p: PositionView }) {
   const counted = v.path.recent.some(s => s.id === p.id)
   const clean = Math.min(h.needed, h.clean + (!counted && check?.clean ? 1 : 0))
   const reason = p.reason === 'stop' ? 'Your stop filled' : p.reason === 'target' ? 'Your take profit filled' : p.reason === 'liquidated' ? 'Liquidated' : 'You closed it'
+  const offer = useAskOffer()
   return (
     <>
       <div data-area="you" className="min-w-0" data-debrief>
@@ -388,14 +402,71 @@ function Debrief({ p }: { p: PositionView }) {
       </div>
       <PictureArea fan={null} />
       <div data-area="controls" className="min-w-0">
-        <button data-next onClick={() => v.setDebrief(null)} className="press w-full h-[56px] rounded-[18px] text-[17px] font-semibold" style={{ background: 'var(--ink)', color: 'var(--on-ink)' }}>
-          Write the next trade
-        </button>
-        <p className="mt-1.5 text-[12.5px] text-center" style={{ color: 'var(--ink-3)' }}>
-          Clean: a stop before you open, 5% or less at risk, 5× or less. Profit doesn’t count either way.
-        </p>
+        {offer ? (
+          <div className="grid gap-2" data-debrief-hold>
+            <AskHold />
+            <button data-next onClick={() => v.setDebrief(null)} className="press w-full h-[48px] rounded-[16px] text-[15.5px] font-semibold" style={{ boxShadow: 'inset 0 0 0 1.5px var(--line)' }}>
+              Write the next trade
+            </button>
+          </div>
+        ) : (
+          <>
+            <button data-next onClick={() => v.setDebrief(null)} className="press w-full h-[56px] rounded-[18px] text-[17px] font-semibold" style={{ background: 'var(--ink)', color: 'var(--on-ink)' }}>
+              Write the next trade
+            </button>
+            <p className="mt-1.5 text-[12.5px] text-center" style={{ color: 'var(--ink-3)' }}>
+              Clean: a stop before you open, 5% or less at risk, 5× or less. Profit doesn’t count either way.
+            </p>
+          </>
+        )}
       </div>
     </>
+  )
+}
+
+/** While today's Claude budget is spent, your agent neither trades nor asks. Say so, with the time it's back. */
+export function Paused({ className = '' }: { className?: string }) {
+  const h = useHx()
+  const now = useNow()
+  const until = h.example ? null : (h.v.me?.aiPausedUntil ?? null)
+  if (until == null || until <= now) return null
+  const d = new Date(until * 1000)
+  const at = `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`
+  return (
+    <p className={cx('text-[13.5px] leading-snug font-medium', className)} style={{ color: 'var(--ink-2)' }} data-paused role="status">
+      Your agent is paused until {at} UTC. Today’s limit for Claude calls is reached.
+    </p>
+  )
+}
+
+/** True when the hold can be offered here: practice USDC, a written strategy, and your agent switched off. */
+export function useAskOffer() {
+  const h = useHx()
+  const { v } = h
+  const practice = !(v.mode === 'real' && v.realOpen)
+  return !h.example && v.signedIn && practice && Boolean(h.learned?.strategy) && h.seat === 'you' && h.locked == null
+}
+
+/**
+ * The handover, in the flow: once your strategy is written, one hold lets your agent ask you first, on
+ * practice USDC. The same hold as the Handover page, at the same speed. Nothing starts without it.
+ */
+export function AskHold({ compact = false }: { compact?: boolean }) {
+  const h = useHx()
+  const n = h.rules.length
+  return (
+    <div className="min-w-0" data-ask-hold>
+      <p className={cx('leading-snug', compact ? 'text-[14px] mb-2' : 'text-[15px] mb-2 text-center')} style={{ color: 'var(--ink-2)' }}>
+        <b className="font-semibold" style={{ color: 'var(--ink)' }}>
+          Your strategy is written{n ? `: ${n} ${n === 1 ? 'rule' : 'rules'}` : ''}.
+        </b>{' '}
+        Hold to let it ask you first.
+      </p>
+      <HoldButton data-hold-ask="1" ms={2100} onDone={() => h.setSeat('together')} hint="Keep holding" label="Hold to let it ask you first" className={compact ? '!h-[48px] !rounded-[16px] !text-[15.5px]' : ''} />
+      <p className="mt-1.5 text-[12.5px] text-center" style={{ color: 'var(--ink-3)' }}>
+        Practice USDC. It asks before every trade. Let go early and nothing changes.
+      </p>
+    </div>
   )
 }
 
@@ -532,7 +603,8 @@ export function useAgentNow(scope: 'market' | 'all' = 'market', said: string | n
   const mine = h.example ? null : (open.find(p => p.by === 'you') ?? null)
   const its = h.example ? null : (open.find(p => p.by === 'agent') ?? null)
   const steps: AnyStep[] = h.example ? h.steps : (log.data?.steps ?? [])
-  const nextAt = h.example ? null : (log.data?.nextLookAt ?? null)
+  // The countdown only exists while your agent is on (it asks first, or it trades).
+  const nextAt = h.example || h.seat === 'you' ? null : (log.data?.nextLookAt ?? null)
   const left = nextAt != null ? Math.max(0, nextAt - now) : null
   const note = v.noticed[0]?.text
   const deb = scope === 'market' ? v.debrief : null
@@ -633,10 +705,12 @@ function AgentSide({ wide, said, card }: { wide: boolean; said: string | null; c
     </span>
   )
   const nextLook = left != null && (
-    <span className="text-[13px] font-medium num" style={{ color: 'var(--agent-ink)' }} data-next-look>
-      Next look in {mmss(left)}
+    <span className="text-[13px] font-medium num whitespace-nowrap" style={{ color: 'var(--agent-ink)' }} data-next-look>
+      {left > 0 ? `Next look in ${mmss(left)}` : 'Looking now'}
     </span>
   )
+  // The hold is offered here too, whenever a strategy exists and your agent is off (the debrief carries its own).
+  const offer = useAskOffer() && !v.debrief && !card
 
   if (!wide && card)
     return (
@@ -648,7 +722,7 @@ function AgentSide({ wide, said, card }: { wide: boolean; said: string | null; c
     return (
       <aside data-area="agent" className="min-w-0 rounded-[22px] px-4 pt-3 pb-2.5" style={{ background: 'var(--panel)' }}>
         {head}
-        <div className="mt-1.5 min-h-[47px]">{says}</div>
+        <div className="mt-1.5 min-h-[70px]">{says}</div>
         <button onClick={() => h.go('agent')} className="press mt-1.5 w-full flex items-center justify-between gap-3 text-left" aria-label="Open your agent">
           {real && steps.length ? (
             <span className="text-[13px] font-medium num flex items-center gap-2" style={{ color: 'var(--agent-ink)' }}>
@@ -664,6 +738,13 @@ function AgentSide({ wide, said, card }: { wide: boolean; said: string | null; c
             </svg>
           </span>
         </button>
+        <Paused className="mt-2" />
+        {offer && (
+          <div className="mt-2.5 pt-2.5" style={{ borderTop: '1px solid var(--line)' }}>
+            <AskHold compact />
+          </div>
+        )}
+        {!h.example && h.seat === 'together' && <TellMe quiet className="mt-2.5" />}
       </aside>
     )
 
@@ -677,6 +758,13 @@ function AgentSide({ wide, said, card }: { wide: boolean; said: string | null; c
           {nextLook}
         </div>
       )}
+      <Paused className="mt-3" />
+      {offer && (
+        <div className="mt-4 rounded-[18px] p-4" style={{ background: 'var(--panel)' }}>
+          <AskHold compact />
+        </div>
+      )}
+      {!h.example && h.seat === 'together' && !card && <TellMe quiet className="mt-4" />}
 
       <div className={card ? 'hidden' : 'mt-5'}>
         {JOBS.map(j => {

@@ -165,3 +165,22 @@ export const solscanTx = (tx: string) => `https://solscan.io/tx/${tx}`
 export function plain(s: string): string {
   return s.replace(/dipped to support at (\$[\d.,]+)/g, 'dipped to $1, a level it bounced off before,').replace(/pushed into resistance at (\$[\d.,]+)/g, 'pushed into $1, a level it turned down from before,')
 }
+
+/**
+ * The real-money declaration: 18 or older, and not living where Pacifica isn't available. Self-declared
+ * once per wallet on this device, on the first real-money step (Add USDC or Approve trading). Never in practice.
+ */
+const declaredKey = (wallet: string | null | undefined) => `nv-declared-${wallet ?? 'wallet'}`
+export function isDeclared(wallet: string | null | undefined): boolean {
+  try {
+    return window.localStorage.getItem(declaredKey(wallet)) === '1'
+  } catch {
+    return false
+  }
+}
+export function setDeclared(wallet: string | null | undefined, on: boolean) {
+  try {
+    if (on) window.localStorage.setItem(declaredKey(wallet), '1')
+    else window.localStorage.removeItem(declaredKey(wallet))
+  } catch {}
+}

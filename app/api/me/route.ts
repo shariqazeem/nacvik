@@ -9,6 +9,7 @@ import { view } from '@/lib/views'
 import { realPath } from '@/lib/path'
 import { claudeOn } from '@/lib/agent/claude'
 import { claudeBackAt } from '@/lib/agent/budget'
+import { publicOf } from '@/lib/agent/public'
 
 export const dynamic = 'force-dynamic'
 
@@ -49,5 +50,7 @@ export async function GET(req: NextRequest) {
     // While today's Claude budget is spent: when Claude is back (the next 00:00 UTC, Unix seconds). Until
     // then no agent trades or asks, and Ask answers from the record.
     aiPausedUntil: claudeOn() ? claudeBackAt() : null,
+    // Your agent in public (opt-in): null until you choose.
+    public: publicOf(wallet),
   })
 }

@@ -1,0 +1,117 @@
+/**
+ * The last good answer, for what the market screens show (the market list, one market, candles): an answer
+ * younger than `freshMs` is served as it is; an older one is served at once while one refresh runs behind
+ * it; a refresh that fails or comes back worse (`good` says no) keeps the last good one. Only with no answer
+ * yet does a request wait for Pacifica, and only then can it fail. One refresh per key at a time, shared by
+ * every request in this process. Never for orders: they read fresh prices (lib/live/real.ts).
+ */
+
+export type LastGood<T> = { value: T; at: number; stale: boolean }
+
+type Entry = { at: number; value: unknown }
+type Shared = { store: Map<string, Entry>; loading: Map<string, Promise<unknown>>; retrying: Map<string, Promise<unknown>> }
+// One store per process, kept on globalThis: Next compiles the start-up warm-up (instrumentation.ts) apart
+// from the routes, so this module can load more than once in a process, and every copy must share it.
+const g = globalThis as typeof globalThis & { __nacvikLastGood?: Shared }
+const shared = (g.__nacvikLastGood ??= { store: new Map(), loading: new Map(), retrying: new Map() })
+shared.retrying ??= new Map()
+const store = shared.store
+const loading = shared.loading
+const retrying = shared.retrying
+/** Keys kept at most; the longest unused go first. */
+const MAX_KEYS = 2_000
+
+function keep(key: string, value: unknown) {
+  store.delete(key)
+  store.set(key, { at: Date.now(), value })
+  if (store.size > MAX_KEYS) store.delete(store.keys().next().value as string)
+}
+
+function refresh<T>(key: string, load: () => Promise<T>, good: (v: T) => boolean): Promise<T> {
+  const running = loading.get(key) as Promise<T> | undefined
+  if (running) return running
+  const p = load()
+    .then(value => {
+      const had = store.get(key)
+      if (had && !good(value)) return had.value as T
+      keep(key, value)
+      return value
+    })
+    .finally(() => loading.delete(key))
+  loading.set(key, p)
+  return p
+}
+
+export async function lastGood<T>(key: string, freshMs: number, load: () => Promise<T>, good: (v: T) => boolean = () => true): Promise<LastGood<T>> {
+  const hit = store.get(key)
+  if (hit && Date.now() - hit.at < freshMs) {
+    // Used: it stays among the kept keys.
+    store.delete(key)
+    store.set(key, hit)
+    return { value: hit.value as T, at: hit.at, stale: false }
+  }
+  const next = refresh(key, load, good)
+  if (hit) {
+    next.catch(() => {})
+    return { value: hit.value as T, at: hit.at, stale: true }
+  }
+  const value = await next
+  return { value, at: store.get(key)?.at ?? Date.now(), stale: false }
+}
+
+/** How long the one more try waits, when there's nothing to serve yet and the first load failed. */
+export const RETRY_MS = 4_000
+
+/** Gives up waiting after `ms`; the promise itself carries on. */
+function within<T>(ms: number, p: Promise<T>): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error(`No answer within ${ms / 1000} s`)), ms)
+    p.then(
+      v => {
+        clearTimeout(t)
+        resolve(v)
+      },
+      e => {
+        clearTimeout(t)
+        reject(e)
+      },
+    )
+  })
+}
+
+/**
+ * The last good answer, and when there's none yet and the load fails, one more try within the same request
+ * (waiting at most RETRY_MS) before it gives up. Requests failing together share that one try, and an answer
+ * that comes after the wait is still kept, for the next request.
+ */
+export async function lastGoodOrRetry<T>(key: string, freshMs: number, load: () => Promise<T>, good: (v: T) => boolean = () => true): Promise<LastGood<T>> {
+  try {
+    return await lastGood(key, freshMs, load, good)
+  } catch {
+    let late = retrying.get(key) as Promise<T> | undefined
+    if (!late) {
+      const once = load()
+      late = once
+      retrying.set(key, once)
+      once
+        .then(
+          v => {
+            if (!store.has(key) || good(v)) keep(key, v)
+          },
+          () => {},
+        )
+        .finally(() => {
+          if (retrying.get(key) === once) retrying.delete(key)
+        })
+    }
+    const wait = late
+    return lastGood(key, freshMs, () => within(RETRY_MS, wait), good)
+  }
+}
+
+/** For tests: forget every answer. */
+export function forgetLastGood() {
+  store.clear()
+  loading.clear()
+  retrying.clear()
+}

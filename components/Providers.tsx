@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, type ReactNode } from 'react'
+import { usePathname } from 'next/navigation'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { Toaster } from 'react-hot-toast'
 import { RenderedAt } from './kit'
@@ -11,12 +12,15 @@ import { WalletProviders } from './wallet/Wallet'
 /** The app's providers and frame: one query cache, the wallet, the bars and the toasts. */
 export function Providers({ children, now }: { children: ReactNode; now: number }) {
   const [qc] = useState(() => new QueryClient({ defaultOptions: { queries: { staleTime: 10_000, refetchOnWindowFocus: false, retry: 1 } } }))
+  // A public agent page (/r/<name>) is a shared link: it opens on the agent's record, with its own header,
+  // never under the venue's bars or the first-visit intro.
+  const bare = (usePathname() ?? '/').startsWith('/r/')
   return (
     <RenderedAt.Provider value={now}>
       <QueryClientProvider client={qc}>
         <WalletProviders>
           <VenueProvider>
-            <Shell>{children}</Shell>
+            {bare ? children : <Shell>{children}</Shell>}
           </VenueProvider>
           <Toaster
             position="bottom-center"

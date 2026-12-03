@@ -57,7 +57,11 @@ export async function topMovers(): Promise<Mover[]> {
     .sort((a, b) => Math.abs(b.change) - Math.abs(a.change))
 }
 
-/** CoinGecko ids for the symbols practice and real trading use (Pacifica and Phoenix name them the same). */
+/**
+ * CoinGecko ids for the symbols practice and real trading use (Pacifica and Phoenix name them the same).
+ * Each one checked against Pacifica's mark on 4 Dec 2026 (all within 0.4%, XMR 1.6%). A "k" market is a
+ * thousand of the coin (kBONK is 1,000 BONK). Pacifica's stocks, metals, oil and currencies have none.
+ */
 export const COINGECKO_ID: Record<string, string> = {
   SOL: 'solana',
   BTC: 'bitcoin',
@@ -80,7 +84,78 @@ export const COINGECKO_ID: Record<string, string> = {
   PENGU: 'pudgy-penguins',
   FARTCOIN: 'fartcoin',
   POPCAT: 'popcat',
+  ZEC: 'zcash',
+  PAXG: 'pax-gold',
+  LIT: 'lighter',
+  NEAR: 'near',
+  XMR: 'monero',
+  LDO: 'lido-dao',
+  UNI: 'uniswap',
+  PUMP: 'pump-fun',
+  kPEPE: 'pepe',
+  ZRO: 'layerzero',
+  AAVE: 'aave',
+  BCH: 'bitcoin-cash',
+  ENA: 'ethena',
+  LTC: 'litecoin',
+  XPL: 'plasma',
+  WLD: 'worldcoin-wld',
+  TAO: 'bittensor',
+  STRK: 'starknet',
+  VVV: 'venice-token',
+  MON: 'monad',
+  ADA: 'cardano',
+  KAITO: 'kaito',
+  VIRTUAL: 'virtual-protocol',
+  CRV: 'curve-dao-token',
+  ARB: 'arbitrum',
+  WLFI: 'world-liberty-financial',
+  ASTER: 'aster-2',
+  USELESS: 'useless-3',
+  ICP: 'internet-computer',
+  MEGA: 'megaeth',
+  ZK: 'zksync',
+  PIPPIN: 'pippin',
+  '2Z': 'doublezero',
+  kSHIB: 'shiba-inu',
 }
+
+/** How many coins one unit of the market is: 1,000 for a "k" market, else 1. */
+export const unitsOf = (symbol: string) => (/^k[A-Z]/.test(symbol) ? 1000 : 1)
+
+const spotCache = new Map<string, { at: number; usd: number }>()
+/** How old a CoinGecko price may be for the price check. */
+export const SPOT_MAX_AGE_MS = 60_000
+
+/**
+ * CoinGecko's price for one unit of a market, in USD, at most a minute old: the second price a real order
+ * is checked against. Null when CoinGecko can't say: no key on this server, no CoinGecko id for the market,
+ * or no answer within 3 seconds.
+ */
+export async function spotPrice(symbol: string): Promise<number | null> {
+  const id = COINGECKO_ID[symbol]
+  const k = process.env.COINGECKO_API_KEY
+  if (!id || !k) return null
+  const hit = spotCache.get(id)
+  if (hit && Date.now() - hit.at <= SPOT_MAX_AGE_MS) return hit.usd * unitsOf(symbol)
+  try {
+    const r = await fetch(`${BASE}/simple/price?${new URLSearchParams({ ids: id, vs_currencies: 'usd' })}`, {
+      headers: { 'x-cg-pro-api-key': k, accept: 'application/json' },
+      cache: 'no-store',
+      signal: AbortSignal.timeout(3_000),
+    })
+    if (!r.ok) return null
+    const usd = ((await r.json()) as Record<string, { usd?: number }>)[id]?.usd
+    if (typeof usd !== 'number' || !(usd > 0)) return null
+    spotCache.set(id, { at: Date.now(), usd })
+    return usd * unitsOf(symbol)
+  } catch {
+    return null
+  }
+}
+
+/** For tests: forget every CoinGecko price, so the next check asks again. */
+export const forgetSpotPrices = () => spotCache.clear()
 
 export type MarketContext = { id: string; rank: number | null; marketCapUsd: number | null; volume24hUsd: number | null; change24h: number | null; change7d: number | null; athDrawdown: number | null }
 

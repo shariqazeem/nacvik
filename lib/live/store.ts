@@ -20,6 +20,8 @@ export type AccountRow = {
   day_start_equity: number | null
   stopped_day: number | null
   taken_back_at: number | null
+  /** When you first said you're 18 or older and don't live where Pacifica isn't available (the bind needs it). */
+  declared_at: number | null
   created_at: number
   updated_at: number
 }
@@ -98,7 +100,7 @@ export type ActivityRow = {
 }
 
 /** Bump when the schema below changes: a running process (a dev server's hot reload) then runs it again once. */
-const SCHEMA = 5
+const SCHEMA = 6
 const g = globalThis as unknown as { __liveSchema?: number | boolean }
 
 function addColumn(table: string, column: string, spec: string) {
@@ -196,6 +198,8 @@ export function ensure() {
   addColumn('live_orders', 'proposal_id', 'INTEGER')
   addColumn('live_accounts', 'stopped_day', 'INTEGER')
   addColumn('live_accounts', 'taken_back_at', 'INTEGER')
+  // Your declaration (18 or older, not living where Pacifica isn't available): the first time it arrived.
+  addColumn('live_accounts', 'declared_at', 'INTEGER')
   addColumn('live_activity', 'matched', 'TEXT')
   // Who made the call on your agent's orders and proposals (Claude or the strategy's rules), what the target
   // makes, the size before your last correction, and the limits the proposal had to fit.

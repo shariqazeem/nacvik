@@ -17,6 +17,8 @@ import nacl from 'tweetnacl'
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nacvik-real-'))
 process.env.DB_FILE = path.join(dir, 'test.db')
 process.env.SOLANA_RPC = 'http://rpc.invalid'
+// CoinGecko's price for the check before every real order: answered here (see `cg` below).
+process.env.COINGECKO_API_KEY = 'test-only-not-a-key'
 // Claude's yes or no is answered by the tests that need one: with no Claude, no agent trades.
 delete process.env.ANTHROPIC_API_KEY
 after(() => fs.rmSync(dir, { recursive: true, force: true }))
@@ -37,6 +39,10 @@ let points = [
 let history: Record<string, unknown>[] = []
 /** How Pacifica answers the next withdrawal: takes it, refuses it, or never answers. */
 let withdrawAnswer: 'ok' | 'reject' | 'silent' = 'ok'
+/** CoinGecko's SOL price for the price check, or down; and how many times it was asked. */
+const CG_SOL = 70.8
+let cg: { usd: number; down: boolean } = { usd: CG_SOL, down: false }
+let cgAsked = 0
 
 // SOL in a 1-hour uptrend, its last closed 15-minute candle dipping to the average and holding: the trend entry fires.
 const MARK = 70.84
@@ -71,6 +77,11 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
     }
     throw new Error(`blocked ${method} ${url}`)
   }
+  if (url.startsWith('https://pro-api.coingecko.com/api/v3/simple/price')) {
+    cgAsked++
+    if (cg.down) throw new TypeError('fetch failed')
+    return new Response(JSON.stringify(url.includes('ids=solana') ? { solana: { usd: cg.usd } } : {}), { headers: { 'content-type': 'application/json' } })
+  }
   if (url.includes('/info/prices')) return reply([{ symbol: 'SOL', mark: '70.84', mid: '70.84', oracle: '70.84', funding: '0.0000125', open_interest: '1', volume_24h: '1', yesterday_price: '70', timestamp: now }])
   if (/\/info(\?|$)/.test(url)) return reply([{ symbol: 'SOL', instrument_type: 'perpetual', max_leverage: 20, min_order_size: '10', tick_size: '0.01', lot_size: '0.01', funding_rate: '0' }])
   if (url.includes('/account/settings')) return reply({ margin_settings: [{ symbol: 'SOL', isolated: false, leverage: 3 }] })
@@ -104,6 +115,7 @@ const inbox = await import('../lib/agent/inbox')
 const coach = await import('../lib/agent/coach')
 const { verdictDeps } = await import('../lib/agent/verdict')
 const { stepsOf } = await import('../lib/agent/steps')
+const { forgetSpotPrices } = await import('../lib/coingecko')
 const push = await import('../lib/push/notify')
 
 const owner = nacl.sign.keyPair()
@@ -155,13 +167,21 @@ test('open: the fifth clean trade opens real money; nothing trades without an ap
 
 let agentWallet = ''
 test('approve trading: your wallet signs the exact message, checked here before Pacifica sees it', async () => {
-  const p = real.prepareBind(wallet)
+  // Without your declaration (18 or older, not where Pacifica isn't available): refused before your wallet
+  // is asked to sign, with no key made.
+  const declareFirst = /Tick that you’re 18 or older and don’t live where Pacifica isn’t available\.$/
+  assert.throws(() => real.prepareBind(wallet), declareFirst)
+  assert.equal(db().prepare('SELECT 1 FROM live_accounts WHERE wallet = ?').get(wallet), undefined)
+  const p = real.prepareBind(wallet, { declared: true })
   agentWallet = p.agentWallet
   assert.equal(p.account, wallet)
   assert.equal(p.message, messageFor('bind_agent_wallet', { agent_wallet: p.agentWallet }, p.timestamp, p.expiryWindow))
-  await assert.rejects(real.completeBind(wallet, sign(p.message, nacl.sign.keyPair().secretKey), p.timestamp, p.expiryWindow), /isn’t from the wallet you signed in with/)
+  // A key made before there was a declaration (production has none): the bind itself refuses without one.
+  db().prepare('UPDATE live_accounts SET declared_at = NULL WHERE wallet = ?').run(wallet)
+  await assert.rejects(real.completeBind(wallet, sign(p.message), p.timestamp, p.expiryWindow), declareFirst)
+  await assert.rejects(real.completeBind(wallet, sign(p.message, nacl.sign.keyPair().secretKey), p.timestamp, p.expiryWindow, { declared: true }), /isn’t from the wallet you signed in with/)
   assert.equal(writes(), 0)
-  await real.completeBind(wallet, sign(p.message), p.timestamp, p.expiryWindow)
+  await real.completeBind(wallet, sign(p.message), p.timestamp, p.expiryWindow, { declared: true })
   const bind = sent.at(-1)!
   assert.match(bind.url, /\/agent\/bind$/)
   assert.equal(bind.body.account, wallet)
@@ -169,6 +189,7 @@ test('approve trading: your wallet signs the exact message, checked here before 
   const v = await real.realView(wallet)
   assert.equal(v.key.bound, true)
   assert.equal(v.key.agentWallet, p.agentWallet)
+  assert.ok(typeof v.declaredAt === 'number' && v.declaredAt > 0)
   assert.ok(db().prepare("SELECT 1 FROM live_key_log WHERE wallet = ? AND action = 'approved'").get(wallet))
 })
 
@@ -301,6 +322,76 @@ test('your agent: off, ask me first, on its own; a proposal is placed or skipped
   assert.equal((await real.realView(wallet)).agentMode, 'auto')
   real.setAgentMode(wallet, 'off')
   assert.equal((await real.realView(wallet)).agentMode, 'off')
+})
+
+test('the price check: Pacifica against CoinGecko before every real order; apart by more than 1% is refused', async () => {
+  const propose = () =>
+    Number(
+      db()
+        .prepare("INSERT INTO live_proposals (wallet, symbol, market_id, side, margin_usd, leverage, stop, target, worst_usd, why, at, expires_at) VALUES (?, 'SOL', 'pac-SOL', 'long', 8, 3, 69.42, 73.67, 0.5, 'Price dipped to $70.10 and closed back above it.', ?, ?)")
+        .run(wallet, nowSec(), nowSec() + 600).lastInsertRowid,
+    )
+  const lastOrder = () => db().prepare('SELECT id, who, state, error, order_id FROM live_orders WHERE wallet = ? ORDER BY id DESC LIMIT 1').get(wallet) as { id: number; who: string; state: string; error: string | null; order_id: number | null }
+  const logged = (row: number) => db().prepare("SELECT job, text, skipped FROM agent_steps WHERE wallet = ? AND key IN (?, ?)").all(wallet, `pc:${row}`, `o:${row}`) as { job: string; text: string; skipped: number }[]
+  const firstRow = (db().prepare('SELECT COALESCE(MAX(id), 0) AS n FROM live_orders').get() as { n: number }).n
+  aMinuteLater()
+
+  // 1.4% apart: your order isn't placed, the reason is kept, and nothing reaches Pacifica.
+  forgetSpotPrices()
+  cg = { usd: 69.85, down: false }
+  let before = writes()
+  await assert.rejects(
+    real.placeOrder(wallet, 'you', { symbol: 'SOL', side: 'long', marginUsd: 20, leverage: 3, stopPct: 0.02 }),
+    (e: Error) => e.message === 'Pacifica’s price and CoinGecko’s disagree by 1.4% right now, so this isn’t placed. Try again in a minute.',
+  )
+  assert.equal(writes(), before)
+  let o = lastOrder()
+  assert.deepEqual([o.who, o.state, o.order_id, o.error], ['you', 'failed', null, 'Pacifica’s price and CoinGecko’s disagree by 1.4% right now, so this isn’t placed. Try again in a minute.'])
+  assert.deepEqual(logged(o.id), [{ job: 'read', text: 'SOL $70.84 on Pacifica, $69.85 on CoinGecko: 1.4% apart, so your order wasn’t placed.', skipped: 1 }])
+
+  // CoinGecko asked once a minute at most: the same price again, no new request.
+  const asked = cgAsked
+  await assert.rejects(real.placeOrder(wallet, 'you', { symbol: 'SOL', side: 'long', marginUsd: 20, leverage: 3, stopPct: 0.02 }), /disagree by 1\.4%/)
+  assert.equal(cgAsked, asked)
+
+  // CoinGecko down: your own order goes, and the log says it went without the check.
+  forgetSpotPrices()
+  cg = { usd: CG_SOL, down: true }
+  const mine = await real.placeOrder(wallet, 'you', { symbol: 'SOL', side: 'long', marginUsd: 20, leverage: 3, stopPct: 0.02 })
+  assert.deepEqual(mine.check, { symbol: 'SOL', pacifica: 70.84, coingecko: null, gap: null, result: 'down' })
+  assert.equal(sent.at(-1)!.body.side, 'bid')
+  assert.deepEqual(logged(mine.row), [{ job: 'read', text: 'SOL $70.84 on Pacifica. CoinGecko didn’t answer, so your order went without the check.', skipped: 0 }])
+  await real.closePosition(wallet, 'SOL')
+
+  // Your agent's order needs the check to pass: with CoinGecko down it waits, and the proposal stays yours to place.
+  const p = propose()
+  aMinuteLater()
+  before = writes()
+  await assert.rejects(real.answerProposal(wallet, p, 'place'), (e: Error) => e.message === 'CoinGecko didn’t answer, and your agent places real orders only when Pacifica’s price matches CoinGecko’s. Try again in a minute.')
+  assert.equal(writes(), before)
+  o = lastOrder()
+  assert.deepEqual([o.who, o.state, o.error?.startsWith('CoinGecko didn’t answer')], ['agent', 'failed', true])
+  assert.deepEqual(logged(o.id), [{ job: 'place', text: 'I didn’t place my SOL long: CoinGecko didn’t answer, and I place real orders only when the two prices agree.', skipped: 1 }])
+  assert.equal((await real.realView(wallet)).proposals[0]?.id, p)
+  // In the log once: the refusal is its place step, so no second "couldn't place" line.
+  assert.equal(stepsOf(wallet, { account: 'real' }).filter(x => x.ref?.orderId === o.id).length, 1)
+
+  // Apart by more than 1%: refused the same way.
+  forgetSpotPrices()
+  cg = { usd: 71.9, down: false }
+  await assert.rejects(real.answerProposal(wallet, p, 'place'), /^Error: Pacifica’s price and CoinGecko’s disagree by 1\.5% right now/)
+  assert.deepEqual(logged(lastOrder().id), [{ job: 'place', text: 'I didn’t place my SOL long: SOL $70.84 on Pacifica, $71.90 on CoinGecko, 1.5% apart.', skipped: 1 }])
+
+  // Within 1%: placed, and the check is in the log beside the order.
+  forgetSpotPrices()
+  cg = { usd: CG_SOL, down: false }
+  aMinuteLater()
+  const res = await real.answerProposal(wallet, p, 'place')
+  assert.ok(res?.orderId)
+  assert.deepEqual(logged(res!.row).find(x => x.job === 'read'), { job: 'read', text: 'SOL $70.84 on Pacifica, $70.80 on CoinGecko.', skipped: 0 })
+  await real.closePosition(wallet, 'SOL')
+  // The refusals made your agent wait on SOL, and its order counts against its day: the next tests start as they were.
+  db().prepare('DELETE FROM live_orders WHERE id > ?').run(firstRow)
 })
 
 test('no Claude, no trade: without Claude the agent proposes nothing and places nothing, whatever its strategy finds', async () => {
@@ -505,6 +596,28 @@ test('deposit: recorded from a confirmed transaction, done once Pacifica’s his
   assert.equal(v.today.pnl, 0)
   assert.equal(v.today.stopped, false)
   assert.deepEqual(v.activity.filter(a => a.kind === 'deposit').map(a => [a.tx, a.status]), [[tx, 'done']])
+})
+
+test('the declaration: kept the first time per wallet; a deposit carries it and is never refused without it', async () => {
+  const declaredAt = (w: string) => (db().prepare('SELECT declared_at FROM live_accounts WHERE wallet = ?').get(w) as { declared_at: number | null } | undefined)?.declared_at
+  // This wallet declared when it approved trading; a later one doesn't move the time.
+  const first = declaredAt(wallet)!
+  real.recordDeclared(wallet, first + 999)
+  assert.equal(declaredAt(wallet), first)
+  assert.equal((await real.realView(wallet)).declaredAt, first)
+
+  // A wallet that deposits before approving anything: recorded without the tick all the same; with it, the
+  // time is kept in a row with no key yet, and approving trading later needs no second tick.
+  const other = bs58.encode(nacl.sign.keyPair().publicKey)
+  const deposits = () => (db().prepare("SELECT COUNT(*) AS n FROM live_activity WHERE wallet = ? AND kind = 'deposit'").get(other) as { n: number }).n
+  real.recordDeposit(other, bs58.encode(nacl.randomBytes(64)), 25)
+  assert.deepEqual([deposits(), declaredAt(other)], [1, undefined])
+  real.recordDeposit(other, bs58.encode(nacl.randomBytes(64)), 25, { declared: true })
+  const row = db().prepare('SELECT agent_wallet, agent_sealed, bound_at, declared_at FROM live_accounts WHERE wallet = ?').get(other) as { agent_wallet: string; agent_sealed: string; bound_at: number | null; declared_at: number }
+  assert.deepEqual([deposits(), row.agent_wallet, row.agent_sealed, row.bound_at, typeof row.declared_at], [2, '', '', null, 'number'])
+  const p = real.prepareBind(other)
+  assert.match(p.agentWallet, /^[1-9A-HJ-NP-Za-km-z]{32,44}$/)
+  assert.equal(declaredAt(other), row.declared_at)
 })
 
 test('the day’s −$10 stop: deposits and withdrawals don’t count, losses do, and it holds until tomorrow', async () => {

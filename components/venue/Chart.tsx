@@ -54,9 +54,10 @@ export function useCandles(market: string, tf: Tf, refreshMs = 30_000) {
       }
     },
     placeholderData: () => lastGood(market, tf),
-    retry: 6,
-    retryDelay: n => Math.min(700 * (n + 1), 4000),
-    refetchInterval: q => (q.state.status === 'error' ? 4000 : refreshMs),
+    // One upstream failure is at most four requests: now, then 1 s, 3 s and 9 s later. After that, every 30 s.
+    retry: 3,
+    retryDelay: n => 1000 * 3 ** n,
+    refetchInterval: q => (q.state.status === 'error' ? 30_000 : refreshMs),
     staleTime: 20_000,
   })
 }

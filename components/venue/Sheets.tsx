@@ -8,7 +8,7 @@ import { cx } from '@/components/ui'
 import { AgentRing } from '@/components/agent/AgentMarks'
 import { useSignIn } from '@/components/wallet/Wallet'
 import { Btn, Example, IcCheck, IcWallet, Road, Sheet, tell } from './bits'
-import { shortAddr, solscanTx } from './lib'
+import { isDeclared, setDeclared, shortAddr, solscanTx } from './lib'
 import { useVenue } from './store'
 
 /** Every sheet the venue opens, one at a time: your account, the road, moving USDC, and the trading key. */
@@ -207,6 +207,47 @@ function RoadSheet() {
   )
 }
 
+// ---- the real-money declaration: asked once per wallet, on the first real-money step ---------------
+
+type Dec = { ok: boolean; asked: boolean; set: (on: boolean) => void }
+/** `asked` is true when this sheet is the one that asks: it wasn't already ticked for this wallet when the sheet opened. */
+function useDeclaration(open: boolean): Dec {
+  const v = useVenue()
+  const wallet = v.real.wallet ?? v.wallet
+  const [ok, setOk] = useState(false)
+  const [asked, setAsked] = useState(true)
+  useEffect(() => {
+    if (!open) return
+    // Already declared on the server (another device): it isn't asked again here.
+    const was = isDeclared(wallet) || v.real.declaredAt != null
+    if (was && !isDeclared(wallet)) setDeclared(wallet, true)
+    setOk(was)
+    setAsked(!was)
+  }, [open, wallet, v.real.declaredAt])
+  return { ok, asked, set: on => (setOk(on), setDeclared(wallet, on)) }
+}
+function Declaration({ d }: { d: Dec }) {
+  if (!d.asked) return null
+  return (
+    <div className="mt-3" data-declaration>
+      <label className="flex items-start gap-3 min-h-[44px] py-2 cursor-pointer select-none">
+        <input type="checkbox" checked={d.ok} onChange={e => d.set(e.target.checked)} className="peer sr-only" data-declare />
+        <span aria-hidden className={cx('mt-[1px] w-[24px] h-[24px] rounded-[7px] grid place-items-center shrink-0 transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-ink peer-focus-visible:ring-offset-2', d.ok ? 'bg-ink text-white' : 'border-[1.5px] border-ink-3')}>
+          {d.ok && <IcCheck size={14} />}
+        </span>
+        <span className="text-[15px] font-semibold leading-snug">
+          I’m 18 or older, and I don’t live in the US or anywhere else{' '}
+          <a href="https://pacifica.gitbook.io/docs/trading-on-pacifica/overview" target="_blank" rel="noreferrer" className="underline underline-offset-[3px]" onClick={e => e.stopPropagation()}>
+            Pacifica isn’t available
+          </a>
+          .
+        </span>
+      </label>
+      <p className="text-[12.5px] text-ink-3 leading-snug">Perps are for adults. Practice is open to everyone, everywhere.</p>
+    </div>
+  )
+}
+
 // ---- 3. Add USDC ------------------------------------------------------------------------------------
 
 const STEPS = [
@@ -253,6 +294,7 @@ function AddUsdc() {
       on = false
     }
   }, [open]) // eslint-disable-line react-hooks/exhaustive-deps
+  const dec = useDeclaration(open)
   const value = custom != null ? Number(custom) || 0 : amount
   const tooSmall = value < 10
   const tooMuch = bal != null && value > bal + 1e-9
@@ -284,6 +326,9 @@ function AddUsdc() {
       </Rows>
       {step == null ? (
         <>
+          <p className="text-[13.5px] text-ink-2 mt-3 leading-snug" data-everything>
+            Your agent can trade everything in your Pacifica account, within the limits. Add only what you’d let it trade.
+          </p>
           <div className="mt-4 flex gap-2">
             {[25, 50, 100].map(x => (
               <button key={x} onClick={() => (setAmount(x), setCustom(null))} aria-pressed={custom == null && amount === x} className={cx('flex-1 h-12 rounded-[14px] text-[16px] font-semibold num press', custom == null && amount === x ? 'bg-ink text-white' : 'bg-paper-2')}>
@@ -303,7 +348,8 @@ function AddUsdc() {
           <p className="text-[13px] text-ink-2 mt-3 leading-snug">
             {tooSmall ? 'Pacifica’s smallest deposit is $10.' : tooMuch ? `Your wallet holds ${usd(bal)} USDC.` : `It arrives in your own Pacifica account. You trade it up to $${v.real.limits.perTradeUsd} a trade, ${v.real.limits.maxLeverage}× at most, with a stop on every order.`}
           </p>
-          <Btn className="w-full mt-4" onClick={go} disabled={tooSmall || tooMuch}>
+          <Declaration d={dec} />
+          <Btn className="w-full mt-3" onClick={go} disabled={tooSmall || tooMuch || !dec.ok}>
             <span className="num" data-deposit-go>
               Add {usd(value).replace('.00', '')} USDC
             </span>
@@ -427,6 +473,7 @@ function Withdraw() {
 
 function ApproveTrading() {
   const v = useVenue()
+  const dec = useDeclaration(v.sheet === 'approve')
   const [busy, setBusy] = useState(false)
   const [again, setAgain] = useState(false)
   const go = async () => {
@@ -453,7 +500,8 @@ function ApproveTrading() {
           </li>
         ))}
       </ul>
-      <Btn className="w-full mt-5" onClick={go} disabled={busy}>
+      <Declaration d={dec} />
+      <Btn className="w-full mt-4" onClick={go} disabled={busy || !dec.ok}>
         {busy ? (
           <>
             <span className="w-4 h-4 rounded-full border-2 border-white/30 border-t-white animate-spin" /> Sign in your wallet…

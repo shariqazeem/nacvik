@@ -13,7 +13,7 @@ import { post, useMarket, useMarkets, useMe, usePrices, useSession, type Me, typ
 import * as realApi from '@/lib/client/real'
 import { REAL_LIMITS, useReal, type RealPosition, type RealView } from '@/lib/client/real'
 import { useSignIn } from '@/components/wallet/Wallet'
-import { habitsOf, notedCount, type Habit, type Mode, type Tab } from './lib'
+import { habitsOf, isDeclared, notedCount, type Habit, type Mode, type Tab } from './lib'
 import { EXAMPLE_TX, EXAMPLE_WALLET_USDC, exampleReal, readPreview, type Preview } from './preview'
 
 /**
@@ -160,8 +160,23 @@ export function VenueProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const market = useMarket(marketId)
-  const perps = useMemo(() => lists.data?.perps ?? [], [lists.data])
-  const trending = useMemo(() => lists.data?.trending ?? [], [lists.data])
+  // The last good market lists, kept for this tab: a slow venue never empties the desk.
+  const [keptLists, setKeptLists] = useState<{ perps: Market[]; trending: Market[] } | null>(null)
+  useEffect(() => {
+    try {
+      const raw = window.sessionStorage.getItem('nv-markets')
+      if (raw) setKeptLists(JSON.parse(raw))
+    } catch {}
+  }, [])
+  useEffect(() => {
+    if (!lists.data?.perps?.length) return
+    try {
+      window.sessionStorage.setItem('nv-markets', JSON.stringify({ perps: lists.data.perps, trending: lists.data.trending ?? [] }))
+    } catch {}
+  }, [lists.data])
+  const listsNow = lists.data?.perps?.length ? lists.data : (keptLists ?? lists.data)
+  const perps = useMemo(() => listsNow?.perps ?? [], [listsNow])
+  const trending = useMemo(() => listsNow?.trending ?? [], [listsNow])
   const live = useReal()
 
   // ---- real money: the live account, or (development only) a labelled EXAMPLE preview --------------
@@ -185,6 +200,7 @@ export function VenueProvider({ children }: { children: ReactNode }) {
     if (live.data) return live.data
     // Until the account answers, say only what the session itself proves.
     return {
+      declaredAt: null,
       state: !signedIn ? 'signed-out' : guest ? 'guest' : 'road',
       path: { clean: path.clean, needed: path.needed, ready: path.ready },
       wallet: guest ? null : wallet,
@@ -472,7 +488,8 @@ export function VenueProvider({ children }: { children: ReactNode }) {
       walletUsdc: async () => (real.wallet ? realApi.walletUsdc(real.wallet) : null),
       deposit: async (amount, onStep) => {
         needWallet()
-        const out = await realApi.depositUsdc(adapter, connection, amount, onStep)
+        // The declaration travels with the deposit record (the server keeps the first time).
+        const out = await realApi.depositUsdc(adapter, connection, amount, onStep, { declared: isDeclared(adapter.publicKey?.toBase58()) })
         refresh()
         return out
       },
@@ -483,7 +500,7 @@ export function VenueProvider({ children }: { children: ReactNode }) {
       },
       approve: async () => {
         needWallet()
-        await realApi.approveTrading(adapter)
+        await realApi.approveTrading(adapter, { declared: isDeclared(adapter.publicKey?.toBase58()) })
         refresh()
       },
       place: async ({ price: _price, ...o }) => {

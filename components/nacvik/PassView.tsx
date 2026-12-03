@@ -138,7 +138,7 @@ export function PassView() {
                 Same prices, same days. You: <b className="font-semibold" style={{ color: tone(r.you.pnl) }}>{signed(r.you.pnl)}</b> in {r.you.trades} {r.you.trades === 1 ? 'trade' : 'trades'}. Your agent: <b className="font-semibold" style={{ color: tone(r.agent.pnl) }}>{signed(r.agent.pnl)}</b> in {r.agent.trades}.
               </>
             ) : (
-              <>Your line is drawn. Your agent’s starts when it trades practice USDC beside you.</>
+              <>Your line is drawn. Your agent’s line starts when it trades practice USDC beside you.</>
             )}
           </p>
         </>
@@ -148,7 +148,7 @@ export function PassView() {
             <Dot size={10} /> Your line starts with your first close.
           </div>
           <div className="flex items-center gap-3 text-[15px]" style={{ color: 'var(--ink-2)' }}>
-            <Ring size={12} /> Your agent’s starts once it trades practice USDC beside you.
+            <Ring size={12} /> Your agent’s line starts once it trades practice USDC beside you.
           </div>
           <p className="text-[13px]" style={{ color: 'var(--ink-3)' }}>
             Nothing is handed over until both lines are on this chart.
@@ -242,6 +242,9 @@ export function PassView() {
       <p className="text-[12.5px] mt-2 leading-snug" style={{ color: 'var(--ink-3)' }}>
         The server holds these on every real order, yours and your agent’s. Practice has no limits, so you can learn what they are for.
       </p>
+      <p className="text-[12.5px] mt-1.5 leading-snug" style={{ color: 'var(--ink-3)' }} data-real-markets>
+        With real USDC your agent trades only markets CoinGecko also prices, and each order is checked against it first. It doesn’t trade stock, metal, oil or FX perps with real USDC.
+      </p>
     </section>
   )
 
@@ -327,7 +330,7 @@ function Checklist() {
   const wide = useWide()
   const ex = h.example
   const earned = ex || v.path.ready || v.realOpen
-  const wallet = ex || (!v.guest && Boolean(v.wallet))
+  const wallet = ex || Boolean(v.preview) || v.realOpen || (!v.guest && Boolean(v.wallet))
   const funded = ex ? h.demo !== 'grad' : (v.real.account?.balance ?? 0) > 0
   const approved = ex ? h.demo !== 'grad' : v.real.key.bound
   const needed = v.path.needed || 5
@@ -370,6 +373,11 @@ function Checklist() {
                 <span className="block text-[13.5px] leading-snug mt-1 num" style={{ color: 'var(--ink-3)' }}>
                   {x.note}
                 </span>
+                {x.k === 'usdc' && (
+                  <span className="block text-[13.5px] leading-snug mt-1.5" style={{ color: 'var(--ink-2)' }} data-everything>
+                    Your agent can trade everything in your Pacifica account, within the limits. Add only what you’d let it trade.
+                  </span>
+                )}
               </span>
               {!x.ok && (
                 <button type="button" onClick={x.go} disabled={ex || !x.ready || (x.k === 'wallet' && signIn.busy)} data-check-go={x.k} className="press shrink-0 h-10 px-4 rounded-full text-[14px] font-semibold disabled:opacity-40 lg:mt-1" style={isNext ? { background: 'var(--ink)', color: 'var(--on-ink)' } : { boxShadow: 'inset 0 0 0 1px var(--line)' }}>
@@ -395,7 +403,10 @@ function Moment({ seat }: { seat: Seat }) {
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.25 }} className="fixed inset-0 z-[80] flex flex-col items-center justify-center px-6" style={{ background: 'var(--paper)' }} data-moment={seat}>
       <div className="relative" style={{ width: 320 * k, height: 132 * k, maxWidth: '100vw' }}>
         <div className="absolute left-1/2 top-0" style={{ width: 320, height: 132, transform: `translateX(-50%) scale(${k})`, transformOrigin: 'top center' }}>
-          <motion.span className="absolute top-1/2 left-0 rounded-full" initial={{ x: from[2] - from[3] / 2, y: -from[3] / 2, width: from[3], height: from[3], borderWidth: from[3] * 0.25 }} animate={{ x: g[2] - g[3] / 2, y: -g[3] / 2, width: g[3], height: g[3], borderWidth: g[3] * 0.25 }} transition={{ type: 'spring', stiffness: 120, damping: 14, delay: 0.15 }} style={{ borderStyle: 'solid', borderColor: 'var(--agent)' }} />
+{/* Your agent's ring is a line, never a fill: it draws itself around its place, then holds. */}
+          <svg className="absolute inset-0" width={320} height={132} viewBox="0 0 320 132" style={{ overflow: 'visible' }} aria-hidden>
+            <motion.circle cx={g[2]} cy={66} r={g[3] / 2 - 3} fill="none" stroke="var(--agent)" strokeWidth={6} strokeLinecap="round" pathLength={1} strokeDasharray="1 1" initial={{ strokeDashoffset: 1 }} animate={{ strokeDashoffset: 0 }} transition={{ duration: 0.6, ease: 'easeOut', delay: 0.2 }} transform={`rotate(-90 ${g[2]} 66)`} data-moment-ring />
+          </svg>
           <motion.span className="absolute top-1/2 left-0 rounded-full" initial={{ x: from[0] - from[1] / 2, y: -from[1] / 2, width: from[1], height: from[1] }} animate={{ x: g[0] - g[1] / 2, y: -g[1] / 2, width: g[1], height: g[1] }} transition={{ type: 'spring', stiffness: 120, damping: 14, delay: 0.15 }} style={{ background: 'var(--ink)' }} />
         </div>
       </div>
@@ -410,7 +421,7 @@ function Moment({ seat }: { seat: Seat }) {
 }
 
 /** Two lines on one paper: your practice trades in ink, your agent's in magenta, from the same start. */
-export function Beside({ r, height = 120 }: { r: Record2; height?: number }) {
+export function Beside({ r, height = 120, names = ['You', 'Agent'] }: { r: Record2; height?: number; names?: [string, string] }) {
   const W = 340
   const H = height
   const all = [...r.you.curve, ...r.agent.curve, 0]
@@ -436,7 +447,7 @@ export function Beside({ r, height = 120 }: { r: Record2; height?: number }) {
       {r.agent.curve.length > 1 && <circle cx={ae.x} cy={ae.y} r={5.5} strokeWidth={3.4} style={{ fill: 'var(--paper)', stroke: 'var(--agent)' }} />}
       <g className="num" fontWeight={800}>
         <text x={ye.x + 14} y={yl - 2} fontSize={15} style={{ fill: 'var(--ink)' }}>
-          You {signed(r.you.pnl)}
+          {names[0]} {signed(r.you.pnl)}
         </text>
         <text x={ye.x + 14} y={yl + 12} fontSize={10.5} fontWeight={600} style={{ fill: 'var(--ink-3)' }}>
           {r.you.trades} {r.you.trades === 1 ? 'trade' : 'trades'}
@@ -444,7 +455,7 @@ export function Beside({ r, height = 120 }: { r: Record2; height?: number }) {
         {r.agent.curve.length > 1 && (
           <>
             <text x={ae.x + 14} y={al - 2} fontSize={15} style={{ fill: 'var(--agent)' }}>
-              Agent {signed(r.agent.pnl)}
+              {names[1]} {signed(r.agent.pnl)}
             </text>
             <text x={ae.x + 14} y={al + 12} fontSize={10.5} fontWeight={600} style={{ fill: 'var(--ink-3)' }}>
               {r.agent.trades} trades

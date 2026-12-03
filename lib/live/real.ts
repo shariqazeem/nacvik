@@ -17,6 +17,7 @@ import { cleanDraft, type Because } from '@/lib/practice/draft'
 import { TAKER_FEE } from '@/lib/practice/math'
 import type { RealActivity, RealOrder, RealPosition, RealProposal, RealView } from '@/lib/client/real'
 import { newAgentKey, open } from './keys'
+import { checkPrice, checkStep, passes, refusal, type PriceCheck } from './pricecheck'
 import { messageFor, PACIFICA_EXPIRY_MS } from './sign'
 import {
   bindAgent,
@@ -100,11 +101,43 @@ export function forgetReads(wallet: string) {
 
 export const pathOf = (wallet: string) => realPath(positionsOf(wallet, 'you', 'closed', 500))
 
+// ---- the declaration: 18 or older, and not living where Pacifica isn't available ----
+
+/**
+ * Pacifica bars people who live in the US, Cuba, Crimea, Iran, Afghanistan, Syria and North Korea, and
+ * blocks its own site by IP. Orders here go from the server's IP, so the bind asks you to say both first.
+ */
+export const DECLARE_FIRST = 'Tick that you’re 18 or older and don’t live where Pacifica isn’t available.'
+
+/**
+ * Keeps the first time you declared, per wallet. Deposits carry it too, and can come before any trading
+ * key: then a row with no key holds it (prepareBind makes the key into that row, as after a take-back).
+ */
+export function recordDeclared(wallet: string, at = now()) {
+  ensure()
+  db()
+    .prepare(
+      `INSERT INTO live_accounts (wallet, agent_wallet, agent_sealed, status, limits, declared_at, created_at, updated_at) VALUES (?, '', '', 'off', ?, ?, ?, ?)
+       ON CONFLICT(wallet) DO UPDATE SET declared_at = COALESCE(live_accounts.declared_at, excluded.declared_at)`,
+    )
+    .run(wallet, JSON.stringify(REAL_LIMITS), at, at, at)
+}
+
+/** The bind needs your declaration: in this call, or from before. */
+function needDeclared(wallet: string, declared: boolean | undefined) {
+  if (declared === true) return recordDeclared(wallet)
+  if (accountRow(wallet)?.declared_at == null) throw new Error(DECLARE_FIRST)
+}
+
 // ---- the trading key: approve (one wallet signature), and take it back ----
 
-/** Makes (or reuses) the trading key and returns the exact message the wallet signs to approve it. */
-export function prepareBind(wallet: string): { account: string; agentWallet: string; timestamp: number; expiryWindow: number; message: string } {
+/**
+ * Makes (or reuses) the trading key and returns the exact message the wallet signs to approve it. Your
+ * declaration comes first (`declared`, or one on record), so you're never asked to sign for a refusal.
+ */
+export function prepareBind(wallet: string, o: { declared?: boolean } = {}): { account: string; agentWallet: string; timestamp: number; expiryWindow: number; message: string } {
   ensure()
+  needDeclared(wallet, o.declared)
   const r = accountRow(wallet)
   const t = now()
   if (!r) {
@@ -138,10 +171,14 @@ function checkWindow(timestamp: number, expiryWindow: number) {
   if (Date.now() > timestamp + expiryWindow || timestamp > Date.now() + 10_000) throw new Error('That request expired before it reached Pacifica. Try again, and approve in your wallet within 30 seconds.')
 }
 
-/** Checks the wallet's signature here, then sends it to Pacifica, approving the trading key for the account. */
-export async function completeBind(wallet: string, signature: string, timestamp: number, expiryWindow: number) {
+/**
+ * Checks your declaration (in this call, or on record) and the wallet's signature here, then sends it to
+ * Pacifica, approving the trading key for the account.
+ */
+export async function completeBind(wallet: string, signature: string, timestamp: number, expiryWindow: number, o: { declared?: boolean } = {}) {
   const r = accountRow(wallet)
   if (!r?.agent_sealed) throw new Error('Start again: there’s no trading key to approve yet.')
+  needDeclared(wallet, o.declared)
   checkWindow(timestamp, expiryWindow)
   checkWalletSignature(wallet, messageFor('bind_agent_wallet', { agent_wallet: r.agent_wallet }, timestamp, expiryWindow), signature)
   try {
@@ -334,10 +371,11 @@ async function fillOf(wallet: string, symbol: string): Promise<number | null> {
 export type RealAsk = OrderAsk & { symbol: string; why?: string | null; by?: 'claude' | 'rules' | null; log?: unknown; proposal?: { id: number; worstUsd: number } }
 
 /**
- * The one checked way to a real order, for you and for your agent. Sets the leverage with the trading key,
- * then sends the market order with its stop loss and take profit attached, and records it with who placed it.
+ * The one checked way to a real order, for you and for your agent. Checks Pacifica's price against
+ * CoinGecko's (./pricecheck.ts), sets the leverage with the trading key, then sends the market order with
+ * its stop loss and take profit attached, and records it with who placed it.
  */
-export async function placeOrder(wallet: string, who: 'you' | 'agent', ask: RealAsk, opts: { waitFill?: boolean } = {}): Promise<{ orderId: number | null; fill: number | null; row: number }> {
+export async function placeOrder(wallet: string, who: 'you' | 'agent', ask: RealAsk, opts: { waitFill?: boolean } = {}): Promise<{ orderId: number | null; fill: number | null; row: number; check: PriceCheck }> {
   if (isGuest(wallet)) throw new Error('Connect your Solana wallet for real money. Your practice comes with you.')
   const path = pathOf(wallet)
   if (!path.ready) throw new Error(`Real money opens after ${path.needed} clean practice trades. You have ${path.clean}.`)
@@ -363,13 +401,21 @@ export async function placeOrder(wallet: string, who: 'you' | 'agent', ask: Real
 
   const log = who === 'you' ? logOf(ask.log) : { text: null, because: null }
   const why = (who === 'agent' ? ask.why : log.because ?? (typeof ask.why === 'string' ? ask.why : null))?.slice(0, 300) ?? null
-  const row = claim(wallet, symbol, true, () =>
+  const insert = (state: 'sending' | 'failed', error: string | null) =>
     Number(
       db()
-        .prepare("INSERT INTO live_orders (wallet, who, symbol, side, amount, notional, leverage, stop, target, why, by, log, proposal_id, state, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'sending', ?)")
-        .run(wallet, who, symbol, o.side, o.amount, o.notional, o.leverage, o.stop, o.target, why, who === 'agent' ? (ask.by ?? null) : null, log.text, ask.proposal?.id ?? null, now()).lastInsertRowid,
-    ),
-  )
+        .prepare('INSERT INTO live_orders (wallet, who, symbol, side, amount, notional, leverage, stop, target, why, by, log, proposal_id, state, error, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        .run(wallet, who, symbol, o.side, o.amount, o.notional, o.leverage, o.stop, o.target, why, who === 'agent' ? (ask.by ?? null) : null, log.text, ask.proposal?.id ?? null, state, error, now()).lastInsertRowid,
+    )
+  // The second price: refused orders are kept with their reason, and your agent waits 15 minutes on that market.
+  const check = await checkPrice(symbol, mark)
+  if (!passes(check, who)) {
+    const reason = refusal(check)
+    logCheck(wallet, who, check, o.side, insert('failed', reason))
+    throw new Error(reason)
+  }
+  const row = claim(wallet, symbol, true, () => insert('sending', null))
+  logCheck(wallet, who, check, o.side, row)
   const failed = (error: string) => {
     db().prepare("UPDATE live_orders SET state = 'failed', error = ? WHERE id = ?").run(error.slice(0, 300), row)
     return new Error(error)
@@ -409,7 +455,14 @@ export async function placeOrder(wallet: string, who: 'you' | 'agent', ask: Real
   if (fill != null) db().prepare('UPDATE live_orders SET fill = ? WHERE id = ?').run(fill, row)
   // Your agent traded on its own: you hear about it. One you placed from its proposal, you already know.
   if (who === 'agent' && !ask.proposal) notify(wallet, fillNotice({ account: 'real', id: row, symbol, side: o.side, marginUsd: o.marginUsd, leverage: o.leverage, fill, stop: Number(o.stop) }))
-  return { orderId, fill, row }
+  return { orderId, fill, row, check }
+}
+
+/** Every price check is a line in the log; your agent's refusal is its place step for that order. */
+function logCheck(wallet: string, who: 'you' | 'agent', c: PriceCheck, side: string, row: number) {
+  const { text, skipped } = checkStep(c, who, side)
+  const mine = who === 'agent' && !passes(c, who)
+  step(wallet, 'real', mine ? 'place' : 'read', text, { key: mine ? `o:${row}` : `pc:${row}`, skipped, ref: { orderId: row, symbol: c.symbol } })
 }
 
 /** Closes a whole position with a reduce-only market order. Always allowed while a key exists: no limits on closing. */
@@ -503,8 +556,12 @@ export function skippedProposals(wallet: string, limit = 50): { symbol: string; 
 
 // ---- deposits and withdrawals ----
 
-/** Records a deposit your wallet sent and Solana confirmed. It reads as done once Pacifica's history shows it. */
-export function recordDeposit(wallet: string, tx: string, amount: number) {
+/**
+ * Records a deposit your wallet sent and Solana confirmed. It reads as done once Pacifica's history shows it.
+ * Never refused for a missing declaration: the money already moved onchain, so it's only recorded. A
+ * declaration that comes with it is kept (the first time only).
+ */
+export function recordDeposit(wallet: string, tx: string, amount: number, o: { declared?: boolean } = {}) {
   ensure()
   let ok = false
   try {
@@ -517,6 +574,7 @@ export function recordDeposit(wallet: string, tx: string, amount: number) {
   const t = now()
   const res = db().prepare("INSERT OR IGNORE INTO live_activity (wallet, kind, amount, tx, status, at, updated_at) VALUES (?, 'deposit', ?, ?, 'pending', ?, ?)").run(wallet, amount, tx, t, t)
   if (res.changes) event(wallet, 'live_deposit', `You sent ${usd(amount)} USDC from your wallet to your Pacifica account.`)
+  if (o.declared === true) recordDeclared(wallet, t)
   forgetReads(wallet)
 }
 
@@ -636,6 +694,7 @@ const emptyView = (state: RealView['state'], path: RealView['path'], wallet: str
   wallet,
   account: null,
   key: { bound: false, boundAt: null, agentWallet: null },
+  declaredAt: null,
   agentMode: 'off',
   limits: { ...REAL_LIMITS },
   today: { pnl: 0, stopped: false },
@@ -714,6 +773,7 @@ export async function realView(id: string | null): Promise<RealView> {
   const rows = db().prepare('SELECT * FROM live_orders WHERE wallet = ? ORDER BY id DESC LIMIT 50').all(wallet) as OrderRow[]
   const hasActivity = Boolean(db().prepare('SELECT 1 FROM live_activity WHERE wallet = ? LIMIT 1').get(wallet))
   view.key = { bound: isBound(r), boundAt: isBound(r) ? r.bound_at : null, agentWallet: isBound(r) ? r.agent_wallet : null }
+  view.declaredAt = r?.declared_at ?? null
   view.agentMode = modeOf(r?.status)
   view.orders = rows.map(o => orderOut(o, t))
   // Before real money opens there's nothing to read on Pacifica, unless something already happened there.

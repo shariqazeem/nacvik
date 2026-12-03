@@ -103,6 +103,65 @@ export type Summary = {
 
 export type PracticeMode = 'off' | 'ask' | 'auto'
 
+// ---- your agent in public (opt-in): /r/<name> ----
+
+/** Your choice: whether your agent is public, its short name, its page, and whether your wallet shows on it. */
+export type PublicSetting = { on: boolean; name: string; url: string; showWallet: boolean }
+
+/** One side of a record: closed trades, wins, result, best and worst trade, and the running result after each close. */
+export type PublicSide = { trades: number; wins: number; pnl: number; best: number | null; worst: number | null; curve: { at: number; pnl: number }[] }
+
+/** A real order on Pacifica, as the public page shows it: who placed it, its stop and take profit, the fill, how it ended. */
+export type PublicOrder = {
+  who: 'you' | 'agent'
+  symbol: string
+  side: 'long' | 'short'
+  marginUsd: number
+  leverage: number
+  stop: number | null
+  target: number | null
+  /** The entry fill; null until Pacifica showed it. */
+  fill: number | null
+  exit: number | null
+  /** Fees included; null while open. */
+  pnl: number | null
+  /** How it ended: 'stop' | 'target' | 'liquidated' | 'you' | 'settled' | …; null while open. */
+  how: string | null
+  why: string | null
+  at: number
+  closedAt: number | null
+}
+
+/**
+ * A public agent's page (GET /api/r/<name>): its practice record beside its trader's, its real record, its
+ * Playbook (each rule with where it came from), its steps with their times, its real orders, and the
+ * deposits behind them. `wallet` and each deposit's `tx` (a Solscan link names the wallet) are there only
+ * when the owner chose to show the wallet. Any other address in its words is taken out.
+ */
+export type PublicAgent = {
+  name: string
+  url: string
+  wallet: string | null
+  publicSince: number
+  agent: { status: 'learning' | 'ready' | 'asking' | 'trading' | string; startedAt: number | null; headline: string | null; by: 'claude' | 'rules' | null }
+  practice: { agent: PublicSide; you: PublicSide }
+  real: { agent: Pick<PublicSide, 'trades' | 'wins' | 'pnl'>; you: Pick<PublicSide, 'trades' | 'wins' | 'pnl'> }
+  playbook: CoachRule[]
+  steps: Step[]
+  orders: PublicOrder[]
+  deposits: { amount: number; at: number; tx: string | null }[]
+}
+
+/** One public agent in the list (GET /api/r), newest first. */
+export type PublicAgentCard = {
+  name: string
+  url: string
+  publicSince: number
+  headline: string | null
+  practice: { agent: Pick<PublicSide, 'trades' | 'wins' | 'pnl'>; you: Pick<PublicSide, 'trades' | 'wins' | 'pnl'> }
+  real: { trades: number; pnl: number }
+}
+
 // ---- plumbing ----
 
 const EMPTY_STEPS: Steps = { steps: [], lastLookAt: null, nextLookAt: null }
@@ -226,5 +285,40 @@ export function useWouldYou(): UseMutationResult<{ ok: true }, Error, { position
   return useMutation({
     mutationFn: (b: { positionId?: number; orderId?: number; would: boolean }) => post<{ ok: true }>('/api/agent/would', b),
     onSettled: () => refreshAll(qc),
+  })
+}
+
+/** A public agent's page by its name; null when there's no such public agent (a 200 with null). Works signed out. */
+export function usePublicAgent(name: string | null): UseQueryResult<PublicAgent | null> {
+  return useQuery({
+    queryKey: ['public', 'agent', name],
+    queryFn: () => soft<PublicAgent | null>(`/api/r/${encodeURIComponent(name ?? '')}`, null),
+    enabled: Boolean(name),
+    staleTime: 15_000,
+    refetchInterval: 30_000,
+  })
+}
+
+/** The newest public agents. Works signed out; empty until there's one. */
+export function usePublicAgents(): UseQueryResult<{ agents: PublicAgentCard[] }> {
+  return useQuery({
+    queryKey: ['public', 'agents'],
+    queryFn: () => soft('/api/r', { agents: [] as PublicAgentCard[] }),
+    placeholderData: { agents: [] },
+    staleTime: 30_000,
+    refetchInterval: 60_000,
+  })
+}
+
+/**
+ * Makes your agent public or private again. `name` (3 to 24 letters, digits or dashes) is its page's
+ * address; without one the first time, it gets one you can change. `showWallet` puts your wallet and your
+ * deposits' transactions on the page. Your setting is also `public` on useMe.
+ */
+export function useSetPublic(): UseMutationResult<{ public: PublicSetting }, Error, { on: boolean; name?: string; showWallet?: boolean }> {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (b: { on: boolean; name?: string; showWallet?: boolean }) => post<{ public: PublicSetting }>('/api/agent/public', b),
+    onSettled: () => Promise.all([refreshAll(qc), qc.invalidateQueries({ queryKey: ['public'] })]),
   })
 }

@@ -57,7 +57,7 @@ export function Grad() {
             {[0, 1, 2, 3, 4].map(i => (
               <motion.span key={i} className="absolute left-0 top-1/2 rounded-full" style={{ background: 'var(--ink)' }} initial={false} animate={merged ? { x: 0, y: -S / 2, width: S, height: S, opacity: 1 } : { x: i * 36, y: -11, width: 22, height: 22, opacity: over ? 1 : 0 }} transition={merged ? { delay: (4 - i) * 0.05, type: 'spring', stiffness: 160, damping: 20 } : { delay: 0.5 + i * 0.07, duration: 0.25 }} />
             ))}
-            <motion.span className="absolute top-1/2 rounded-full" style={{ left: S + 20, width: S, height: S, marginTop: -S / 2, border: `${S * 0.25}px solid var(--agent)` }} initial={false} animate={ring ? { scale: 1, opacity: 1 } : { scale: 0, opacity: 0 }} transition={{ type: 'spring', stiffness: 200, damping: 14 }} />
+            <motion.span className="absolute top-1/2 rounded-full" style={{ left: S + 20, width: S, height: S, marginTop: -S / 2, border: `${Math.max(4, S * 0.11)}px solid var(--agent)` }} initial={false} animate={ring ? { scale: 1, opacity: 1 } : { scale: 0, opacity: 0 }} transition={{ type: 'spring', stiffness: 200, damping: 14 }} />
           </div>
           <motion.h1 initial={false} animate={{ opacity: over ? 1 : 0, y: over ? 0 : 18 }} transition={{ delay: over ? 0.55 : 0, duration: 0.5 }} className="wide text-[40px] lg:text-[60px] leading-[1.0] mt-7" data-grad-title>
             You earned your real account.

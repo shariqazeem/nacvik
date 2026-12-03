@@ -12,6 +12,8 @@ import { AccountButton } from '@/components/wallet/Wallet'
 import { liquidationPrice, TAKER_FEE } from '@/lib/practice/math'
 import { Picture, type Fan } from './Picture'
 import { DayView, Grad } from './Moments'
+import { SinceExample, SinceLive } from './Since'
+import { SeeReal } from './PublicAgent'
 import { MarketSheet } from './MarketSheet'
 import { TellMe } from './Push'
 import { cx, Dot, Ex, Ring, signed, Skel, SOFT, SPRING, tone, Wire } from './bits'
@@ -61,7 +63,9 @@ function Frame({ children }: { children: ReactNode }) {
       {wide && <Said said={said} />}
       <AnimatePresence>{first && <First key="first" />}</AnimatePresence>
       <AnimatePresence>{h.grad && <Grad key="grad" />}</AnimatePresence>
-      <AnimatePresence>{(h.back || h.demo === 'night') && h.view === 'desk' && <DayView key="day" />}</AnimatePresence>
+      <AnimatePresence>{h.demo === 'night' && h.view === 'desk' && <DayView key="day" />}</AnimatePresence>
+      <AnimatePresence>{h.back && h.demo === 'back' && h.view === 'desk' && <SinceExample key="since-ex" />}</AnimatePresence>
+      {!h.demo && v.signedIn && h.view === 'desk' && <SinceLive />}
       <MarketSheet />
       <AccountSheet />
       <Sheets />
@@ -101,7 +105,7 @@ function Readouts({ onClick, big = false }: { onClick?: () => void; big?: boolea
           <span className="block text-[11px] font-medium" style={{ color: 'var(--ink-3)' }}>
             {i.k}
           </span>
-          <span className={cx('block num mt-[5px] font-semibold', big ? 'text-[16px]' : 'text-[14.5px]')} style={{ color: i.c }}>
+          <span className={cx('block num mt-[5px] font-semibold', big ? 'text-[16px] h-[16px]' : 'text-[14.5px] h-[15px]')} style={{ color: i.c }}>
             {wait ? <Skel w={i.w} h={12} /> : i.n}
           </span>
         </span>
@@ -454,11 +458,11 @@ function First() {
                 <motion.span key={l} className="block" animate={{ opacity: stage >= i ? 1 : 0.22 }} transition={{ duration: 0.35 }}>
                   {i === 1 ? (
                     <>
-                      Your <span style={{ color: 'var(--agent)' }}>agent</span> learns how you trade.
+                      Your <span style={{ color: stage >= i ? 'var(--agent)' : 'inherit', transition: 'color .2s ease' }}>agent</span> learns how you trade.
                     </>
                   ) : i === 2 ? (
                     <>
-                      Then <span style={{ color: 'var(--agent)' }}>it</span> trades for you.
+                      Then <span style={{ color: stage >= i ? 'var(--agent)' : 'inherit', transition: 'color .2s ease' }}>it</span> trades for you.
                     </>
                   ) : (
                     l
@@ -466,8 +470,11 @@ function First() {
                 </motion.span>
               ))}
             </h1>
+            <p className="text-[16px] lg:text-[21px] leading-snug font-medium mt-3 lg:mt-5 lg:max-w-[560px]" style={{ color: 'var(--ink-2)' }} data-answer-line>
+              It keeps what works for you and skips the habits that cost you.
+            </p>
 
-            <div className="mt-5 lg:mt-10 lg:max-w-[560px]">
+            <div className="mt-5 lg:mt-9 lg:max-w-[560px]">
               <div className="flex items-center gap-3.5">
                 <motion.span animate={{ scale: k >= 8 ? 0.6 : 1 }} transition={SPRING} className="inline-flex">
                   <Dot size={wide ? 44 : 36} />
@@ -498,6 +505,9 @@ function First() {
           <p className="text-[13px] mt-2.5 text-center lg:text-left font-medium" style={{ color: 'var(--ink-3)' }}>
             Free, on live prices. No wallet needed. Five clean trades earn your real account.
           </p>
+          <div className="mt-3 text-center lg:text-left">
+            <SeeReal />
+          </div>
         </div>
       </div>
     </motion.section>

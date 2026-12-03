@@ -40,6 +40,26 @@ const GET = [
   { name: 'Backpack', url: 'https://backpack.app/download' },
 ]
 
+// On a phone with no wallet in the browser, the site opens inside the wallet's own browser instead.
+const OPEN_IN = [
+  { name: 'Phantom', link: (url: string, ref: string) => `https://phantom.app/ul/browse/${encodeURIComponent(url)}?ref=${encodeURIComponent(ref)}` },
+  { name: 'Solflare', link: (url: string, ref: string) => `https://solflare.com/ul/v1/browse/${encodeURIComponent(url)}?ref=${encodeURIComponent(ref)}` },
+  { name: 'Backpack', link: (url: string, ref: string) => `https://backpack.app/ul/v1/browse/${encodeURIComponent(url)}?ref=${encodeURIComponent(ref)}` },
+]
+const isPhone = () => typeof navigator !== 'undefined' && (/iPhone|iPad|iPod|Android/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1))
+
+/** A one-time token that carries a guest's practice into the wallet's browser. Without one, the link still opens. */
+async function carryToken(): Promise<string | null> {
+  try {
+    const r = await fetch('/api/auth/carry', { method: 'POST', signal: AbortSignal.timeout(4000) })
+    if (!r.ok) return null
+    const d = (await r.json()) as { token?: string; carry?: string }
+    return d.token ?? d.carry ?? null
+  } catch {
+    return null
+  }
+}
+
 function SignInProvider({ children }: { children: ReactNode }) {
   const { wallets, wallet, select, connect, connected, connecting, publicKey, signMessage, disconnect } = useWallet()
   const session = useSession()
@@ -106,6 +126,41 @@ function SignInProvider({ children }: { children: ReactNode }) {
     qc.removeQueries({ queryKey: ['me'] })
   }, [disconnect, qc])
 
+  // Arriving inside a wallet's browser with ?carry=: take over the guest's practice once, then drop the token
+  // from the address. A token the server refuses just means a fresh start, with nothing shown.
+  const carried = useRef(false)
+  useEffect(() => {
+    if (carried.current) return
+    const u = new URL(window.location.href)
+    const token = u.searchParams.get('carry')
+    if (!token) return
+    carried.current = true
+    u.searchParams.delete('carry')
+    window.history.replaceState(window.history.state, '', u.pathname + u.search + u.hash)
+    fetch('/api/auth/guest', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ carry: token }) })
+      .then(async r => {
+        if (!r.ok) return
+        await qc.invalidateQueries({ queryKey: ['session'] })
+        await qc.invalidateQueries({ queryKey: ['me'] })
+        // You came here to sign in: the wallet is one tap away.
+        setSheet(true)
+      })
+      .catch(() => {})
+  }, [qc])
+  const [phone, setPhone] = useState(false)
+  useEffect(() => setPhone(isPhone()), [])
+  const [going, setGoing] = useState<string | null>(null)
+  const openIn = async (w: (typeof OPEN_IN)[number]) => {
+    if (going) return
+    setGoing(w.name)
+    // Only a guest has practice to carry; anyone else just opens the page.
+    const token = session.data?.guest ? await carryToken() : null
+    const u = new URL(window.location.href)
+    u.searchParams.delete('carry')
+    if (token) u.searchParams.set('carry', token)
+    window.location.href = w.link(u.toString(), window.location.origin)
+    setTimeout(() => setGoing(null), 2500)
+  }
   const installed = wallets.filter(w => w.readyState === WalletReadyState.Installed || w.readyState === WalletReadyState.Loadable)
   const value = useMemo(() => ({ open, signOut, busy: busy || connecting }), [open, signOut, busy, connecting])
 
@@ -113,7 +168,7 @@ function SignInProvider({ children }: { children: ReactNode }) {
     <Ctx.Provider value={value}>
       {children}
       <Sheet open={sheet} onClose={() => setSheet(false)} title="Connect a wallet">
-        <p className="text-[14px] text-ink-2 leading-snug -mt-1">You sign one message. No transaction, no fee, nothing leaves your wallet. Practice trades you’ve made here come with you.</p>
+        <p className="text-[14px] text-ink-2 leading-snug -mt-1">You sign one message. No transaction, no fee, nothing leaves your wallet. Your practice trades and your agent come with you.</p>
         {installed.length ? (
           <div className="mt-4 grid gap-2">
             {installed.map(w => (
@@ -132,6 +187,24 @@ function SignInProvider({ children }: { children: ReactNode }) {
                 <span className="text-[12.5px] text-ink-3">{busy && wallet?.adapter.name === w.adapter.name ? 'Check your wallet…' : 'Detected'}</span>
               </button>
             ))}
+          </div>
+        ) : phone ? (
+          <div className="mt-4 grid gap-2" data-open-in>
+            <p className="text-[13.5px] text-ink-2 leading-snug">This browser has no wallet. Open Nacvik inside your wallet app and sign in there.</p>
+            {OPEN_IN.map(w => (
+              <button key={w.name} type="button" onClick={() => openIn(w)} disabled={going != null} data-open-in-wallet={w.name} className="flex items-center justify-between rounded-[16px] border border-line px-4 py-3.5 text-left hover:border-ink press disabled:opacity-50">
+                <span className="font-semibold text-[15px]">Open in {w.name}</span>
+                <span className="text-[12.5px] text-ink-3">{going === w.name ? 'Opening…' : <IconExternal size={14} />}</span>
+              </button>
+            ))}
+            <p className="text-[13.5px] text-ink-3 mt-3">Get a wallet</p>
+            <div className="flex flex-wrap gap-2">
+              {GET.map(g => (
+                <a key={g.name} href={g.url} target="_blank" rel="noreferrer" className="h-10 px-4 rounded-full border border-line text-[14px] font-semibold flex items-center gap-2 hover:border-ink press">
+                  {g.name} <IconExternal size={13} />
+                </a>
+              ))}
+            </div>
           </div>
         ) : (
           <div className="mt-4 grid gap-2">

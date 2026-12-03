@@ -247,6 +247,9 @@ function RealBody() {
           Withdraw
         </button>
       </div>
+      <p className="text-[13.5px] leading-snug mt-2.5" style={{ color: 'var(--ink-2)' }} data-everything>
+        Your agent can trade everything in your Pacifica account, within the limits. Add only what you’d let it trade.
+      </p>
       <p className="text-[12.5px] mt-2" style={{ color: 'var(--ink-3)' }}>
         Withdrawals go to your own wallet.
       </p>

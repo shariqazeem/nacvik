@@ -92,7 +92,7 @@ export async function writeStrategy(record: unknown): Promise<StrategyDraft> {
 
 export const TradeCall = z.object({
   take: z.boolean().describe('true to take this trade, false to pass.'),
-  why: z.string().describe('One line for the person, under 120 characters, with the deciding reason from their strategy or the market read.'),
+  why: z.string().describe('One line for the person, under 120 characters, with the deciding reason from their strategy or the market read. A number from CoinGecko names CoinGecko.'),
 })
 export type TradeCall = z.infer<typeof TradeCall>
 
@@ -106,7 +106,7 @@ export async function callTrade(setup: unknown): Promise<TradeCall> {
     messages: [
       {
         role: 'user',
-        content: `My strategy found a setup. Here is my strategy, the setup, the market read (including CoinGecko market context), your recent trades and my account, as JSON. Take it only if it is a trade my strategy and my record say I'd take now; otherwise pass.\n\n${JSON.stringify(setup)}`,
+        content: `My strategy found a setup. Here is my strategy, the setup, the market read (including CoinGecko market context), your recent trades and my account, as JSON. Take it only if it is a trade my strategy and my record say I'd take now; otherwise pass. If your reason uses a number from the CoinGecko context, say it's CoinGecko's (for example "down 9% on the week on CoinGecko").\n\n${JSON.stringify(setup)}`,
       },
     ],
   })

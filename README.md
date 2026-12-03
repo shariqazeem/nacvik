@@ -20,6 +20,8 @@ A trade is eight jobs: read, notice, learn, propose, place, manage, close, debri
    - **What it does:** your agent trades your USDC on Pacifica within the real-money limits: $25 a trade, 3× at most, a stop on every order, and no more trading that day after −$10.
    - **While you're away:** it tells you when it asks, fills or stops. When you come back, it tells you what it did, in one sentence.
 
+**Your agent in public, if you choose:** `/r/<name>` shows its record beside yours, its Playbook rules with where each came from, its steps with times, and its real orders with their stops. Your wallet stays hidden unless you choose to show it (`lib/agent/public.ts`).
+
 A clean trade is one with the habits that keep a real account alive:
 - a stop set before you open;
 - 5% or less of the balance at risk at that stop;
@@ -55,7 +57,7 @@ Profit doesn't count. Every trade says, before you open it, whether it counts.
   - Every transaction is simulated before a wallet sees it.
   - It is off in public deployments.
 
-## How the CoinGecko API is used
+## How CoinGecko API is used
 
 - **Context for every call your agent makes:** each one, practice or real, carries the market's CoinGecko Pro context:
   - rank;
@@ -65,6 +67,11 @@ Profit doesn't count. Every trade says, before you open it, whether it counts.
   - distance from its all-time high.
 
   This is how the agent tells a setup on SOL in a market-wide sell-off from one on SOL alone (`lib/coingecko.ts` → `lib/agent/verdict.ts`).
+- **The price check before every real order:**
+  - Pacifica's mark is compared with CoinGecko's price, at most a minute old (`lib/live/pricecheck.ts`).
+  - More than 1% apart, and the order isn't placed, yours or your agent's.
+  - Your agent places a real order only on a passing check. If CoinGecko doesn't answer, or has no price for a market (stock, metal and FX perps), it doesn't trade that market with real money.
+  - Every check is a line in the agent's step log ("SOL $66.83 on Pacifica, $66.79 on CoinGecko").
 - **The same context on screen:** the market sheet and the agent's Reads station show it, with the coin's CoinGecko price (`/api/market/context`).
 - **Server only:** context is cached on the server, and the key never reaches the browser.
 
@@ -81,7 +88,7 @@ The agent's judgement is Claude (`claude-opus-5-5`, through the Anthropic SDK wi
   - **Cached:** a no is reused for 30 minutes and a yes for 10, unless the read changes, so a setup that lasts doesn't call Claude every minute.
 - **Ask your agent:** answers in plain sentences, streamed, at most 30 an hour per person.
 - **Since you left:** one sentence about the day, at most one call per person a day.
-- **Without Claude:** the agent falls back to its rules, and every call says which made it.
+- **No Claude, no trade:** if Claude can't be reached, or today's call budget is used up (`CLAUDE_DAILY_CALLS`), the agent doesn't trade or propose until it can ask again.
 
 ## Real-money limits
 
@@ -91,6 +98,9 @@ $25 a trade, 3× at most, a stop on every order, and trading stops for the day a
 - **Bolder strategies:** your strategy can be bolder than the limits, but a real order is held to them ("Your strategy says $60 at 5×. Real money is held to $25 and 3×, so that is what I place.").
 - **Coach rules:** they are clamped by the server.
 - **The stop:** the rule that every order has a stop can't be switched off.
+- **The price check:** every real order first passes the CoinGecko price check above.
+
+**Who can use real money:** practice is open to everyone. Real money needs one declaration on its first step: "I'm 18 or older, and I don't live in the US or anywhere else Pacifica isn't available." The server keeps when it was given, and Approve trading won't proceed without it. Pacifica's own terms bar some countries, and Nacvik places orders from its server, so it must not become a way around that.
 
 ## How it's built
 
@@ -123,17 +133,21 @@ $25 a trade, 3× at most, a stop on every order, and trading stops for the day a
 
 ## Tests
 
-`npm test` runs 12 suites with `tsx --test`. They cover:
+`npm test` runs 118 tests in 18 files with `tsx --test`. They cover:
 - practice math;
 - graduation;
 - the learner;
 - the agent's mind;
 - the step log;
-- Ask;
+- Ask, and Claude's daily call budget;
 - push;
 - the daily summary;
 - Pacifica request signing;
-- the real-money flow and its limits;
+- the real-money flow, its limits and the declaration;
+- the CoinGecko price check;
+- public agent pages, including that no wallet or transaction leaks unless its owner chooses;
+- the practice hand-off between browsers;
+- the market data's last good answer and warm start;
 - the Phoenix lab.
 
 `scripts/walk-practice.ts` walks practice end to end against a local database with a test wallet, with no real money.
@@ -149,14 +163,35 @@ npm run engine               # marking, agents, notifications
 npm test
 ```
 
-## Where it came from
+## What was built during the hackathon
 
-The repository started on 30 November 2026. It began with:
-- the practice book;
-- the market data clients;
-- wallet sign-in;
-- the first version of the agent's learner.
+The hackathon opened on 1 December 2026, and the repository's first commit is from the night before, 30 November.
 
-Some of that was carried over from an earlier ParallaxPay build. The unused chart drawing code in `lib/chart` is from it.
+**That first commit held:**
+- the practice book and its math;
+- the Pacifica and Jupiter market clients;
+- Sign in with Solana;
+- the first version of the learner and of the practice agent;
+- a first trade screen.
+
+`lib/ta` (support, resistance and indicators, used by the agent's chart read) was carried over unchanged from our earlier ParallaxPay build.
+
+**Everything else is new from 1 December:**
+- **Real money on Pacifica:** the deposit from your wallet, Approve trading, orders with stops, close, withdraw, the daily stop, and reconciling with Pacifica.
+- **Your agent on Claude:**
+  - your strategy;
+  - a yes or no on every setup, with CoinGecko context;
+  - Ask;
+  - the daily sentence;
+  - the spend limit.
+- **The handover:**
+  - the eight jobs;
+  - proposals you can coach, and the rules your corrections write;
+  - the step log and the engine's heartbeat;
+  - web push;
+  - Since you left.
+- **The CoinGecko price check** before real orders, and CoinGecko market context on screen.
+- **Guest practice** without a wallet, and the Nacvik name and design.
+- **Most of the 18 test files.**
 
 MIT licensed.

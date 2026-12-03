@@ -27,6 +27,7 @@ const now = () => Math.floor(Date.now() / 1000)
 export function exampleReal(p: Preview, sol: number): RealView {
   const t = now()
   const base: RealView = {
+    declaredAt: null,
     state: 'open',
     path: { clean: 5, needed: 5, ready: true },
     wallet: EXAMPLE_WALLET,

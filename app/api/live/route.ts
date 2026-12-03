@@ -17,7 +17,7 @@ export async function GET(req: NextRequest) {
   return json(await liveView(wallet))
 }
 
-type Body = { action?: string; signature?: string; timestamp?: number; expiryWindow?: number }
+type Body = { action?: string; signature?: string; timestamp?: number; expiryWindow?: number; declared?: unknown }
 
 export async function POST(req: NextRequest) {
   const wallet = signedIn(req)
@@ -30,9 +30,9 @@ export async function POST(req: NextRequest) {
       case 'bind': {
         const p = pathOf(wallet)
         if (!p.ready) return fail(`Real money opens after ${p.needed} clean practice trades. You have ${p.clean}.`)
-        if (b.action === 'prepare-bind') return json(prepareBind(wallet))
+        if (b.action === 'prepare-bind') return json(prepareBind(wallet, { declared: b.declared === true }))
         if (!b.signature || !b.timestamp || !b.expiryWindow) return fail('Missing the signature.')
-        await completeBind(wallet, b.signature, b.timestamp, b.expiryWindow)
+        await completeBind(wallet, b.signature, b.timestamp, b.expiryWindow, { declared: b.declared === true })
         return json({ ok: true })
       }
       case 'limits':

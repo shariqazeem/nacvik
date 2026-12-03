@@ -17,8 +17,9 @@ export const metadata: Metadata = {
   metadataBase: new URL(site),
   title: { default: 'Nacvik: trade perps on Solana with an AI agent that learns your strategy', template: '%s · Nacvik' },
   description,
-  openGraph: { title: 'Nacvik', description, siteName: 'Nacvik' },
-  twitter: { card: 'summary_large_image', title: 'Nacvik', description, site: '@nacvik' },
+  // The card itself is app/opengraph-image.tsx (and app/twitter-image.tsx for X).
+  openGraph: { title: 'Nacvik: you trade, your agent learns how you trade, then it trades for you', description, siteName: 'Nacvik', type: 'website' },
+  twitter: { card: 'summary_large_image', title: 'Nacvik: you trade, your agent learns how you trade, then it trades for you', description, site: '@nacvik' },
   appleWebApp: { capable: true, title: 'Nacvik', statusBarStyle: 'default' },
   icons: { apple: '/apple-touch-icon.png' },
 }

@@ -239,8 +239,8 @@ test('no Claude, no trade: past the budget a setup gets no yes, practice and rea
   assert.deepEqual(
     paused.map(s => [s.account, s.text, s.skipped]).sort(),
     [
-      ['practice', 'I’ve hit today’s Claude limit, and I don’t trade without Claude, so no trades or asks from me until 00:00 UTC.', true],
-      ['real', 'I’ve hit today’s Claude limit, and I don’t trade without Claude, so no trades or asks from me until 00:00 UTC.', true],
+      ['practice', 'I’ve reached today’s limit for Claude calls. I don’t trade without Claude, so I’m paused until 00:00 UTC.', true],
+      ['real', 'I’ve reached today’s limit for Claude calls. I don’t trade without Claude, so I’m paused until 00:00 UTC.', true],
     ],
   )
 

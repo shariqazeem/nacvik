@@ -5,6 +5,7 @@ import type { Learned } from '@/lib/agent/learn'
 import type { Market } from '@/lib/markets/types'
 import type { PositionView } from '@/lib/views'
 import type { RealPath } from '@/lib/path'
+import type { PublicSetting } from './agent'
 
 export type Book = {
   balance: number
@@ -37,6 +38,8 @@ export type Me = {
    * Until then no agent trades or asks, practice or real, and Ask answers from your record.
    */
   aiPausedUntil: number | null
+  /** Your agent in public (opt-in, /r/<name>): null until you choose. Change it with useSetPublic. */
+  public: PublicSetting | null
 }
 export type Prices = Record<string, { price: number; change24h: number | null; funding: number | null }>
 

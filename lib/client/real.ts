@@ -84,6 +84,8 @@ export type RealView = {
   /** Read live from Pacifica; null before the first deposit or when Pacifica didn't answer. */
   account: { balance: number; equity: number; available: number; withdrawable: number } | null
   key: { bound: boolean; boundAt: number | null; agentWallet: string | null }
+  /** When you first said you're 18 or older and don't live where Pacifica isn't available (Unix seconds); null before. */
+  declaredAt: number | null
   agentMode: 'off' | 'ask' | 'auto'
   limits: RealLimits
   /** Since 00:00 UTC, deposits and withdrawals left out. `stopped`: the −$10 daily stop was hit; orders wait for tomorrow. */
@@ -173,28 +175,38 @@ async function signText(wallet: WalletContextState, message: string): Promise<st
 /**
  * Approve trading on Pacifica: one signature from your wallet (no transaction, no fee) gives Nacvik a
  * trading key for your Pacifica account. The key only places orders. Signed within 30 seconds.
+ * `declared`: you ticked that you're 18 or older and don't live where Pacifica isn't available. The server
+ * needs it once per wallet (it keeps the first time), and says so before your wallet is asked to sign.
  */
-export async function approveTrading(wallet: WalletContextState): Promise<void> {
+export async function approveTrading(wallet: WalletContextState, o: { declared?: boolean } = {}): Promise<void> {
   if (!wallet.publicKey) throw new Error('Connect your wallet first.')
+  const declared = o.declared === true ? { declared: true } : {}
   try {
-    const p = await call<{ account: string; message: string; timestamp: number; expiryWindow: number }>({ action: 'prepare-bind' })
+    const p = await call<{ account: string; message: string; timestamp: number; expiryWindow: number }>({ action: 'prepare-bind', ...declared })
     walletOf(wallet, p.account)
     const signature = await signText(wallet, p.message)
-    await call({ action: 'bind', signature, timestamp: p.timestamp, expiryWindow: p.expiryWindow })
+    await call({ action: 'bind', signature, timestamp: p.timestamp, expiryWindow: p.expiryWindow, ...declared })
   } finally {
     refresh()
   }
 }
 
 /**
+ * The price check every real order passes first: Pacifica's mark beside CoinGecko's price (null when
+ * CoinGecko couldn't say; your own order then goes without the check), and how far apart, as a fraction.
+ */
+export type PriceCheckOut = { pacifica: number; coingecko: number | null; gap: number | null }
+
+/**
  * Your own real order on Pacifica: `market` is the app's id ("pac-SOL"), `marginUsd` up to $25, `leverage`
  * a whole 1 to 3, `stopPct` required (0.02 is 2% from the price), `targetPct` optional. `log` is what you
  * changed while writing it (the practice ticket's draft log). Resolves once Pacifica takes it, with the
- * fill when the position shows within about three seconds (null otherwise; it shows on the next refresh).
+ * fill when the position shows within about three seconds (null otherwise; it shows on the next refresh),
+ * and the price check. Throws with the reason when the check refuses it (more than 1% apart).
  */
-export async function placeRealOrder(o: { market: string; side: 'long' | 'short'; marginUsd: number; leverage: number; stopPct: number; targetPct: number | null; log?: unknown }): Promise<{ orderId: number | null; fill: number | null }> {
+export async function placeRealOrder(o: { market: string; side: 'long' | 'short'; marginUsd: number; leverage: number; stopPct: number; targetPct: number | null; log?: unknown }): Promise<{ orderId: number | null; fill: number | null; check: PriceCheckOut }> {
   try {
-    return await call<{ orderId: number | null; fill: number | null }>({ action: 'order', ...o })
+    return await call<{ orderId: number | null; fill: number | null; check: PriceCheckOut }>({ action: 'order', ...o })
   } finally {
     refresh()
   }
@@ -286,9 +298,16 @@ async function confirmed(connection: Connection, signature: string, lastValidBlo
  * Add USDC: from your wallet to your Pacifica account, $10 at least. Steps: 'approve' (your wallet asks),
  * 'confirming' (on Solana), then 'done' once Pacifica shows it in your account (usually seconds). If
  * Pacifica takes longer than a minute it resolves without 'done', and the deposit reads as pending in
- * `activity` until Pacifica shows it.
+ * `activity` until Pacifica shows it. `declared` goes with the record (the server keeps the first time);
+ * a deposit is never refused without it, since the money has already moved.
  */
-export async function depositUsdc(wallet: WalletContextState, connection: Connection, amount: number, onStep?: (s: 'approve' | 'confirming' | 'done') => void): Promise<{ tx: string }> {
+export async function depositUsdc(
+  wallet: WalletContextState,
+  connection: Connection,
+  amount: number,
+  onStep?: (s: 'approve' | 'confirming' | 'done') => void,
+  o: { declared?: boolean } = {},
+): Promise<{ tx: string }> {
   const owner = wallet.publicKey
   if (!owner || !wallet.connected) throw new Error('Connect your wallet first.')
   if (!Number.isFinite(amount) || amount < MIN_DEPOSIT) throw new Error(`Pacifica’s smallest deposit is $${MIN_DEPOSIT}.`)
@@ -317,7 +336,7 @@ export async function depositUsdc(wallet: WalletContextState, connection: Connec
 
   onStep?.('confirming')
   await confirmed(connection, signature, latest.lastValidBlockHeight)
-  const record = () => call({ action: 'deposit', tx: signature, amount })
+  const record = () => call({ action: 'deposit', tx: signature, amount, ...(o.declared === true ? { declared: true } : {}) })
   await record().catch(() => sleep(1_500).then(record).catch(() => null))
   refresh()
   for (let i = 0; i < 20; i++) {
