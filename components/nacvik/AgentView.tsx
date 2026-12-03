@@ -110,7 +110,11 @@ export function AgentView() {
           </p>
         )}
         <p className="text-[12.5px] mt-2.5" style={{ color: 'var(--ink-3)' }}>
-          1-hour candles, live from Pacifica. The wider market from CoinGecko.
+          1-hour candles, live from Pacifica. Wider market:{' '}
+          <a href="https://www.coingecko.com/en/api?utm_source=nacvik&utm_medium=referral" target="_blank" rel="noreferrer" className="underline underline-offset-[3px]" data-cg-credit>
+            data provided by CoinGecko
+          </a>
+          .
         </p>
       </>
     ),

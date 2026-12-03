@@ -99,7 +99,9 @@ export function MarketSheet() {
           </div>
           <h3 className="mt-5 text-[13px] font-medium text-ink-3 flex items-center justify-between">
             <span>Market context</span>
-            <span>from CoinGecko</span>
+            <a href="https://www.coingecko.com/en/api?utm_source=nacvik&utm_medium=referral" target="_blank" rel="noreferrer" className="underline underline-offset-[3px] hover:text-ink" data-cg-credit>
+              Data provided by CoinGecko
+            </a>
           </h3>
           {loading ? (
             <div className="mt-2 h-[120px] skel !rounded-[16px]" />
