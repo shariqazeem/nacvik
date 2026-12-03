@@ -2,6 +2,7 @@ import type { Position } from '@/lib/practice/book'
 import { maintenanceRate, type Side } from '@/lib/practice/math'
 import type { TradeContext } from './read'
 import { BECAUSE, type Because } from '@/lib/practice/draft'
+import { LIMITS } from '@/lib/graduation/rules'
 
 /**
  * How the agent learns you. Every closed trade comes with the market read at the moment you took it,
@@ -544,7 +545,11 @@ export function noteFor(p: Position): Note {
   }
   if (pnl > 0 && bestRun > 2 * Math.max(moved, 0.001) && bestRun > 0.01) good.push(`It ran ${pct(bestRun)} your way at best; you closed at ${pct(moved)}.`)
   if (ctx?.chased) bad.push(`You got in after a ${pct(Math.abs(ctx.move1h ?? 0))} move in the hour before.`)
-  if (ctx?.lastResult === 'loss' && ctx.sinceLastMin != null && ctx.sinceLastMin <= 15) bad.push(`${ctx.sinceLastMin < 1 ? 'Opened right after a loss' : `Opened ${plural(ctx.sinceLastMin, 'minute')} after a loss`}${(ctx.sizeVsLast ?? 0) >= 1.5 ? ', and bigger than that trade' : ''}.`)
+  if (ctx?.lastResult === 'loss' && ctx.sinceLastMin != null && ctx.sinceLastMin <= 15) {
+    // Bigger straight after a loss breaks a clean trade; the same size or smaller is only worth noting.
+    const when = ctx.sinceLastMin < 1 ? 'right after a loss' : `${plural(ctx.sinceLastMin, 'minute')} after a loss`
+    bad.push((ctx.sizeVsLast ?? 0) >= LIMITS.biggerThan ? `Opened ${when}, and bigger than that trade.` : `Opened ${when}, but not bigger. I’m noting it.`)
+  }
   if (ctx?.withTrend === false && pnl < 0) bad.push('It went against the 1-hour trend.')
   if (ctx?.withTrend === true && pnl > 0) good.push('With the 1-hour trend.')
   if (ctx?.atLevel && pnl > 0) good.push(p.side === 'long' ? 'Bought at a level that held before.' : 'Shorted at a level that turned price down before.')

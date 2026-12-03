@@ -37,5 +37,5 @@ S "cd $R && rm -rf .next-prev && { [ -d .next ] && mv .next .next-prev || true; 
 sleep 6
 
 echo "== verify"
-for p in / /trade /agent /api/health /api/markets; do printf "%-14s → " "$p"; S "curl -s -o /dev/null -w '%{http_code}' --max-time 30 http://127.0.0.1:3600$p"; echo; done
+for p in / /markets /agent /account /api/health /api/markets /api/real; do printf "%-14s → " "$p"; S "curl -s -o /dev/null -w '%{http_code}' --max-time 30 http://127.0.0.1:3600$p"; echo; done
 S "pm2 jlist | node -e 'let d=\"\";process.stdin.on(\"data\",c=>d+=c).on(\"end\",()=>{for(const p of JSON.parse(d).filter(p=>p.name.startsWith(\"pp-solana\")))console.log(p.name,p.pm2_env.status,\"restarts\",p.pm2_env.restart_time)})'"

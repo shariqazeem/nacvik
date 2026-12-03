@@ -1,7 +1,6 @@
-import { LiveScreen } from '@/components/live/GoLive'
+import { redirect } from 'next/navigation'
 
-export const metadata = { title: 'Real money' }
-
+/** Real money lives in Account now. */
 export default function LivePage() {
-  return <LiveScreen />
+  redirect('/account')
 }

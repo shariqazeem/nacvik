@@ -1,0 +1,154 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import bs58 from 'bs58'
+import nacl from 'tweetnacl'
+import { agentSize, buildOrder, MAX_NOTIONAL_USD, modeOf, pnlToday, REAL_LIMITS, stoppedToday, toStep, toStepUp, type MarketSpec } from '../lib/live/limits'
+import { marketOrderData, withdrawBody } from '../lib/live/pacifica'
+import { messageFor, signedRequest } from '../lib/live/sign'
+
+// Pacifica's real market specs (GET /info, 3 Dec 2026). Keys below are throwaway, made in the test; nothing is sent.
+const SOL: MarketSpec = { symbol: 'SOL', maxLeverage: 20, minOrder: 10, tick: 0.01, lot: 0.01 }
+const BTC: MarketSpec = { symbol: 'BTC', maxLeverage: 50, minOrder: 10, tick: 1, lot: 0.00001 }
+const MARK = 70.84
+
+test('one set of limits: $25 a trade, 3×, a stop on every order, −$10 a day; at most $75 a trade', () => {
+  assert.deepEqual(REAL_LIMITS, { perTradeUsd: 25, maxLeverage: 3, stopRequired: true, dailyLossUsd: 10 })
+  assert.equal(MAX_NOTIONAL_USD, 75)
+  assert.equal(stoppedToday(-9.99), false)
+  assert.equal(stoppedToday(-10), true)
+})
+
+test('the old agent statuses map to the three modes', () => {
+  assert.equal(modeOf('on'), 'auto')
+  assert.equal(modeOf('auto'), 'auto')
+  assert.equal(modeOf('ask'), 'ask')
+  assert.equal(modeOf('paused'), 'off')
+  assert.equal(modeOf('off'), 'off')
+  assert.equal(modeOf(undefined), 'off')
+})
+
+test('rounding to the lot and the tick never goes past what was asked', () => {
+  assert.equal(toStep(60 / MARK, 0.01), '0.84')
+  assert.equal(toStep(0.3, 0.1), '0.3')
+  assert.equal(toStep(68.1, 0.01), '68.10')
+  assert.equal(toStep(1234.5678, 1), '1234')
+  assert.equal(toStep(0.000123456, 0.000001), '0.000123')
+  assert.equal(toStep(25 / 60_000, 0.00001), '0.00041')
+  assert.equal(toStepUp(72.9652, 0.01), '72.97')
+  assert.equal(toStepUp(68.1, 0.01), '68.10')
+})
+
+test('$20 at 3× with a 2% stop on SOL: the design’s “risk $1.25”', () => {
+  const o = buildOrder(SOL, MARK, { side: 'long', marginUsd: 20, leverage: 3, stopPct: 0.02, targetPct: 0.04 })
+  assert.equal(o.amount, '0.84')
+  assert.equal(o.pacSide, 'bid')
+  assert.equal(o.stop, '69.42')
+  assert.equal(o.target, '73.67')
+  assert.ok(Math.abs(o.notional - 59.5056) < 1e-9)
+  assert.equal(o.worstUsd, 1.25)
+  assert.ok(o.notional <= MAX_NOTIONAL_USD)
+})
+
+test('a short rounds its stop up and its take profit toward the price', () => {
+  const o = buildOrder(SOL, MARK, { side: 'short', marginUsd: 10, leverage: 2, stopPct: 0.03, targetPct: 0.05 })
+  assert.equal(o.pacSide, 'ask')
+  assert.equal(o.amount, '0.28')
+  assert.equal(o.stop, '72.97')
+  assert.equal(o.target, '67.30')
+})
+
+test('the agent’s proposal prices go through unchanged', () => {
+  const o = buildOrder(SOL, MARK, { side: 'long', marginUsd: 8, leverage: 3, stopPrice: 69.42, targetPrice: 73.67 })
+  assert.equal(o.stop, '69.42')
+  assert.equal(o.target, '73.67')
+})
+
+test('every limit says no in a sentence', () => {
+  const no = (o: Parameters<typeof buildOrder>[2], re: RegExp, m: MarketSpec = SOL, mark = MARK) => assert.throws(() => buildOrder(m, mark, o), re)
+  no({ side: 'long', marginUsd: 25.01, leverage: 3, stopPct: 0.02 }, /up to \$25 each/)
+  no({ side: 'long', marginUsd: 20, leverage: 4, stopPct: 0.02 }, /up to 3×/)
+  no({ side: 'long', marginUsd: 20, leverage: 2.5, stopPct: 0.02 }, /whole leverage/)
+  no({ side: 'long', marginUsd: 20, leverage: 0, stopPct: 0.02 }, /whole leverage/)
+  no({ side: 'long', marginUsd: 20, leverage: 3 }, /needs a stop loss/)
+  no({ side: 'long', marginUsd: 20, leverage: 3, stopPct: null }, /needs a stop loss/)
+  no({ side: 'long', marginUsd: 20, leverage: 3, stopPrice: 71 }, /stop loss goes below/)
+  no({ side: 'short', marginUsd: 20, leverage: 3, stopPrice: 70 }, /stop loss goes above/)
+  no({ side: 'long', marginUsd: 20, leverage: 3, stopPct: 0.31 }, /liquidat/)
+  no({ side: 'long', marginUsd: 20, leverage: 3, stopPct: 0.295 }, /liquidat/)
+  no({ side: 'long', marginUsd: 20, leverage: 3, stopPct: 0.001 }, /at least 0.2%/)
+  no({ side: 'long', marginUsd: 20, leverage: 3, stopPct: 0.02, targetPrice: 70 }, /take profit goes above/)
+  no({ side: 'long', marginUsd: 3, leverage: 3, stopPct: 0.02 }, /smallest order is \$10\. \$3 at 3× comes to \$8\.50/)
+  // $3.34 at 3× is $10.02, but SOL's lot is 0.01: 0.14 SOL is $9.92.
+  no({ side: 'long', marginUsd: 3.34, leverage: 3, stopPct: 0.02 }, /comes to \$9\.92/)
+  no({ side: 'long', marginUsd: 20, leverage: 3, stopPct: 0.02 }, /goes up to 2× on Pacifica/, { ...SOL, symbol: 'XYZ', maxLeverage: 2 })
+  no({ side: 'long', marginUsd: 20, leverage: 3, stopPct: 0.02 }, /No live price/, SOL, 0)
+  no({ side: 'up' as never, marginUsd: 20, leverage: 3, stopPct: 0.02 }, /long or short/)
+  no({ side: 'long', marginUsd: Number.NaN, leverage: 3, stopPct: 0.02 }, /Pick an amount/)
+})
+
+test('the agent’s size: its share of the account, raised to Pacifica’s minimum after the lot, capped at $25 and 3×', () => {
+  const small = agentSize({ equity: 25, available: 25, marginPct: 0.1, leverage: 5, market: SOL, mark: MARK })
+  assert.deepEqual(small, { marginUsd: 3.55, leverage: 3 })
+  // And that size really clears $10 once rounded to the lot.
+  assert.ok(buildOrder(SOL, MARK, { side: 'long', marginUsd: small!.marginUsd, leverage: small!.leverage, stopPct: 0.02 }).notional >= 10)
+  assert.deepEqual(agentSize({ equity: 1000, available: 1000, marginPct: 0.2, leverage: 2, market: SOL, mark: MARK }), { marginUsd: 25, leverage: 2 })
+  assert.equal(agentSize({ equity: 3, available: 3, marginPct: 0.1, leverage: 3, market: SOL, mark: MARK }), null)
+  assert.equal(agentSize({ equity: 100, available: 100, marginPct: 0.1, leverage: 3, market: { ...SOL, lot: 100 }, mark: 1 }), null)
+  const btc = agentSize({ equity: 40, available: 40, marginPct: 0.05, leverage: 3, market: BTC, mark: 60_000 })
+  assert.ok(btc && btc.marginUsd <= 25 && buildOrder(BTC, 60_000, { side: 'short', ...btc, stopPct: 0.02 }).notional >= 10)
+})
+
+test('today’s PnL leaves deposits and withdrawals out', () => {
+  const day = Date.UTC(2026, 11, 3)
+  const points = [
+    { at: day - 900_000, equity: 30, pnl: 0 },
+    { at: day, equity: 30, pnl: 0 },
+    { at: day + 900_000, equity: 27, pnl: -3 },
+  ]
+  assert.equal(pnlToday({ equityNow: 25, points, flows: [], dayStartMs: day }), -5)
+  assert.equal(pnlToday({ equityNow: 75, points, flows: [{ amount: 50, at: day + 1_000_000 }], dayStartMs: day }), -5)
+  assert.equal(pnlToday({ equityNow: 15, points, flows: [{ amount: -10, at: day + 1_000_000 }], dayStartMs: day }), -5)
+  // A deposit already inside the latest point isn't counted twice.
+  assert.equal(pnlToday({ equityNow: 25, points, flows: [{ amount: 20, at: day - 3_600_000 }], dayStartMs: day }), -5)
+  // Yesterday's losses aren't today's.
+  assert.equal(pnlToday({ equityNow: 18, points: [{ at: day, equity: 20, pnl: -10 }, { at: day + 900_000, equity: 19, pnl: -11 }], flows: [], dayStartMs: day }), -2)
+  assert.equal(pnlToday({ equityNow: 25, points: [], flows: [], dayStartMs: day }), null)
+})
+
+test('a real market order carries its stop loss and take profit, signed by the trading key for your account', () => {
+  const o = buildOrder(SOL, MARK, { side: 'long', marginUsd: 20, leverage: 3, stopPct: 0.02, targetPct: 0.04 })
+  let n = 0
+  const data = marketOrderData({ symbol: o.symbol, side: o.pacSide, amount: o.amount, slippagePct: '0.5', stopLoss: o.stop, takeProfit: o.target }, () => `id-${++n}`)
+  assert.equal(
+    messageFor('create_market_order', data, 1748970123456, 5000),
+    '{"data":{"amount":"0.84","client_order_id":"id-1","reduce_only":false,"side":"bid","slippage_percent":"0.5","stop_loss":{"client_order_id":"id-2","stop_price":"69.42","trigger_price_type":"mark_price"},"symbol":"SOL","take_profit":{"client_order_id":"id-3","stop_price":"73.67","trigger_price_type":"mark_price"}},"expiry_window":5000,"timestamp":1748970123456,"type":"create_market_order"}',
+  )
+  const owner = nacl.sign.keyPair()
+  const agent = nacl.sign.keyPair()
+  const body = signedRequest({ type: 'create_market_order', data, account: bs58.encode(owner.publicKey), agentWallet: bs58.encode(agent.publicKey), secretKey: agent.secretKey, timestamp: 1748970123456 })
+  assert.equal(body.account, bs58.encode(owner.publicKey))
+  assert.equal(body.agent_wallet, bs58.encode(agent.publicKey))
+  assert.deepEqual(body.stop_loss, { stop_price: '69.42', client_order_id: 'id-2', trigger_price_type: 'mark_price' })
+  assert.ok(nacl.sign.detached.verify(new TextEncoder().encode(messageFor('create_market_order', data, 1748970123456, 5000)), bs58.decode(String(body.signature)), agent.publicKey))
+})
+
+test('a close is a reduce-only market order for the whole position, with nothing attached', () => {
+  const data = marketOrderData({ symbol: 'SOL', side: 'ask', amount: '0.84', slippagePct: '1', reduceOnly: true }, () => 'x')
+  assert.deepEqual(data, { symbol: 'SOL', amount: '0.84', side: 'ask', slippage_percent: '1', reduce_only: true, client_order_id: 'x' })
+})
+
+test('a withdrawal is signed by your own wallet and has no destination: it goes to your own wallet', () => {
+  const owner = nacl.sign.keyPair()
+  const account = bs58.encode(owner.publicKey)
+  const message = messageFor('withdraw', { amount: '12.00' }, 1748970123456, 30_000)
+  assert.equal(message, '{"data":{"amount":"12.00"},"expiry_window":30000,"timestamp":1748970123456,"type":"withdraw"}')
+  const signature = bs58.encode(nacl.sign.detached(new TextEncoder().encode(message), owner.secretKey))
+  const body = withdrawBody({ account, amount: '12.00', signature, timestamp: 1748970123456, expiryWindow: 30_000 })
+  assert.deepEqual(Object.keys(body).sort(), ['account', 'agent_wallet', 'amount', 'expiry_window', 'signature', 'timestamp'])
+  assert.equal(body.agent_wallet, null)
+  assert.ok(nacl.sign.detached.verify(new TextEncoder().encode(message), bs58.decode(body.signature), owner.publicKey))
+})
+
+test('approving the trading key: the exact text the wallet signs', () => {
+  assert.equal(messageFor('bind_agent_wallet', { agent_wallet: 'AGENT' }, 1748970123456, 30_000), '{"data":{"agent_wallet":"AGENT"},"expiry_window":30000,"timestamp":1748970123456,"type":"bind_agent_wallet"}')
+})

@@ -1,12 +1,7 @@
-import { Suspense } from 'react'
-import { TradeScreen } from '@/components/trade/TradeScreen'
+import { redirect } from 'next/navigation'
 
-export const metadata = { title: 'Trade' }
-
-export default function TradePage() {
-  return (
-    <Suspense>
-      <TradeScreen />
-    </Suspense>
-  )
+/** Trade lives at the front door now; the market in the address comes along. */
+export default async function TradePage({ searchParams }: { searchParams: Promise<{ m?: string }> }) {
+  const { m } = await searchParams
+  redirect(m ? `/?m=${encodeURIComponent(m)}` : '/')
 }

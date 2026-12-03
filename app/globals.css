@@ -67,10 +67,6 @@
 @keyframes dr-pop { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }
 @keyframes dr-breathe { 0%, 100% { transform: scale(1); opacity: .35; } 50% { transform: scale(1.7); opacity: .12; } }
 @keyframes tick-in { from { transform: scale(.4); } to { transform: none; } }
-/* "Watch it read": the bar under what it is saying fills while it says it. */
-@keyframes walk-fill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
-/* The seal landing on a signed mandate. */
-@keyframes stamp { from { transform: scale(1.9) rotate(-28deg); opacity: 0; } to { transform: rotate(-12deg); opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
 
 @layer components {
@@ -109,6 +105,11 @@
   /* Room for a page's sticky action above the phone tab bar. */
   .above-tabs { bottom: calc(62px + env(safe-area-inset-bottom) + 12px); }
   @media (min-width: 768px) { .above-tabs { bottom: 24px; } }
+
+  /* Messages sit at the bottom, clear of the phone tab bar, never over the header or a heading. */
+  /* One toast at a time, at the bottom: above the tab bar on a phone, never over the header or a heading. */
+  .nv-toasts { bottom: calc(84px + env(safe-area-inset-bottom)) !important; }
+  @media (min-width: 1024px) { .nv-toasts { bottom: 28px !important; } }
 
   .no-scrollbar { scrollbar-width: none; }
   .no-scrollbar::-webkit-scrollbar { display: none; }

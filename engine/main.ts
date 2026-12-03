@@ -43,10 +43,15 @@ async function loop() {
       try {
         const n = await agentsTick()
         if (n) log(`agents opened ${n}`)
-        const live = await liveTick()
-        if (live) log(`live orders placed ${live}`)
       } catch (e) {
         log('agents failed', e instanceof Error ? e.message : e)
+      }
+      // Real money on its own beat, so a practice failure never skips it: auto places, ask proposes, off rests.
+      try {
+        const live = await liveTick()
+        if (live.placed || live.proposed) log(`real money: ${live.placed} orders placed, ${live.proposed} proposals`)
+      } catch (e) {
+        log('real money failed', e instanceof Error ? e.message : e)
       }
     }
     await new Promise(r => setTimeout(r, Math.max(250, TICK_MS - (Date.now() - t))))

@@ -1,0 +1,90 @@
+import type { NextRequest } from 'next/server'
+import { fail, json, signedIn } from '@/lib/api'
+import { isGuest } from '@/lib/session'
+import type { Side } from '@/lib/practice/math'
+import type { AgentMode } from '@/lib/live/limits'
+import { PacificaError } from '@/lib/live/pacifica'
+import { answerProposal, closePosition, completeBind, pathOf, placeOrder, prepareBind, prepareWithdraw, realView, recordDeposit, setAgentMode, takeKeyBack, withdraw } from '@/lib/live/real'
+
+export const dynamic = 'force-dynamic'
+
+/**
+ * Real money on Pacifica (lib/live/real.ts). GET: everything the screens show, for whoever asks (signed
+ * out, a guest, on the road to real money, or open). POST: one action at a time; every order goes through
+ * the same server checks, whoever places it.
+ */
+export async function GET(req: NextRequest) {
+  try {
+    return json(await realView(signedIn(req)))
+  } catch (e) {
+    console.error('real view failed:', e instanceof Error ? e.message : e)
+    return fail('Real money didn’t load. Try again.', 500)
+  }
+}
+
+const num = (v: unknown) => (v == null || v === '' ? null : Number(v))
+
+function requireOpen(wallet: string) {
+  const p = pathOf(wallet)
+  if (!p.ready) throw new Error(`Real money opens after ${p.needed} clean practice trades. You have ${p.clean}.`)
+}
+
+export async function POST(req: NextRequest) {
+  const wallet = signedIn(req)
+  if (!wallet) return fail('Sign in first.', 401)
+  if (isGuest(wallet)) return fail('Connect your Solana wallet for real money. Your practice comes with you.', 403)
+  const b = (await req.json().catch(() => ({}))) as Record<string, unknown>
+  try {
+    switch (b.action) {
+      case 'prepare-bind':
+        requireOpen(wallet)
+        return json(prepareBind(wallet))
+      case 'bind':
+        requireOpen(wallet)
+        if (typeof b.signature !== 'string' || !b.timestamp || !b.expiryWindow) return fail('Approve in your wallet first.')
+        await completeBind(wallet, b.signature, Number(b.timestamp), Number(b.expiryWindow))
+        return json({ ok: true })
+      case 'order': {
+        const market = typeof b.market === 'string' ? b.market : ''
+        if (!market.startsWith('pac-')) return fail('Real orders are for Pacifica markets.')
+        const res = await placeOrder(
+          wallet,
+          'you',
+          { symbol: market.slice(4), side: b.side as Side, marginUsd: Number(b.marginUsd), leverage: Number(b.leverage), stopPct: num(b.stopPct), targetPct: num(b.targetPct), log: b.log },
+          { waitFill: true },
+        )
+        return json({ orderId: res.orderId, fill: res.fill })
+      }
+      case 'close':
+        return json(await closePosition(wallet, typeof b.symbol === 'string' ? b.symbol : ''))
+      case 'agent-mode':
+        setAgentMode(wallet, b.mode as AgentMode)
+        return json({ ok: true })
+      case 'proposal': {
+        const id = Number(b.id)
+        if (!Number.isInteger(id)) return fail('Pick a proposal.')
+        if (b.answer !== 'place' && b.answer !== 'skip') return fail('Place it or skip this one.')
+        const res = await answerProposal(wallet, id, b.answer)
+        return json({ ok: true, ...(res ?? {}) })
+      }
+      case 'take-back':
+        return json({ ok: true, ...takeKeyBack(wallet) })
+      case 'deposit':
+        recordDeposit(wallet, typeof b.tx === 'string' ? b.tx : '', Number(b.amount))
+        return json({ ok: true })
+      case 'prepare-withdraw':
+        return json(await prepareWithdraw(wallet, Number(b.amount)))
+      case 'withdraw':
+        return json(await withdraw(wallet, { amount: typeof b.amount === 'string' ? b.amount : '', timestamp: Number(b.timestamp), expiryWindow: Number(b.expiryWindow), signature: typeof b.signature === 'string' ? b.signature : '' }))
+      default:
+        return fail('Unknown action.')
+    }
+  } catch (e) {
+    // Our own errors are sentences for the screen; anything else stays in the server log.
+    if (e instanceof Error && e.constructor === Error) return fail(e.message)
+    if (e instanceof PacificaError) return fail(`Pacifica had a problem: ${e.reason.replace(/[.\s]+$/, '')}. Try again in a moment.`, 502)
+    if (e instanceof Error && (e.name === 'TimeoutError' || e.name === 'AbortError' || /fetch failed/i.test(e.message))) return fail('Pacifica didn’t answer. Try again in a moment.', 504)
+    console.error('real action failed:', b.action, e instanceof Error ? e.message : e)
+    return fail('Something went wrong on our side. Try again.', 500)
+  }
+}

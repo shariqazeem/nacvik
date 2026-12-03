@@ -1,11 +1,6 @@
-import { Suspense } from 'react'
-import { TradeScreen } from '@/components/trade/TradeScreen'
+import { TradeScreen } from '@/components/venue/Trade'
 
-/** Home is the trade: a real chart, the trade as one sentence, practice or real money. */
+/** Home is Trade: a real chart with your agent's levels on it, and the trade as one sentence. */
 export default function Page() {
-  return (
-    <Suspense>
-      <TradeScreen />
-    </Suspense>
-  )
+  return <TradeScreen />
 }

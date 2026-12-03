@@ -1,0 +1,195 @@
+import { db } from '@/lib/db'
+
+/**
+ * Where real money is remembered (the money itself is on Pacifica): one row per account with its trading
+ * key (encrypted, lib/live/keys.ts) and agent mode, every order with who placed it, your agent's proposals,
+ * your deposits and withdrawals, and when keys were approved and taken back. Every change here is
+ * additive, so older rows read as they did: an old order reads as your agent's.
+ */
+
+export type AccountRow = {
+  wallet: string
+  agent_wallet: string
+  /** The trading key, encrypted; '' once you take it back. */
+  agent_sealed: string
+  bound_at: number | null
+  /** 'off' | 'ask' | 'auto' (older rows: 'on' and 'paused'; see modeOf). */
+  status: string
+  limits: string
+  day: number | null
+  day_start_equity: number | null
+  stopped_day: number | null
+  taken_back_at: number | null
+  created_at: number
+  updated_at: number
+}
+
+export type OrderRow = {
+  id: number
+  wallet: string
+  who: 'you' | 'agent'
+  symbol: string
+  side: 'long' | 'short'
+  amount: string
+  notional: number
+  leverage: number
+  stop: string | null
+  target: string | null
+  why: string | null
+  order_id: number | null
+  error: string | null
+  reduce_only: number
+  state: 'sending' | 'sent' | 'failed' | null
+  fill: number | null
+  proposal_id: number | null
+  at: number
+}
+
+export type ProposalRow = {
+  id: number
+  wallet: string
+  symbol: string
+  market_id: string
+  side: 'long' | 'short'
+  margin_usd: number
+  leverage: number
+  stop: number
+  target: number | null
+  worst_usd: number
+  why: string
+  read: string | null
+  status: 'pending' | 'placing' | 'placed' | 'skipped' | 'expired'
+  order_row: number | null
+  at: number
+  expires_at: number
+  answered_at: number | null
+}
+
+export type ActivityRow = {
+  id: number
+  wallet: string
+  kind: 'deposit' | 'withdraw'
+  amount: number
+  tx: string | null
+  sig: string | null
+  ref: string | null
+  /** The Pacifica balance-history entry (its time in ms) this one matched, so no entry counts twice. */
+  matched: string | null
+  status: 'pending' | 'done' | 'failed'
+  error: string | null
+  at: number
+  updated_at: number
+}
+
+/** Bump when the schema below changes: a running process (a dev server's hot reload) then runs it again once. */
+const SCHEMA = 2
+const g = globalThis as unknown as { __liveSchema?: number | boolean }
+
+function addColumn(table: string, column: string, spec: string) {
+  const have = (db().prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).some(c => c.name === column)
+  if (have) return
+  try {
+    db().exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${spec}`)
+  } catch (e) {
+    // The engine and the web app share the file; the other one may have just added it.
+    if (!/duplicate column/i.test(String(e))) throw e
+  }
+}
+
+export function ensure() {
+  if (g.__liveSchema === SCHEMA) return
+  db().exec(`
+    CREATE TABLE IF NOT EXISTS live_accounts (
+      wallet TEXT PRIMARY KEY,
+      agent_wallet TEXT NOT NULL,
+      agent_sealed TEXT NOT NULL,
+      bound_at INTEGER,
+      status TEXT NOT NULL DEFAULT 'off',
+      limits TEXT NOT NULL,
+      day INTEGER,
+      day_start_equity REAL,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS live_orders (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      wallet TEXT NOT NULL,
+      symbol TEXT NOT NULL,
+      side TEXT NOT NULL,
+      amount TEXT NOT NULL,
+      notional REAL NOT NULL,
+      leverage INTEGER NOT NULL,
+      stop TEXT,
+      target TEXT,
+      why TEXT,
+      order_id INTEGER,
+      error TEXT,
+      at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS live_orders_by_wallet ON live_orders (wallet, at);
+    CREATE TABLE IF NOT EXISTS live_proposals (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      wallet TEXT NOT NULL,
+      symbol TEXT NOT NULL,
+      market_id TEXT NOT NULL,
+      side TEXT NOT NULL,
+      margin_usd REAL NOT NULL,
+      leverage INTEGER NOT NULL,
+      stop REAL NOT NULL,
+      target REAL,
+      worst_usd REAL NOT NULL,
+      why TEXT NOT NULL,
+      read TEXT,
+      status TEXT NOT NULL DEFAULT 'pending',
+      order_row INTEGER,
+      at INTEGER NOT NULL,
+      expires_at INTEGER NOT NULL,
+      answered_at INTEGER
+    );
+    CREATE INDEX IF NOT EXISTS live_proposals_by_wallet ON live_proposals (wallet, status, at);
+    CREATE TABLE IF NOT EXISTS live_activity (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      wallet TEXT NOT NULL,
+      kind TEXT NOT NULL,
+      amount REAL NOT NULL,
+      tx TEXT,
+      sig TEXT,
+      ref TEXT,
+      matched TEXT,
+      status TEXT NOT NULL,
+      error TEXT,
+      at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS live_activity_tx ON live_activity (tx) WHERE tx IS NOT NULL;
+    CREATE UNIQUE INDEX IF NOT EXISTS live_activity_sig ON live_activity (sig) WHERE sig IS NOT NULL;
+    CREATE INDEX IF NOT EXISTS live_activity_by_wallet ON live_activity (wallet, at);
+    CREATE TABLE IF NOT EXISTS live_key_log (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      wallet TEXT NOT NULL,
+      agent_wallet TEXT NOT NULL,
+      action TEXT NOT NULL,
+      at INTEGER NOT NULL
+    );
+  `)
+  addColumn('live_orders', 'who', "TEXT NOT NULL DEFAULT 'agent'")
+  addColumn('live_orders', 'reduce_only', 'INTEGER NOT NULL DEFAULT 0')
+  addColumn('live_orders', 'state', 'TEXT')
+  addColumn('live_orders', 'fill', 'REAL')
+  addColumn('live_orders', 'log', 'TEXT')
+  addColumn('live_orders', 'proposal_id', 'INTEGER')
+  addColumn('live_accounts', 'stopped_day', 'INTEGER')
+  addColumn('live_accounts', 'taken_back_at', 'INTEGER')
+  addColumn('live_activity', 'matched', 'TEXT')
+  // The agent's three modes replace on/paused: 'on' traded on its own, 'paused' didn't.
+  db().exec("UPDATE live_accounts SET status = 'auto' WHERE status = 'on'; UPDATE live_accounts SET status = 'off' WHERE status = 'paused';")
+  g.__liveSchema = SCHEMA
+}
+
+export function accountRow(wallet: string): AccountRow | undefined {
+  ensure()
+  return db().prepare('SELECT * FROM live_accounts WHERE wallet = ?').get(wallet) as AccountRow | undefined
+}
+
+/** A trading key exists and Pacifica was told about it. */
+export const isBound = (r: AccountRow | undefined | null): r is AccountRow => Boolean(r && r.bound_at && r.agent_sealed)
