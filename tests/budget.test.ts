@@ -71,7 +71,7 @@ const { ensureUser } = await import('../lib/practice/book')
 const { newGuestToken, COOKIE } = await import('../lib/session')
 const { clientIp } = await import('../lib/api')
 const budgetLib = await import('../lib/agent/budget')
-const { spend, budget, budgetLeft, claudeBackAt, budgetNotice, dailyCalls, DEFAULT_DAILY_CALLS, ASK_SHARE } = budgetLib
+const { spend, budget, budgetLeft, claudeBackAt, budgetNotice, dailyCalls, capFor, DEFAULT_DAILY_CALLS, ASK_SHARE, PRACTICE_SHARE } = budgetLib
 const claude = await import('../lib/agent/claude')
 const { verdictFor, verdictDeps } = await import('../lib/agent/verdict')
 const { summaryFor, plainSentence } = await import('../lib/agent/summary')
@@ -93,6 +93,10 @@ const leave = (n: number) => {
   process.env.CLAUDE_DAILY_CALLS = String(budget().used + n)
 }
 const spendAll = () => leave(0)
+/** Today's budget, set so that exactly `n` more practice calls fit (practice stops at its share of the day). */
+const leavePractice = (n: number) => {
+  process.env.CLAUDE_DAILY_CALLS = String(Math.ceil((budget().used + n) / PRACTICE_SHARE))
+}
 
 function guest(): { id: string; cookie: string } {
   const { id, token } = newGuestToken()
@@ -133,22 +137,27 @@ test('the count: every kind in one daily total in the DB; Ask has an hourly cap 
   assert.equal(spend('verdict'), 'ok')
   assert.equal(budget().used, 6)
 
-  // Ask stops at 80% of the day; the last fifth is kept for the agents.
+  // Ask stops at 80% of the day and practice at 85%; a verdict for real money may use the whole day.
   reset()
-  process.env.CLAUDE_DAILY_CALLS = '10'
-  for (let i = 0; i < 8; i++) assert.equal(spend(i % 2 ? 'ask' : 'verdict'), 'ok')
-  assert.equal(Math.floor(10 * ASK_SHARE), 8)
+  process.env.CLAUDE_DAILY_CALLS = '20'
+  assert.deepEqual([ASK_SHARE, PRACTICE_SHARE], [0.8, 0.85])
+  assert.deepEqual([capFor('ask', 20), capFor('verdict', 20), capFor('strategy', 20), capFor('summary', 20), capFor('verdict', 20, true)], [16, 17, 17, 17, 20])
+  for (let i = 0; i < 16; i++) assert.equal(spend(i % 2 ? 'ask' : 'verdict'), 'ok')
   assert.equal(spend('ask'), 'day')
-  assert.equal(budgetLeft(), true)
-  assert.equal(claudeBackAt(), null)
-  assert.deepEqual([spend('verdict'), spend('summary')], ['ok', 'ok'])
+  assert.deepEqual([budgetLeft(), budgetLeft('real'), claudeBackAt(), claudeBackAt('real')], [true, true, null, null])
+  assert.equal(spend('summary'), 'ok')
+  // Practice has had its share: its verdicts, strategies and sentences stop; real money carries on.
+  assert.deepEqual([spend('verdict'), spend('strategy'), spend('summary')], ['day', 'day', 'day'])
+  assert.deepEqual([budgetLeft(), budgetLeft('real')], [false, true])
+  assert.deepEqual([claudeBackAt(), claudeBackAt('real')], [(Math.floor(now() / DAY) + 1) * DAY, null])
+  assert.deepEqual([spend('verdict', { real: true }), spend('verdict', { real: true }), spend('verdict', { real: true })], ['ok', 'ok', 'ok'])
   // The day is spent: nothing more, any kind, and the moment it ran out is kept.
-  assert.deepEqual([spend('verdict'), spend('strategy'), spend('summary'), spend('ask')], ['day', 'day', 'day', 'day'])
+  assert.deepEqual([spend('verdict', { real: true }), spend('verdict'), spend('strategy'), spend('summary'), spend('ask')], ['day', 'day', 'day', 'day', 'day'])
   const b = budget()
-  assert.deepEqual([b.used, b.left, b.limit], [10, 0, 10])
+  assert.deepEqual([b.used, b.left, b.limit], [20, 0, 20])
   assert.ok(b.spentAt != null && b.spentAt <= now())
-  assert.equal(budgetLeft(), false)
-  assert.equal(claudeBackAt(), (Math.floor(now() / DAY) + 1) * DAY)
+  assert.deepEqual([budgetLeft(), budgetLeft('real')], [false, false])
+  assert.equal(claudeBackAt('real'), (Math.floor(now() / DAY) + 1) * DAY)
 
   // 0 switches Claude off with the key still set.
   reset()
@@ -159,17 +168,23 @@ test('the count: every kind in one daily total in the DB; Ask has an hourly cap 
   reset()
 })
 
-test('the engine says it once: one line the day the budget runs out, then nothing until tomorrow', () => {
+test('the engine says it once each: the day practice reaches its share, and the day the budget runs out', () => {
   reset()
   delete process.env.CLAUDE_DAILY_CALLS
   assert.equal(budgetNotice(), null)
-  spend('verdict')
+  process.env.CLAUDE_DAILY_CALLS = '20'
   spend('ask')
   spend('summary')
-  spendAll()
+  for (let i = 0; i < 15; i++) spend('verdict')
   assert.equal(
     budgetNotice(),
-    "Claude's budget for today is spent: 3 of 3 calls (Ask 1, verdicts 1, strategies 0, summaries 1). Until 00:00 UTC no agent trades or proposes, practice or real; Ask, strategies and summaries use their plain versions.",
+    "Practice has used its share of Claude for today: 17 of 20 calls (Ask 1, verdicts 15, strategies 0, summaries 1). Until 00:00 UTC practice agents don't trade or propose; the last 3 calls are kept for agents trading real money.",
+  )
+  assert.equal(budgetNotice(), null)
+  for (let i = 0; i < 3; i++) assert.equal(spend('verdict', { real: true }), 'ok')
+  assert.equal(
+    budgetNotice(),
+    "Claude's budget for today is spent: 20 of 20 calls (Ask 1, verdicts 18, strategies 0, summaries 1). Until 00:00 UTC no agent trades or proposes, practice or real; Ask, strategies and summaries use their plain versions.",
   )
   assert.equal(budgetNotice(), null)
   delete process.env.CLAUDE_DAILY_CALLS
@@ -239,7 +254,7 @@ test('no Claude, no trade: past the budget a setup gets no yes, practice and rea
   assert.deepEqual(
     paused.map(s => [s.account, s.text, s.skipped]).sort(),
     [
-      ['practice', 'I’ve reached today’s limit for Claude calls. I don’t trade without Claude, so I’m paused until 00:00 UTC.', true],
+      ['practice', 'I’ve reached today’s limit for Claude calls in practice. I don’t trade without Claude, so I’m paused until 00:00 UTC.', true],
       ['real', 'I’ve reached today’s limit for Claude calls. I don’t trade without Claude, so I’m paused until 00:00 UTC.', true],
     ],
   )
@@ -252,6 +267,31 @@ test('no Claude, no trade: past the budget a setup gets no yes, practice and rea
   assert.equal(await verdictFor(setup(wallet, 'practice')), null)
   assert.equal(asked, 1)
   process.env.ANTHROPIC_API_KEY = key
+  reset()
+})
+
+test('practice never pauses real money: past practice’s share a practice setup gets no yes, a real one still does', async () => {
+  reset()
+  const wallet = guest().id
+  const callTrade = verdictDeps.callTrade
+  const asked: (boolean | undefined)[] = []
+  verdictDeps.callTrade = async (_setup, o) => {
+    asked.push(o?.real)
+    return { take: true, why: 'The trend is up and the pullback held: one your record takes.' }
+  }
+  after(() => {
+    verdictDeps.callTrade = callTrade
+  })
+  process.env.CLAUDE_DAILY_CALLS = '20'
+  for (let i = 0; i < 17; i++) spend('verdict')
+  assert.equal(await verdictFor(setup(wallet, 'practice')), null)
+  const real = await verdictFor(setup(wallet, 'real'))
+  assert.deepEqual([real?.take, real?.fresh, asked], [true, true, [true]])
+  assert.deepEqual(
+    stepsOf(wallet).filter(s => s.job === 'manage').map(s => [s.account, s.text]),
+    [['practice', 'I’ve reached today’s limit for Claude calls in practice. I don’t trade without Claude, so I’m paused until 00:00 UTC.']],
+  )
+  delete process.env.CLAUDE_DAILY_CALLS
   reset()
 })
 
@@ -274,7 +314,7 @@ test('past the budget: the summary is the plain sentence and the strategy stays 
   assert.equal(reached.length, 0)
 
   // Tomorrow, or a bigger budget: Claude writes both again, each counted.
-  leave(2)
+  leavePractice(2)
   const written = await summaryFor(wallet, t - 3_600)
   assert.equal(written.sentence, 'I closed my SOL long for +$1.20.')
   await new Promise<void>((resolve, reject) => {

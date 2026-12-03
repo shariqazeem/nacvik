@@ -157,6 +157,11 @@ export function correctionValues(wallet: string): { size: number | null; leverag
   return { size: on.find(r => r.key === 'size')?.value ?? null, leverage: on.find(r => r.key === 'leverage')?.value ?? null }
 }
 
+/** How many corrections you gave since `t` (Unix seconds). */
+export function correctionsSince(wallet: string, t: number): number {
+  return rowsOf(wallet).filter(r => r.source === 'correction' && r.at > t).length
+}
+
 /** Your corrections, for the record Claude writes your strategy from. */
 export function correctionsOf(wallet: string): { rule: string; on: boolean; at: string }[] {
   return rowsOf(wallet)

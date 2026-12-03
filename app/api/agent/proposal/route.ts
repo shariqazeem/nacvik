@@ -1,6 +1,7 @@
 import type { NextRequest } from 'next/server'
 import { fail, json, signedIn } from '@/lib/api'
 import { answer } from '@/lib/agent/inbox'
+import { relearn } from '@/lib/agent/trader'
 import type { Account, Answer } from '@/lib/client/agent'
 import { PacificaError } from '@/lib/live/pacifica'
 import { TradeError } from '@/lib/practice/book'
@@ -13,7 +14,10 @@ export async function POST(req: NextRequest) {
   if (!wallet) return fail('Sign in first.', 401)
   const b = (await req.json().catch(() => ({}))) as { id?: unknown; account?: unknown; answer?: unknown }
   try {
-    return json(await answer(wallet, b.account as Account, Number(b.id), b.answer as Answer))
+    const out = await answer(wallet, b.account as Account, Number(b.id), b.answer as Answer)
+    // A skip or a correction is something it learns from: two new answers and Claude rewrites your strategy (lib/agent/mind.ts).
+    if (b.answer !== 'place') relearn(wallet)
+    return json(out)
   } catch (e) {
     if (e instanceof PacificaError) return fail(`Pacifica had a problem: ${e.reason}`, 502)
     if (e instanceof TradeError || (e instanceof Error && e.constructor === Error)) return fail(e.message)

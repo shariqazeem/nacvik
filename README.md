@@ -15,6 +15,7 @@ A trade is eight jobs: read, notice, learn, propose, place, manage, close, debri
 2. **It asks you first.**
    - **The proposal:** once it has a record beside yours, your agent proposes trades: side, size, what the stop costs, what the target makes, and a meter for every limit the trade must fit.
    - **Coaching:** you coach it with Too big, Wait for the trend, or Too much leverage. Each correction resizes the trade and becomes a rule in its Playbook ("From your correction, today").
+   - **Your answers teach it:** skip two of its proposals of one market and side in a row and it leaves that trade alone for a day, and says so. Claude reads your recent answers before every yes or no. Two new answers (skips, corrections, "would you have taken it?") and Claude rewrites your strategy, even when you no longer trade yourself.
 3. **Your agent trades.**
    - **Getting there:** after five clean trades you open a real account.
    - **What it does:** your agent trades your USDC on Pacifica within the real-money limits: $25 a trade, 3× at most, a stop on every order, and no more trading that day after −$10.
@@ -89,6 +90,7 @@ The agent's judgement is Claude (`claude-opus-5-5`, through the Anthropic SDK wi
 - **Ask your agent:** answers in plain sentences, streamed, at most 30 an hour per person.
 - **Since you left:** one sentence about the day, at most one call per person a day.
 - **No Claude, no trade:** if Claude can't be reached, or today's call budget is used up (`CLAUDE_DAILY_CALLS`), the agent doesn't trade or propose until it can ask again.
+- **Real money first:** Ask stops at 80% of the day's calls and practice at 85%, so a busy day in practice never pauses an agent trading real money (`lib/agent/budget.ts`).
 
 ## Real-money limits
 
@@ -133,13 +135,14 @@ $25 a trade, 3× at most, a stop on every order, and trading stops for the day a
 
 ## Tests
 
-`npm test` runs 118 tests in 18 files with `tsx --test`. They cover:
+`npm test` runs 123 tests in 19 files with `tsx --test`. They cover:
 - practice math;
 - graduation;
 - the learner;
 - the agent's mind;
 - the step log;
-- Ask, and Claude's daily call budget;
+- Ask, and Claude's daily call budget with its shares for Ask, practice and real money;
+- learning from your answers: skips, corrections and "would you have taken it?";
 - push;
 - the daily summary;
 - Pacifica request signing;
@@ -192,6 +195,6 @@ The hackathon opened on 1 December 2026, and the repository's first commit is fr
   - Since you left.
 - **The CoinGecko price check** before real orders, and CoinGecko market context on screen.
 - **Guest practice** without a wallet, and the Nacvik name and design.
-- **Most of the 18 test files.**
+- **Most of the 19 test files.**
 
 MIT licensed.

@@ -1,5 +1,6 @@
 import type { NextRequest } from 'next/server'
 import { fail, json, signedIn } from '@/lib/api'
+import { relearn } from '@/lib/agent/trader'
 import { wouldYou, type WouldInput } from '@/lib/agent/would'
 
 export const dynamic = 'force-dynamic'
@@ -12,6 +13,8 @@ export async function POST(req: NextRequest) {
   const b: WouldInput = raw && typeof raw === 'object' ? (raw as WouldInput) : {}
   try {
     wouldYou(wallet, b)
+    // Two new answers and Claude rewrites your strategy in the background (lib/agent/mind.ts).
+    relearn(wallet)
     return json({ ok: true })
   } catch (e) {
     // wouldYou's own errors are plain sentences; anything else stays in the log.

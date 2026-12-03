@@ -6,9 +6,12 @@ import { db, now } from '@/lib/db'
  * the engine through the DB, CLAUDE_DAILY_CALLS a UTC day (1,500 by default). Past it nothing calls Claude
  * until 00:00 UTC: Ask answers from your record, strategies and summaries use their plain versions, and no
  * setup gets a yes, so no agent trades or proposes, practice or real. Guests are free to make, so this is
- * the cap that holds whatever the per-wallet and per-address caps miss. Ask stops at 80% of the day, so
- * questions alone can never stop the agents trading. CLAUDE_DAILY_CALLS=0 switches Claude off with the key
- * still in place.
+ * the cap that holds whatever the per-wallet and per-address caps miss.
+ *
+ * Shares, so the busiest part can never stop the part that matters most: Ask stops at 80% of the day, so
+ * questions alone never stop the agents; practice (its verdicts, strategies and the day's sentence) stops
+ * at 85%, so a crowd of practice agents never pauses an agent trading real money; a real-money verdict may
+ * use the whole day. CLAUDE_DAILY_CALLS=0 switches Claude off with the key still in place.
  */
 
 export type ClaudeKind = 'ask' | 'verdict' | 'strategy' | 'summary'
@@ -19,6 +22,15 @@ export const DEFAULT_DAILY_CALLS = 1500
 export const DEFAULT_ASK_HOURLY = 150
 /** The share of the day Ask may use; the rest is kept for the agents' calls. */
 export const ASK_SHARE = 0.8
+/** The share of the day practice may use; the rest is kept for agents trading real money. */
+export const PRACTICE_SHARE = 0.85
+
+/** The most calls in today's total at which `kind` may still call: Ask and practice their shares, a real-money verdict the whole day. */
+export function capFor(kind: ClaudeKind, limit: number, real = false): number {
+  if (kind === 'ask') return Math.floor(limit * ASK_SHARE)
+  if (kind === 'verdict' && real) return limit
+  return Math.floor(limit * PRACTICE_SHARE)
+}
 
 const intEnv = (name: string, fallback: number) => {
   const raw = process.env[name]
@@ -53,10 +65,11 @@ const usedOn = (day: number) => (db().prepare('SELECT COALESCE(SUM(calls), 0) AS
 
 /**
  * One call to Claude, counted before it's made: 'ok', or why not: 'day' when today's budget is spent (for
- * Ask, its share of it), 'hour' when `hourCap` calls of this kind already went out this hour. The check and
- * the count are one write transaction, so the web app and the engine can't both take the last call.
+ * Ask and practice, their share of it; `real` marks a verdict for real money), 'hour' when `hourCap` calls
+ * of this kind already went out this hour. The check and the count are one write transaction, so the web
+ * app and the engine can't both take the last call.
  */
-export function spend(kind: ClaudeKind, o: { hourCap?: number } = {}): 'ok' | 'day' | 'hour' {
+export function spend(kind: ClaudeKind, o: { hourCap?: number; real?: boolean } = {}): 'ok' | 'day' | 'hour' {
   table()
   const d = db()
   return d
@@ -67,7 +80,7 @@ export function spend(kind: ClaudeKind, o: { hourCap?: number } = {}): 'ok' | 'd
       prune(day)
       const limit = dailyCalls()
       const used = usedOn(day)
-      if (used >= (kind === 'ask' ? Math.floor(limit * ASK_SHARE) : limit)) {
+      if (used >= capFor(kind, limit, o.real)) {
         if (used >= limit) d.prepare('INSERT OR IGNORE INTO claude_budget_days (day, spent_at) VALUES (?, ?)').run(day, t)
         return 'day'
       }
@@ -98,24 +111,35 @@ export function budget(): Budget {
   return { day, used, limit, left: Math.max(0, limit - used), byKind, spentAt: used >= limit ? (spent?.spent_at ?? t) : null, resetsAt: (day + 1) * DAY }
 }
 
-/** Whether the agents can still ask Claude today. A read: the call itself is counted by spend(). */
-export function budgetLeft(): boolean {
+/** Whether an agent can still ask Claude today, for practice (its share) or for real money (the whole day). A read: the call itself is counted by spend(). */
+export function budgetLeft(account: 'practice' | 'real' = 'practice'): boolean {
   table()
-  return usedOn(Math.floor(now() / DAY)) < dailyCalls()
+  return usedOn(Math.floor(now() / DAY)) < capFor('verdict', dailyCalls(), account === 'real')
 }
 
-/** When Claude is back (the next 00:00 UTC) while today's budget is spent; null while there's some left. */
-export const claudeBackAt = (): number | null => {
+/** When Claude is back (the next 00:00 UTC) for practice or real money while its part of today's budget is spent; null while there's some left. */
+export const claudeBackAt = (account: 'practice' | 'real' = 'practice'): number | null => {
   const b = budget()
-  return b.left > 0 ? null : b.resetsAt
+  return b.used < capFor('verdict', b.limit, account === 'real') ? null : b.resetsAt
 }
 
-/** The engine's one line for the day the budget runs out, or null: once per UTC day per process. */
+/**
+ * The engine's lines about the budget, or null: once per UTC day per process, the day practice reaches its
+ * share and the day the whole budget runs out.
+ */
 let toldDay = -1
+let toldPracticeDay = -1
 export function budgetNotice(): string | null {
   const b = budget()
-  if (b.left > 0 || toldDay === b.day) return null
-  toldDay = b.day
   const k = b.byKind
-  return `Claude's budget for today is spent: ${b.used} of ${b.limit} calls (Ask ${k.ask}, verdicts ${k.verdict}, strategies ${k.strategy}, summaries ${k.summary}). Until 00:00 UTC no agent trades or proposes, practice or real; Ask, strategies and summaries use their plain versions.`
+  const calls = `${b.used} of ${b.limit} calls (Ask ${k.ask}, verdicts ${k.verdict}, strategies ${k.strategy}, summaries ${k.summary})`
+  if (b.left <= 0) {
+    if (toldDay === b.day) return null
+    toldDay = toldPracticeDay = b.day
+    return `Claude's budget for today is spent: ${calls}. Until 00:00 UTC no agent trades or proposes, practice or real; Ask, strategies and summaries use their plain versions.`
+  }
+  const practice = capFor('verdict', b.limit)
+  if (b.used < practice || toldPracticeDay === b.day) return null
+  toldPracticeDay = b.day
+  return `Practice has used its share of Claude for today: ${calls}. Until 00:00 UTC practice agents don't trade or propose; the last ${b.limit - practice} calls are kept for agents trading real money.`
 }

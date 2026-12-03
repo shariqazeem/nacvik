@@ -323,3 +323,59 @@ export function skippedOf(wallet: string, limit = 10): { account: 'practice' | '
     .all(wallet, wallet, limit) as { account: 'practice' | 'real'; market: string; side: string; why: string; answered_at: number | null }[]
   return rows.map(r => ({ account: r.account, market: r.market, side: r.side, agentSaid: r.why, on: r.answered_at ? new Date(r.answered_at * 1000).toISOString().slice(0, 16) : '' }))
 }
+
+type AnswerRow = { account: 'practice' | 'real'; symbol: string; side: string; status: string; why: string; at: number }
+
+/** Proposals you answered, practice and real, newest first; "no answer" when one ran out. */
+function answeredRows(wallet: string, where: string, args: unknown[], limit: number): AnswerRow[] {
+  ensureProposals()
+  ensureLive()
+  return db()
+    .prepare(
+      `SELECT * FROM (
+         SELECT 'practice' AS account, symbol, side, status, why, COALESCE(answered_at, expires_at) AS at FROM agent_proposals WHERE wallet = ? AND status IN ('placed', 'placing', 'skipped', 'expired') ${where}
+         UNION ALL SELECT 'real' AS account, symbol, side, status, why, COALESCE(answered_at, expires_at) AS at FROM live_proposals WHERE wallet = ? AND status IN ('placed', 'placing', 'skipped', 'expired') ${where}
+       ) ORDER BY at DESC LIMIT ?`,
+    )
+    .all(wallet, ...args, wallet, ...args, limit) as AnswerRow[]
+}
+
+/**
+ * Your answers to your agent's recent proposals, practice and real, newest first: what it proposed, why,
+ * and whether you placed it, skipped it or let it run out. Claude reads them before each yes or no, so a
+ * kind of setup you keep skipping is one it passes on.
+ */
+export function answersOf(wallet: string, limit = 8): { account: 'practice' | 'real'; symbol: string; side: string; youSaid: 'placed' | 'skipped' | 'no answer'; agentSaid: string; on: string }[] {
+  return answeredRows(wallet, '', [], limit).map(r => ({
+    account: r.account,
+    symbol: r.symbol,
+    side: r.side,
+    youSaid: r.status === 'skipped' ? 'skipped' : r.status === 'expired' ? 'no answer' : 'placed',
+    agentSaid: r.why,
+    on: new Date(r.at * 1000).toISOString().slice(0, 16),
+  }))
+}
+
+/** Skips in a row of one market and side that make your agent leave that trade alone. */
+export const SKIPS_TO_LEAVE = 2
+
+/**
+ * When you've skipped your agent's last two proposals of one market and side within a day (practice or real,
+ * none of that kind placed since), it leaves that trade alone until the second-newest skip is a day old: the
+ * moment it may propose that kind again, and the skips behind it. Null when it may propose it.
+ */
+export function leftAlone(wallet: string, symbol: string, side: string, t = now()): { until: number; skips: number } | null {
+  const rows = answeredRows(wallet, "AND status != 'expired' AND symbol = ? AND side = ? AND COALESCE(answered_at, expires_at) > ?", [symbol, side, t - 86_400], 10)
+  const streak: number[] = []
+  for (const r of rows) {
+    if (r.status !== 'skipped') break
+    streak.push(r.at)
+  }
+  // It may propose that kind again once fewer than two of these skips are inside the day.
+  return streak.length >= SKIPS_TO_LEAVE ? { until: streak[SKIPS_TO_LEAVE - 1] + 86_400, skips: streak.length } : null
+}
+
+/** How many proposals you skipped since `t` (Unix seconds), practice and real. */
+export function skipsSince(wallet: string, t: number): number {
+  return answeredRows(wallet, "AND status = 'skipped' AND answered_at > ?", [t], 1000).length
+}

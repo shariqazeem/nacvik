@@ -424,7 +424,7 @@ function Debrief({ p }: { p: PositionView }) {
   )
 }
 
-/** While today's Claude budget is spent, your agent neither trades nor asks. Say so, with the time it's back. */
+/** While practice's share of today's Claude budget is spent, your practice agent neither trades nor asks. Say so, with the time it's back. */
 export function Paused({ className = '' }: { className?: string }) {
   const h = useHx()
   const now = useNow()
@@ -434,7 +434,7 @@ export function Paused({ className = '' }: { className?: string }) {
   const at = `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`
   return (
     <p className={cx('text-[13.5px] leading-snug font-medium', className)} style={{ color: 'var(--ink-2)' }} data-paused role="status">
-      Your agent is paused until {at} UTC. Today’s limit for Claude calls is reached.
+      Your agent is paused in practice until {at} UTC. Today’s limit for Claude calls in practice is reached.
     </p>
   )
 }

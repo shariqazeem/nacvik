@@ -7,8 +7,8 @@ import { ClaudeBudgetError, claudeOn, writeStrategy, type StrategyDraft } from '
 import type { TradeContext } from './read'
 import { step } from './steps'
 import { AGENT_LIMITS } from './limits'
-import { correctionsOf } from './coach'
-import { skippedOf } from './proposals'
+import { correctionsOf, correctionsSince } from './coach'
+import { skippedOf, skipsSince } from './proposals'
 import { verdictsOf } from './would'
 
 /**
@@ -123,15 +123,26 @@ export function overlay(learned: Learned, wallet: string): Learned {
 
 const inflight = new Set<string>()
 
+/** Answers that make Claude rewrite your strategy without a new trade of yours: skips, corrections and "would you have taken it?". */
+export const ANSWERS_TO_REWRITE = 2
+
+/** How many times you told your agent something since `t`: proposals skipped, corrections, and yes or no on its trades. */
+export function answersSince(wallet: string, t: number): number {
+  return skipsSince(wallet, t) + correctionsSince(wallet, t) + verdictsOf(wallet, 50).filter(v => v.at > t).length
+}
+
 /**
- * After a new closed trade, in the background: Claude rewrites your strategy from your whole record.
- * Never more than once every two minutes per person, and only when there's something new to read. With
- * today's Claude budget spent the strategy stays as it is (Claude's last, or the one worked out by rule).
+ * In the background, after a new closed trade of yours or after two new answers (once you hand over you
+ * trade less, and your answers are how it keeps learning): Claude rewrites your strategy from your whole
+ * record. Never more than once every two minutes per person, and only when there's something new to read.
+ * With practice's share of today's Claude budget spent the strategy stays as it is (Claude's last, or the
+ * one worked out by rule).
  */
 export function refreshMind(wallet: string, learned: Learned, onDone?: () => void) {
   if (!claudeOn() || !learned.strategy || learned.trades < MIN_TRADES || inflight.has(wallet) || !budgetLeft()) return
   const m = mindOf(wallet)
-  if (m && (m.trades >= learned.trades || now() - m.written_at < 120)) return
+  const told = m ? answersSince(wallet, m.written_at) : 0
+  if (m && ((m.trades >= learned.trades && told < ANSWERS_TO_REWRITE) || now() - m.written_at < 120)) return
   inflight.add(wallet)
   const base = learned.strategy
   writeStrategy(recordOf(wallet))
@@ -139,7 +150,7 @@ export function refreshMind(wallet: string, learned: Learned, onDone?: () => voi
       const s = clampDraft(d, base)
       table()
       db().prepare('INSERT INTO agent_minds (wallet, strategy, trades, written_at) VALUES (?, ?, ?, ?) ON CONFLICT(wallet) DO UPDATE SET strategy = excluded.strategy, trades = excluded.trades, written_at = excluded.written_at').run(wallet, JSON.stringify(s), learned.trades, now())
-      const words = `${m ? 'rewrote' : 'wrote'} your strategy from your ${learned.trades} trades.`
+      const words = `${m ? 'rewrote' : 'wrote'} your strategy from your ${learned.trades} trades${told >= ANSWERS_TO_REWRITE ? ` and your ${told} latest answers` : ''}.`
       const id = event(wallet, 'agent_mind', `Your agent ${words}`, { headline: s.headline })
       step(wallet, 'practice', 'learn', `I ${words}`, { key: `e:${id}`, by: 'claude' })
       onDone?.()

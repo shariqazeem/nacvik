@@ -28,9 +28,9 @@ export class ClaudeBudgetError extends Error {
 }
 
 /** The client, once this call is counted: nothing reaches Claude without going through the budget. */
-function claude(kind: ClaudeKind, hourCap?: number): Anthropic {
+function claude(kind: ClaudeKind, o: { hourCap?: number; real?: boolean } = {}): Anthropic {
   if (!claudeOn()) throw new Error('Your agent’s AI isn’t set up on this server yet.')
-  const spent = spend(kind, { hourCap })
+  const spent = spend(kind, o)
   if (spent !== 'ok') throw new ClaudeBudgetError(spent)
   return (client ??= new Anthropic({ timeout: 90_000, maxRetries: 2 }))
 }
@@ -96,8 +96,9 @@ export const TradeCall = z.object({
 })
 export type TradeCall = z.infer<typeof TradeCall>
 
-export async function callTrade(setup: unknown): Promise<TradeCall> {
-  const r = await claude('verdict').beta.messages.parse({
+/** `real` when the setup is for real money: it may use the part of the day practice can't (./budget.ts). */
+export async function callTrade(setup: unknown, o: { real?: boolean } = {}): Promise<TradeCall> {
+  const r = await claude('verdict', { real: o.real }).beta.messages.parse({
     model: CLAUDE_MODEL,
     max_tokens: 2000,
     ...FALLBACK,
@@ -106,7 +107,7 @@ export async function callTrade(setup: unknown): Promise<TradeCall> {
     messages: [
       {
         role: 'user',
-        content: `My strategy found a setup. Here is my strategy, the setup, the market read (including CoinGecko market context), your recent trades and my account, as JSON. Take it only if it is a trade my strategy and my record say I'd take now; otherwise pass. If your reason uses a number from the CoinGecko context, say it's CoinGecko's (for example "down 9% on the week on CoinGecko").\n\n${JSON.stringify(setup)}`,
+        content: `My strategy found a setup. Here is my strategy, the setup, the market read (including CoinGecko market context), your recent trades, my answers to your recent proposals, my yes or no on your recent trades ("would I have taken it?") and my account, as JSON. Take it only if it is a trade my strategy and my record say I'd take now; otherwise pass. Weigh my answers: if I keep skipping setups like this one, or said I wouldn't have taken trades like it, pass and say that's why. If your reason uses a number from the CoinGecko context, say it's CoinGecko's (for example "down 9% on the week on CoinGecko").\n\n${JSON.stringify(setup)}`,
       },
     ],
   })
@@ -121,7 +122,7 @@ const PLAIN = `When you answer my questions, write plain sentences, the way you'
 
 /** Throws ClaudeBudgetError before anything is sent when Ask's hour or its share of the day is spent. */
 export function askStream(record: unknown, history: { role: 'user' | 'assistant'; text: string }[], question: string) {
-  return claude('ask', askHourly()).beta.messages.stream({
+  return claude('ask', { hourCap: askHourly() }).beta.messages.stream({
     model: CLAUDE_MODEL,
     max_tokens: 4000,
     ...FALLBACK,

@@ -4,22 +4,26 @@ import type { Side } from '@/lib/practice/math'
 import { budgetLeft } from './budget'
 import { callTrade, ClaudeBudgetError, claudeOn } from './claude'
 import type { Strategy } from './learn'
+import { answersOf, leftAlone } from './proposals'
 import type { MarketRead } from './read'
 import { step, type Account } from './steps'
+import { verdictsOf } from './would'
 
 /**
  * Claude's yes or no on a setup your strategy found, practice and real, remembered per wallet, account and
  * market so a setup that lasts doesn't ask Claude every minute: a no stands for half an hour and a yes for
  * ten minutes, unless the setup changes (the side, the trend, the moment it acts on, RSI by ten points) or
  * the price moves 1%. No Claude means no trade: the strategy's rules find setups, they never take one
- * alone.
+ * alone. Your answers come first: two skips in a row of one market and side and it leaves that trade alone
+ * for a day without asking Claude, and Claude reads your recent answers before every yes or no.
  */
 
 export const NO_FOR_SEC = 1800
 export const YES_FOR_SEC = 600
 const MOVED = 0.01
 
-export type Verdict = { take: boolean; why: string; by: 'claude'; fresh: boolean }
+/** A yes is always Claude's; a no is Claude's, or yours when you've been skipping that trade. */
+export type Verdict = { take: true; why: string; by: 'claude'; fresh: boolean } | { take: false; why: string; by: 'claude' | 'you'; fresh: boolean }
 
 /** The call to Claude, kept swappable so tests can answer for it without the network. */
 export const verdictDeps = { callTrade }
@@ -64,7 +68,14 @@ export type VerdictAsk = {
  */
 export async function verdictFor(o: VerdictAsk): Promise<Verdict | null> {
   if (!claudeOn()) return null
-  if (!budgetLeft()) {
+  const left = leftAlone(o.wallet, o.symbol, o.side)
+  if (left) {
+    // Said once for each run of skips, in what it learned; the caller logs nothing more.
+    const why = `You skipped my last ${left.skips} ${o.symbol} ${o.side}s, so I’m leaving ${o.symbol} ${o.side}s alone until ${untilText(left.until)}.`
+    step(o.wallet, o.account, 'learn', why, { key: `leave:${o.symbol}:${o.side}:${left.until}`, skipped: true, ref: { symbol: o.symbol } })
+    return { take: false, why, by: 'you', fresh: false }
+  }
+  if (!budgetLeft(o.account)) {
     paused(o.wallet, o.account)
     return null
   }
@@ -75,7 +86,7 @@ export async function verdictFor(o: VerdictAsk): Promise<Verdict | null> {
     | { side: string; take: number; why: string; sig: string; mark: number; at: number }
     | undefined
   if (hit && hit.sig === sig && Math.abs(o.mark - hit.mark) / o.mark < MOVED && t - hit.at < (hit.take ? YES_FOR_SEC : NO_FOR_SEC)) {
-    return { take: Boolean(hit.take), why: hit.why, by: 'claude', fresh: false }
+    return claudeSaid(Boolean(hit.take), hit.why, false)
   }
   const s = o.strategy
   const v = await verdictDeps.callTrade({
@@ -85,8 +96,10 @@ export async function verdictFor(o: VerdictAsk): Promise<Verdict | null> {
     read: o.read,
     coingecko: await marketContext(o.symbol).catch(() => null),
     yourRecentTrades: o.recentTrades,
+    myAnswersToYourProposals: answersOf(o.wallet, 8),
+    myVerdictsOnYourTrades: verdictsOf(o.wallet, 5).map(v => ({ account: v.account, symbol: v.symbol, side: v.side, pnl: v.pnl, wouldHaveTaken: v.wouldHaveTaken })),
     account: o.money,
-  }).catch(e => {
+  }, { real: o.account === 'real' }).catch(e => {
     if (e instanceof ClaudeBudgetError) paused(o.wallet, o.account)
     else console.error('verdict', o.symbol, e instanceof Error ? e.message : e)
     return null
@@ -98,12 +111,22 @@ export async function verdictFor(o: VerdictAsk): Promise<Verdict | null> {
       'INSERT INTO agent_verdicts (wallet, account, market_id, side, take, why, sig, mark, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(wallet, account, market_id) DO UPDATE SET side = excluded.side, take = excluded.take, why = excluded.why, sig = excluded.sig, mark = excluded.mark, at = excluded.at',
     )
     .run(o.wallet, o.account, o.marketId, o.side, v.take ? 1 : 0, why, sig, o.mark, t)
-  return { take: v.take, why, by: 'claude', fresh: true }
+  return claudeSaid(v.take, why, true)
 }
 
-/** Once a UTC day per account, why a setup it found went nowhere. */
+const claudeSaid = (take: boolean, why: string, fresh: boolean): Verdict => (take ? { take: true, why, by: 'claude', fresh } : { take: false, why, by: 'claude', fresh })
+
+/** 14:05 UTC, with "tomorrow" when it's past today's UTC midnight. */
+function untilText(at: number, t = now()): string {
+  const d = new Date(at * 1000)
+  const hm = `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')} UTC`
+  return Math.floor(at / 86_400) > Math.floor(t / 86_400) ? `${hm} tomorrow` : hm
+}
+
+/** Once a UTC day per account, why a setup it found went nowhere. Practice stops at its share of the day (./budget.ts). */
 function paused(wallet: string, account: Account) {
-  step(wallet, account, 'manage', 'I’ve reached today’s limit for Claude calls. I don’t trade without Claude, so I’m paused until 00:00 UTC.', {
+  const limit = account === 'real' ? 'today’s limit for Claude calls' : 'today’s limit for Claude calls in practice'
+  step(wallet, account, 'manage', `I’ve reached ${limit}. I don’t trade without Claude, so I’m paused until 00:00 UTC.`, {
     key: `budget:${Math.floor(now() / 86_400)}:${account}`,
     skipped: true,
   })

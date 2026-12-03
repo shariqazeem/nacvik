@@ -47,8 +47,9 @@ export async function GET(req: NextRequest) {
     events,
     path: realPath(positionsOf(wallet, 'you', 'closed', 500)),
     ai: claudeOn(),
-    // While today's Claude budget is spent: when Claude is back (the next 00:00 UTC, Unix seconds). Until
-    // then no agent trades or asks, and Ask answers from the record.
+    // While practice's share of today's Claude budget is spent: when Claude is back (the next 00:00 UTC, Unix
+    // seconds). Until then no practice agent trades or asks, and Ask answers from the record. Agents trading
+    // real money keep the rest of the day (lib/agent/budget.ts).
     aiPausedUntil: claudeOn() ? claudeBackAt() : null,
     // Your agent in public (opt-in): null until you choose.
     public: publicOf(wallet),
