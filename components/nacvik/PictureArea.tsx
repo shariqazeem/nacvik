@@ -60,7 +60,7 @@ export function Under() {
         <h3 className="text-[13px] font-medium flex items-center gap-2" style={{ color: 'var(--ink-3)' }}>
           What costs you {h.example && <Ex />}
         </h3>
-        <Costs list={h.learned?.mistakes ?? []} need={h.learned ? h.learned.needed : 3} />
+        <Costs list={h.learned?.mistakes ?? []} need={h.learned ? h.learned.needed : 5} />
       </section>
     </div>
   )

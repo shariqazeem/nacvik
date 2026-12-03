@@ -420,13 +420,19 @@ function Moment({ seat }: { seat: Seat }) {
   )
 }
 
+/** The least the record's paper spans, in dollars. */
+const MIN_SPAN = 10
+
 /** Two lines on one paper: your practice trades in ink, your agent's in magenta, from the same start. */
 export function Beside({ r, height = 120, names = ['You', 'Agent'] }: { r: Record2; height?: number; names?: [string, string] }) {
   const W = 340
   const H = height
   const all = [...r.you.curve, ...r.agent.curve, 0]
-  const lo = Math.min(...all)
-  const hi = Math.max(...all)
+  // The paper spans at least $10 (about one stop at the first screen's trade), split around what's there, so a
+  // first close of −$0.65 is a small dip and a stopped trade a real drop: the size of a move reads true.
+  const pad = Math.max(0, MIN_SPAN - (Math.max(...all) - Math.min(...all))) / 2
+  const lo = Math.min(...all) - pad
+  const hi = Math.max(...all) + pad
   const span = hi - lo || 1
   const n = Math.max(r.you.curve.length, r.agent.curve.length, 2)
   const X = (i: number, _len: number) => 6 + (i / Math.max(1, n - 1)) * (W - 116)

@@ -455,7 +455,7 @@ function First() {
           <div>
             <h1 className="wide text-[32px] lg:text-[60px] leading-[1.04] mt-5 lg:mt-0">
               {lines.map((l, i) => (
-                <motion.span key={l} className="block" animate={{ opacity: stage >= i ? 1 : 0.22 }} transition={{ duration: 0.35 }}>
+                <motion.span key={l} className="block [text-wrap:balance]" animate={{ opacity: stage >= i ? 1 : 0.22 }} transition={{ duration: 0.35 }}>
                   {i === 1 ? (
                     <>
                       Your <span style={{ color: stage >= i ? 'var(--agent)' : 'inherit', transition: 'color .2s ease' }}>agent</span> learns how you trade.
@@ -497,12 +497,16 @@ function First() {
           <Drill />
         </div>
 
-        <div className="mt-4 lg:mt-8 lg:max-w-[620px]">
+        {/* On a phone the start button waits at the foot of the screen, over a fade of paper, until its own
+            place scrolls up to it. It's a child of the full-height column so that it can stick anywhere in it. */}
+        <div className="sticky bottom-0 z-10 -mx-5 px-5 pt-4 pb-[calc(10px+env(safe-area-inset-bottom))] bg-[linear-gradient(to_top,var(--paper)_72%,transparent)] lg:static lg:mx-0 lg:px-0 lg:pt-0 lg:pb-0 lg:mt-8 lg:bg-none lg:max-w-[620px]" data-start-bar>
           <button data-start onClick={start} disabled={busy} className="press w-full h-[58px] lg:h-[72px] rounded-[20px] lg:rounded-[24px] text-[17.5px] lg:text-[21px] font-semibold flex items-center justify-center gap-2.5" style={{ background: 'var(--ink)', color: 'var(--on-ink)' }}>
             <span className="inline-block w-2.5 h-2.5 rounded-full" style={{ background: 'var(--on-ink)' }} />
             {busy ? 'Opening your desk…' : 'Start with $1,000 practice USDC'}
           </button>
-          <p className="text-[13px] mt-2.5 text-center lg:text-left font-medium" style={{ color: 'var(--ink-3)' }}>
+        </div>
+        <div className="lg:max-w-[620px]">
+          <p className="text-[13px] mt-1 lg:mt-2.5 text-center lg:text-left font-medium" style={{ color: 'var(--ink-3)' }}>
             Free, on live prices. No wallet needed. Five clean trades earn your real account.
           </p>
           <div className="mt-3 text-center lg:text-left">

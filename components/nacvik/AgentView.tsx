@@ -240,7 +240,7 @@ export function AgentView() {
       <div className="mt-4 flex items-center gap-3 flex-wrap">
         <Wire jobs={h.jobs} hot={a.job} bead={9} gap={4} />
         <span className="text-[13.5px] font-medium" style={{ color: 'var(--ink-2)' }}>
-          {h.agentJobs} of 8 jobs are your agent’s now.
+          {h.agentJobs} of 8 jobs {h.agentJobs === 1 ? 'is' : 'are'} your agent’s now.
         </span>
         {!h.example && v.guest && <SeeReal />}
         {pr && (
@@ -333,7 +333,7 @@ export function AgentView() {
       <h3 className="text-[13px] font-medium mt-4" style={{ color: 'var(--ink-3)' }}>
         What costs you
       </h3>
-      <Costs list={h.learned?.mistakes ?? []} need={h.learned ? h.learned.needed : 3} />
+      <Costs list={h.learned?.mistakes ?? []} need={h.learned ? h.learned.needed : 5} />
       <h3 className="text-[13px] font-medium mt-6 mb-1 flex items-center justify-between gap-3" style={{ color: 'var(--ink-3)' }}>
         <span>The rules it trades by</span>
         {h.rules.length > 0 && (

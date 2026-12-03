@@ -197,7 +197,7 @@ export function HxProvider({ children }: { children: ReactNode }) {
               ? 'Today’s loss limit was reached. Your agent waits for tomorrow.'
               : null
         : !realLearned?.strategy
-          ? `Your agent needs ${Math.max(1, realLearned?.needed ?? 3)} more of your trades before it can trade.`
+          ? `Your agent needs ${Math.max(1, realLearned?.needed ?? 5)} more of your trades before it can trade.`
           : null
   const setRealMode = v.money.setAgentMode
   const setSeat = useCallback(
