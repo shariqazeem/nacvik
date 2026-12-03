@@ -360,19 +360,6 @@ export function PublicSwitch() {
     set.mutate(b, { onError: e => tell(e.message || 'That didn’t go through. Try again.', 'error'), onSuccess: d => d.public.on && !cur?.on && tell('Your agent is public.', 'ok') })
   const on = Boolean(cur?.on)
   const link = cur?.url ?? ''
-  const Switch = ({ label, note, checked, onChange, k }: { label: string; note: string; checked: boolean; onChange: () => void; k: string }) => (
-    <div className="flex items-start justify-between gap-4 py-3" style={{ borderTop: '1px solid var(--line)' }}>
-      <span className="min-w-0">
-        <span className="block text-[15.5px] font-semibold">{label}</span>
-        <span className="block text-[13.5px] leading-snug mt-0.5" style={{ color: 'var(--ink-2)' }}>
-          {note}
-        </span>
-      </span>
-      <button type="button" role="switch" aria-checked={checked} aria-label={label} disabled={set.isPending} onClick={onChange} data-public-switch={k} className="press shrink-0 h-9 px-4 rounded-full text-[13.5px] font-semibold disabled:opacity-50" style={checked ? { background: 'var(--ink)', color: 'var(--on-ink)' } : { boxShadow: 'inset 0 0 0 1.5px var(--ink-3)', color: 'var(--ink-2)' }}>
-        {checked ? 'On' : 'Off'}
-      </button>
-    </div>
-  )
   return (
     <div data-public-owner>
       <h2 className="sent text-[22px] lg:text-[24px] leading-none">Your agent in public</h2>
@@ -399,8 +386,8 @@ export function PublicSwitch() {
             </span>
           </label>
           <div className="mt-3.5">
-            <Switch k="on" label="Make my agent public" note={on ? 'Anyone with the link can see it.' : 'Only you can see it now.'} checked={on} onChange={() => run({ on: !on, name: name || undefined, showWallet: cur?.showWallet ?? false })} />
-            <Switch k="wallet" label="Show my wallet" note="Adds your address and a Solscan link to each deposit. Off unless you choose it." checked={Boolean(cur?.showWallet)} onChange={() => run({ on, name: name || cur?.name || undefined, showWallet: !cur?.showWallet })} />
+            <Switch busy={set.isPending} k="on" label="Make my agent public" note={on ? 'Anyone with the link can see it.' : 'Only you can see it now.'} checked={on} onChange={() => run({ on: !on, name: name || undefined, showWallet: cur?.showWallet ?? false })} />
+            <Switch busy={set.isPending} k="wallet" label="Show my wallet" note="Adds your address and a Solscan link to each deposit. Off unless you choose it." checked={Boolean(cur?.showWallet)} onChange={() => run({ on, name: name || cur?.name || undefined, showWallet: !cur?.showWallet })} />
           </div>
           {on && link && (
             <div className="mt-1 flex items-center gap-2 rounded-[14px] pl-3.5 pr-1.5 h-12" style={{ background: 'var(--paper)', boxShadow: 'inset 0 0 0 1px var(--line)' }} data-public-link>
@@ -414,6 +401,23 @@ export function PublicSwitch() {
           )}
         </>
       )}
+    </div>
+  )
+}
+
+/** An on/off row. Declared here, not inside its owner, so a refetch mid-tap can't remount the button and lose the tap. */
+function Switch({ label, note, checked, onChange, k, busy }: { label: string; note: string; checked: boolean; onChange: () => void; k: string; busy: boolean }) {
+  return (
+    <div className="flex items-start justify-between gap-4 py-3" style={{ borderTop: '1px solid var(--line)' }}>
+      <span className="min-w-0">
+        <span className="block text-[15.5px] font-semibold">{label}</span>
+        <span className="block text-[13.5px] leading-snug mt-0.5" style={{ color: 'var(--ink-2)' }}>
+          {note}
+        </span>
+      </span>
+      <button type="button" role="switch" aria-checked={checked} aria-label={label} disabled={busy} onClick={onChange} data-public-switch={k} className="press shrink-0 h-9 px-4 rounded-full text-[13.5px] font-semibold disabled:opacity-50" style={checked ? { background: 'var(--ink)', color: 'var(--on-ink)' } : { boxShadow: 'inset 0 0 0 1.5px var(--ink-3)', color: 'var(--ink-2)' }}>
+        {checked ? 'On' : 'Off'}
+      </button>
     </div>
   )
 }

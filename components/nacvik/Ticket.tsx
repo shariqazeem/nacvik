@@ -199,11 +199,6 @@ export function Ticket() {
       {children}
     </button>
   )
-  const Choice = ({ on, onClick, children, k }: { on: boolean; onClick: () => void; children: ReactNode; k: string }) => (
-    <button type="button" data-choice={k} aria-pressed={on} onClick={onClick} className="press flex-1 min-w-0 h-11 rounded-[13px] text-[15.5px] font-semibold num" style={on ? { background: 'var(--ink)', color: 'var(--on-ink)' } : { background: 'var(--raised)', color: 'var(--ink)', boxShadow: 'inset 0 0 0 1px var(--line)' }}>
-      {children}
-    </button>
-  )
   const near = (a: number | null, b: number) => a != null && Math.abs(a - b) < 0.0005
   const chips = (w: Word) => {
     if (w === 'side') return (['long', 'short'] as const).map(k => <Choice key={k} k={k} on={d.side === k} onClick={() => set({ side: k })}>{k === 'long' ? 'Long' : 'Short'}</Choice>)
@@ -215,7 +210,6 @@ export function Ticket() {
       ...(real ? [] : [<Choice key="none" k="none" on={d.stopPct == null} onClick={() => set({ stopPct: null })}>None</Choice>]),
     ]
   }
-  const B = ({ children }: { children: ReactNode }) => <b className="font-semibold" style={{ color: 'var(--ink)' }}>{children}</b>
   const consequence = (w: Word | null): ReactNode => {
     if (!n) return null
     if (w === 'side') return d.side === 'long' ? <>Long: you make money if {sym} goes up.</> : <>Short: you make money if {sym} goes down.</>
@@ -303,3 +297,22 @@ export function Ticket() {
     </>
   )
 }
+
+/**
+ * One choice in a word's row. Declared here, not inside the ticket: a component made during render is a
+ * new type every render, so each price tick remounted every chip and a tap that straddled a tick was lost.
+ */
+function Choice({ on, onClick, children, k }: { on: boolean; onClick: () => void; children: ReactNode; k: string }) {
+  return (
+    <button type="button" data-choice={k} aria-pressed={on} onClick={onClick} className="press flex-1 min-w-0 h-11 rounded-[13px] text-[15.5px] font-semibold num" style={on ? { background: 'var(--ink)', color: 'var(--on-ink)' } : { background: 'var(--raised)', color: 'var(--ink)', boxShadow: 'inset 0 0 0 1px var(--line)' }}>
+      {children}
+    </button>
+  )
+}
+
+/** A number to read first, in a sentence of plain words. */
+const B = ({ children }: { children: ReactNode }) => (
+  <b className="font-semibold" style={{ color: 'var(--ink)' }}>
+    {children}
+  </b>
+)

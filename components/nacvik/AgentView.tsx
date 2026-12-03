@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from 'framer-motion'
 import { useRef, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { compact, pct, px, usd } from '@/lib/client/format'
+import { reach } from '@/lib/client/hooks'
 import { useWide, type AgentLevel } from '@/components/venue/lib'
 import { Chart } from './Chart'
 import { PublicSwitch, SeeReal } from './PublicAgent'
@@ -481,7 +482,7 @@ function Ask() {
     const c = new AbortController()
     ctrl.current = c
     try {
-      const r = await fetch('/api/agent/ask', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ question: t, history: [] }), signal: c.signal })
+      const r = await reach('/api/agent/ask', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ question: t, history: [] }), signal: c.signal })
       if (!r.ok || !r.body) throw new Error(((await r.json().catch(() => ({}))) as { error?: string }).error ?? 'Your agent didn’t answer. Try again.')
       const reader = r.body.getReader()
       const dec = new TextDecoder()
@@ -492,7 +493,8 @@ function Ask() {
         setA(x => x + chunk)
       }
     } catch (e) {
-      if (!(e instanceof DOMException && e.name === 'AbortError')) setErr(e instanceof Error ? e.message : 'Your agent didn’t answer. Try again.')
+      // A TypeError here is the connection dropping mid-answer: plain words, not the browser's.
+      if (!(e instanceof DOMException && e.name === 'AbortError')) setErr(e instanceof TypeError ? 'The connection dropped while your agent was answering. Ask again.' : e instanceof Error ? e.message : 'Your agent didn’t answer. Try again.')
     } finally {
       setBusy(false)
     }

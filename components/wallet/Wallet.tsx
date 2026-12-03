@@ -9,7 +9,7 @@ import toast from 'react-hot-toast'
 import { IconExternal, IconWallet } from '../icons'
 import { Sheet } from '../kit'
 import { cx } from '../ui'
-import { useSession } from '@/lib/client/hooks'
+import { reach, useSession } from '@/lib/client/hooks'
 import { shortWallet } from '@/lib/client/format'
 
 /**
@@ -92,13 +92,13 @@ function SignInProvider({ children }: { children: ReactNode }) {
     setBusy(true)
     ;(async () => {
       try {
-        const r = await fetch(`/api/auth/nonce?wallet=${address}`)
-        const c = (await r.json()) as { nonce: string; message: string; error?: string }
-        if (!r.ok) throw new Error(c.error ?? 'Couldn’t start sign-in.')
+        const r = await reach(`/api/auth/nonce?wallet=${address}`)
+        const c = (await r.json().catch(() => ({}))) as { nonce?: string; message?: string; error?: string }
+        if (!r.ok || !c.nonce || !c.message) throw new Error(c.error ?? 'Couldn’t start sign-in. Try again.')
         const sig = await signMessage(new TextEncoder().encode(c.message))
-        const v = await fetch('/api/auth/verify', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ wallet: address, nonce: c.nonce, signature: bs58.encode(sig) }) })
-        const out = (await v.json()) as { error?: string; adopted?: boolean }
-        if (!v.ok) throw new Error(out.error ?? 'Couldn’t sign in.')
+        const v = await reach('/api/auth/verify', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ wallet: address, nonce: c.nonce, signature: bs58.encode(sig) }) })
+        const out = (await v.json().catch(() => ({}))) as { error?: string; adopted?: boolean }
+        if (!v.ok) throw new Error(out.error ?? 'Couldn’t sign in. Try again.')
         await qc.invalidateQueries({ queryKey: ['session'] })
         await qc.invalidateQueries({ queryKey: ['me'] })
         setSheet(false)

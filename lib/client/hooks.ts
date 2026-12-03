@@ -43,15 +43,28 @@ export type Me = {
 }
 export type Prices = Record<string, { price: number; change24h: number | null; funding: number | null }>
 
+/** What a request says when it never got an answer (offline, or the connection dropped): plain words, never the browser's own. */
+export const NO_ANSWER = 'Nacvik didn’t answer. Check your connection and try again.'
+
+/** fetch, with a dropped connection turned into NO_ANSWER. An abort you asked for stays an abort. */
+export async function reach(url: string, init?: RequestInit): Promise<Response> {
+  try {
+    return await fetch(url, init)
+  } catch (e) {
+    if (e instanceof DOMException && e.name === 'AbortError') throw e
+    throw new Error(NO_ANSWER)
+  }
+}
+
 async function getJson<T>(url: string): Promise<T> {
-  const r = await fetch(url, { cache: 'no-store' })
+  const r = await reach(url, { cache: 'no-store' })
   const body = await r.json().catch(() => ({}))
   if (!r.ok) throw new Error((body as { error?: string }).error ?? `Request failed (${r.status})`)
   return body as T
 }
 
 export async function post<T>(url: string, body: unknown): Promise<T> {
-  const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+  const r = await reach(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
   const out = await r.json().catch(() => ({}))
   if (!r.ok) throw new Error((out as { error?: string }).error ?? `Request failed (${r.status})`)
   return out as T
@@ -117,7 +130,8 @@ export function useTrade() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (body: Record<string, unknown>) => post<{ position: PositionView }>('/api/trade', body),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['me'] }),
+    // After an error too: if the connection dropped after the trade reached the server, it shows up.
+    onSettled: () => qc.invalidateQueries({ queryKey: ['me'] }),
   })
 }
 

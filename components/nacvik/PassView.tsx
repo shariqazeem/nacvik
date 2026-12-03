@@ -86,14 +86,6 @@ export function PassView() {
   pending.slice(0, crossedN).forEach(j => (jobs[j] = 'agent'))
   const yours = JOBS.filter(j => jobs[j.key] === 'you')
   const its = JOBS.filter(j => jobs[j.key] === 'agent')
-  const Job = ({ j, who }: { j: (typeof JOBS)[number]; who: Who }) => (
-    <motion.div layoutId={`job-${j.key}`} transition={SOFT} className="flex items-center gap-2.5 h-[36px] lg:h-[42px]" data-job={j.key} data-who={who}>
-      {who === 'you' ? <Dot size={11} /> : <Ring size={13} />}
-      <span className="strong text-[15.5px] lg:text-[18px]" style={{ color: who === 'agent' ? 'var(--agent-ink)' : 'var(--ink)' }}>
-        {j.short}
-      </span>
-    </motion.div>
-  )
 
   const head = (
     <div>
@@ -479,5 +471,21 @@ export function Beside({ r, height = 120, names = ['You', 'Agent'] }: { r: Recor
         )}
       </g>
     </svg>
+  )
+}
+
+/**
+ * One job in the handover's two lists. Declared here, not inside the page: made during render it was a new
+ * type every frame of the hold, so all eight rows remounted sixty times a second. A job that crosses still
+ * animates between the lists by its layoutId.
+ */
+function Job({ j, who }: { j: (typeof JOBS)[number]; who: Who }) {
+  return (
+    <motion.div layoutId={`job-${j.key}`} transition={SOFT} className="flex items-center gap-2.5 h-[36px] lg:h-[42px]" data-job={j.key} data-who={who}>
+      {who === 'you' ? <Dot size={11} /> : <Ring size={13} />}
+      <span className="strong text-[15.5px] lg:text-[18px]" style={{ color: who === 'agent' ? 'var(--agent-ink)' : 'var(--ink)' }}>
+        {j.short}
+      </span>
+    </motion.div>
   )
 }

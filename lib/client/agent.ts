@@ -1,7 +1,7 @@
 'use client'
 
 import { useMutation, useQuery, useQueryClient, type QueryClient, type UseMutationResult, type UseQueryResult } from '@tanstack/react-query'
-import { post, useMe, useSession } from './hooks'
+import { post, reach, useMe, useSession } from './hooks'
 
 /**
  * Your agent, for the screens: what it did (the step log), what it asks (proposals, practice and real, one
@@ -170,7 +170,7 @@ const EMPTY_RULES: { rules: CoachRule[] } = { rules: [] }
 
 /** A GET that answers `empty` when you're signed out or the endpoint isn't there yet. */
 async function soft<T>(url: string, empty: T): Promise<T> {
-  const r = await fetch(url, { cache: 'no-store' })
+  const r = await reach(url, { cache: 'no-store' })
   if (r.status === 401 || r.status === 403 || r.status === 404) return empty
   const body = (await r.json().catch(() => undefined)) as unknown
   if (!r.ok) throw new Error((body as { error?: string } | undefined)?.error ?? 'Your agent didn’t load. Try again.')
