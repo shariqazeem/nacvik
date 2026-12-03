@@ -1,5 +1,6 @@
 'use client'
 
+import Link from 'next/link'
 import { AnimatePresence, LayoutGroup, motion } from 'framer-motion'
 import { useEffect, useRef, useState } from 'react'
 import { usd } from '@/lib/client/format'
@@ -244,6 +245,14 @@ export function PassView() {
       </p>
       <p className="text-[12.5px] mt-1.5 leading-snug" style={{ color: 'var(--ink-3)' }} data-real-markets>
         With real USDC your agent trades only markets CoinGecko also prices, and each order is checked against it first. It doesn’t trade stock, metal, oil or FX perps with real USDC.
+      </p>
+      <p className="text-[12.5px] mt-2.5 flex gap-4 font-semibold" data-doc-links>
+        <Link href="/risks" className="underline underline-offset-[3px]" style={{ color: 'var(--ink-2)' }}>
+          What can go wrong
+        </Link>
+        <Link href="/privacy" className="underline underline-offset-[3px]" style={{ color: 'var(--ink-2)' }}>
+          What Nacvik keeps
+        </Link>
       </p>
     </section>
   )

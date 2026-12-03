@@ -243,7 +243,12 @@ function Declaration({ d }: { d: Dec }) {
           .
         </span>
       </label>
-      <p className="text-[12.5px] text-ink-3 leading-snug">Perps are for adults. Practice is open to everyone, everywhere.</p>
+      <p className="text-[12.5px] text-ink-3 leading-snug">
+        Perps are for adults. Practice is open to everyone, everywhere.{' '}
+        <a href="/risks" target="_blank" rel="noopener" className="font-semibold underline underline-offset-[3px] text-ink-2" data-risks-link>
+          Read the risks
+        </a>
+      </p>
     </div>
   )
 }

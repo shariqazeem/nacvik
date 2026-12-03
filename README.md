@@ -104,6 +104,8 @@ $25 a trade, 3× at most, a stop on every order, and trading stops for the day a
 
 **Who can use real money:** practice is open to everyone. Real money needs one declaration on its first step: "I'm 18 or older, and I don't live in the US or anywhere else Pacifica isn't available." The server keeps when it was given, and Approve trading won't proceed without it. Pacifica's own terms bar some countries, and Nacvik places orders from its server, so it must not become a way around that.
 
+**Risks and data, in plain words:** [`/risks`](https://parallaxpay.xyz/risks) says what can go wrong, with you or your agent trading, and [`/privacy`](https://parallaxpay.xyz/privacy) lists everything the server keeps and who else sees what. Both are linked from the declaration and from the real-money limits.
+
 ## How it's built
 
 - **Stack:** Next.js 15 (App Router), React 19, Tailwind 4, framer-motion and react-query, on SQLite (better-sqlite3, WAL). The web app and the engine share the database.

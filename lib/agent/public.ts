@@ -222,3 +222,11 @@ export function publicAgents(limit = 20): PublicAgentCard[] {
     }
   })
 }
+
+/** Every public agent's name and when it went public, newest first, for the sitemap. Reads no record. */
+export function publicNames(limit = 1000): { name: string; since: number }[] {
+  table()
+  return db()
+    .prepare('SELECT slug AS name, COALESCE(on_at, updated_at) AS since FROM agent_public WHERE "on" = 1 ORDER BY since DESC LIMIT ?')
+    .all(Math.min(5000, Math.max(1, limit))) as { name: string; since: number }[]
+}
