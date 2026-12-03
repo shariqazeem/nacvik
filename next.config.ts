@@ -11,6 +11,14 @@ const nextConfig: NextConfig = {
   // Native modules stay on the server and out of the bundle.
   serverExternalPackages: ['better-sqlite3'],
   eslint: { ignoreDuringBuilds: true },
+  // Token logos from CoinGecko's CDN, resized by Next's own image optimizer (only these hosts, so it isn't an open proxy).
+  images: {
+    remotePatterns: [
+      { protocol: 'https', hostname: 'coin-images.coingecko.com' },
+      { protocol: 'https', hostname: 'assets.coingecko.com' },
+    ],
+    minimumCacheTTL: 7 * 86_400,
+  },
   // Old addresses keep working: Trade is the front door now and real money lives in Account. The query (?m=) comes along.
   async redirects() {
     return [

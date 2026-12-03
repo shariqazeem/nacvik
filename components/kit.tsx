@@ -111,14 +111,21 @@ export function Eyebrow({ children, className = '' }: { children: ReactNode; cla
 }
 
 /** A token's icon, or its first letters on a plain disc when it has none. */
+/** The widths Next's image optimizer makes (its default image sizes). */
+const OPT_WIDTHS = [16, 32, 48, 64, 96, 128, 256]
+
 /**
  * Token icons often live on IPFS or Arweave gateways that rate-limit, redirect or answer with text,
  * which the browser blocks. Those go through an image CDN that caches and resizes them; Jupiter's own
- * icon CDN is fine as it is.
+ * icon CDN is fine as it is, and CoinGecko's logos are resized on this server by Next's optimizer.
  */
 function iconUrl(src: string, size: number): string {
   try {
     const u = new URL(src)
+    if (u.host === 'coin-images.coingecko.com' || u.host === 'assets.coingecko.com') {
+      const w = OPT_WIDTHS.find(x => x >= size * 2) ?? 256
+      return `/_next/image?url=${encodeURIComponent(src)}&w=${w}&q=80`
+    }
     if (u.host === 'static.datapi.jup.ag' || u.origin === (typeof window !== 'undefined' ? window.location.origin : '')) return src
     return `https://wsrv.nl/?url=${encodeURIComponent(src)}&w=${size * 2}&h=${size * 2}&fit=cover&output=webp`
   } catch {

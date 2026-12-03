@@ -157,6 +157,20 @@ export async function spotPrice(symbol: string): Promise<number | null> {
 /** For tests: forget every CoinGecko price, so the next check asks again. */
 export const forgetSpotPrices = () => spotCache.clear()
 
+/**
+ * Each coin's logo on CoinGecko's image CDN, by CoinGecko id: one /coins/markets call for up to 250 ids. Used
+ * where a perp's own logo lives on a gateway the browser can't load (IPFS, Arweave). Empty on any error.
+ */
+export async function coinImages(ids: string[]): Promise<Record<string, string>> {
+  if (!ids.length || !process.env.COINGECKO_API_KEY) return {}
+  try {
+    const rows = await get<{ id: string; image?: string | null }[]>('/coins/markets', { vs_currency: 'usd', ids: ids.slice(0, 250).join(','), per_page: 250 })
+    return Object.fromEntries(rows.filter(r => r.image && /^https:\/\/(coin-images|assets)\.coingecko\.com\//.test(r.image)).map(r => [r.id, r.image as string]))
+  } catch {
+    return {}
+  }
+}
+
 export type MarketContext = { id: string; rank: number | null; marketCapUsd: number | null; volume24hUsd: number | null; change24h: number | null; change7d: number | null; athDrawdown: number | null }
 
 const ctxCache = new Map<string, { at: number; v: MarketContext | null }>()

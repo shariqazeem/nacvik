@@ -1,4 +1,5 @@
 import { db } from '@/lib/db'
+import { COINGECKO_ID, coinImages } from '@/lib/coingecko'
 import { jupCandles, jupPrices, jupSearch, jupToken, jupTrending, type JupToken } from './jupiter'
 import { pacCandles, pacCategory, pacMarkets, pacName, pacPrices, type PacMarket, type PacPrice } from './pacifica'
 import type { Candle, Market, Tf } from './types'
@@ -24,8 +25,14 @@ export function tokenMaxLeverage(liquidity: number | null | undefined): number {
   return 0
 }
 
-// Pacifica lists no icons; crypto perps borrow the icon of the same token on Solana from Jupiter.
+// Pacifica lists no icons; crypto perps borrow the icon of the same token on Solana from Jupiter, or CoinGecko's
+// logo when Jupiter's lives on a gateway the browser can't load (IPFS, Arweave: blocked or stalled).
 const perpIcons = new Map<string, string | null>()
+const RELIABLE = /^https:\/\/(static\.datapi\.jup\.ag|coin-images\.coingecko\.com|assets\.coingecko\.com)\//
+const saveIcon = (symbol: string, icon: string | null) => {
+  perpIcons.set(symbol, icon)
+  db().prepare('INSERT OR REPLACE INTO perp_icons (symbol, icon, at) VALUES (?, ?, ?)').run(symbol, icon, Math.floor(Date.now() / 1000))
+}
 let iconsStarted = false
 
 function baseSymbol(symbol: string) {
@@ -43,16 +50,24 @@ async function loadPerpIcons(list: PacMarket[]) {
   if (iconsStarted) return
   iconsStarted = true
   savedIcons()
-  for (const m of list) {
-    const cat = pacCategory(m.symbol)
-    if (cat !== 'crypto' && cat !== 'meme') continue
+  const isCrypto = (m: PacMarket) => pacCategory(m.symbol) === 'crypto' || pacCategory(m.symbol) === 'meme'
+  const crypto = list.filter(isCrypto)
+  // CoinGecko's logo for every one CoinGecko prices whose own would fail in the browser or that has none (a
+  // crypto perp searched before, or one Jupiter isn't searched for, like PAXG): one call, only while any is left.
+  const shaky = list.filter(m => COINGECKO_ID[m.symbol] && !RELIABLE.test(perpIcons.get(m.symbol) ?? '') && (perpIcons.has(m.symbol) || !isCrypto(m)))
+  if (shaky.length) {
+    const images = await coinImages(Array.from(new Set(shaky.map(m => COINGECKO_ID[m.symbol]))))
+    for (const m of shaky) if (images[COINGECKO_ID[m.symbol]]) saveIcon(m.symbol, images[COINGECKO_ID[m.symbol]])
+  }
+  for (const m of crypto) {
     if (perpIcons.has(m.symbol)) continue
     const want = baseSymbol(m.symbol).toLowerCase()
     try {
       const found = await jupSearch(baseSymbol(m.symbol))
       const best = found.filter(t => t.symbol.toLowerCase() === want || t.symbol.toLowerCase() === `w${want}`).sort((a, b) => Number(b.verified) - Number(a.verified) || (b.liquidity ?? 0) - (a.liquidity ?? 0))[0]
-      perpIcons.set(m.symbol, best?.icon ?? null)
-      db().prepare('INSERT OR REPLACE INTO perp_icons (symbol, icon, at) VALUES (?, ?, ?)').run(m.symbol, best?.icon ?? null, Math.floor(Date.now() / 1000))
+      let icon = best?.icon ?? null
+      if (!RELIABLE.test(icon ?? '') && COINGECKO_ID[m.symbol]) icon = (await coinImages([COINGECKO_ID[m.symbol]]))[COINGECKO_ID[m.symbol]] ?? icon
+      saveIcon(m.symbol, icon)
     } catch {
       // Try again on the next start.
     }
