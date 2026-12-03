@@ -9,7 +9,6 @@ import { AgentRing } from '@/components/agent/AgentMarks'
 import { useSignIn } from '@/components/wallet/Wallet'
 import { Btn, Example, IcCheck, IcWallet, Road, Sheet, tell } from './bits'
 import { shortAddr, solscanTx } from './lib'
-import { Graduation } from './Graduation'
 import { useVenue } from './store'
 
 /** Every sheet the venue opens, one at a time: your account, the road, moving USDC, and the trading key. */
@@ -22,7 +21,6 @@ export function Sheets() {
       <Withdraw />
       <ApproveTrading />
       <TakeKeyBack />
-      <Graduation />
     </>
   )
 }

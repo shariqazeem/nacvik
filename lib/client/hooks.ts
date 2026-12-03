@@ -15,16 +15,28 @@ export type Book = {
   closed: PositionView[]
   stats: { trades: number; wins: number; pnl: number }
 }
-export type AgentStatus = 'learning' | 'ready' | 'trading' | 'paused'
+export type AgentStatus = 'learning' | 'ready' | 'trading' | 'asking' | 'paused'
 export type Me = {
   wallet: string
   you: Book
-  agent: Book & { status: AgentStatus; learned: Learned | null; startedAt: number | null; version: number }
+  agent: Book & {
+    status: AgentStatus
+    /** Practice: off, ask you first, or on its own (from status: trading is auto, asking is ask). */
+    mode: 'off' | 'ask' | 'auto'
+    learned: Learned | null
+    startedAt: number | null
+    version: number
+  }
   events: { at: number; kind: string; text: string }[]
   /** Your road to real money: clean practice trades so far, out of the few it takes. */
   path: RealPath
   /** Whether your agent's AI (Claude) is switched on for this server. */
   ai: boolean
+  /**
+   * While today's Claude budget is spent: when it's back (the next 00:00 UTC, Unix seconds); null otherwise.
+   * Until then no agent trades or asks, practice or real, and Ask answers from your record.
+   */
+  aiPausedUntil: number | null
 }
 export type Prices = Record<string, { price: number; change24h: number | null; funding: number | null }>
 

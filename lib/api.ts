@@ -11,3 +11,27 @@ export function signedIn(req: NextRequest): string | null {
   if (wallet) ensureUser(wallet)
   return wallet
 }
+
+/**
+ * The address a request came from, as nginx saw it. nginx adds that address at the end of X-Forwarded-For,
+ * so the last entry is the one a client can't write (the first is whatever the client sent); then
+ * X-Real-IP; 'local' with neither (dev, tests).
+ */
+export function clientIp(req: Request): string {
+  const chain = (req.headers.get('x-forwarded-for') ?? '').split(',').map(s => s.trim()).filter(Boolean)
+  return chain[chain.length - 1] || req.headers.get('x-real-ip')?.trim() || 'local'
+}
+
+/** At most `n` a rolling hour per key (a wallet, an address), counted in this process. */
+export function perHour(n: number): (key: string) => boolean {
+  const recent = new Map<string, number[]>()
+  return key => {
+    const t = Date.now()
+    const hits = (recent.get(key) ?? []).filter(x => t - x < 3_600_000)
+    if (hits.length >= n) return false
+    hits.push(t)
+    recent.set(key, hits)
+    if (recent.size > 5_000) recent.clear()
+    return true
+  }
+}

@@ -1,0 +1,23 @@
+import type { NextRequest } from 'next/server'
+import { fail, json, signedIn } from '@/lib/api'
+import { answer } from '@/lib/agent/inbox'
+import type { Account, Answer } from '@/lib/client/agent'
+import { PacificaError } from '@/lib/live/pacifica'
+import { TradeError } from '@/lib/practice/book'
+
+export const dynamic = 'force-dynamic'
+
+/** Your answer to one proposal, practice or real: place, skip, smaller, less-leverage or wait-trend. */
+export async function POST(req: NextRequest) {
+  const wallet = signedIn(req)
+  if (!wallet) return fail('Sign in first.', 401)
+  const b = (await req.json().catch(() => ({}))) as { id?: unknown; account?: unknown; answer?: unknown }
+  try {
+    return json(await answer(wallet, b.account as Account, Number(b.id), b.answer as Answer))
+  } catch (e) {
+    if (e instanceof PacificaError) return fail(`Pacifica had a problem: ${e.reason}`, 502)
+    if (e instanceof TradeError || (e instanceof Error && e.constructor === Error)) return fail(e.message)
+    console.error('proposal answer', e instanceof Error ? e.message : e)
+    return fail('Something went wrong on our side.', 500)
+  }
+}

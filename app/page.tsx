@@ -1,6 +1,6 @@
-import { TradeScreen } from '@/components/venue/Trade'
+import { Desk } from '@/components/nacvik/Desk'
 
-/** Home is Trade: a real chart with your agent's levels on it, and the trade as one sentence. */
+/** Your desk: your trade and your agent's work, side by side. */
 export default function Page() {
-  return <TradeScreen />
+  return <Desk />
 }

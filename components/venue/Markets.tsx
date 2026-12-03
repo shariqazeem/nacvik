@@ -50,10 +50,10 @@ export function MarketsScreen() {
   const traded = useMemo(() => new Set([...(v.me?.you.open ?? []), ...(v.me?.you.closed ?? [])].map(p => p.market_id)), [v.me])
 
   return (
-    <div className="px-4 pt-5 lg:px-8 lg:pt-10 max-w-[1120px] mx-auto">
+    <div className="px-4 pt-3 lg:px-0 lg:pt-4 max-w-[1120px] mx-auto">
       <div className="flex flex-col lg:flex-row lg:items-end lg:justify-between lg:gap-8">
         <div>
-          <h1 className="font-heading font-black tight leading-[1] text-[30px] lg:text-[44px]">Markets</h1>
+          <h1 className="wide leading-[1] text-[30px] lg:text-[44px]">Markets</h1>
           <p className="text-[14px] text-ink-2 mt-2">Perps on Pacifica, a perps exchange on Solana, and any Solana token for practice.</p>
         </div>
         <div className="grid grid-cols-3 gap-2 mt-4 lg:mt-0 lg:w-[520px]">
@@ -207,6 +207,14 @@ export function MarketPane() {
   }, [group, debounced, search.data, v.perps, v.trending])
   const visible = rows.slice(0, 80)
   const live = usePrices(visible.slice(0, 30).map(m => m.id))
+  // Most perps share one funding rate: the row says funding only where it differs.
+  const base = useMemo(() => {
+    const n = new Map<number, number>()
+    for (const m of v.perps) if (m.funding != null) n.set(m.funding, (n.get(m.funding) ?? 0) + 1)
+    let top: number | null = null
+    for (const [f, c] of n) if (top == null || c > (n.get(top) ?? 0)) top = f
+    return top
+  }, [v.perps])
   return (
     <div className="h-full flex flex-col min-h-0">
       <div className="px-4 pt-4 pb-2.5">
@@ -222,7 +230,7 @@ export function MarketPane() {
           ))}
         </div>
       </div>
-      <div className="grid grid-cols-[minmax(0,1fr)_auto] px-4 pb-1.5 text-[11px] font-semibold text-ink-3 border-b border-line">
+      <div className="grid grid-cols-[minmax(0,1fr)_auto] px-4 pb-1.5 text-[12px] font-semibold text-ink-3 border-b border-line">
         <span>{debounced.trim() ? 'Results' : group === 'tokens' ? `${v.trending.length} Solana tokens · practice` : `${rows.length} perps on Pacifica`}</span>
         <span>Price · 24h</span>
       </div>
@@ -238,13 +246,13 @@ export function MarketPane() {
               <span className="min-w-0 flex-1">
                 <span className="flex items-center gap-1.5 text-[14px] font-semibold leading-tight">
                   <span className="truncate">{m.symbol}</span>
-                  <span className="text-[10.5px] font-bold text-ink-3 num">{m.kind === 'perp' ? `${m.maxLeverage}×` : 'practice'}</span>
+                  <span className="text-[12px] font-semibold text-ink-3 num">{m.kind === 'perp' ? `${m.maxLeverage}×` : 'practice'}</span>
                 </span>
-                <span className="block text-[11.5px] text-ink-3 num leading-tight mt-[2px]">{m.kind === 'perp' ? `${fundingText(m.funding)}/h` : `Liq ${compact(m.liquidity)}`}</span>
+                <span className="block text-[12px] text-ink-3 num leading-tight mt-[2px]">{m.kind === 'perp' ? `Vol ${compact(m.volume24h)}${base != null && m.funding != null && Math.abs(m.funding - base) > 1e-9 ? ` · ${fundingText(m.funding)}/h` : ''}` : `Liq ${compact(m.liquidity)}`}</span>
               </span>
               <span className="text-right shrink-0">
                 <span className="block num text-[13.5px] font-semibold leading-tight">{p != null ? px(p) : '—'}</span>
-                <span className="block text-[11.5px] font-semibold text-ink-2 leading-tight mt-[2px]">
+                <span className="block text-[12px] font-semibold text-ink-2 leading-tight mt-[2px]">
                   <Change value={c} />
                 </span>
               </span>

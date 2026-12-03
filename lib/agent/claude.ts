@@ -1,13 +1,14 @@
 import Anthropic from '@anthropic-ai/sdk'
 import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod'
 import { z } from 'zod'
+import { askHourly, spend, type ClaudeKind } from './budget'
 
 /**
  * Your agent's mind: Claude (Anthropic) reads your record and writes your strategy, decides whether each
  * setup your strategy finds is one you'd take, and answers your questions about your own trading. It never
  * places an order itself: the server clamps every number it proposes to your limits and the agent's own
  * hard limits, and the order code is the same deterministic code as before. Server only; the key never
- * reaches the browser.
+ * reaches the browser. Every call is counted against the day's budget before it's made (./budget.ts).
  */
 
 export const CLAUDE_MODEL = 'claude-opus-5-5'
@@ -17,8 +18,20 @@ const FALLBACK = { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'defau
 export const claudeOn = () => Boolean(process.env.ANTHROPIC_API_KEY)
 
 let client: Anthropic | null = null
-function claude(): Anthropic {
+
+/** A call not made because of the budget: 'day' when today's is spent (for Ask, its share), 'hour' when Ask's hour is full. */
+export class ClaudeBudgetError extends Error {
+  constructor(readonly why: 'day' | 'hour') {
+    super(why === 'day' ? 'Claude’s budget for today is spent.' : 'Claude’s budget for questions this hour is spent.')
+    this.name = 'ClaudeBudgetError'
+  }
+}
+
+/** The client, once this call is counted: nothing reaches Claude without going through the budget. */
+function claude(kind: ClaudeKind, hourCap?: number): Anthropic {
   if (!claudeOn()) throw new Error('Your agent’s AI isn’t set up on this server yet.')
+  const spent = spend(kind, { hourCap })
+  if (spent !== 'ok') throw new ClaudeBudgetError(spent)
   return (client ??= new Anthropic({ timeout: 90_000, maxRetries: 2 }))
 }
 
@@ -58,7 +71,7 @@ export const StrategyDraft = z.object({
 export type StrategyDraft = z.infer<typeof StrategyDraft>
 
 export async function writeStrategy(record: unknown): Promise<StrategyDraft> {
-  const r = await claude().beta.messages.parse({
+  const r = await claude('strategy').beta.messages.parse({
     model: CLAUDE_MODEL,
     max_tokens: 16000,
     ...FALLBACK,
@@ -67,7 +80,7 @@ export async function writeStrategy(record: unknown): Promise<StrategyDraft> {
     messages: [
       {
         role: 'user',
-        content: `Here is my trading record as JSON: my closed trades (newest first) with the market read when I opened each one, the reason I gave, what I changed before opening, and how it ended; what my record already shows as my best moves and my mistakes, in dollars; a baseline strategy worked out from it; and the limits any strategy must stay inside.\n\nWrite my strategy: how I trade at my best, minus what costs me.\n\n${JSON.stringify(record)}`,
+        content: `Here is my trading record as JSON: my closed trades (newest first) with the market read when I opened each one, the reason I gave, what I changed before opening, and how it ended; what my record already shows as my best moves and my mistakes, in dollars; a baseline strategy worked out from it; the setups you proposed that I skipped and the corrections I gave you (keep my corrections); my yes or no on your recent trades ("would you have taken it?"); and the limits any strategy must stay inside.\n\nWrite my strategy: how I trade at my best, minus what costs me.\n\n${JSON.stringify(record)}`,
       },
     ],
   })
@@ -84,7 +97,7 @@ export const TradeCall = z.object({
 export type TradeCall = z.infer<typeof TradeCall>
 
 export async function callTrade(setup: unknown): Promise<TradeCall> {
-  const r = await claude().beta.messages.parse({
+  const r = await claude('verdict').beta.messages.parse({
     model: CLAUDE_MODEL,
     max_tokens: 2000,
     ...FALLBACK,
@@ -103,13 +116,42 @@ export async function callTrade(setup: unknown): Promise<TradeCall> {
 
 // ---- 3. Answering your questions -----------------------------------------------------------------
 
+/** How Ask answers: the screen shows the words as they are, so no markdown at all. */
+const PLAIN = `When you answer my questions, write plain sentences, the way you'd say it out loud: no markdown at all (no asterisks, no # headings, no bullet or numbered lists, no tables, no code). If I ask for a list or some formatting, answer in sentences anyway and don't mention the format. Two short paragraphs at most. Put a + or − in front of the dollar sign on every result from my record.`
+
+/** Throws ClaudeBudgetError before anything is sent when Ask's hour or its share of the day is spent. */
 export function askStream(record: unknown, history: { role: 'user' | 'assistant'; text: string }[], question: string) {
-  return claude().beta.messages.stream({
+  return claude('ask', askHourly()).beta.messages.stream({
     model: CLAUDE_MODEL,
     max_tokens: 4000,
     ...FALLBACK,
-    system: [...cached, { type: 'text', text: `My record, as JSON, for answering my questions (answer from it; if it doesn't say, tell me):\n${JSON.stringify(record)}` }],
+    system: [...cached, { type: 'text', text: `${PLAIN}\n\nMy record, as JSON, for answering my questions (answer from it; if it doesn't say, tell me):\n${JSON.stringify(record)}` }],
     output_config: { effort: 'low' },
     messages: [...history.slice(-8).map(h => ({ role: h.role, content: h.text })), { role: 'user' as const, content: question }],
   })
+}
+
+// ---- 4. The day in one sentence ------------------------------------------------------------------
+
+export const DaySentence = z.object({
+  sentence: z.string().describe('One plain sentence in your own voice ("I"), under 160 characters, using only the facts given.'),
+})
+
+/** One sentence on what it did while you were away. One call per person a day at most (lib/agent/summary.ts). */
+export async function writeSummary(facts: unknown): Promise<string> {
+  const r = await claude('summary').beta.messages.parse({
+    model: CLAUDE_MODEL,
+    max_tokens: 2000,
+    ...FALLBACK,
+    system: cached,
+    output_config: { effort: 'low', format: betaZodOutputFormat(DaySentence) },
+    messages: [
+      {
+        role: 'user',
+        content: `I've been away. Here is what you did for me in that time, as JSON: the trades you made with practice USDC and with real USDC, how each ended and for how much (fees included), what is still open, what you asked me first and how I answered, the setups you passed on, and your log lines. Write one sentence for me about it: the thing most worth knowing. Use only these facts and numbers. Plain words, no markdown, no list, no greeting.\n\n${JSON.stringify(facts)}`,
+      },
+    ],
+  })
+  if (r.stop_reason === 'refusal' || !r.parsed_output) throw new Error('No sentence this time.')
+  return r.parsed_output.sentence
 }

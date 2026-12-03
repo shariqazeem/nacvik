@@ -129,21 +129,26 @@ export function buildOrder(m: MarketSpec, mark: number, o: OrderAsk, takerFee = 
   return { symbol: m.symbol, side: o.side, pacSide: long ? 'bid' : 'ask', amount, mark, notional, marginUsd: o.marginUsd, leverage: o.leverage, stop, target, liquidation, worstUsd }
 }
 
+/** The smallest margin whose amount, rounded down to the lot, still meets Pacifica's minimum at this leverage. */
+export function leastMargin(m: MarketSpec, mark: number, leverage: number): number {
+  const lots = Math.ceil(Math.max(MIN_NOTIONAL_USD, ok(m.minOrder) ? m.minOrder : 0) / (mark * m.lot) - 1e-9)
+  return Math.ceil(((lots * m.lot * mark * 1.002) / Math.max(1, leverage)) * 100) / 100
+}
+
 /**
  * Your agent's size for a real trade: its strategy's share of the account, at its leverage, inside the
- * limits ($25, 3×). A small account still gets Pacifica's $10 minimum when there's room for it; null
- * when there isn't.
+ * limits ($25, 3×) and your size rule if you set one. A small account (or a small rule) still gets
+ * Pacifica's $10 minimum when there's room for it; null when there isn't.
  */
-export function agentSize(o: { equity: number; available: number; marginPct: number; leverage: number; market: MarketSpec; mark: number }): { marginUsd: number; leverage: number } | null {
+export function agentSize(o: { equity: number; available: number; marginPct: number; leverage: number; market: MarketSpec; mark: number; maxMarginUsd?: number | null }): { marginUsd: number; leverage: number } | null {
   const m = o.market
   if (!(o.mark > 0) || !(m.lot > 0)) return null
   const leverage = Math.max(1, Math.min(Math.floor(o.leverage) || 1, REAL_LIMITS.maxLeverage, Math.floor(m.maxLeverage) || 1))
-  // The smallest margin whose amount, rounded down to the lot, is still Pacifica's minimum.
-  const lots = Math.ceil(Math.max(MIN_NOTIONAL_USD, ok(m.minOrder) ? m.minOrder : 0) / (o.mark * m.lot) - 1e-9)
-  const least = Math.ceil(((lots * m.lot * o.mark * 1.002) / leverage) * 100) / 100
+  const least = leastMargin(m, o.mark, leverage)
   const want = ok(o.equity) && ok(o.marginPct) ? Math.floor(o.equity * o.marginPct * 100) / 100 : 0
   if (least > REAL_LIMITS.perTradeUsd) return null
-  const marginUsd = Math.min(REAL_LIMITS.perTradeUsd, Math.max(want, least))
+  const cap = Math.min(REAL_LIMITS.perTradeUsd, ok(o.maxMarginUsd) && o.maxMarginUsd > 0 ? o.maxMarginUsd : Infinity)
+  const marginUsd = Math.max(least, Math.min(cap, Math.max(want, least)))
   if (!(o.available * 0.9 >= marginUsd)) return null
   return { marginUsd, leverage }
 }

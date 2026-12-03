@@ -4,7 +4,7 @@ import { useState, type ReactNode } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { Toaster } from 'react-hot-toast'
 import { RenderedAt } from './kit'
-import { Shell } from './venue/Shell'
+import { Shell } from './nacvik/Shell'
 import { VenueProvider } from './venue/store'
 import { WalletProviders } from './wallet/Wallet'
 
@@ -23,7 +23,7 @@ export function Providers({ children, now }: { children: ReactNode; now: number 
             containerClassName="nv-toasts"
             toastOptions={{
               duration: 3200,
-              style: { background: '#0B0B0C', color: '#fff', fontWeight: 500, borderRadius: '14px', padding: '12px 16px', fontSize: '14px' },
+              style: { background: 'var(--ink)', color: 'var(--on-ink)', fontWeight: 500, borderRadius: '14px', padding: '12px 16px', fontSize: '14px' },
               success: { iconTheme: { primary: '#3DDC84', secondary: '#0B0B0C' } },
               error: { iconTheme: { primary: '#FF6B6B', secondary: '#0B0B0C' } },
             }}

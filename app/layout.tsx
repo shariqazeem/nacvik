@@ -5,8 +5,11 @@ import { Providers } from '@/components/Providers'
 
 const site = process.env.NEXT_PUBLIC_SITE_URL ?? 'http://localhost:3100'
 
-// Archivo for everything, words and numbers (its tabular figures), so a trade reads as one voice.
-const archivo = Archivo({ subsets: ['latin'], variable: '--font-archivo', display: 'swap' })
+// Archivo is you and the interface: normal width for the interface, its wide black cut for the sentence and money.
+const archivo = Archivo({ subsets: ['latin'], axes: ['wdth'], variable: '--font-archivo', display: 'swap' })
+
+// Night colours are set before the first paint, so the page never flashes the wrong paper.
+const NIGHT = `try{var q=new URLSearchParams(location.search).get('demo');if(q==='night'||(!q&&localStorage.getItem('nv-night')==='1'))document.documentElement.dataset.night='1'}catch(e){}`
 
 const description = 'Trade perps on Solana. Practise free on live prices; your AI agent learns your strategy from every trade; after five clean trades, trade real money with small limits, or let your agent trade it for you.'
 
@@ -20,14 +23,15 @@ export const metadata: Metadata = {
   icons: { apple: '/apple-touch-icon.png' },
 }
 
-export const viewport: Viewport = { themeColor: '#ffffff', width: 'device-width', initialScale: 1, viewportFit: 'cover' }
+export const viewport: Viewport = { themeColor: '#FFFFFF', width: 'device-width', initialScale: 1, viewportFit: 'cover' }
 
 export const dynamic = 'force-dynamic'
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={archivo.variable}>
+    <html lang="en" className={archivo.variable} suppressHydrationWarning>
       <body className="font-sans antialiased">
+        <script dangerouslySetInnerHTML={{ __html: NIGHT }} />
         <Providers now={Math.floor(Date.now() / 1000)}>{children}</Providers>
       </body>
     </html>

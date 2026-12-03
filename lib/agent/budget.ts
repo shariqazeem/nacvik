@@ -1,0 +1,121 @@
+import { db, now } from '@/lib/db'
+
+/**
+ * Claude's daily budget, to keep the founder's credits safe: one counter for every call to Claude on this
+ * server (Ask, the yes or no on a setup, writing a strategy, the day's sentence), shared by the web app and
+ * the engine through the DB, CLAUDE_DAILY_CALLS a UTC day (1,500 by default). Past it nothing calls Claude
+ * until 00:00 UTC: Ask answers from your record, strategies and summaries use their plain versions, and no
+ * setup gets a yes, so no agent trades or proposes, practice or real. Guests are free to make, so this is
+ * the cap that holds whatever the per-wallet and per-address caps miss. Ask stops at 80% of the day, so
+ * questions alone can never stop the agents trading. CLAUDE_DAILY_CALLS=0 switches Claude off with the key
+ * still in place.
+ */
+
+export type ClaudeKind = 'ask' | 'verdict' | 'strategy' | 'summary'
+export const KINDS: readonly ClaudeKind[] = ['ask', 'verdict', 'strategy', 'summary']
+
+export const DEFAULT_DAILY_CALLS = 1500
+/** Ask across everyone in one hour, so one busy hour can't spend the day. */
+export const DEFAULT_ASK_HOURLY = 150
+/** The share of the day Ask may use; the rest is kept for the agents' calls. */
+export const ASK_SHARE = 0.8
+
+const intEnv = (name: string, fallback: number) => {
+  const raw = process.env[name]
+  const n = raw == null || raw.trim() === '' ? NaN : Number(raw)
+  return Number.isFinite(n) && n >= 0 ? Math.floor(n) : fallback
+}
+export const dailyCalls = () => intEnv('CLAUDE_DAILY_CALLS', DEFAULT_DAILY_CALLS)
+export const askHourly = () => intEnv('CLAUDE_ASK_HOURLY', DEFAULT_ASK_HOURLY)
+
+const HOUR = 3_600
+const DAY = 86_400
+
+let ready = false
+function table() {
+  if (ready) return
+  db().exec(`
+    CREATE TABLE IF NOT EXISTS claude_calls (hour INTEGER NOT NULL, kind TEXT NOT NULL, calls INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (hour, kind));
+    CREATE TABLE IF NOT EXISTS claude_budget_days (day INTEGER PRIMARY KEY, spent_at INTEGER NOT NULL);
+  `)
+  ready = true
+}
+
+let prunedDay = -1
+function prune(day: number) {
+  if (prunedDay === day) return
+  prunedDay = day
+  db().prepare('DELETE FROM claude_calls WHERE hour < ?').run((day - 30) * 24)
+  db().prepare('DELETE FROM claude_budget_days WHERE day < ?').run(day - 30)
+}
+
+const usedOn = (day: number) => (db().prepare('SELECT COALESCE(SUM(calls), 0) AS n FROM claude_calls WHERE hour >= ? AND hour < ?').get(day * 24, day * 24 + 24) as { n: number }).n
+
+/**
+ * One call to Claude, counted before it's made: 'ok', or why not: 'day' when today's budget is spent (for
+ * Ask, its share of it), 'hour' when `hourCap` calls of this kind already went out this hour. The check and
+ * the count are one write transaction, so the web app and the engine can't both take the last call.
+ */
+export function spend(kind: ClaudeKind, o: { hourCap?: number } = {}): 'ok' | 'day' | 'hour' {
+  table()
+  const d = db()
+  return d
+    .transaction((): 'ok' | 'day' | 'hour' => {
+      const t = now()
+      const day = Math.floor(t / DAY)
+      const hour = Math.floor(t / HOUR)
+      prune(day)
+      const limit = dailyCalls()
+      const used = usedOn(day)
+      if (used >= (kind === 'ask' ? Math.floor(limit * ASK_SHARE) : limit)) {
+        if (used >= limit) d.prepare('INSERT OR IGNORE INTO claude_budget_days (day, spent_at) VALUES (?, ?)').run(day, t)
+        return 'day'
+      }
+      if (o.hourCap != null) {
+        const n = (d.prepare('SELECT calls FROM claude_calls WHERE hour = ? AND kind = ?').get(hour, kind) as { calls: number } | undefined)?.calls ?? 0
+        if (n >= o.hourCap) return 'hour'
+      }
+      d.prepare('INSERT INTO claude_calls (hour, kind, calls) VALUES (?, ?, 1) ON CONFLICT(hour, kind) DO UPDATE SET calls = calls + 1').run(hour, kind)
+      if (used + 1 >= limit) d.prepare('INSERT OR IGNORE INTO claude_budget_days (day, spent_at) VALUES (?, ?)').run(day, t)
+      return 'ok'
+    })
+    .immediate()
+}
+
+export type Budget = { day: number; used: number; limit: number; left: number; byKind: Record<ClaudeKind, number>; spentAt: number | null; resetsAt: number }
+
+/** Today's budget: calls used of the limit, by kind, and when it ran out (null while there's some left). */
+export function budget(): Budget {
+  table()
+  const t = now()
+  const day = Math.floor(t / DAY)
+  const rows = db().prepare('SELECT kind, SUM(calls) AS n FROM claude_calls WHERE hour >= ? AND hour < ? GROUP BY kind').all(day * 24, day * 24 + 24) as { kind: string; n: number }[]
+  const byKind = { ask: 0, verdict: 0, strategy: 0, summary: 0 } as Record<ClaudeKind, number>
+  for (const r of rows) if ((KINDS as readonly string[]).includes(r.kind)) byKind[r.kind as ClaudeKind] = r.n
+  const used = rows.reduce((s, r) => s + r.n, 0)
+  const limit = dailyCalls()
+  const spent = db().prepare('SELECT spent_at FROM claude_budget_days WHERE day = ?').get(day) as { spent_at: number } | undefined
+  return { day, used, limit, left: Math.max(0, limit - used), byKind, spentAt: used >= limit ? (spent?.spent_at ?? t) : null, resetsAt: (day + 1) * DAY }
+}
+
+/** Whether the agents can still ask Claude today. A read: the call itself is counted by spend(). */
+export function budgetLeft(): boolean {
+  table()
+  return usedOn(Math.floor(now() / DAY)) < dailyCalls()
+}
+
+/** When Claude is back (the next 00:00 UTC) while today's budget is spent; null while there's some left. */
+export const claudeBackAt = (): number | null => {
+  const b = budget()
+  return b.left > 0 ? null : b.resetsAt
+}
+
+/** The engine's one line for the day the budget runs out, or null: once per UTC day per process. */
+let toldDay = -1
+export function budgetNotice(): string | null {
+  const b = budget()
+  if (b.left > 0 || toldDay === b.day) return null
+  toldDay = b.day
+  const k = b.byKind
+  return `Claude's budget for today is spent: ${b.used} of ${b.limit} calls (Ask ${k.ask}, verdicts ${k.verdict}, strategies ${k.strategy}, summaries ${k.summary}). Until 00:00 UTC no agent trades or proposes, practice or real; Ask, strategies and summaries use their plain versions.`
+}

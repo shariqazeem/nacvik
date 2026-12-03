@@ -120,7 +120,7 @@ function mistakes(all: T[]): Finding[] {
       key: 'liquidated',
       kind: 'mistake',
       title: `Liquidated ${liquidated.length === 1 ? 'once' : `${liquidated.length} times`}`,
-      detail: `At ${lev}×, a ${pct(room)} move against you wipes the margin. Liquidations cost you ${dollars(sum(liquidated))}.`,
+      detail: `At ${lev}×, a move of ${pct(room)} against you wipes the margin. Liquidations cost you ${dollars(sum(liquidated))}.`,
       trades: ids(liquidated),
       impact: sum(liquidated),
     })
@@ -161,7 +161,7 @@ function mistakes(all: T[]): Finding[] {
       key: 'chasing',
       kind: 'mistake',
       title: longs ? 'Buying after big pumps' : 'Shorting after big dumps',
-      detail: `${plural(chased.length, 'time')} you got in after a ${pct(move)} move in the hour before. You won ${winsOf(chased)} of them and ${sum(chased) >= 0 ? 'made' : 'lost'} ${dollars(sum(chased))}.`,
+      detail: `${plural(chased.length, 'time')} you got in after a move of ${pct(move)} in the hour before. You won ${winsOf(chased)} of them and ${sum(chased) >= 0 ? 'made' : 'lost'} ${dollars(sum(chased))}.`,
       trades: ids(chased),
       impact: sum(chased),
     })
@@ -544,7 +544,7 @@ export function noteFor(p: Position): Note {
     bad.push(worst >= 0.002 ? `No stop loss. At worst it was ${pct(worst)} against you${p.leverage > 1 ? `, ${pct(worst * p.leverage, 0)} of the margin at ${p.leverage}×` : ''}.` : 'No stop loss: only liquidation would have closed it.')
   }
   if (pnl > 0 && bestRun > 2 * Math.max(moved, 0.001) && bestRun > 0.01) good.push(`It ran ${pct(bestRun)} your way at best; you closed at ${pct(moved)}.`)
-  if (ctx?.chased) bad.push(`You got in after a ${pct(Math.abs(ctx.move1h ?? 0))} move in the hour before.`)
+  if (ctx?.chased) bad.push(`You got in after a move of ${pct(Math.abs(ctx.move1h ?? 0))} in the hour before.`)
   if (ctx?.lastResult === 'loss' && ctx.sinceLastMin != null && ctx.sinceLastMin <= 15) {
     // Bigger straight after a loss breaks a clean trade; the same size or smaller is only worth noting.
     const when = ctx.sinceLastMin < 1 ? 'right after a loss' : `${plural(ctx.sinceLastMin, 'minute')} after a loss`
@@ -553,7 +553,7 @@ export function noteFor(p: Position): Note {
   if (ctx?.withTrend === false && pnl < 0) bad.push('It went against the 1-hour trend.')
   if (ctx?.withTrend === true && pnl > 0) good.push('With the 1-hour trend.')
   if (ctx?.atLevel && pnl > 0) good.push(p.side === 'long' ? 'Bought at a level that held before.' : 'Shorted at a level that turned price down before.')
-  if (p.leverage >= 10 && pnl < 0 && p.reason !== 'liquidated') bad.push(`At ${p.leverage}×, a ${pct(Math.abs(moved))} move cost ${pct(Math.abs(pnl) / p.margin, 0)} of the margin.`)
+  if (p.leverage >= 10 && pnl < 0 && p.reason !== 'liquidated') bad.push(`At ${p.leverage}×, a move of ${pct(Math.abs(moved))} cost ${pct(Math.abs(pnl) / p.margin, 0)} of the margin.`)
 
   const fees = p.fee_open + (p.fee_close ?? 0)
   if (fees >= 0.01 * p.margin && p.leverage >= 10) bad.push(`Fees were ${pct(fees / p.margin, 1)} of your margin: at ${p.leverage}× you pay fees on the whole ${dollars(p.size)} position.`)

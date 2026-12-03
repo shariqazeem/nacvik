@@ -2,7 +2,12 @@ import bs58 from 'bs58'
 import nacl from 'tweetnacl'
 import { db, event, now } from '@/lib/db'
 import { isGuest } from '@/lib/session'
-import { agentOf } from '@/lib/agent/trader'
+import { agentOf, passed, readStep } from '@/lib/agent/trader'
+import { proposeText, realPlaceText, step } from '@/lib/agent/steps'
+import { coached, correctionValues } from '@/lib/agent/coach'
+import { verdictFor } from '@/lib/agent/verdict'
+import { askNotice, fillNotice, notify, stopNotice } from '@/lib/push/notify'
+import type { Meter, Proposal } from '@/lib/client/agent'
 import { decide } from '@/lib/agent/decide'
 import { readMarket } from '@/lib/agent/read'
 import { pacMarkets, pacPrices, type PacMarket } from '@/lib/markets/pacifica'
@@ -32,6 +37,7 @@ import {
 import {
   agentSize,
   buildOrder,
+  leastMargin,
   CLOSE_SLIPPAGE,
   FLOW_EVENTS,
   modeOf,
@@ -43,6 +49,7 @@ import {
   utcDay,
   WITHDRAW_FEE_USD,
   type AgentMode,
+  type BuiltOrder,
   type OrderAsk,
 } from './limits'
 import { accountRow, ensure, isBound, type AccountRow, type ActivityRow, type OrderRow, type ProposalRow } from './store'
@@ -249,7 +256,10 @@ async function todayOf(wallet: string, r: AccountRow | undefined, equity: number
   if (!stoppedToday(sure) || !r) return { pnl: sure, stopped: stoppedToday(sure) }
   db().prepare('UPDATE live_accounts SET stopped_day = ? WHERE wallet = ?').run(day, wallet)
   r.stopped_day = day
-  event(wallet, 'live_stopped', `Real trading stopped for today: down ${usd(-sure)}, past the −$${REAL_LIMITS.dailyLossUsd} daily stop. It opens again at 00:00 UTC.`)
+  const stopText = `Real trading stopped for today: down ${usd(-sure)}, past the −$${REAL_LIMITS.dailyLossUsd} daily stop. It opens again at 00:00 UTC.`
+  const stopId = event(wallet, 'live_stopped', stopText)
+  step(wallet, 'real', 'manage', stopText, { key: `e:${stopId}` })
+  notify(wallet, stopNotice({ day, lossUsd: -sure, limitUsd: REAL_LIMITS.dailyLossUsd }))
   return { pnl: sure, stopped: true }
 }
 
@@ -321,7 +331,7 @@ async function fillOf(wallet: string, symbol: string): Promise<number | null> {
   return null
 }
 
-export type RealAsk = OrderAsk & { symbol: string; why?: string | null; log?: unknown; proposal?: { id: number; worstUsd: number } }
+export type RealAsk = OrderAsk & { symbol: string; why?: string | null; by?: 'claude' | 'rules' | null; log?: unknown; proposal?: { id: number; worstUsd: number } }
 
 /**
  * The one checked way to a real order, for you and for your agent. Sets the leverage with the trading key,
@@ -341,7 +351,7 @@ export async function placeOrder(wallet: string, who: 'you' | 'agent', ask: Real
   if (!account) throw new Error('Add USDC to your Pacifica account first.')
   const today = await todayOf(wallet, r, Number(account.account_equity))
   if (today.stopped) throw new Error(`Real trading has stopped for today at −$${REAL_LIMITS.dailyLossUsd}. It opens again at 00:00 UTC.`)
-  if (positions.some(p => p.symbol === symbol)) throw new Error(`You already have a ${symbol} position. Close it first.`)
+  if (positions.some(p => p.symbol === symbol)) throw new Error(`Your ${symbol} position is already open. Close it first.`)
 
   const fee = Number(account.taker_fee) > 0 ? Number(account.taker_fee) : TAKER_FEE
   const o = buildOrder(spec, mark, ask, fee)
@@ -356,8 +366,8 @@ export async function placeOrder(wallet: string, who: 'you' | 'agent', ask: Real
   const row = claim(wallet, symbol, true, () =>
     Number(
       db()
-        .prepare("INSERT INTO live_orders (wallet, who, symbol, side, amount, notional, leverage, stop, target, why, log, proposal_id, state, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'sending', ?)")
-        .run(wallet, who, symbol, o.side, o.amount, o.notional, o.leverage, o.stop, o.target, why, log.text, ask.proposal?.id ?? null, now()).lastInsertRowid,
+        .prepare("INSERT INTO live_orders (wallet, who, symbol, side, amount, notional, leverage, stop, target, why, by, log, proposal_id, state, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'sending', ?)")
+        .run(wallet, who, symbol, o.side, o.amount, o.notional, o.leverage, o.stop, o.target, why, who === 'agent' ? (ask.by ?? null) : null, log.text, ask.proposal?.id ?? null, now()).lastInsertRowid,
     ),
   )
   const failed = (error: string) => {
@@ -392,10 +402,13 @@ export async function placeOrder(wallet: string, who: 'you' | 'agent', ask: Real
   db().prepare("UPDATE live_orders SET state = 'sent', order_id = ? WHERE id = ?").run(orderId, row)
   const words = `${sideWord(o.side)} ${symbol} with real USDC: ${usd(o.marginUsd)} at ${o.leverage}×, stop $${o.stop}${o.target ? `, take profit $${o.target}` : ''}${orderId ? `. Order ${orderId}.` : '.'}`
   event(wallet, who === 'you' ? 'live_order_you' : 'live_order', who === 'you' ? `You went ${words}` : `Your agent went ${words}`)
+  if (who === 'agent') step(wallet, 'real', 'place', realPlaceText({ symbol, side: o.side, notional: o.notional, leverage: o.leverage, stop: o.stop, why }), { key: `o:${row}`, ref: { orderId: row, symbol, ...(ask.proposal ? { proposalId: ask.proposal.id } : {}) }, by: ask.by ?? null })
 
   forgetReads(wallet)
   const fill = opts.waitFill ? await fillOf(wallet, symbol) : null
   if (fill != null) db().prepare('UPDATE live_orders SET fill = ? WHERE id = ?').run(fill, row)
+  // Your agent traded on its own: you hear about it. One you placed from its proposal, you already know.
+  if (who === 'agent' && !ask.proposal) notify(wallet, fillNotice({ account: 'real', id: row, symbol, side: o.side, marginUsd: o.marginUsd, leverage: o.leverage, fill, stop: Number(o.stop) }))
   return { orderId, fill, row }
 }
 
@@ -444,7 +457,7 @@ export async function closePosition(wallet: string, symbolIn: string): Promise<{
 // ---- proposals: your agent asks first ----
 
 /** Place it or Skip this one. Placing goes through the same checked order path, as your agent's order. */
-export async function answerProposal(wallet: string, id: number, answer: 'place' | 'skip'): Promise<{ orderId: number | null; fill: number | null } | null> {
+export async function answerProposal(wallet: string, id: number, answer: 'place' | 'skip'): Promise<{ orderId: number | null; fill: number | null; row: number } | null> {
   ensure()
   const p = db().prepare('SELECT * FROM live_proposals WHERE id = ? AND wallet = ?').get(id, wallet) as ProposalRow | undefined
   if (!p) throw new Error('That proposal isn’t here anymore.')
@@ -457,15 +470,16 @@ export async function answerProposal(wallet: string, id: number, answer: 'place'
   if (answer === 'skip') {
     db().prepare("UPDATE live_proposals SET status = 'skipped', answered_at = ? WHERE id = ? AND status = 'pending'").run(t, id)
     event(wallet, 'live_skip', `You skipped your agent’s ${p.side} on ${p.symbol}. It won’t ask about ${p.symbol} again for an hour.`, { proposal: id, symbol: p.symbol, side: p.side })
+    step(wallet, 'real', 'propose', `You skipped my ${p.symbol} ${p.side}.`, { key: `lp-skip:${id}`, at: t, skipped: true, ref: { proposalId: id, symbol: p.symbol } })
     return null
   }
   if (answer !== 'place') throw new Error('Place it or skip this one.')
   // Claim it first, so two taps can't place it twice.
   if (db().prepare("UPDATE live_proposals SET status = 'placing', answered_at = ? WHERE id = ? AND status = 'pending'").run(t, id).changes !== 1) throw new Error('You already answered this one.')
   try {
-    const res = await placeOrder(wallet, 'agent', { symbol: p.symbol, side: p.side, marginUsd: p.margin_usd, leverage: p.leverage, stopPrice: p.stop, targetPrice: p.target, why: p.why, proposal: { id: p.id, worstUsd: p.worst_usd } }, { waitFill: true })
+    const res = await placeOrder(wallet, 'agent', { symbol: p.symbol, side: p.side, marginUsd: p.margin_usd, leverage: p.leverage, stopPrice: p.stop, targetPrice: p.target, why: p.why, by: p.by ?? 'rules', proposal: { id: p.id, worstUsd: p.worst_usd } }, { waitFill: true })
     db().prepare("UPDATE live_proposals SET status = 'placed', order_row = ? WHERE id = ?").run(res.row, id)
-    return { orderId: res.orderId, fill: res.fill }
+    return { orderId: res.orderId, fill: res.fill, row: res.row }
   } catch (e) {
     db().prepare("UPDATE live_proposals SET status = CASE WHEN expires_at > ? THEN 'pending' ELSE 'expired' END WHERE id = ? AND status = 'placing'").run(now(), id)
     throw e
@@ -647,6 +661,7 @@ function orderOut(o: OrderRow, t: number): RealOrder {
     error: o.error ?? (stale ? 'No answer was recorded. Check your positions.' : null),
     at: o.at,
     kind: o.reduce_only ? 'close' : 'open',
+    ...(o.closed_at != null && o.close_reason && o.close_reason !== 'unfilled' ? { closed: { at: o.closed_at, exit: o.exit, pnl: o.pnl, how: o.close_reason } } : {}),
   }
 }
 
@@ -747,10 +762,105 @@ function recentlyFailed(wallet: string, symbol: string, t: number): boolean {
   return Boolean(db().prepare("SELECT 1 FROM live_orders WHERE wallet = ? AND symbol = ? AND who = 'agent' AND error IS NOT NULL AND at > ? LIMIT 1").get(wallet, symbol, t - 900))
 }
 
+// ---- your agent's real proposals: the card, its meters, and your corrections ----
+
+const cents = (n: number) => Math.round(n * 100) / 100
+
+/** Every limit a real proposal must fit: $25 a trade, 3×, what's left of today's −$10, the stop before liquidation. */
+export function realMeters(o: Pick<BuiltOrder, 'marginUsd' | 'leverage' | 'mark' | 'stop' | 'liquidation' | 'worstUsd'>, todayPnl: number | null, rules: { size: number | null; leverage: number | null }): Meter[] {
+  const lossSoFar = Math.max(0, -(todayPnl ?? 0))
+  return [
+    { label: 'Per trade', used: cents(o.marginUsd), max: Math.min(REAL_LIMITS.perTradeUsd, rules.size ?? Infinity), unit: 'usd' },
+    { label: 'Leverage', used: o.leverage, max: Math.min(REAL_LIMITS.maxLeverage, rules.leverage ?? Infinity), unit: 'x' },
+    { label: 'Today', used: cents(lossSoFar + o.worstUsd), max: REAL_LIMITS.dailyLossUsd, unit: 'usd' },
+    { label: 'Stop vs liquidation', used: cents((Math.abs(o.mark - Number(o.stop)) / o.mark) * 100), max: cents((Math.abs(o.mark - o.liquidation) / o.mark) * 100), unit: 'pct' },
+  ]
+}
+
+const bestOf = (o: Pick<BuiltOrder, 'notional' | 'mark' | 'target'>, fee: number) =>
+  o.target == null ? null : Math.floor((o.notional * (Math.abs(Number(o.target) - o.mark) / o.mark) - o.notional * fee * 2) * 100) / 100
+
+const parseJson = <T>(s: string | null): T | null => {
+  try {
+    return s ? (JSON.parse(s) as T) : null
+  } catch {
+    return null
+  }
+}
+
+/** A real proposal as the card shows it (one card for practice and real). */
+export function realProposalOut(p: ProposalRow): Proposal {
+  return {
+    id: p.id,
+    account: 'real',
+    symbol: p.symbol,
+    marketId: p.market_id,
+    side: p.side,
+    marginUsd: p.margin_usd,
+    leverage: p.leverage,
+    stop: p.stop,
+    target: p.target,
+    worstUsd: p.worst_usd,
+    bestUsd: p.best_usd ?? null,
+    why: p.why,
+    by: p.by === 'claude' ? 'claude' : 'rules',
+    at: p.at,
+    expiresAt: p.expires_at,
+    was: parseJson(p.was),
+    meters: parseJson<Meter[]>(p.meters) ?? [],
+  }
+}
+
+/** Your agent's real proposals waiting for you, newest first. */
+export function realProposals(wallet: string): Proposal[] {
+  ensure()
+  const rows = db().prepare("SELECT * FROM live_proposals WHERE wallet = ? AND status = 'pending' AND expires_at > ? ORDER BY id DESC LIMIT 10").all(wallet, now()) as ProposalRow[]
+  return rows.map(realProposalOut)
+}
+
 /**
- * One look for every account whose agent is on. On its own (auto): it places its strategy's trades through
- * the checked order path. Ask me first: it writes a proposal instead (one waiting per market, gone after
- * 10 minutes) and never orders. Off: nothing.
+ * Too big (×0.6, never under Pacifica's $10 minimum) or too much leverage (one step down, never under 1×):
+ * the proposal is rebuilt through the same checks as an order, keeps waiting, and comes back resized.
+ */
+export async function correctRealProposal(wallet: string, id: number, kind: 'smaller' | 'less-leverage'): Promise<Proposal> {
+  ensure()
+  const p = db().prepare('SELECT * FROM live_proposals WHERE id = ? AND wallet = ?').get(id, wallet) as ProposalRow | undefined
+  if (!p) throw new Error('That proposal isn’t here anymore.')
+  if (p.status === 'pending' && p.expires_at <= now()) {
+    db().prepare("UPDATE live_proposals SET status = 'expired' WHERE id = ? AND status = 'pending'").run(id)
+    throw new Error('That proposal expired. Your agent asks again if the setup comes back.')
+  }
+  if (p.status !== 'pending') throw new Error(p.status === 'skipped' ? 'You skipped this one.' : p.status === 'expired' ? 'That proposal expired. Your agent asks again if the setup comes back.' : 'You already placed this one.')
+  const [{ spec, mark }, account] = await Promise.all([marketAndMark(p.symbol), pacAccount(wallet).catch(() => null)])
+  const fee = Number(account?.taker_fee) > 0 ? Number(account?.taker_fee) : TAKER_FEE
+  let marginUsd = p.margin_usd
+  let leverage = p.leverage
+  if (kind === 'smaller') {
+    const least = leastMargin(spec, mark, leverage)
+    marginUsd = Math.max(least, Math.floor(p.margin_usd * 0.6 * 100) / 100)
+    if (marginUsd >= p.margin_usd - 0.005) throw new Error(`It’s already the smallest trade Pacifica takes on ${p.symbol} at ${leverage}×.`)
+  } else {
+    if (leverage <= 1) throw new Error('It’s already at 1×.')
+    leverage -= 1
+  }
+  const o = buildOrder(spec, mark, { side: p.side, marginUsd, leverage, stopPrice: p.stop, targetPrice: p.target }, fee)
+  const today = account ? await todayOf(wallet, accountRow(wallet), Number(account.account_equity)).catch(() => null) : null
+  const values = correctionValues(wallet)
+  const rules = { size: kind === 'smaller' ? o.marginUsd : values.size, leverage: kind === 'less-leverage' ? o.leverage : values.leverage }
+  const was = { marginUsd: p.margin_usd, leverage: p.leverage }
+  const changed = db()
+    .prepare("UPDATE live_proposals SET margin_usd = ?, leverage = ?, stop = ?, target = ?, worst_usd = ?, best_usd = ?, meters = ?, was = ? WHERE id = ? AND status = 'pending'")
+    .run(o.marginUsd, o.leverage, Number(o.stop), o.target == null ? null : Number(o.target), o.worstUsd, bestOf(o, fee), JSON.stringify(realMeters(o, today?.pnl ?? null, rules)), JSON.stringify(was), id).changes
+  if (changed !== 1) throw new Error('You already answered this one.')
+  return realProposalOut(db().prepare('SELECT * FROM live_proposals WHERE id = ?').get(id) as ProposalRow)
+}
+
+/**
+ * One look for every account whose agent is on. Your rules are laid over the strategy, and Claude says yes
+ * or no to each setup it finds (with CoinGecko's context; a verdict stands while the setup lasts). A no is a
+ * step with Claude's reason. On its own (auto): it places the yes through the checked order path. Ask me
+ * first: it writes a proposal instead (one waiting per market, gone after 10 minutes) and never orders.
+ * Off: nothing. No answer from Claude: nothing either, this time.
  */
 export async function liveTick(): Promise<{ placed: number; proposed: number }> {
   ensure()
@@ -764,17 +874,20 @@ export async function liveTick(): Promise<{ placed: number; proposed: number }> 
   for (const r of rows) {
     try {
       const mode = modeOf(r.status)
-      const s = agentOf(r.wallet)?.learned?.strategy
-      if (!s || mode === 'off' || isGuest(r.wallet) || !pathOf(r.wallet).ready) continue
+      const learnedStrategy = agentOf(r.wallet)?.learned?.strategy
+      if (!learnedStrategy || mode === 'off' || isGuest(r.wallet) || !pathOf(r.wallet).ready) continue
+      const { strategy: s, maxMarginUsd, rules } = coached(r.wallet, learnedStrategy, 'real')
       const acct = await pacAccount(r.wallet)
       if (!acct) continue
       const equity = Number(acct.account_equity)
-      if ((await todayOf(r.wallet, r, equity)).stopped) continue
+      const today = await todayOf(r.wallet, r, equity)
+      if (today.stopped) continue
       const open = await pacPositions(r.wallet)
       const dayStart = utcDay(t) * 86_400
       const usedToday = (db().prepare("SELECT COUNT(*) AS n FROM live_orders WHERE wallet = ? AND who = 'agent' AND reduce_only = 0 AND order_id IS NOT NULL AND at >= ?").get(r.wallet, dayStart) as { n: number }).n
       const waiting = (db().prepare("SELECT symbol FROM live_proposals WHERE wallet = ? AND status IN ('pending', 'placing')").all(r.wallet) as { symbol: string }[]).map(x => x.symbol)
       let room = Math.max(0, s.maxPerDay - usedToday - waiting.length)
+      const fee = Number(acct.taker_fee) > 0 ? Number(acct.taker_fee) : TAKER_FEE
       for (const m of s.markets.filter(x => x.id.startsWith('pac-'))) {
         if (room <= 0) break
         const symbol = m.id.slice(4)
@@ -787,12 +900,39 @@ export async function liveTick(): Promise<{ placed: number; proposed: number }> 
         if (!read) continue
         const call = decide(s, read)
         if (!call) continue
-        const size = agentSize({ equity, available: Number(acct.available_to_spend), marginPct: s.marginPct, leverage: s.leverage, market: info, mark })
+        readStep(r.wallet, 'real', symbol, call.side, call.why)
+        const size = agentSize({ equity, available: Number(acct.available_to_spend), marginPct: s.marginPct, leverage: s.leverage, market: info, mark, maxMarginUsd })
         if (!size) continue
         const ask: OrderAsk = { side: call.side, marginUsd: size.marginUsd, leverage: size.leverage, stopPct: s.stopPct, targetPct: s.targetPct }
+        let o: BuiltOrder
+        try {
+          o = buildOrder(info, mark, ask, fee)
+        } catch {
+          continue
+        }
+        // Claude's yes or no, with real money's limits and today's result in front of it.
+        const verdict = await verdictFor({
+          wallet: r.wallet,
+          account: 'real',
+          marketId: m.id,
+          symbol,
+          side: call.side,
+          found: call.why,
+          strategy: s,
+          rules,
+          read,
+          mark,
+          recentTrades: (db().prepare("SELECT symbol, side, notional, leverage, why, error, at FROM live_orders WHERE wallet = ? AND who = 'agent' AND reduce_only = 0 ORDER BY id DESC LIMIT 5").all(r.wallet) as unknown[]),
+          money: { equity, available: Number(acct.available_to_spend), openPositions: open.length, todayPnl: today.pnl, limits: { perTradeUsd: REAL_LIMITS.perTradeUsd, maxLeverage: REAL_LIMITS.maxLeverage, dailyStopUsd: REAL_LIMITS.dailyLossUsd }, thisTrade: { marginUsd: o.marginUsd, leverage: o.leverage, worstUsd: o.worstUsd } },
+        })
+        if (!verdict) continue
+        if (!verdict.take) {
+          if (verdict.fresh) passed(r.wallet, 'real', symbol, verdict.why)
+          continue
+        }
         if (mode === 'auto') {
           try {
-            await placeOrder(r.wallet, 'agent', { ...ask, symbol, why: call.why })
+            await placeOrder(r.wallet, 'agent', { ...ask, symbol, why: verdict.why, by: verdict.by }, { waitFill: true })
             placed++
             room--
           } catch {
@@ -800,15 +940,21 @@ export async function liveTick(): Promise<{ placed: number; proposed: number }> 
           }
           continue
         }
-        let o
-        try {
-          o = buildOrder(info, mark, ask, Number(acct.taker_fee) > 0 ? Number(acct.taker_fee) : TAKER_FEE)
-        } catch {
-          continue
-        }
-        db()
-          .prepare('INSERT INTO live_proposals (wallet, symbol, market_id, side, margin_usd, leverage, stop, target, worst_usd, why, read, at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-          .run(r.wallet, symbol, m.id, o.side, o.marginUsd, o.leverage, Number(o.stop), o.target == null ? null : Number(o.target), o.worstUsd, call.why, JSON.stringify(read), t, t + PROPOSAL_TTL_SEC)
+        const meters = realMeters(o, today.pnl, correctionValues(r.wallet))
+        // The check and the insert in one write transaction: one proposal waiting per market, whoever looks.
+        const pid = db()
+          .transaction(() => {
+            if (db().prepare("SELECT 1 FROM live_proposals WHERE wallet = ? AND symbol = ? AND status IN ('pending', 'placing') AND expires_at > ? LIMIT 1").get(r.wallet, symbol, now())) return null
+            return Number(
+              db()
+                .prepare('INSERT INTO live_proposals (wallet, symbol, market_id, side, margin_usd, leverage, stop, target, worst_usd, best_usd, why, by, meters, read, at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+                .run(r.wallet, symbol, m.id, o.side, o.marginUsd, o.leverage, Number(o.stop), o.target == null ? null : Number(o.target), o.worstUsd, bestOf(o, fee), verdict.why, verdict.by, JSON.stringify(meters), JSON.stringify(read), t, t + PROPOSAL_TTL_SEC).lastInsertRowid,
+            )
+          })
+          .immediate()
+        if (pid == null) continue
+        step(r.wallet, 'real', 'propose', proposeText(o.side, symbol, o.marginUsd, o.leverage, o.worstUsd, true), { key: `lp:${pid}`, at: t, by: verdict.by, ref: { proposalId: pid, symbol } })
+        notify(r.wallet, askNotice({ account: 'real', id: pid, symbol, side: o.side, marginUsd: o.marginUsd, leverage: o.leverage, worstUsd: o.worstUsd, expiresAt: t + PROPOSAL_TTL_SEC }))
         event(r.wallet, 'live_proposal', `Your agent asks: ${o.side} ${symbol} with ${usd(o.marginUsd)} at ${o.leverage}×, stop $${o.stop}. At most −${usd(o.worstUsd)}.`)
         proposed++
         room--

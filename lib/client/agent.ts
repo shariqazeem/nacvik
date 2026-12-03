@@ -1,0 +1,230 @@
+'use client'
+
+import { useMutation, useQuery, useQueryClient, type QueryClient, type UseMutationResult, type UseQueryResult } from '@tanstack/react-query'
+import { post, useMe, useSession } from './hooks'
+
+/**
+ * Your agent, for the screens: what it did (the step log), what it asks (proposals, practice and real, one
+ * card for both), your coaching (corrections and the Playbook's rules), the practice mode, the daily summary
+ * and "Would you have taken it?". Times are Unix seconds. Every query is safe signed out and before its
+ * endpoint exists: it returns empty data and never throws. Every action refreshes the agent's queries,
+ * useMe and useReal, and its errors are Errors whose message is a plain sentence to show as it is.
+ */
+
+export type JobKey = 'read' | 'notice' | 'learn' | 'propose' | 'place' | 'manage' | 'close' | 'debrief'
+export type Account = 'practice' | 'real'
+
+/** One thing your agent did, in its voice, with numbers in dollars. Newest first. */
+export type Step = {
+  id: string
+  /** Unix seconds. */
+  at: number
+  account: Account
+  job: JobKey
+  text: string
+  /** Realised PnL on close steps. */
+  money?: number
+  /** A setup it passed on, or a proposal you skipped (or that expired). */
+  skipped?: boolean
+  /** Who made the call (propose and pass steps): Claude, or the strategy's fixed rules. */
+  by?: 'claude' | 'rules'
+  ref?: { positionId?: number; orderId?: number; proposalId?: number; symbol?: string }
+}
+/** The log, and the engine's heartbeat: when it last looked for you, and when it looks next (null when your agent is off on both accounts, or the engine isn't running). */
+export type Steps = { steps: Step[]; lastLookAt: number | null; nextLookAt: number | null }
+
+export type Meter = { label: string; used: number; max: number; unit: 'usd' | 'x' | 'pct' }
+
+export type Proposal = {
+  id: number
+  account: Account
+  symbol: string
+  marketId: string
+  side: 'long' | 'short'
+  marginUsd: number
+  leverage: number
+  stop: number
+  target: number | null
+  /** Loss if the stop fills, fees included. */
+  worstUsd: number
+  /** Gain at the target, fees included. */
+  bestUsd: number | null
+  /** Claude's own reason when Claude made the call; the strategy's reason otherwise. */
+  why: string
+  by: 'claude' | 'rules'
+  at: number
+  expiresAt: number
+  /** Before your last correction. */
+  was: { marginUsd: number; leverage: number } | null
+  /** Every limit it must fit, computed by the server. */
+  meters: Meter[]
+}
+export type Answer = 'place' | 'skip' | 'smaller' | 'less-leverage' | 'wait-trend'
+export type AnswerResult = {
+  /** Resized and still waiting (smaller, less-leverage); null once placed or skipped. */
+  proposal: Proposal | null
+  /** The rule your correction wrote. */
+  rule: CoachRule | null
+  /** The agent's one-line answer, in its voice. */
+  reply: string
+  placed: { positionId?: number; orderId?: number } | null
+}
+
+export type CoachRule = {
+  /** 'size' | 'leverage' | 'trend' | 'wait-after-loss' | … */
+  key: string
+  /** "$12 a trade." */
+  text: string
+  /** "From your correction, today." or "6 trades like this made $11.40." */
+  why: string
+  source: 'trades' | 'correction'
+  at: number
+  active: boolean
+  /** What the habit it removes cost (negative) or what it made (positive), in USD. */
+  impact?: number
+  /** True for a rule that can't be switched off (a stop on every trade). */
+  locked?: boolean
+}
+
+export type Summary = {
+  since: number
+  trades: number
+  pnl: number
+  /** "Your agent made 3 trades while you were away. +$1.84" */
+  headline: string
+  /** Claude's one sentence (cached daily), or a plain fallback. */
+  sentence: string | null
+  /** The worst trade against the daily limit. */
+  worst: { usd: number; limitUsd: number } | null
+  steps: Step[]
+  /** Its latest trade (any time), for "Would you have taken it?": `would` is your answer so far, null before you answer. */
+  latest?: { account: Account; positionId?: number; orderId?: number; symbol: string; side: 'long' | 'short'; pnl: number | null; open: boolean; would: boolean | null } | null
+}
+
+export type PracticeMode = 'off' | 'ask' | 'auto'
+
+// ---- plumbing ----
+
+const EMPTY_STEPS: Steps = { steps: [], lastLookAt: null, nextLookAt: null }
+const EMPTY_PROPOSALS: { proposals: Proposal[] } = { proposals: [] }
+const EMPTY_RULES: { rules: CoachRule[] } = { rules: [] }
+
+/** A GET that answers `empty` when you're signed out or the endpoint isn't there yet. */
+async function soft<T>(url: string, empty: T): Promise<T> {
+  const r = await fetch(url, { cache: 'no-store' })
+  if (r.status === 401 || r.status === 403 || r.status === 404) return empty
+  const body = (await r.json().catch(() => undefined)) as unknown
+  if (!r.ok) throw new Error((body as { error?: string } | undefined)?.error ?? 'Your agent didn’t load. Try again.')
+  return (body ?? empty) as T
+}
+
+function refreshAll(qc: QueryClient) {
+  return Promise.all([qc.invalidateQueries({ queryKey: ['agent'] }), qc.invalidateQueries({ queryKey: ['real'] }), qc.invalidateQueries({ queryKey: ['me'] })])
+}
+
+function useWallet(): string | null {
+  return useSession().data?.wallet ?? null
+}
+
+// ---- the hooks ----
+
+/** The step log, newest first, with the engine's heartbeat for "Next look in". */
+export function useSteps(opts?: { since?: number; limit?: number }): UseQueryResult<Steps> {
+  const wallet = useWallet()
+  const q = new URLSearchParams()
+  if (opts?.since != null) q.set('since', String(Math.floor(opts.since)))
+  if (opts?.limit != null) q.set('limit', String(Math.floor(opts.limit)))
+  const qs = q.toString()
+  return useQuery({
+    queryKey: ['agent', 'steps', wallet, opts?.since ?? null, opts?.limit ?? null],
+    queryFn: () => soft<Steps>(`/api/agent/log${qs ? `?${qs}` : ''}`, EMPTY_STEPS),
+    enabled: Boolean(wallet),
+    placeholderData: EMPTY_STEPS,
+    staleTime: 5_000,
+    refetchInterval: 15_000,
+  })
+}
+
+/** What your agent asks right now, practice and real, newest first. */
+export function useProposals(): UseQueryResult<{ proposals: Proposal[] }> {
+  const wallet = useWallet()
+  return useQuery({
+    queryKey: ['agent', 'proposals', wallet],
+    queryFn: () => soft('/api/agent/proposals', EMPTY_PROPOSALS),
+    enabled: Boolean(wallet),
+    placeholderData: EMPTY_PROPOSALS,
+    staleTime: 3_000,
+    refetchInterval: 10_000,
+  })
+}
+
+/** Place it, skip it, or correct it (smaller, less leverage, wait for the trend). */
+export function useAnswer(): UseMutationResult<AnswerResult, Error, { id: number; account: Account; answer: Answer }> {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (b: { id: number; account: Account; answer: Answer }) => post<AnswerResult>('/api/agent/proposal', b),
+    onSettled: () => refreshAll(qc),
+  })
+}
+
+/** The Playbook's rules: from your trades and from your corrections, each with its source. */
+export function useCoach(): UseQueryResult<{ rules: CoachRule[] }> {
+  const wallet = useWallet()
+  return useQuery({
+    queryKey: ['agent', 'coach', wallet],
+    queryFn: () => soft('/api/agent/coach', EMPTY_RULES),
+    enabled: Boolean(wallet),
+    placeholderData: EMPTY_RULES,
+    staleTime: 10_000,
+    refetchInterval: 60_000,
+  })
+}
+
+/** Switches one of the Playbook's rules on or off. */
+export function useSetRule(): UseMutationResult<{ ok: true }, Error, { key: string; active: boolean }> {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (b: { key: string; active: boolean }) => post<{ ok: true }>('/api/agent/coach', b),
+    onSettled: () => refreshAll(qc),
+  })
+}
+
+const modeFromStatus = (status: string | undefined): PracticeMode => (status === 'trading' ? 'auto' : status === 'asking' ? 'ask' : 'off')
+
+/** Your practice agent: off, ask you first, or trade on its own. */
+export function usePracticeMode(): { mode: PracticeMode; set: (m: PracticeMode) => Promise<void>; pending: boolean } {
+  const qc = useQueryClient()
+  const me = useMe()
+  const agent = me.data?.agent
+  const m = useMutation({
+    mutationFn: (mode: PracticeMode) => post<{ ok: boolean }>('/api/agent', { action: mode === 'auto' ? 'start' : mode === 'ask' ? 'ask' : 'pause' }),
+    onSettled: () => refreshAll(qc),
+  })
+  return {
+    mode: agent?.mode ?? modeFromStatus(agent?.status),
+    set: async (mode: PracticeMode) => {
+      await m.mutateAsync(mode)
+    },
+    pending: m.isPending,
+  }
+}
+
+/** Since you left: what your agent did after `since` (Unix seconds), with its one sentence. Null until there's a `since`. */
+export function useSummary(since: number | null): UseQueryResult<Summary | null> {
+  const wallet = useWallet()
+  return useQuery({
+    queryKey: ['agent', 'summary', wallet, since],
+    queryFn: () => soft<Summary | null>(`/api/agent/summary?since=${Math.floor(since ?? 0)}`, null),
+    enabled: Boolean(wallet) && since != null,
+    staleTime: 60_000,
+  })
+}
+
+/** "Would you have taken it?" on one of your agent's trades: a practice position or a real order. */
+export function useWouldYou(): UseMutationResult<{ ok: true }, Error, { positionId?: number; orderId?: number; would: boolean }> {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (b: { positionId?: number; orderId?: number; would: boolean }) => post<{ ok: true }>('/api/agent/would', b),
+    onSettled: () => refreshAll(qc),
+  })
+}

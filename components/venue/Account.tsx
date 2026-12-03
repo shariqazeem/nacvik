@@ -21,8 +21,8 @@ export function AccountScreen() {
   const v = useVenue()
   const real = v.mode === 'real'
   return (
-    <div className="px-4 pt-6 lg:px-8 lg:pt-10 max-w-[1120px] mx-auto">
-      <h1 className="font-heading font-black tight text-[30px] lg:text-[44px] leading-[1]">Account</h1>
+    <div className="px-4 pt-10 lg:px-0 lg:pt-16" id="money">
+      <h2 className="wide text-[26px] lg:text-[36px] leading-[1]">Your money</h2>
       <div className="mt-5 lg:grid lg:grid-cols-[minmax(0,1fr)_380px] lg:gap-12 lg:items-start">
         <div className="min-w-0">
           <div className="grid grid-cols-2 gap-2.5 lg:gap-3">

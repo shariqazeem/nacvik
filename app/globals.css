@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 @theme inline {
-  --color-border: #E6E6E3;
+  --color-border: var(--line);
 
   /* Typography */
   /* Self-hosted by next/font in app/layout.tsx: preloaded, no render-blocking request, no layout shift. */
@@ -11,18 +11,87 @@
   --font-data: var(--font-archivo), 'Archivo', sans-serif;
 
   /* Nacvik: paper and ink are you; magenta is only ever your agent; up and down are only profit and loss. */
-  --color-ink: #0B0B0C;
-  --color-ink-2: #3F3F46;
-  --color-ink-3: #8D8D94;
-  --color-line: #E6E6E3;
-  --color-paper-2: #F6F6F4;
+  /* Every colour follows the day and night tokens below, so the whole app turns together. */
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-ink-3: var(--ink-3);
+  --color-line: var(--line);
+  --color-line-2: var(--line-2);
+  --color-paper: var(--paper);
+  --color-paper-2: var(--panel);
+  --color-raised: var(--raised);
+  --color-white: var(--raised);
   --color-stage: #0E0E11;
-  --color-agent: #D21DBE;
+  --color-agent: var(--agent);
+  --color-agent-ink: var(--agent-ink);
+  --color-agent-wash: var(--agent-wash);
+  --color-agent-line: var(--agent-line);
   --color-agent-d: #F05BE3;
-  --color-up: #12805A;
-  --color-down: #C8401C;
+  --color-up: var(--up);
+  --color-down: var(--down);
   --color-up-d: #33C48D;
   --color-down-d: #F26B3A;
+}
+
+/* Day. Paper and ink are you; magenta is only ever your agent; green and red are only money. */
+:root {
+  --paper: #FFFFFF;
+  --raised: #FFFFFF;
+  --panel: #F6F6F4;
+  --ink: #0B0B0C;
+  --ink-2: #3F3F46;
+  --ink-3: #8D8D94;
+  --line: #E6E6E3;
+  --line-2: #EFEFEC;
+  --agent: #D21DBE;
+  /* The agent's words are ink. Magenta is only its ring, its name, its levels and its beads. */
+  --agent-ink: #0B0B0C;
+  --agent-wash: #F6F6F4;
+  --agent-line: #E6E6E3;
+  --up: #12805A;
+  --down: #C8401C;
+  --on-ink: #FFFFFF;
+  --bar-h: 92px;
+}
+/* Night: today's ink stage. Neutral, no washes. */
+html[data-night='1'] {
+  --paper: #0E0E11;
+  --raised: #17171B;
+  --panel: #18181C;
+  --ink: #F4F4F2;
+  --ink-2: #B9B9C0;
+  --ink-3: #7E7E86;
+  --line: #2A2A30;
+  --line-2: #1F1F24;
+  --agent: #F05BE3;
+  --agent-ink: #F4F4F2;
+  --agent-wash: #18181C;
+  --agent-line: #2A2A30;
+  --up: #33C48D;
+  --down: #F26B3A;
+  --on-ink: #0E0E11;
+  color-scheme: dark;
+}
+
+/* A page turned over to ink (graduation): the same tokens, inverted for whatever stands on it. */
+.hx-ink {
+  --paper: #0B0B0C;
+  --raised: #17171B;
+  --panel: #18181C;
+  --ink: #FFFFFF;
+  --ink-2: #C4C4CA;
+  --ink-3: #8D8D94;
+  --line: #2E2E34;
+  --line-2: #212126;
+  --agent: #F05BE3;
+  --agent-ink: #FFFFFF;
+  --agent-wash: #18181C;
+  --agent-line: #2E2E34;
+  --up: #33C48D;
+  --down: #F26B3A;
+  --on-ink: #0B0B0C;
+  background: var(--paper);
+  color: var(--ink);
 }
 
 /* In the base layer, so a heading's own weight utility (font-black) is not overridden. */
@@ -32,8 +101,10 @@
   }
 
   body {
-    @apply bg-white text-ink antialiased;
+    @apply text-ink antialiased;
+    background: var(--paper);
     font-family: var(--font-sans);
+    transition: background-color .5s ease, color .5s ease;
   }
 
   h1, h2, h3, h4, h5, h6 {
@@ -44,9 +115,10 @@
 
 /* Scrollbars, quiet. */
 ::-webkit-scrollbar { width: 8px; height: 8px; }
-::-webkit-scrollbar-track { background: #F6F6F4; border-radius: 10px; }
-::-webkit-scrollbar-thumb { background: #D6D6D2; border-radius: 10px; }
-::-webkit-scrollbar-thumb:hover { background: #8A8A92; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--line); border-radius: 10px; }
+::-webkit-scrollbar-thumb:hover { background: var(--ink-3); }
+::selection { background: var(--line); }
 
 /* ---- Nacvik ------------------------------------------------------------------------------ */
 /* In the components layer so any utility on the same element (tracking, size, colour) wins. */
@@ -66,6 +138,13 @@
 @keyframes dr-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
 @keyframes dr-pop { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }
 @keyframes dr-breathe { 0%, 100% { transform: scale(1); opacity: .35; } 50% { transform: scale(1.7); opacity: .12; } }
+@keyframes hx-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes hx-print { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
+@keyframes hx-pop { from { opacity: 0; transform: scale(.4); } to { opacity: 1; transform: none; } }
+@keyframes hx-breathe { 0% { transform: scale(1); opacity: .55; } 60%, 100% { transform: scale(1.55); opacity: 0; } }
+@keyframes hx-orbit { to { transform: rotate(360deg); } }
+@keyframes hx-skel-q { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }
+@keyframes hx-skel { 0%, 100% { opacity: .1; } 50% { opacity: .05; } }
 @keyframes tick-in { from { transform: scale(.4); } to { transform: none; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
 
@@ -93,22 +172,41 @@
   .flash-down { animation: flash-down .6s ease-out; }
 
   /* Your agent's colour: one solid magenta, only on what is the agent's (its line, its status, its tab). */
-  .foil { background: #D21DBE; }
-  .foil-line { background: #D21DBE; }
+  .foil { background: var(--agent); }
+  .foil-line { background: var(--agent); }
+
+  /* The handover's type. Wide black is only the headline, the sentence and PnL; the interface stays at normal width. */
+  .wide { font-stretch: 122%; font-weight: 900; letter-spacing: -0.035em; }
+  /* Headings and the trade sentence: heavy, at normal width. Wide black is only the desk's headline and PnL. */
+  .sent { font-stretch: 100%; font-weight: 800; letter-spacing: -0.025em; }
+  .strong { font-weight: 650; letter-spacing: -0.012em; }
+  /* Your agent's sentence: ink, in the interface's own face. The ring beside it marks the speaker. */
+  .voice { font-family: inherit; font-style: normal; font-weight: 500; letter-spacing: -0.012em; }
+  .cap { font-size: 11px; font-weight: 600; letter-spacing: .07em; text-transform: uppercase; }
+  .no-sb { scrollbar-width: none; }
+  .no-sb::-webkit-scrollbar { display: none; }
+  .hx-print { animation: hx-print 1.1s cubic-bezier(.3, .7, .2, 1) backwards; }
+  .hx-pop { animation: hx-pop .4s cubic-bezier(.2, 1.3, .4, 1) backwards; transform-box: fill-box; transform-origin: center; }
+  .hx-breathe { animation: hx-breathe 2.2s ease-out infinite; transform-box: fill-box; transform-origin: center; }
+  .hx-orbit { animation: hx-orbit 5s linear infinite; transform-box: fill-box; transform-origin: center; }
+  .hx-draw { stroke-dasharray: 1; animation: hx-draw 1.2s cubic-bezier(.3, .7, .2, 1) backwards; }
+  /* Waiting is drawn in ink, never a blank frame. */
+  .skel { background: var(--ink); border-radius: 8px; animation: hx-skel 1.4s ease-in-out infinite; }
+  .skel-q { animation: hx-skel-q 1.8s ease-in-out infinite; }
 
   /* A ticket's tear line, edge to edge between its padded sections; the notches take the page's colour. */
   .perf { position: relative; height: 0; border-top: 1.5px dashed rgba(255, 255, 255, 0.16); margin: 0 14px; }
-  .perf::before, .perf::after { content: ''; position: absolute; top: -10.75px; width: 20px; height: 20px; border-radius: 9999px; background: var(--notch, #fff); }
+  .perf::before, .perf::after { content: ''; position: absolute; top: -10.75px; width: 20px; height: 20px; border-radius: 9999px; background: var(--notch, var(--paper)); }
   .perf::before { left: -24px; }
   .perf::after { right: -24px; }
 
   /* Room for a page's sticky action above the phone tab bar. */
-  .above-tabs { bottom: calc(62px + env(safe-area-inset-bottom) + 12px); }
+  .above-tabs { bottom: calc(var(--bar-h) + env(safe-area-inset-bottom) + 12px); }
   @media (min-width: 768px) { .above-tabs { bottom: 24px; } }
 
   /* Messages sit at the bottom, clear of the phone tab bar, never over the header or a heading. */
   /* One toast at a time, at the bottom: above the tab bar on a phone, never over the header or a heading. */
-  .nv-toasts { bottom: calc(84px + env(safe-area-inset-bottom)) !important; }
+  .nv-toasts { bottom: calc(var(--bar-h) + 14px + env(safe-area-inset-bottom)) !important; }
   @media (min-width: 1024px) { .nv-toasts { bottom: 28px !important; } }
 
   .no-scrollbar { scrollbar-width: none; }
@@ -118,6 +216,36 @@
   .soft-pulse { animation: soft-pulse 1.6s ease-in-out infinite; }
 
   @media (prefers-reduced-motion: reduce) {
-    .radar-sweep, .soft-pulse, .dr-breathe { animation: none; }
+    .radar-sweep, .soft-pulse, .dr-breathe, .hx-breathe, .hx-orbit, .skel, .skel-q { animation: none; }
   }
+}
+
+/* The desk. Phone: the market row, your sentence, the picture, your agent's panel, then the button.
+   Wide: a venue. The market list on the left, the market and the picture in the middle, your agent on the right. */
+.hx-desk { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-areas: 'head' 'you' 'chart' 'agent' 'controls'; grid-template-rows: auto auto minmax(180px, 1fr) auto auto; gap: 10px; align-items: start; min-height: calc(100dvh - 57px - env(safe-area-inset-top) - var(--bar-h) - 8px - env(safe-area-inset-bottom)); }
+.hx-desk > [data-area='head'] { grid-area: head; }
+.hx-desk > [data-area='list'], .hx-desk > [data-area='under'] { display: none; }
+.hx-desk > [data-area='chart'] { grid-area: chart; align-self: stretch; display: flex; flex-direction: column; }
+.hx-desk > [data-area='chart'] > [data-picture-box] { flex: 1 1 auto; min-height: 180px; max-height: 420px; }
+/* While your agent asks, its card leads on a phone and your own sentence waits. */
+.hx-desk[data-asked] { grid-template-areas: 'agent' 'chart' 'controls'; grid-template-rows: auto minmax(150px, 1fr) auto; }
+.hx-desk[data-asked] > [data-area='chart'] > [data-picture-box] { min-height: 150px; }
+.hx-desk[data-asked] > [data-area='you'], .hx-desk[data-asked] > [data-area='head'] { display: none; }
+.hx-desk > [data-area='you'] { grid-area: you; }
+.hx-desk > [data-area='agent'] { grid-area: agent; }
+.hx-desk > [data-area='controls'] { grid-area: controls; position: sticky; bottom: calc(var(--bar-h) + var(--said-h, 0px) + env(safe-area-inset-bottom)); transition: bottom .25s ease; z-index: 5; background: var(--paper); padding: 6px 0 6px; margin-bottom: -20px; }
+@media (min-width: 1024px) {
+  .hx-desk, .hx-desk[data-asked] { grid-template-columns: 300px minmax(0, 1fr) 372px; grid-template-areas: 'list head agent' 'list chart agent' 'list you agent' 'list controls agent' 'list under agent'; grid-template-rows: auto auto auto auto 1fr; gap: 0; min-height: calc(100dvh - 64px); align-items: start; }
+  .hx-desk > [data-area='list'] { display: block; grid-area: list; position: sticky; top: 64px; height: calc(100dvh - 64px); border-right: 1px solid var(--line); align-self: start; }
+  .hx-desk > [data-area='head'], .hx-desk[data-asked] > [data-area='head'] { display: block; padding: 22px 32px 0; }
+  .hx-desk > [data-area='chart'] { display: block; padding: 10px 32px 0; }
+  .hx-desk > [data-area='chart'] > [data-picture-box], .hx-desk[data-asked] > [data-area='chart'] > [data-picture-box] { min-height: 0; max-height: none; }
+  .hx-desk > [data-area='you'], .hx-desk[data-asked] > [data-area='you'] { display: block; padding: 18px 32px 0; }
+  .hx-desk > [data-area='controls'] { position: sticky; bottom: 0; padding: 12px 32px 14px; margin: 0; background: var(--paper); z-index: 5; }
+  .hx-desk > [data-area='controls'] > * { max-width: 684px; }
+  /* The picture takes what the screen has left, so the header, sentence, reasons and button all sit above the fold. */
+  .hx-pic { height: clamp(360px, calc(100dvh - 446px), 660px); }
+  .hx-desk[data-open] .hx-pic { height: clamp(320px, calc(100dvh - 540px), 660px); }
+  .hx-desk > [data-area='under'] { display: block; grid-area: under; padding: 28px 32px 40px; }
+  .hx-desk > [data-area='agent'] { background: var(--paper); border-left: 1px solid var(--line); padding: 24px 24px 32px; align-self: stretch; position: sticky; top: 64px; min-height: calc(100dvh - 64px); }
 }

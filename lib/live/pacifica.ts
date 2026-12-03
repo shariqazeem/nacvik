@@ -99,6 +99,35 @@ export async function pacBalanceHistory(account: string, limit = 20): Promise<Pa
   return (rows ?? []).map(r => ({ amount: Number(r.amount), balance: Number(r.balance), event: String(r.event_type), at: Number(r.created_at) })).sort((a, b) => b.at - a.at)
 }
 
+/**
+ * One fill on the account, oldest first. `price` is the fill's price and `entry` the position's entry. `pnl`
+ * is net of this fill's fee: minus the fee on an opening fill, the move less the fee on a closing one, so a
+ * round trip's PnL with fees is the sum over its fills (checked against Pacifica's own numbers, 3 Dec).
+ * `cause`: normal, market_liquidation, backstop_liquidation or settlement (auto-deleveraging).
+ */
+export type PacTrade = { orderId: number; symbol: string; side: 'open_long' | 'open_short' | 'close_long' | 'close_short'; amount: number; price: number; entry: number; fee: number; pnl: number; cause: string; at: number }
+
+export async function pacTrades(account: string, o: { symbol?: string; startMs?: number; limit?: number } = {}): Promise<PacTrade[]> {
+  const q = new URLSearchParams({ account, limit: String(o.limit ?? 100) })
+  if (o.symbol) q.set('symbol', o.symbol)
+  if (o.startMs != null) q.set('start_time', String(Math.floor(o.startMs)))
+  const rows = await call<{ order_id: number; symbol: string; side: string; amount: string; price: string; entry_price: string; fee: string; pnl: string; cause: string; created_at: number }[]>(`/trades/history?${q}`)
+  return (rows ?? [])
+    .map(r => ({
+      orderId: Number(r.order_id),
+      symbol: String(r.symbol),
+      side: r.side as PacTrade['side'],
+      amount: Number(r.amount),
+      price: Number(r.price),
+      entry: Number(r.entry_price),
+      fee: Number(r.fee),
+      pnl: Number(r.pnl),
+      cause: String(r.cause ?? 'normal'),
+      at: Number(r.created_at),
+    }))
+    .sort((a, b) => a.at - b.at)
+}
+
 /** Forwards the user's own signature binding an agent key to their account. */
 export async function bindAgent(o: { account: string; agentWallet: string; signature: string; timestamp: number; expiryWindow: number }) {
   return call<unknown>('/agent/bind', { method: 'POST', body: JSON.stringify({ account: o.account, signature: o.signature, timestamp: o.timestamp, expiry_window: o.expiryWindow, agent_wallet: o.agentWallet }) })

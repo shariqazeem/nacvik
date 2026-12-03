@@ -142,7 +142,7 @@ export function habitsOf(ps: PositionView[]): Habit[] {
   if (sized.length) {
     const risks = sized.map(p => ctxOf(p).riskPct as number).sort((a, b) => a - b)
     const mid = risks[Math.floor(risks.length / 2)]
-    out.push({ key: 'size', text: mid <= 0.12 ? `You keep trades small, about ${pct(mid, { dp: 0 })} of your balance. Small is how I learn you fastest.` : `You put about ${pct(mid, { dp: 0 })} of your balance in a trade. I’d start smaller.`, count: `${sized.length} of ${n} trades`, ids: sized.map(p => p.id) })
+    out.push({ key: 'size', text: mid <= 0.12 ? `You keep trades small, about ${pct(mid, { dp: 0 })} of your balance. Small trades are how I learn how you trade fastest.` : `You put about ${pct(mid, { dp: 0 })} of your balance in a trade. I’d start smaller.`, count: `${sized.length} of ${n} trades`, ids: sized.map(p => p.id) })
   }
   return out.slice(0, 3)
 }

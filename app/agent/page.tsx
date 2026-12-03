@@ -1,7 +1,9 @@
-import { AgentScreen } from '@/components/venue/Agent'
+import type { Metadata } from 'next'
+import { AgentView } from '@/components/nacvik/AgentView'
 
-export const metadata = { title: 'Your agent' }
+export const metadata: Metadata = { title: 'Your agent' }
 
-export default function AgentPage() {
-  return <AgentScreen />
+/** Your agent: the eight jobs of a trade, what it learned from you, and everything it did today. */
+export default function Page() {
+  return <AgentView />
 }

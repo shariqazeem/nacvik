@@ -106,6 +106,7 @@ export function db(): Database.Database {
 
 export const now = () => Math.floor(Date.now() / 1000)
 
-export function event(wallet: string, kind: string, text: string, data?: unknown) {
-  db().prepare('INSERT INTO events (wallet, at, kind, text, data) VALUES (?, ?, ?, ?, ?)').run(wallet, now(), kind, text, data == null ? null : JSON.stringify(data))
+/** Records something that happened to this wallet; returns the event's id. */
+export function event(wallet: string, kind: string, text: string, data?: unknown): number {
+  return Number(db().prepare('INSERT INTO events (wallet, at, kind, text, data) VALUES (?, ?, ?, ?, ?)').run(wallet, now(), kind, text, data == null ? null : JSON.stringify(data)).lastInsertRowid)
 }

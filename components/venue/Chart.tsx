@@ -12,15 +12,51 @@ import { px } from '@/lib/client/format'
  * candle that touched them. Ink is you, magenta is your agent, green and red-orange are only money.
  */
 
+/** The last good candles for each market and size, kept for this tab so a slow answer never empties the chart. */
+const kept = new Map<string, Candle[]>()
+const keptKey = (market: string, tf: Tf) => `nv-candles:${market}:${tf}`
+function lastGood(market: string, tf: Tf): Candle[] | undefined {
+  const k = keptKey(market, tf)
+  const m = kept.get(k)
+  if (m) return m
+  if (typeof window === 'undefined') return undefined
+  try {
+    const raw = window.sessionStorage.getItem(k)
+    if (!raw) return undefined
+    const list = JSON.parse(raw) as Candle[]
+    if (Array.isArray(list) && list.length) return kept.set(k, list), list
+  } catch {}
+  return undefined
+}
+function keep(market: string, tf: Tf, list: Candle[]) {
+  const k = keptKey(market, tf)
+  kept.set(k, list)
+  try {
+    window.sessionStorage.setItem(k, JSON.stringify(list))
+  } catch {}
+}
+
 export function useCandles(market: string, tf: Tf, refreshMs = 30_000) {
   return useQuery({
     queryKey: ['venue-candles', market, tf],
     queryFn: async () => {
-      const r = await fetch(`/api/candles?id=${encodeURIComponent(market)}&tf=${tf}`, { signal: AbortSignal.timeout(12_000) })
-      if (!r.ok) throw new Error('No candles')
-      return ((await r.json()) as { candles: Candle[] }).candles.slice(-160)
+      try {
+        const r = await fetch(`/api/candles?id=${encodeURIComponent(market)}&tf=${tf}`, { signal: AbortSignal.timeout(12_000) })
+        if (!r.ok) throw new Error('No candles')
+        const list = ((await r.json()) as { candles: Candle[] }).candles.slice(-160)
+        if (list.length) keep(market, tf, list)
+        return list
+      } catch (e) {
+        // The venue didn't answer: keep drawing the last candles and ask again quietly.
+        const last = lastGood(market, tf)
+        if (last) return last
+        throw e
+      }
     },
-    refetchInterval: refreshMs,
+    placeholderData: () => lastGood(market, tf),
+    retry: 6,
+    retryDelay: n => Math.min(700 * (n + 1), 4000),
+    refetchInterval: q => (q.state.status === 'error' ? 4000 : refreshMs),
     staleTime: 20_000,
   })
 }
@@ -172,7 +208,9 @@ export function Chart({
                 animate={{ y: Math.min(frame.clampY(zone.from), frame.clampY(zone.to)), height: Math.abs(frame.clampY(zone.from) - frame.clampY(zone.to)) }}
                 transition={{ type: 'spring', stiffness: 260, damping: 32 }}
                 fill={zone.tone === 'win' ? UP : DOWN}
-                fillOpacity={zone.tone === 'liq' ? 0.09 : 0.08}
+                fillOpacity={0}
+                stroke={zone.tone === 'win' ? UP : DOWN}
+                strokeWidth={1}
               />
             </g>
           )}

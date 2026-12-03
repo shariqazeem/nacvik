@@ -1,13 +1,17 @@
 import { db, event, now } from '@/lib/db'
 import { getMarket, pricesFor } from '@/lib/markets/universe'
 import { balanceOf, equityOf, lastClosed, openPosition, positionsOf, saveNote, type Position } from '@/lib/practice/book'
+import { closeNotice, fillNotice, notify } from '@/lib/push/notify'
 import type { Side } from '@/lib/practice/math'
 import { learn, noteFor, type Learned } from './learn'
 import { decide } from './decide'
-import { readMarket, tradeContext, type MarketRead } from './read'
-import { claudeOn, callTrade } from './claude'
+import { readMarket, tradeContext } from './read'
 import { overlay, refreshMind } from './mind'
-import { marketContext } from '@/lib/coingecko'
+import { debriefText, practiceCloseText, practicePlaceText, signed, step } from './steps'
+import { coached, correctionValues } from './coach'
+import { verdictFor } from './verdict'
+import { MIN_PRACTICE_MARGIN } from './limits'
+import { ensureProposals, expirePractice, practiceRecentlyAnswered, practiceWaiting, proposePractice } from './proposals'
 
 /**
  * Your agent's life: it learns from every trade you close, and once you start it, it trades your
@@ -15,7 +19,7 @@ import { marketContext } from '@/lib/coingecko'
  * than you do before any real money is involved.
  */
 
-export type AgentStatus = 'learning' | 'ready' | 'trading' | 'paused'
+export type AgentStatus = 'learning' | 'ready' | 'trading' | 'asking' | 'paused'
 export type AgentRow = { wallet: string; status: AgentStatus; learned: Learned | null; trained_on: number; version: number; started_at: number | null; updated_at: number }
 
 export function agentOf(wallet: string): AgentRow | null {
@@ -30,12 +34,21 @@ export function relearn(wallet: string): Learned {
   // Claude's strategy, written from your record, when it has one; it rewrites it in the background below.
   const learned = overlay(raw, wallet)
   const cur = agentOf(wallet)
-  const status: AgentStatus = !learned.strategy ? (cur?.status === 'trading' ? 'trading' : 'learning') : cur?.status === 'learning' || !cur ? 'ready' : cur.status
+  const seen = new Set((cur?.learned?.mistakes ?? []).map(f => f.key))
+  const on = cur?.status === 'trading' || cur?.status === 'asking'
+  const status: AgentStatus = !learned.strategy ? (on ? cur.status : 'learning') : cur?.status === 'learning' || !cur ? 'ready' : cur.status
   const changed = (cur?.trained_on ?? 0) !== learned.trades
   db()
     .prepare('UPDATE agents SET learned = ?, trained_on = ?, version = version + ?, status = ?, updated_at = ? WHERE wallet = ?')
     .run(JSON.stringify(learned), learned.trades, changed && learned.strategy ? 1 : 0, status, now(), wallet)
-  if (cur?.status === 'learning' && status === 'ready') event(wallet, 'agent_ready', 'Your agent has a strategy from your trades. Start it to see how it does next to you.')
+  if (cur?.status === 'learning' && status === 'ready') {
+    const id = event(wallet, 'agent_ready', 'Your agent has a strategy from your trades. Start it to see how it does next to you.')
+    step(wallet, 'practice', 'learn', 'I have a strategy from your trades.', { key: `e:${id}` })
+  }
+  // A habit it hadn't seen in your trades before: noticed once.
+  if (cur?.learned) {
+    for (const f of learned.mistakes) if (!seen.has(f.key)) step(wallet, 'practice', 'notice', `I noticed: ${f.title}. ${signed(f.impact)} so far.`, { key: `n:${f.key}` })
+  }
   refreshMind(wallet, raw, () => {
     const fresh = overlay(learn(positionsOf(wallet, 'you', 'closed', 500)), wallet)
     db().prepare('UPDATE agents SET learned = ?, version = version + 1, updated_at = ? WHERE wallet = ?').run(JSON.stringify(fresh), now(), wallet)
@@ -43,68 +56,108 @@ export function relearn(wallet: string): Learned {
   return learned
 }
 
-export function setAgentStatus(wallet: string, status: 'trading' | 'paused') {
+/** Your practice agent's mode: trading on its own, asking you first, or paused. Waiting proposals end with a change. */
+export function setAgentStatus(wallet: string, status: 'trading' | 'asking' | 'paused') {
   const cur = agentOf(wallet)
   if (!cur?.learned?.strategy) throw new Error('Your agent needs a few more of your trades first.')
   db().prepare('UPDATE agents SET status = ?, started_at = COALESCE(started_at, ?), updated_at = ? WHERE wallet = ?').run(status, now(), now(), wallet)
-  event(wallet, status === 'trading' ? 'agent_start' : 'agent_pause', status === 'trading' ? 'Your agent started trading your strategy with its practice USDC.' : 'You paused your agent.')
+  ensureProposals()
+  db().prepare("UPDATE agent_proposals SET status = 'expired' WHERE wallet = ? AND status = 'pending'").run(wallet)
+  const text = { trading: 'Your agent started trading your strategy with its practice USDC.', asking: 'Your agent asks you first before each practice trade.', paused: 'You paused your agent.' }[status]
+  event(wallet, status === 'trading' ? 'agent_start' : status === 'asking' ? 'agent_ask' : 'agent_pause', text)
 }
 
 /** After any close, yours or the agent's: its note on the trade, and for yours, a fresh look at you. */
 export function afterClose(p: Position) {
-  saveNote(p.id, noteFor(p))
+  const note = noteFor(p)
+  saveNote(p.id, note)
+  const ref = { positionId: p.id, symbol: p.symbol }
+  const at = p.closed_at ?? undefined
+  if (p.who === 'agent') {
+    step(p.wallet, 'practice', 'close', practiceCloseText(p), { key: `p-close:${p.id}`, at, ref, money: p.pnl })
+    // Its stop, its take profit or a liquidation: you hear about it. A close by you, you already know.
+    if (p.reason === 'stop' || p.reason === 'target' || p.reason === 'liquidated') {
+      notify(p.wallet, closeNotice({ account: 'practice', id: p.id, symbol: p.symbol, side: p.side, reason: p.reason, exit: p.exit, pnl: p.pnl ?? 0, at: p.closed_at ?? undefined }))
+    }
+  }
+  const debrief = debriefText(p, note)
+  if (debrief) step(p.wallet, 'practice', 'debrief', debrief, { key: `p-note:${p.id}`, at, ref })
   if (p.who === 'you') relearn(p.wallet)
 }
 
-/** One look at the market for one agent: opens at most one new trade per market, inside its limits. */
+/**
+ * One look at the market for one agent. On its own it opens at most one trade per market, inside its limits;
+ * asking you first, it proposes instead. Your rules are laid over the strategy first, Claude says yes or no
+ * to each setup (remembered while the setup lasts), and the last check before a trade or a proposal shares
+ * one write transaction with it, so the engine and the web app can't both act on the same market.
+ */
 export async function agentTick(wallet: string): Promise<number> {
   const a = agentOf(wallet)
-  const s = a?.learned?.strategy
-  if (!a || a.status !== 'trading' || !s) return 0
+  const learnedStrategy = a?.learned?.strategy
+  if (!a || (a.status !== 'trading' && a.status !== 'asking') || !learnedStrategy) return 0
+  const asking = a.status === 'asking'
+  const { strategy: s, maxMarginUsd, rules } = coached(wallet, learnedStrategy, 'practice')
+  expirePractice(wallet)
   const open = positionsOf(wallet, 'agent', 'open')
   const today = Math.floor(now() / 86_400) * 86_400
   const opensToday = (db().prepare("SELECT COUNT(*) AS n FROM positions WHERE wallet = ? AND who = 'agent' AND opened_at >= ?").get(wallet, today) as { n: number }).n
-  if (opensToday >= s.maxPerDay) return 0
+  const waiting = practiceWaiting(wallet)
+  if (opensToday + waiting.length >= s.maxPerDay) return 0
   const last = lastClosed(wallet, 'agent')
   if (last && last.pnl < 0 && now() - last.closedAt < s.cooldownMin * 60) return 0
-  let opened = 0
+  let acted = 0
   for (const m of s.markets) {
-    if (open.some(p => p.market_id === m.id)) continue
-    if (opensToday + opened >= s.maxPerDay) break
+    if (open.some(p => p.market_id === m.id) || waiting.includes(m.id)) continue
+    if (opensToday + waiting.length + acted >= s.maxPerDay) break
+    if (asking && practiceRecentlyAnswered(wallet, m.id)) continue
     const market = await getMarket(m.id)
     if (!market?.price) continue
     const read = await readMarket(m.id, market.price)
     if (!read) continue
     const call = decide(s, read)
     if (!call) continue
-    // Claude decides whether this is a setup you'd take now, from your strategy, the read and CoinGecko's
-    // market context. It only ever says yes or no and why; size, stop and leverage stay your strategy's.
-    let why = call.why
-    if (claudeOn() && s.by === 'claude') {
-      const verdict = await callTrade({
-        strategy: { headline: s.headline, rules: s.lines?.map(l => l.text) ?? s.rules, sides: s.sides, entry: s.entry, withTrendOnly: s.withTrendOnly, leverage: s.leverage, stopPct: s.stopPct, targetPct: s.targetPct },
-        setup: { market: m.symbol, side: call.side, found: call.why },
-        read,
-        coingecko: await marketContext(m.symbol),
-        yourRecentTrades: positionsOf(wallet, 'agent', 'closed', 5).map(p => ({ symbol: p.symbol, side: p.side, pnl: p.pnl, how: p.reason })),
-        account: { balance: balanceOf(wallet, 'agent'), openTrades: open.length },
-      }).catch(() => null)
-      if (!verdict?.take) {
-        passed(wallet, m.symbol, verdict?.why ?? null)
-        continue
-      }
-      why = verdict.why
+    readStep(wallet, 'practice', m.symbol, call.side, call.why)
+    // Claude decides whether this is a setup you'd take now, from your strategy, your rules, the read and
+    // CoinGecko's context. It only says yes or no and why; size, stop and leverage stay the strategy's.
+    const verdict = await verdictFor({
+      wallet,
+      account: 'practice',
+      marketId: m.id,
+      symbol: m.symbol,
+      side: call.side,
+      found: call.why,
+      strategy: s,
+      rules,
+      read,
+      mark: market.price,
+      recentTrades: positionsOf(wallet, 'agent', 'closed', 5).map(p => ({ symbol: p.symbol, side: p.side, pnl: p.pnl, how: p.reason })),
+      money: { balance: balanceOf(wallet, 'agent'), openTrades: open.length },
+    })
+    if (!verdict) continue
+    if (!verdict.take) {
+      if (verdict.fresh) passed(wallet, 'practice', m.symbol, verdict.why)
+      continue
     }
+    const { why, by } = verdict
     const prices = await pricesFor(open.map(p => p.market_id))
     const { equity } = equityOf(wallet, 'agent', prices)
-    const margin = Math.min(balanceOf(wallet, 'agent') * 0.98, equity * s.marginPct)
-    if (margin < 1) continue
+    const balance = balanceOf(wallet, 'agent')
+    const margin = Math.min(balance * 0.98, equity * s.marginPct, maxMarginUsd ?? Infinity)
+    if (margin < MIN_PRACTICE_MARGIN) continue
     const leverage = Math.max(1, Math.min(s.leverage, market.maxLeverage))
     const mark = market.price
     const stop = call.side === 'long' ? mark * (1 - s.stopPct) : mark * (1 + s.stopPct)
     const target = call.side === 'long' ? mark * (1 + s.targetPct) : mark * (1 - s.targetPct)
+    // Anything opened or proposed for this market since the look began (the web app's first look, say) wins.
+    const taken = () => (db().prepare("SELECT 1 FROM positions WHERE wallet = ? AND who = 'agent' AND market_id = ? AND status = 'open' LIMIT 1").get(wallet, m.id) ? `Your agent’s ${m.symbol} trade is already open.` : null)
+    if (asking) {
+      const { size: sizeRule, leverage: leverageRule } = correctionValues(wallet)
+      const id = proposePractice({ wallet, market, side: call.side, marginUsd: Math.floor(margin * 100) / 100, leverage, mark, stop, target, why, by, read, balance, sizeRule, leverageRule })
+      if (id != null) acted++
+      continue
+    }
     try {
-      await openPosition({
+      const p = await openPosition({
         wallet,
         who: 'agent',
         market,
@@ -115,28 +168,48 @@ export async function agentTick(wallet: string): Promise<number> {
         target,
         mark,
         equity,
-        context: (entry, eq) => ({ ...tradeContext(read, { side: call.side, leverage, margin, equity: eq, entry, stop, target }, last, now()), why }),
+        context: (entry, eq) => ({ ...tradeContext(read, { side: call.side, leverage, margin, equity: eq, entry, stop, target }, last, now()), why, by }),
+        guard: () => taken() ?? (practiceWaiting(wallet).includes(m.id) ? `Your agent is already asking you about ${m.symbol}.` : null),
       })
-      opened++
+      step(wallet, 'practice', 'place', practicePlaceText(p, why), { key: `p-open:${p.id}`, at: p.opened_at, ref: { positionId: p.id, symbol: p.symbol }, by })
+      notify(wallet, fillNotice({ account: 'practice', id: p.id, symbol: p.symbol, side: p.side, marginUsd: p.margin, leverage: p.leverage, fill: p.entry, stop: p.stop }))
+      acted++
     } catch {
-      // A stop that would sit past liquidation, or too little balance: skip this one.
+      // A stop that would sit past liquidation, too little balance, or this market taken a moment ago: skip it.
     }
   }
-  return opened
+  return acted
 }
 
-// A pass is worth telling you, but not every minute: at most one note per market an hour.
+// Each fresh no is a step (a verdict stands half an hour, so that's at most twice an hour per market). The
+// older event feed gets one an hour, and a step that has its event shares the event's key, so the log's
+// fill-in never writes it twice.
 const lastPass = new Map<string, number>()
-function passed(wallet: string, symbol: string, why: string | null) {
+export function passed(wallet: string, account: 'practice' | 'real', symbol: string, why: string) {
+  const text = `I passed on ${symbol}: ${why}`
+  const data = { skipped: true, by: 'claude' as const, ref: { symbol } }
   const k = `${wallet}:${symbol}`
-  if (now() - (lastPass.get(k) ?? 0) < 3600) return
+  if (account !== 'practice' || now() - (lastPass.get(k) ?? 0) < 3600) return step(wallet, account, 'propose', text, data)
   lastPass.set(k, now())
-  if (why) event(wallet, 'agent_pass', `${symbol}: ${why}`)
+  if (lastPass.size > 20_000) lastPass.clear()
+  const id = event(wallet, 'agent_pass', `${symbol}: ${why}`)
+  step(wallet, account, 'propose', text, { ...data, key: `e:${id}` })
 }
 
-/** Every agent that's trading, one tick each. */
+// A setup it found, logged once while it lasts (the same market and side within half an hour is the same setup).
+const lastRead = new Map<string, number>()
+export function readStep(wallet: string, account: 'practice' | 'real', symbol: string, side: Side, why: string) {
+  const k = `${account}:${wallet}:${symbol}:${side}`
+  if (now() - (lastRead.get(k) ?? 0) < 1800) return
+  lastRead.set(k, now())
+  if (lastRead.size > 20_000) lastRead.clear()
+  step(wallet, account, 'read', `I read ${symbol}: ${why.charAt(0).toLowerCase()}${why.slice(1)}`, { ref: { symbol } })
+}
+
+/** Every agent that's on (trading or asking you first), one look each. */
 export async function agentsTick(): Promise<number> {
-  const rows = db().prepare("SELECT wallet FROM agents WHERE status = 'trading'").all() as { wallet: string }[]
+  expirePractice()
+  const rows = db().prepare("SELECT wallet FROM agents WHERE status IN ('trading', 'asking')").all() as { wallet: string }[]
   let n = 0
   for (const r of rows) n += await agentTick(r.wallet).catch(() => 0)
   return n

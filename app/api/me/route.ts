@@ -8,6 +8,7 @@ import { equityOf, positionsOf } from '@/lib/practice/book'
 import { view } from '@/lib/views'
 import { realPath } from '@/lib/path'
 import { claudeOn } from '@/lib/agent/claude'
+import { claudeBackAt } from '@/lib/agent/budget'
 
 export const dynamic = 'force-dynamic'
 
@@ -33,9 +34,20 @@ export async function GET(req: NextRequest) {
   return json({
     wallet,
     you: side('you'),
-    agent: { ...side('agent'), status: agent?.status ?? 'learning', learned: agent?.learned ?? null, startedAt: agent?.started_at ?? null, version: agent?.version ?? 0 },
+    agent: {
+      ...side('agent'),
+      status: agent?.status ?? 'learning',
+      // Practice: off, asking you first, or trading on its own.
+      mode: agent?.status === 'trading' ? 'auto' : agent?.status === 'asking' ? 'ask' : 'off',
+      learned: agent?.learned ?? null,
+      startedAt: agent?.started_at ?? null,
+      version: agent?.version ?? 0,
+    },
     events,
     path: realPath(positionsOf(wallet, 'you', 'closed', 500)),
     ai: claudeOn(),
+    // While today's Claude budget is spent: when Claude is back (the next 00:00 UTC, Unix seconds). Until
+    // then no agent trades or asks, and Ask answers from the record.
+    aiPausedUntil: claudeOn() ? claudeBackAt() : null,
   })
 }

@@ -4,15 +4,16 @@ import { agentTick, setAgentStatus } from '@/lib/agent/trader'
 
 export const dynamic = 'force-dynamic'
 
-/** Start or pause your agent's practice trading. */
+/** Your practice agent: start (it trades on its own), ask (it asks you first), or pause. */
 export async function POST(req: NextRequest) {
   const wallet = signedIn(req)
   if (!wallet) return fail('Sign in first.', 401)
   const b = (await req.json().catch(() => ({}))) as { action?: string }
   try {
-    if (b.action === 'start') {
-      setAgentStatus(wallet, 'trading')
-      // A first look right away, so it doesn't sit idle until the engine's next minute.
+    if (b.action === 'start' || b.action === 'ask') {
+      setAgentStatus(wallet, b.action === 'start' ? 'trading' : 'asking')
+      // A first look right away, so it doesn't sit idle until the engine's next minute. Its last check shares a
+      // write transaction with the trade or proposal, so it can't double up with the engine's own look.
       void agentTick(wallet).catch(() => 0)
       return json({ ok: true })
     }

@@ -42,6 +42,16 @@ export type OrderRow = {
   state: 'sending' | 'sent' | 'failed' | null
   fill: number | null
   proposal_id: number | null
+  by: 'claude' | 'rules' | null
+  /** How your agent's trade ended on Pacifica, once its position is gone (lib/live/closes.ts). */
+  closed_at: number | null
+  exit: number | null
+  /** Fees included, from Pacifica's trade history. */
+  pnl: number | null
+  close_reason: 'stop' | 'target' | 'liquidated' | 'settled' | 'you' | 'closed' | 'unfilled' | null
+  /** "Would you have taken it?" on your agent's trade: 1 yes, 0 no, null not asked. */
+  would: number | null
+  would_at: number | null
   at: number
 }
 
@@ -59,6 +69,12 @@ export type ProposalRow = {
   why: string
   read: string | null
   status: 'pending' | 'placing' | 'placed' | 'skipped' | 'expired'
+  by: 'claude' | 'rules' | null
+  best_usd: number | null
+  /** JSON { marginUsd, leverage }: the size before your last correction. */
+  was: string | null
+  /** JSON Meter[]: every limit it had to fit, when it was proposed or last corrected. */
+  meters: string | null
   order_row: number | null
   at: number
   expires_at: number
@@ -82,7 +98,7 @@ export type ActivityRow = {
 }
 
 /** Bump when the schema below changes: a running process (a dev server's hot reload) then runs it again once. */
-const SCHEMA = 2
+const SCHEMA = 5
 const g = globalThis as unknown as { __liveSchema?: number | boolean }
 
 function addColumn(table: string, column: string, spec: string) {
@@ -181,6 +197,21 @@ export function ensure() {
   addColumn('live_accounts', 'stopped_day', 'INTEGER')
   addColumn('live_accounts', 'taken_back_at', 'INTEGER')
   addColumn('live_activity', 'matched', 'TEXT')
+  // Who made the call on your agent's orders and proposals (Claude or the strategy's rules), what the target
+  // makes, the size before your last correction, and the limits the proposal had to fit.
+  addColumn('live_orders', 'by', 'TEXT')
+  addColumn('live_proposals', 'by', 'TEXT')
+  addColumn('live_proposals', 'best_usd', 'REAL')
+  addColumn('live_proposals', 'was', 'TEXT')
+  addColumn('live_proposals', 'meters', 'TEXT')
+  // How your agent's trade ended, read from Pacifica's trade history once its position is gone.
+  addColumn('live_orders', 'closed_at', 'INTEGER')
+  addColumn('live_orders', 'exit', 'REAL')
+  addColumn('live_orders', 'pnl', 'REAL')
+  addColumn('live_orders', 'close_reason', 'TEXT')
+  // Your yes or no on your agent's trade ("Would you have taken it?").
+  addColumn('live_orders', 'would', 'INTEGER')
+  addColumn('live_orders', 'would_at', 'INTEGER')
   // The agent's three modes replace on/paused: 'on' traded on its own, 'paused' didn't.
   db().exec("UPDATE live_accounts SET status = 'auto' WHERE status = 'on'; UPDATE live_accounts SET status = 'off' WHERE status = 'paused';")
   g.__liveSchema = SCHEMA

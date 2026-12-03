@@ -51,6 +51,8 @@ export type RealOrder = {
   at: number
   /** 'close' for a Close (a reduce-only market order for the whole position; `side` is the side closed). */
   kind?: 'open' | 'close'
+  /** Your agent's trades, once Pacifica shows them closed: when, at what price, the result with fees, and how. */
+  closed?: { at: number; exit: number | null; pnl: number | null; how: 'stop' | 'target' | 'liquidated' | 'settled' | 'you' | 'closed' }
 }
 export type RealProposal = {
   id: number

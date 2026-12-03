@@ -23,6 +23,25 @@ export function adoptGuest(guest: string | null, wallet: string): boolean {
       d.prepare('DELETE FROM agents WHERE wallet = ?').run(wallet)
       d.prepare('UPDATE agents SET wallet = ? WHERE wallet = ?').run(wallet, guest)
     }
+    // The agent's log, your corrections, what it asked you, and the browsers that get its notifications.
+    const has = (table: string) => Boolean(d.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(table))
+    if (has('agent_steps')) {
+      d.prepare('UPDATE OR IGNORE agent_steps SET wallet = ? WHERE wallet = ?').run(wallet, guest)
+      d.prepare('DELETE FROM agent_steps WHERE wallet = ?').run(guest)
+      d.prepare('DELETE FROM agent_steps_filled WHERE wallet IN (?, ?)').run(guest, wallet)
+    }
+    if (has('coach_rules')) {
+      d.prepare('UPDATE OR IGNORE coach_rules SET wallet = ? WHERE wallet = ?').run(wallet, guest)
+      d.prepare('DELETE FROM coach_rules WHERE wallet = ?').run(guest)
+    }
+    if (has('agent_proposals')) d.prepare('UPDATE agent_proposals SET wallet = ? WHERE wallet = ?').run(wallet, guest)
+    // Claude's verdicts are only a cache: the next look asks again.
+    if (has('agent_verdicts')) d.prepare('DELETE FROM agent_verdicts WHERE wallet = ?').run(guest)
+    if (has('push_subs')) d.prepare('UPDATE push_subs SET wallet = ? WHERE wallet = ?').run(wallet, guest)
+    if (has('push_outbox')) {
+      d.prepare('UPDATE OR IGNORE push_outbox SET wallet = ? WHERE wallet = ?').run(wallet, guest)
+      d.prepare('DELETE FROM push_outbox WHERE wallet = ?').run(guest)
+    }
     d.prepare('DELETE FROM users WHERE wallet = ?').run(guest)
   })()
   return true

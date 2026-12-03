@@ -1,28 +1,30 @@
 import type { NextRequest } from 'next/server'
-import { fail, signedIn } from '@/lib/api'
-import { askStream, claudeOn } from '@/lib/agent/claude'
+import { clientIp, fail, perHour, signedIn } from '@/lib/api'
+import { recordAnswer } from '@/lib/agent/answer'
+import { askStream, ClaudeBudgetError, claudeOn } from '@/lib/agent/claude'
 import { recordOf } from '@/lib/agent/mind'
+import { plainStream } from '@/lib/agent/plain'
 
 export const dynamic = 'force-dynamic'
 
-// Plenty for a real conversation, and a ceiling on what one person can spend.
-const recent = new Map<string, number[]>()
-function allowed(wallet: string): boolean {
-  const t = Date.now()
-  const hits = (recent.get(wallet) ?? []).filter(x => t - x < 3_600_000)
-  if (hits.length >= 30) return false
-  hits.push(t)
-  recent.set(wallet, hits)
-  if (recent.size > 5_000) recent.clear()
-  return true
-}
+// Plenty for a real conversation, and a ceiling on what one person, or one address making guests, can
+// spend. Everyone's questions together have an hourly cap and a share of the day (lib/agent/budget.ts).
+const perWallet = perHour(30)
+const perAddress = perHour(20)
 
-/** Ask your agent about your own trading: it answers from your record, streamed as it writes. */
+const TEXT = { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' }
+
+/**
+ * Ask your agent about your own trading: it answers from your record in plain sentences, streamed as it
+ * writes. Once today's Claude limit for questions is reached, the answer comes from the record without
+ * Claude, and says so.
+ */
 export async function POST(req: NextRequest) {
   const wallet = signedIn(req)
   if (!wallet) return fail('Make a trade first, then ask your agent about it.', 401)
   if (!claudeOn()) return fail('Your agent’s AI isn’t switched on yet.', 503)
-  if (!allowed(wallet)) return fail('That’s a lot of questions for one hour. Ask again in a while.', 429)
+  if (!perWallet(wallet)) return fail('That’s a lot of questions for one hour. Ask again in a while.', 429)
+  if (!perAddress(clientIp(req))) return fail('That’s a lot of questions from here for one hour. Ask again in a while.', 429)
   const b = (await req.json().catch(() => ({}))) as { question?: unknown; history?: unknown }
   const question = String(b.question ?? '').trim().slice(0, 600)
   if (!question) return fail('Ask your agent a question.')
@@ -30,14 +32,26 @@ export async function POST(req: NextRequest) {
     .filter((h): h is { role: 'user' | 'assistant'; text: string } => Boolean(h) && (h.role === 'user' || h.role === 'assistant') && typeof h.text === 'string')
     .slice(-8)
     .map(h => ({ role: h.role, text: h.text.slice(0, 2000) }))
-  const stream = askStream(recordOf(wallet), history, question)
+  let stream: ReturnType<typeof askStream>
+  try {
+    stream = askStream(recordOf(wallet), history, question)
+  } catch (e) {
+    if (!(e instanceof ClaudeBudgetError)) throw e
+    if (e.why === 'hour') return fail('Your agent is answering a lot of questions right now. Ask again in a few minutes.', 429)
+    return new Response(recordAnswer(wallet, question), { headers: TEXT })
+  }
   const enc = new TextEncoder()
   const body = new ReadableStream<Uint8Array>({
     async start(controller) {
+      const plain = plainStream()
       try {
         for await (const ev of stream) {
-          if (ev.type === 'content_block_delta' && ev.delta.type === 'text_delta') controller.enqueue(enc.encode(ev.delta.text))
+          if (ev.type !== 'content_block_delta' || ev.delta.type !== 'text_delta') continue
+          const text = plain.push(ev.delta.text)
+          if (text) controller.enqueue(enc.encode(text))
         }
+        const rest = plain.end()
+        if (rest) controller.enqueue(enc.encode(rest))
       } catch (e) {
         console.error('ask', e instanceof Error ? e.message : e)
         controller.enqueue(enc.encode('\n\nI lost the thread there. Ask me again.'))
@@ -48,5 +62,5 @@ export async function POST(req: NextRequest) {
       stream.abort()
     },
   })
-  return new Response(body, { headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' } })
+  return new Response(body, { headers: TEXT })
 }

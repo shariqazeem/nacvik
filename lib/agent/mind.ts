@@ -2,8 +2,14 @@ import { db, event, now } from '@/lib/db'
 import { maintenanceRate } from '@/lib/practice/math'
 import { positionsOf, type Position } from '@/lib/practice/book'
 import { learn, MIN_TRADES, type Learned, type Strategy } from './learn'
-import { claudeOn, writeStrategy, type StrategyDraft } from './claude'
+import { budgetLeft } from './budget'
+import { ClaudeBudgetError, claudeOn, writeStrategy, type StrategyDraft } from './claude'
 import type { TradeContext } from './read'
+import { step } from './steps'
+import { AGENT_LIMITS } from './limits'
+import { correctionsOf } from './coach'
+import { skippedOf } from './proposals'
+import { verdictsOf } from './would'
 
 /**
  * Where Claude's strategy lives and how it reaches the agent: your record goes in as compact JSON, the
@@ -12,7 +18,7 @@ import type { TradeContext } from './read'
  * order code stay as they were; Claude writes the strategy they run.
  */
 
-export const AGENT_LIMITS = { maxLeverage: 5, marginPct: [0.02, 0.2], stopPct: [0.005, 0.08], targetPct: [0.0075, 0.3], cooldownMin: [15, 240], maxPerDay: [1, 6] } as const
+export { AGENT_LIMITS }
 
 type Mind = { wallet: string; strategy: Strategy; trades: number; written_at: number }
 
@@ -69,6 +75,11 @@ export function recordOf(wallet: string, closed = positionsOf(wallet, 'you', 'cl
     baseline: learned.strategy && { markets: learned.strategy.markets, sides: learned.strategy.sides, entry: learned.strategy.entry, withTrendOnly: learned.strategy.withTrendOnly, leverage: learned.strategy.leverage, marginPct: learned.strategy.marginPct, stopPct: learned.strategy.stopPct, targetPct: learned.strategy.targetPct, cooldownMin: learned.strategy.cooldownMin, maxPerDay: learned.strategy.maxPerDay },
     limits: { maxLeverage: AGENT_LIMITS.maxLeverage, marginPct: AGENT_LIMITS.marginPct, stopPct: AGENT_LIMITS.stopPct, targetPct: AGENT_LIMITS.targetPct, cooldownMin: AGENT_LIMITS.cooldownMin, maxPerDay: AGENT_LIMITS.maxPerDay, alwaysAStop: true },
     totals: { trades: learned.trades, wins: learned.wins, pnl: r2(learned.pnl) },
+    // How you coached the agent: the setups it proposed that you skipped, and your corrections.
+    proposalsYouSkipped: skippedOf(wallet, 10),
+    yourCorrections: correctionsOf(wallet),
+    // "Would you have taken it?" on its recent trades.
+    yourVerdictsOnMyTrades: verdictsOf(wallet, 10),
   }
 }
 
@@ -114,10 +125,11 @@ const inflight = new Set<string>()
 
 /**
  * After a new closed trade, in the background: Claude rewrites your strategy from your whole record.
- * Never more than once every two minutes per person, and only when there's something new to read.
+ * Never more than once every two minutes per person, and only when there's something new to read. With
+ * today's Claude budget spent the strategy stays as it is (Claude's last, or the one worked out by rule).
  */
 export function refreshMind(wallet: string, learned: Learned, onDone?: () => void) {
-  if (!claudeOn() || !learned.strategy || learned.trades < MIN_TRADES || inflight.has(wallet)) return
+  if (!claudeOn() || !learned.strategy || learned.trades < MIN_TRADES || inflight.has(wallet) || !budgetLeft()) return
   const m = mindOf(wallet)
   if (m && (m.trades >= learned.trades || now() - m.written_at < 120)) return
   inflight.add(wallet)
@@ -127,9 +139,13 @@ export function refreshMind(wallet: string, learned: Learned, onDone?: () => voi
       const s = clampDraft(d, base)
       table()
       db().prepare('INSERT INTO agent_minds (wallet, strategy, trades, written_at) VALUES (?, ?, ?, ?) ON CONFLICT(wallet) DO UPDATE SET strategy = excluded.strategy, trades = excluded.trades, written_at = excluded.written_at').run(wallet, JSON.stringify(s), learned.trades, now())
-      event(wallet, 'agent_mind', m ? `Your agent rewrote your strategy from your ${learned.trades} trades.` : `Your agent wrote your strategy from your ${learned.trades} trades.`, { headline: s.headline })
+      const words = `${m ? 'rewrote' : 'wrote'} your strategy from your ${learned.trades} trades.`
+      const id = event(wallet, 'agent_mind', `Your agent ${words}`, { headline: s.headline })
+      step(wallet, 'practice', 'learn', `I ${words}`, { key: `e:${id}`, by: 'claude' })
       onDone?.()
     })
-    .catch(e => console.error('mind', wallet.slice(0, 6), e instanceof Error ? e.message : e))
+    .catch(e => {
+      if (!(e instanceof ClaudeBudgetError)) console.error('mind', wallet.slice(0, 6), e instanceof Error ? e.message : e)
+    })
     .finally(() => inflight.delete(wallet))
 }

@@ -1,7 +1,9 @@
-import { AccountScreen } from '@/components/venue/Account'
+import type { Metadata } from 'next'
+import { PassView } from '@/components/nacvik/PassView'
 
-export const metadata = { title: 'Account' }
+export const metadata: Metadata = { title: 'The handover' }
 
-export default function AccountPage() {
-  return <AccountScreen />
+/** The handover: the evidence, who trades, the limits, your real account and your money, as one page. */
+export default function Page() {
+  return <PassView />
 }

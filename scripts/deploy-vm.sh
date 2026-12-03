@@ -26,6 +26,9 @@ S "cd $R && grep -q '^LIVE_KEY_SECRET=' .env.local || { umask 077; printf 'LIVE_
 echo "== install"
 S "cd $R && export PATH=$NODE:\$PATH && npm ci --no-audit --no-fund 2>&1 | tail -1"
 
+echo "== push keys (made on the VM once, never copied)"
+S "cd $R && export PATH=$NODE:\$PATH && node scripts/vapid-keys.cjs"
+
 echo "== build into .next-new (the live site keeps .next)"
 S "cd $R && export PATH=$NODE:\$PATH && rm -rf .next-new .next/types && NEXT_DIST_DIR=.next-new npx next build 2>&1 | tail -2 && test -f .next-new/BUILD_ID" \
   || { echo "BUILD FAILED, live site untouched"; exit 6; }

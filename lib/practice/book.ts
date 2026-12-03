@@ -119,6 +119,11 @@ export type OpenInput = {
   mark: number
   context: (entry: number, equity: number) => Promise<TradeContext | null> | TradeContext | null
   equity: number
+  /**
+   * A last check that runs in the same write transaction as the insert (BEGIN IMMEDIATE), so two processes
+   * can't both pass it: return a reason to refuse, or null to go ahead.
+   */
+  guard?: () => string | null
 }
 
 /** Opens a position at the live price. Throws a TradeError with a plain reason when it can't. */
@@ -140,7 +145,12 @@ export async function openPosition(i: OpenInput): Promise<Position> {
   const context = await i.context(entry, i.equity)
   const d = db()
   const t = now()
+  // The check and the write together, with no await between them: the engine and the web app share this file.
   const id = d.transaction(() => {
+    const refused = i.guard?.()
+    if (refused) throw new TradeError(refused)
+    const free = balanceOf(i.wallet, i.who)
+    if (i.margin + fee > free + 1e-9) throw new TradeError(`That needs $${(i.margin + fee).toFixed(2)} and you have $${free.toFixed(2)} free.`)
     d.prepare('UPDATE accounts SET balance = balance - ? WHERE id = ?').run(i.margin + fee, accountId(i.wallet, i.who))
     const r = d
       .prepare(
@@ -149,8 +159,8 @@ export async function openPosition(i: OpenInput): Promise<Position> {
       )
       .run(i.wallet, i.who, market.id, market.symbol, market.kind, i.side, i.leverage, market.maxLeverage, i.margin, size, size / entry, entry, liq, i.stop, i.target, fee, t, market.liquidity ?? null, t, entry, entry, context ? JSON.stringify(context) : null)
     return Number(r.lastInsertRowid)
-  })()
-  event(i.wallet, i.who === 'you' ? 'open' : 'agent_open', `${i.who === 'you' ? 'You' : 'Your agent'} opened a ${i.leverage}x ${i.side} on ${market.symbol} at $${entry.toPrecision(6)}.`, { id })
+  }).immediate()
+  event(i.wallet, i.who === 'you' ? 'open' : 'agent_open', `${i.who === 'you' ? 'You opened your' : 'Your agent opened its'} ${market.symbol} ${i.side} at ${i.leverage}x, entry $${entry.toPrecision(6)}.`, { id })
   return positionById(id)!
 }
 
