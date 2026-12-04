@@ -4,6 +4,16 @@ Learn perps by trading them, beside an agent that learns how you trade. When it 
 
 Most people who try perps lose money. Nacvik is built for them: beginners, people who have lost on perps for years, school leavers who want to earn. You learn by doing. Your agent learns from what you do. Then you hand it the work, one job at a time.
 
+![The desk: a trade is one sentence, its stop drawn in dollars on the live chart, with your agent's levels and its eight jobs beside it](docs/screens/desk.jpg)
+
+| Your agent | A market, with CoinGecko's context |
+| --- | --- |
+| ![Your agent's page: its read of SOL in one sentence, the levels it drew, CoinGecko's rank and volume, and who holds each of the eight jobs](docs/screens/agent.jpg) | ![The market sheet: Pacifica's price, funding and fees, CoinGecko's rank, market cap and 7-day change, and the price check between them](docs/screens/market.jpg) |
+
+![On a phone: the trade sentence, your agent's read, and the handover](docs/screens/phone.jpg)
+
+<sub>Screenshots from parallaxpay.xyz on 4 December 2026, practice accounts.</sub>
+
 ## The handover
 
 A trade is eight jobs: read, notice, learn, propose, place, manage, close, debrief. Every screen shows which jobs are in your hands (an ink dot) and which your agent holds (a magenta ring). A job passes to the agent only when the evidence is in front of you. Handing work over takes a deliberate hold; one tap switches the agent off.
@@ -137,7 +147,7 @@ $25 a trade, 3× at most, a stop on every order, and trading stops for the day a
 
 ## Tests
 
-`npm test` runs 126 tests in 20 files with `tsx --test`. They cover:
+`npm test` runs 132 tests in 21 files with `tsx --test`. They cover:
 - practice math;
 - graduation;
 - the learner, and the words for the agent's levels (what price did there, never where price is now);
@@ -147,12 +157,12 @@ $25 a trade, 3× at most, a stop on every order, and trading stops for the day a
 - learning from your answers: skips, corrections and "would you have taken it?";
 - push;
 - the daily summary;
-- Pacifica request signing;
+- Pacifica request signing, and its burst limit: a read waits out a 429, a signed request is never sent twice;
 - the real-money flow, its limits and the declaration;
 - the CoinGecko price check;
 - public agent pages, including that no wallet or transaction leaks unless its owner chooses;
 - the practice hand-off between browsers;
-- the market data's last good answer and warm start;
+- the market data's last good answer and warm start: an old price is never served as live, and a hung refresh can't freeze a market;
 - the Phoenix lab.
 
 `scripts/walk-practice.ts` walks practice end to end against a local database with a test wallet, with no real money.
@@ -197,6 +207,6 @@ The hackathon opened on 1 December 2026, and the repository's first commit is fr
   - Since you left.
 - **The CoinGecko price check** before real orders, and CoinGecko market context on screen.
 - **Guest practice** without a wallet, and the Nacvik name and design.
-- **Most of the 20 test files.**
+- **Most of the 21 test files.**
 
 MIT licensed.

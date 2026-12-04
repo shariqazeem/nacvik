@@ -235,6 +235,10 @@ html[data-night='1'] {
 .hx-desk > [data-area='you'] { grid-area: you; }
 .hx-desk > [data-area='agent'] { grid-area: agent; }
 .hx-desk > [data-area='controls'] { grid-area: controls; position: sticky; bottom: calc(var(--bar-h) + var(--said-h, 0px) + env(safe-area-inset-bottom)); transition: bottom .25s ease; z-index: 5; background: var(--paper); padding: 6px 0 6px; margin-bottom: -20px; }
+/* What scrolls under the button fades out instead of being cut in half by the bar's edge. */
+@media (max-width: 1023px) {
+  .hx-desk > [data-area='controls']::before { content: ''; position: absolute; left: 0; right: 0; bottom: 100%; height: 18px; background: linear-gradient(to top, var(--paper), transparent); pointer-events: none; }
+}
 @media (min-width: 1024px) {
   .hx-desk, .hx-desk[data-asked] { grid-template-columns: 300px minmax(0, 1fr) 372px; grid-template-areas: 'list head agent' 'list chart agent' 'list you agent' 'list controls agent' 'list under agent'; grid-template-rows: auto auto auto auto 1fr; gap: 0; min-height: calc(100dvh - 64px); align-items: start; }
   .hx-desk > [data-area='list'] { display: block; grid-area: list; position: sticky; top: 64px; height: calc(100dvh - 64px); border-right: 1px solid var(--line); align-self: start; }
