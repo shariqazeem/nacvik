@@ -1,53 +1,63 @@
 'use client'
 
 import { AnimatePresence, motion } from 'framer-motion'
-import { useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { liquidationPrice, TAKER_FEE, type Side } from '@/lib/practice/math'
 import { BECAUSE, type Because } from '@/lib/practice/draft'
-import { cleanCheck, RULE_TEXT } from '@/lib/graduation/rules'
+import { marginForRisk } from '@/lib/client/real'
 import { pct, px, usd } from '@/lib/client/format'
-import { useTrade } from '@/lib/client/hooks'
-import { asView } from '@/components/venue/data'
+import type { PositionView } from '@/lib/views'
 import { tell } from '@/components/venue/bits'
 import type { Fan } from './Picture'
 import { TokenIcon } from '@/components/kit'
 import { marketIntent } from './MarketSheet'
 import { PictureArea } from './PictureArea'
-import { Ex, HoldButton, priceChecks } from './bits'
+import { Ex, HoldButton, priceChecks, Ring, signed } from './bits'
 import { useHx } from './state'
 
 /**
  * Your side of the desk: the trade as one sentence. Tap a word to change it, or drag the stop on the
- * picture; the picture answers in your own dollars, and each change crosses to your agent, which says
- * what it saw. Practice orders go to POST /api/trade; real orders go to your Pacifica account, inside
- * the real-money limits. Either way the order only goes on a hold.
+ * picture; the picture answers in your own dollars, and each change crosses to your agent, which says what
+ * it saw. Every order is real USDC on your Pacifica account: a stop on every one, and never more at risk at
+ * that stop than your limit allows (a share of your account). The order only goes on a hold.
  */
 
-type Draft = { side: Side; amount: number; lev: number; stopPct: number | null; targetPct: number | null }
+type Draft = { side: Side; amount: number; lev: number; stopPct: number; targetPct: number | null }
 type Word = 'side' | 'amount' | 'lev' | 'stop' | 'target'
 const BECAUSE_LABEL: Record<Because, string> = { trend: 'Trend', level: 'Level', dip: 'Dip', pump: 'Pump', 'after-loss': 'After a loss', hunch: 'Hunch' }
+const BECAUSE_WORD: Record<Because, string> = { trend: 'with the trend', level: 'at a level', dip: 'on a dip', pump: 'after a pump', 'after-loss': 'right after a loss', hunch: 'on a hunch' }
 const money = (n: number) => usd(n).replace('.00', '')
 const pctText = (x: number) => pct(x, { dp: Math.abs(x * 100 - Math.round(x * 100)) < 0.05 ? 0 : 1 })
+const cents = (n: number) => Math.floor(n * 100) / 100
+
+/** One line from your own record for the trade you're writing: the closest group of your trades with two or more in it. */
+function fromRecord(closed: PositionView[], sym: string, side: Side, because: Because | null): string | null {
+  const reason = (p: PositionView) => (p.context as { because?: string | null } | null)?.because ?? null
+  const groups: { label: string; ps: PositionView[] }[] = [
+    ...(because ? [{ label: `Your trades ${BECAUSE_WORD[because]}`, ps: closed.filter(p => reason(p) === because) }] : []),
+    { label: `Your ${sym} ${side}s`, ps: closed.filter(p => p.symbol === sym && p.side === side) },
+    { label: `Your ${side}s`, ps: closed.filter(p => p.side === side) },
+  ]
+  const g = groups.find(x => x.ps.length >= 2)
+  if (!g) return null
+  const wins = g.ps.filter(p => (p.pnl ?? 0) > 0).length
+  const pnl = g.ps.reduce((s, p) => s + (p.pnl ?? 0), 0)
+  return `${g.label}: ${wins} of ${g.ps.length} up, ${signed(pnl)} in all.`
+}
 
 export function Ticket() {
-  const { v, learned } = useHx()
+  const { v } = useHx()
   const market = v.market
   const price = v.price
-  const trade = useTrade()
-  const real = v.mode === 'real' && v.realOpen
-  const lim = v.real.limits
   const perp = market?.kind === 'perp'
-  const maxLev = real ? Math.min(lim.maxLeverage, market?.maxLeverage ?? 3) : Math.max(1, market?.maxLeverage ?? 20)
-  const free = real ? (v.real.account?.available ?? 0) : v.practice.free
-  const equity = real ? (v.real.account?.equity ?? 0) : v.practice.equity
-  const s = learned?.strategy ?? null
-  const fresh = (): Draft => (real ? { side: 'long', amount: Math.min(20, lim.perTradeUsd), lev: Math.min(3, maxLev), stopPct: 0.02, targetPct: null } : { side: 'long', amount: 100, lev: Math.min(5, maxLev), stopPct: 0.02, targetPct: null })
-  const [d, setD] = useState<Draft>(fresh)
-  const wasReal = useRef(real)
-  if (wasReal.current !== real) {
-    wasReal.current = real
-    setD(fresh())
-  }
+  const mine = v.real.mine.now
+  const maxLev = Math.max(1, Math.min(mine.maxLeverage, market?.maxLeverage ?? mine.maxLeverage))
+  const free = v.real.account?.available ?? 0
+  const equity = v.real.account?.equity ?? 0
+  // A dev preview stands in for a connected wallet, with EXAMPLE money.
+  const connected = (v.signedIn && !v.guest) || Boolean(v.preview)
+  const ready = connected && v.funded
+  const [d, setD] = useState<Draft>({ side: 'long', amount: 20, lev: Math.min(3, maxLev), stopPct: 0.02, targetPct: null })
   const [active, setActive] = useState<Word | null>(null)
   const [because, setBecause] = useState<Because | null>(null)
   const [log, setLog] = useState<{ edits: { word: string; from: number | string | null; to: number | string | null }[]; nudges: never[] }>({ edits: [], nudges: [] })
@@ -55,8 +65,9 @@ export function Ticket() {
   const [sent, setSent] = useState<null | { fill: number | null }>(null)
   // The lessons arrive the first time you touch the word they belong to, never as a course.
   const [drilled, setDrilled] = useState<{ stop?: boolean }>({})
+  const touched = useRef(false)
   const peak = useRef(d.lev)
-  const dragFrom = useRef<number | null | undefined>(undefined)
+  const dragFrom = useRef<number | undefined>(undefined)
   const words = useRef<Partial<Record<Word, HTMLElement | null>>>({})
   const sym = market?.symbol ?? 'SOL'
   const lev = Math.min(d.lev, maxLev)
@@ -68,12 +79,23 @@ export function Ticket() {
     const liq = liquidationPrice(price, d.side, lev, market.maxLeverage)
     const liqDist = Math.abs(price - liq) / price
     const dir = d.side === 'long' ? 1 : -1
-    const stop = d.stopPct != null ? price * (1 - dir * d.stopPct) : null
+    const stop = price * (1 - dir * d.stopPct)
     const target = d.targetPct != null ? price * (1 + dir * d.targetPct) : null
-    const risk = d.stopPct != null ? Math.min(d.amount, size * d.stopPct + fee * 2) : d.amount
+    const risk = Math.min(d.amount, size * d.stopPct + fee * 2)
     const win = d.targetPct != null ? size * d.targetPct - fee * 2 : null
-    return { size, fee, liq, liqDist, stop, target, risk, win, stopTooFar: d.stopPct != null && d.stopPct >= liqDist * 0.95 }
-  }, [price, d, lev, market])
+    // Your limit: what one trade may lose at its stop, and the most you can put in at this stop and leverage.
+    const cap = equity > 0 ? cents(equity * mine.riskPct) : null
+    const most = cap != null ? marginForRisk({ riskUsd: cap, stopPct: d.stopPct, leverage: lev, fee: TAKER_FEE }) : null
+    const minOrder = market.minOrder ?? 10
+    return { size, fee, liq, liqDist, stop, target, risk, win, cap, most, minOrder, tooSmall: size < minOrder - 1e-9, over: cap != null && risk > cap + 0.005, stopTooFar: d.stopPct >= liqDist * 0.95 }
+  }, [price, d, lev, market, equity, mine.riskPct])
+
+  // Once your account answers, the first draft fits your limit and your free USDC, until you choose an amount.
+  const fit = n?.most != null ? cents(Math.min(n.most, ready ? free : Infinity)) : null
+  useEffect(() => {
+    if (touched.current || fit == null || fit <= 0) return
+    if (d.amount > fit) setD(x => ({ ...x, amount: Math.max(1, Math.floor(fit)) }))
+  }, [fit]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const fan: Fan | null = n && price != null ? { who: 'you', side: d.side, from: price, stop: n.stop, stopUsd: n.risk, target: n.target, targetUsd: n.win, liq: n.liq, margin: d.amount, holding: false } : null
 
@@ -90,15 +112,18 @@ export function Ticket() {
       } else if (peak.current > to) v.note(`You went back to ${to}× after seeing the liquidation price. I noticed.`, el)
       else v.note(`${to}×. Liquidation moves out to ${px(liq)}, ${pct(dist, { dp: 1 })} away.`, el)
     }
-    if (word === 'stop') {
-      if (to == null) v.note('No stop on this one. I’ll watch how it goes.', el)
-      else if (from == null) v.note(`A stop ${pctText(to as number)} away, set before opening. I’ll do the same.`, el)
-      else v.note(`Stop at ${pctText(to as number)}: you’d lose about ${usd(Math.min(next.amount, next.amount * next.lev * (to as number)))} there.`, el)
+    if (word === 'stop' && typeof to === 'number') {
+      const loss = Math.min(next.amount, next.amount * next.lev * to + next.amount * next.lev * TAKER_FEE * 2)
+      const cap = equity > 0 ? cents(equity * mine.riskPct) : null
+      if (cap != null && loss > cap + 0.005) v.note(`At ${pctText(to)}, ${money(next.amount)} could lose ${usd(loss)}: more than your ${usd(cap)} a trade. Smaller, or a closer stop.`, el)
+      else if (typeof from === 'number' && to > from) v.note(`Stop moved out to ${pctText(to)}: about ${usd(loss)} at risk now. I note how far you give trades.`, el)
+      else v.note(`Stop at ${pctText(to)}: you’d lose about ${usd(loss)} there.`, el)
     }
     if (word === 'target') v.note(to == null ? 'No take profit. You’ll close it yourself.' : `Take profit ${pctText(to as number)} away. I’ll see how often price gets there.`, el)
     if (word === 'amount' && typeof to === 'number') {
-      const share = to / Math.max(1, equity)
-      v.note(share <= 0.06 ? `${money(to)} is ${pct(share, { dp: 0 })} of your balance. Small trades teach me fastest.` : share >= 0.25 ? `${money(to)} is ${pct(share, { dp: 0 })} of your balance. Big for one trade. Noted.` : `${money(to)}, ${pct(share, { dp: 0 })} of your balance. Noted.`, el)
+      if (equity <= 0) return v.note(`${money(to)} a trade. Noted.`, el)
+      const share = to / equity
+      v.note(share <= 0.1 ? `${money(to)} is ${pct(share, { dp: 0 })} of your account. Small trades teach me fastest.` : share >= 0.4 ? `${money(to)} is ${pct(share, { dp: 0 })} of your account in one trade. Noted.` : `${money(to)}, ${pct(share, { dp: 0 })} of your account. Noted.`, el)
     }
   }
   const KEYS: [keyof Draft, Word][] = [
@@ -114,6 +139,7 @@ export function Ticket() {
     if (changed.length) setLog(l => ({ ...l, edits: [...l.edits, ...changed].slice(-30) }))
     for (const c of changed) notice(c.word, c.from, c.to, next)
     if (changed.some(c => c.word === 'stop')) setDrilled(x => ({ ...x, stop: true }))
+    if ('amount' in p) touched.current = true
     setD(next)
   }
   // Dragging the stop on the picture: the sentence and the dollars follow the finger; your agent hears once, when you let go.
@@ -128,7 +154,7 @@ export function Ticket() {
     const from = dragFrom.current
     dragFrom.current = undefined
     if (from === undefined || from === d.stopPct) return
-    setLog(l => ({ ...l, edits: [...l.edits, { word: 'stop', from: from ?? null, to: d.stopPct }].slice(-30) }))
+    setLog(l => ({ ...l, edits: [...l.edits, { word: 'stop', from, to: d.stopPct }].slice(-30) }))
     notice('stop', from, d.stopPct, d)
     setDrilled(x => ({ ...x, stop: true }))
   }
@@ -147,36 +173,31 @@ export function Ticket() {
     v.note(lines[next], el)
   }
 
-  const check = cleanCheck({ stopPct: d.stopPct, riskPct: d.amount / Math.max(1, equity), leverage: lev, lastResult: null, sinceLastMin: null, sizeVsLast: null })
-  const tooMuch = !real && v.signedIn && d.amount + (n?.fee ?? 0) > free + 1e-9
-  const busy = trade.isPending || opening
-  const nudge: Word | null = s ? (lev > s.leverage ? 'lev' : d.stopPct == null ? 'stop' : null) : null
-  const realBlock = !real ? null : !perp ? `Real money trades Pacifica perps. ${sym} is practice only.` : v.real.today.stopped ? `Trading stopped for today at −$${lim.dailyLossUsd}. It opens again tomorrow.` : d.stopPct == null ? 'Real orders need a stop loss.' : null
-  const needsKey = real && !realBlock && !v.real.key.bound
-  const needsFunds = real && !realBlock && !needsKey && free + 1e-9 < d.amount
+  const record = useMemo(() => fromRecord(v.me?.you.closed ?? [], sym, d.side, because), [v.me, sym, d.side, because])
+  const busy = opening
+  const stopped = v.real.today.mineStopped
+  const tooMuch = ready && d.amount > free + 1e-9
+  // What stands between this sentence and an order, in the order you'd fix it.
+  const block = !perp
+    ? `${sym} isn’t a perp on Pacifica. Pick a Pacifica market to trade it.`
+    : stopped
+      ? `Your day stop is reached${v.real.today.stopUsd != null ? ` (−${usd(v.real.today.stopUsd)})` : ''}. Trading opens again at 00:00 UTC.`
+      : null
 
   const open = async () => {
     if (!n || price == null || !market) return
     try {
       setOpening(true)
-      if (real) {
-        if (d.stopPct == null) return
-        const out = await v.money.place({ market: market.id, side: d.side, marginUsd: d.amount, leverage: lev, stopPct: d.stopPct, targetPct: d.targetPct, log: { ...log, because }, price })
-        const ck = (out as { check?: { pacifica: number; coingecko: number | null } }).check
-        if (ck) priceChecks.set(market.id, ck)
-        setSent({ fill: out.fill })
-        setTimeout(() => setSent(null), 2600)
-      } else {
-        await v.ready()
-        const out = await trade.mutateAsync({ action: 'open', market: market.id, side: d.side, margin: d.amount, leverage: lev, stop: n.stop, target: n.target, draft: { ...log, because } })
-        v.setDebrief(null)
-        v.tradeDone('open', asView(out.position as unknown as Record<string, unknown>))
-      }
+      const out = await v.money.place({ market: market.id, side: d.side, marginUsd: d.amount, leverage: lev, stopPct: d.stopPct, targetPct: d.targetPct, log: { ...log, because }, price })
+      if (out.check) priceChecks.set(market.id, out.check)
+      setSent({ fill: out.fill })
+      setTimeout(() => setSent(null), 2600)
       setLog({ edits: [], nudges: [] })
       setBecause(null)
       setActive(null)
+      v.setClosed(null)
     } catch (e) {
-      tell(e instanceof Error ? e.message : real ? 'The order didn’t go through.' : 'Couldn’t open the trade.', 'error')
+      tell(e instanceof Error ? e.message : 'The order didn’t go through.', 'error')
     } finally {
       setOpening(false)
     }
@@ -194,7 +215,7 @@ export function Ticket() {
       aria-expanded={active === w}
       onClick={() => setActive(a => (a === w ? null : w))}
       className="press relative inline-flex items-center rounded-[10px] px-[9px] h-[1.3em] leading-none align-baseline"
-      style={active === w ? { background: 'var(--ink)', color: 'var(--on-ink)' } : { background: 'var(--panel)', boxShadow: nudge === w ? 'inset 0 -3px 0 var(--agent)' : undefined }}
+      style={active === w ? { background: 'var(--ink)', color: 'var(--on-ink)' } : { background: 'var(--panel)', boxShadow: (w === 'amount' && n?.over) || (w === 'stop' && n?.over) ? 'inset 0 -3px 0 var(--down)' : undefined }}
     >
       {children}
     </button>
@@ -202,50 +223,81 @@ export function Ticket() {
   const near = (a: number | null, b: number) => a != null && Math.abs(a - b) < 0.0005
   const chips = (w: Word) => {
     if (w === 'side') return (['long', 'short'] as const).map(k => <Choice key={k} k={k} on={d.side === k} onClick={() => set({ side: k })}>{k === 'long' ? 'Long' : 'Short'}</Choice>)
-    if (w === 'amount') return (real ? [5, 10, 20, 25].filter(x => x <= lim.perTradeUsd) : [25, 50, 100, 250]).map(x => <Choice key={x} k={`$${x}`} on={d.amount === x} onClick={() => set({ amount: x })}>${x}</Choice>)
-    if (w === 'lev') return (real ? [1, 2, 3] : [2, 3, 5, 10, 20]).filter(x => x <= maxLev).map(x => <Choice key={x} k={`${x}x`} on={lev === x} onClick={() => set({ lev: x })}>{x}×</Choice>)
+    if (w === 'amount') {
+      const most = fit
+      const fixed = [10, 25, 50, 100, 250].filter(x => most == null || x <= most + 1e-9).slice(0, most != null && most >= 10 ? 3 : 4)
+      return [
+        ...fixed.map(x => <Choice key={x} k={`$${x}`} on={d.amount === x} onClick={() => set({ amount: x })}>${x}</Choice>),
+        ...(most != null && most > 0 && !fixed.includes(most) ? [<Choice key="most" k="most" on={Math.abs(d.amount - most) < 0.005} onClick={() => set({ amount: most })}>Most {money(most)}</Choice>] : []),
+      ]
+    }
+    if (w === 'lev') return [1, 2, 3, 5, 10].filter(x => x <= maxLev).map(x => <Choice key={x} k={`${x}x`} on={lev === x} onClick={() => set({ lev: x })}>{x}×</Choice>)
     if (w === 'target') return [...[0.02, 0.04, 0.06, 0.1].map(x => <Choice key={x} k={`tp${Math.round(x * 100)}%`} on={near(d.targetPct, x)} onClick={() => set({ targetPct: x })}>{pct(x, { dp: 0 })}</Choice>), <Choice key="none" k="tp-none" on={d.targetPct == null} onClick={() => set({ targetPct: null })}>None</Choice>]
-    return [
-      ...[0.01, 0.02, 0.03, 0.05].filter(x => !n || x < n.liqDist * 0.95).map(x => <Choice key={x} k={`${Math.round(x * 100)}%`} on={near(d.stopPct, x)} onClick={() => set({ stopPct: x })}>{pct(x, { dp: 0 })}</Choice>),
-      ...(real ? [] : [<Choice key="none" k="none" on={d.stopPct == null} onClick={() => set({ stopPct: null })}>None</Choice>]),
-    ]
+    return [0.01, 0.02, 0.03, 0.05].filter(x => !n || x < n.liqDist * 0.95).map(x => <Choice key={x} k={`${Math.round(x * 100)}%`} on={near(d.stopPct, x)} onClick={() => set({ stopPct: x })}>{pct(x, { dp: 0 })}</Choice>)
   }
+  const share = (x: number) => (equity > 0 ? pct(x / equity, { dp: x / equity < 0.01 ? 1 : 0 }) : null)
   const consequence = (w: Word | null): ReactNode => {
     if (!n) return null
     if (w === 'side') return d.side === 'long' ? <>Long: you make money if {sym} goes up.</> : <>Short: you make money if {sym} goes down.</>
-    if (w === 'amount') return real ? <>Real USDC from your Pacifica account. Up to ${lim.perTradeUsd} a trade.</> : <>What you put in. It’s the most this trade can lose.</>
+    if (w === 'amount') return n.cap != null ? <>Real USDC from your Pacifica account. Your limit lets one trade lose up to <B>{usd(n.cap)}</B> at its stop, {pctText(mine.riskPct)} of your account.</> : <>Real USDC from your own Pacifica account. It’s the most this trade can lose.</>
     if (w === 'lev') return <>At {lev}×, your {money(d.amount)} trades like <B>{money(n.size)}</B>. A <B>{pct(n.liqDist, { dp: 1 })}</B> {d.side === 'long' ? 'drop' : 'rise'} takes all of it.</>
     if (w === 'target') return n.target != null ? <>At {px(n.target)} it closes for you, with about <B>{usd(n.win ?? 0, { sign: true })}</B>.</> : <>No take profit: you close it yourself.</>
-    return n.stop != null ? <>You lose about <B>{usd(n.risk)}</B>, not your {money(d.amount)}.{drilled.stop && <> Ten stops in a row like this leave you <B>{money(Math.max(0, Math.round(equity - 10 * n.risk)))}</B> of your {money(Math.round(equity))}.</>}</> : <>No stop loss: only liquidation closes a losing trade, and it takes all {money(d.amount)}.</>
+    return (
+      <>
+        You lose about <B>{usd(n.risk)}</B> at the stop{share(n.risk) ? <>, {share(n.risk)} of your account</> : <>, not your {money(d.amount)}</>}.
+        {n.cap != null ? <> Your limit is {usd(n.cap)}.</> : null}
+        {drilled.stop && n.cap == null && <> Ten stops in a row like this cost <B>{money(Math.round(10 * n.risk * 100) / 100)}</B>.</>}
+      </>
+    )
   }
-  const shown: Word = active ?? (d.stopPct != null ? 'stop' : 'lev')
+  const shown: Word = active ?? 'stop'
   const note = sent
     ? `Placed on Pacifica${sent.fill != null ? ` at ${px(sent.fill)}` : ''}, with its stop.`
-    : realBlock
-      ? realBlock
-      : tooMuch
-        ? `That’s more than your ${usd(free)} free.`
-        : n?.stopTooFar
-          ? 'That stop is past the liquidation price.'
-          : real
-            ? `Real USDC on Pacifica · inside $${lim.perTradeUsd} and ${lim.maxLeverage}× · fee ${usd(n?.fee ?? 0)}`
-            : check.clean
-              ? `Practice USDC on live prices · a clean trade · fee ${usd(n?.fee ?? 0)}`
-              : `Won’t count as clean: ${RULE_TEXT[check.broken[0]].replace(/^./, c => c.toLowerCase())}.`
+    : block
+      ? block
+      : n?.stopTooFar
+        ? 'That stop is past the liquidation price. Move it closer or lower the leverage.'
+        : n?.tooSmall
+          ? `Pacifica’s smallest order is ${money(n.minOrder)} in size. At ${lev}× that’s ${money(Math.ceil((n.minOrder / lev) * 100) / 100)} of yours.`
+          : n?.over
+            ? `This could lose ${usd(n.risk)} at its stop. Your limit is ${usd(n.cap ?? 0)} a trade.`
+            : tooMuch
+              ? `That’s more than your ${usd(free)} free.`
+              : ready
+                ? `Real USDC on Pacifica · stop in the order · fee ${usd(n?.fee ?? 0)}`
+                : `Real USDC on Pacifica, from $10 · a stop on every order`
+  // One tap fixes the size when it's the size that's wrong.
+  const fix = n && !block && !n.stopTooFar && ready && fit != null && fit > 0 && (n.over || tooMuch) ? fit : null
+
+  const cta = !connected ? (
+    <button data-cta onClick={v.connect} className="press w-full h-[56px] rounded-[18px] text-[17px] font-semibold flex items-center justify-center gap-2.5" style={{ background: 'var(--ink)', color: 'var(--on-ink)' }}>
+      <span className="inline-block w-2.5 h-2.5 rounded-full" style={{ background: 'var(--on-ink)' }} /> Connect your wallet to trade
+    </button>
+  ) : !v.funded ? (
+    <button data-cta onClick={() => v.open('deposit')} className="press w-full h-[56px] rounded-[18px] text-[17px] font-semibold" style={{ background: 'var(--ink)', color: 'var(--on-ink)' }}>
+      Add USDC to trade
+    </button>
+  ) : !v.approved ? (
+    <button data-cta onClick={() => v.open('approve')} className="press w-full h-[56px] rounded-[18px] text-[17px] font-semibold" style={{ background: 'var(--ink)', color: 'var(--on-ink)' }}>
+      Approve trading
+    </button>
+  ) : (
+    <HoldButton data-cta="open" onDone={open} busy={busy} disabled={!n || Boolean(block) || n.over || n.tooSmall || n.stopTooFar || tooMuch} hint="Hold to place" label={busy ? 'Placing on Pacifica…' : n ? `Place ${d.side} · risk ${usd(n.risk)}` : <span className="flex items-center gap-2" data-cta-waiting>Place {d.side} · risk <span aria-hidden className="inline-block h-[15px] w-[58px] rounded-[5px]" style={{ background: 'var(--on-ink)', opacity: 0.28 }} /></span>} />
+  )
 
   return (
     <>
-      <div data-area="you" className="min-w-0">
+      <div data-area="you" className="min-w-0" data-ticket>
         <h1 className="sent text-[27px] lg:text-[34px] leading-[1.42] lg:leading-[1.42]" data-sentence>
           {word('side', d.side === 'long' ? 'Long' : 'Short', `Side: ${d.side}`)} <button type="button" data-word="market" aria-label={`Market: ${sym}. Change it`} onClick={() => ((marketIntent.tab = 'all'), v.open('market'))} className="press relative inline-flex items-center gap-[0.25em] rounded-[10px] px-[9px] h-[1.3em] leading-none align-baseline" style={{ background: 'var(--panel)' }}>{market ? <TokenIcon src={market.icon} symbol={sym} size={22} /> : <span aria-hidden className="skel inline-block shrink-0 !rounded-full" style={{ width: 22, height: 22 }} />}{sym}</button> <span style={{ color: 'var(--ink-3)' }}>with</span> {word('amount', <span className="num">{money(d.amount)}</span>, `Amount ${money(d.amount)}`)} <span style={{ color: 'var(--ink-3)' }}>at</span> {word('lev', <span className="num">{lev}×</span>, `Leverage ${lev}×`)}
-          <span style={{ color: 'var(--ink-3)' }}>,</span> {word('stop', d.stopPct != null ? <span className="whitespace-nowrap">stop <span className="num">{pctText(d.stopPct)}</span></span> : <span className="whitespace-nowrap">no stop</span>, d.stopPct != null ? `Stop loss ${pctText(d.stopPct)}` : 'No stop loss')}
+          <span style={{ color: 'var(--ink-3)' }}>,</span> {word('stop', <span className="whitespace-nowrap">stop <span className="num">{pctText(d.stopPct)}</span></span>, `Stop loss ${pctText(d.stopPct)}`)}
           {d.targetPct != null && (
             <>
               <span style={{ color: 'var(--ink-3)' }}>,</span> {word('target', <span className="whitespace-nowrap">take <span className="num">{pctText(d.targetPct)}</span></span>, `Take profit ${pctText(d.targetPct)}`)}
             </>
           )}
           <span style={{ color: 'var(--ink-3)' }}>.</span>
-          {real && v.money.example && <Ex className="ml-2" />}
+          {v.money.example && <Ex className="ml-2" />}
         </h1>
 
         <div className="mt-1.5 lg:mt-3 min-h-[22px] lg:min-h-[44px]">
@@ -274,24 +326,34 @@ export function Ticket() {
             </button>
           )}
         </div>
+        {record && (
+          <p className="mt-2.5 text-[14px] leading-snug num flex items-start gap-2" style={{ color: 'var(--agent-ink)' }} data-from-record>
+            <Ring size={10} className="mt-[4px] shrink-0" />
+            <span>{record}</span>
+          </p>
+        )}
       </div>
 
-      <PictureArea fan={fan} onDragStop={d.stopPct != null ? dragStop : undefined} onDragEnd={dragEnd} invite={!v.practice.trades} />
+      <PictureArea fan={fan} onDragStop={dragStop} onDragEnd={dragEnd} invite={!(v.me?.you.closed.length ?? 0)} />
 
       <div data-area="controls" className="min-w-0">
-        {needsKey ? (
-          <button data-cta onClick={() => v.open('approve')} className="press w-full h-[56px] rounded-[18px] text-[17px] font-semibold" style={{ background: 'var(--ink)', color: 'var(--on-ink)' }}>
-            Approve trading
-          </button>
-        ) : needsFunds ? (
-          <button data-cta onClick={() => v.open('deposit')} className="press w-full h-[56px] rounded-[18px] text-[17px] font-semibold" style={{ background: 'var(--ink)', color: 'var(--on-ink)' }}>
-            Add USDC
-          </button>
-        ) : (
-          <HoldButton data-cta="open" onDone={open} busy={busy} disabled={!n || tooMuch || Boolean(n?.stopTooFar) || Boolean(realBlock)} hint="Hold to open" label={busy ? 'Opening…' : n ? `${real ? 'Place real' : 'Open'} ${d.side} · risk ${usd(n.risk)}` : <span className="flex items-center gap-2" data-cta-waiting>{real ? 'Place real' : 'Open'} {d.side} · risk <span aria-hidden className="inline-block h-[15px] w-[58px] rounded-[5px]" style={{ background: 'var(--on-ink)', opacity: 0.28 }} /></span>} />
-        )}
-        <p className="mt-1.5 text-center text-[12.5px] num min-h-[18px]" style={{ color: 'var(--ink-3)' }}>
-          {!n && !sent && !realBlock ? <span aria-hidden className="skel inline-block h-[12px] w-[230px] max-w-full align-middle" data-note-waiting /> : note}
+        {cta}
+        <p className="mt-1.5 text-center text-[12.5px] num min-h-[18px]" style={{ color: n?.over || n?.tooSmall || tooMuch ? 'var(--ink-2)' : 'var(--ink-3)' }} data-note>
+          {!n && !sent && !block ? (
+            <span aria-hidden className="skel inline-block h-[12px] w-[230px] max-w-full align-middle" data-note-waiting />
+          ) : (
+            <>
+              {note}
+              {fix != null && (
+                <>
+                  {' '}
+                  <button type="button" onClick={() => set({ amount: fix })} data-fit className="press underline underline-offset-[3px] font-semibold" style={{ color: 'var(--ink)' }}>
+                    Make it {money(fix)}
+                  </button>
+                </>
+              )}
+            </>
+          )}
         </p>
       </div>
     </>
@@ -304,7 +366,7 @@ export function Ticket() {
  */
 function Choice({ on, onClick, children, k }: { on: boolean; onClick: () => void; children: ReactNode; k: string }) {
   return (
-    <button type="button" data-choice={k} aria-pressed={on} onClick={onClick} className="press flex-1 min-w-0 h-11 rounded-[13px] text-[15.5px] font-semibold num" style={on ? { background: 'var(--ink)', color: 'var(--on-ink)' } : { background: 'var(--raised)', color: 'var(--ink)', boxShadow: 'inset 0 0 0 1px var(--line)' }}>
+    <button type="button" data-choice={k} aria-pressed={on} onClick={onClick} className="press flex-1 min-w-0 h-11 rounded-[13px] text-[15.5px] font-semibold num whitespace-nowrap px-1" style={on ? { background: 'var(--ink)', color: 'var(--on-ink)' } : { background: 'var(--raised)', color: 'var(--ink)', boxShadow: 'inset 0 0 0 1px var(--line)' }}>
       {children}
     </button>
   )

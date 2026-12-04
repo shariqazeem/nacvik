@@ -30,7 +30,7 @@ export async function answer(wallet: string, account: Account, id: number, ans: 
   if (!ANSWERS.includes(ans)) throw new Error('Place it, skip it, or tell your agent what to change.')
   if (account === 'practice') return answerPractice(wallet, id, ans)
   if (account !== 'real') throw new Error('Say which account: practice or real.')
-  if (isGuest(wallet)) throw new Error('Connect your Solana wallet for real money. Your practice comes with you.')
+  if (isGuest(wallet)) throw new Error('Connect your Solana wallet for real money.')
   ensureLive()
   const p = db().prepare('SELECT symbol, side, margin_usd, leverage, stop FROM live_proposals WHERE id = ? AND wallet = ?').get(id, wallet) as
     | { symbol: string; side: string; margin_usd: number; leverage: number; stop: number }

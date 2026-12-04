@@ -60,14 +60,14 @@ const expired = insertProposal('expired', t0 + 3_000, null)
 
 const keyed = () => db().prepare('SELECT key, job, text, money, skipped, by FROM agent_steps WHERE wallet = ? ORDER BY id').all(wallet) as { key: string | null; job: string; text: string; money: number | null; skipped: number; by: string | null }[]
 
-test('the records fill in the log once: practice trades, debriefs, passes, strategies, real orders and proposals', () => {
+test('the records fill in the log once: its calls, debriefs, passes, strategies, real orders and proposals', () => {
   steps.fillSteps(wallet, true)
   const rows = keyed()
   const byKey = new Map(rows.map(r => [r.key, r]))
   assert.equal(byKey.get(`p-open:${agentTrade}`)?.job, 'place')
   assert.equal(byKey.get(`p-open:${agentTrade}`)?.by, 'claude')
-  assert.equal(byKey.get(`p-open:${agentTrade}`)?.text, 'I opened my SOL long: $12 at 3×, stop $68.60. The 1-hour trend is up, and price dipped to its recent average and held.')
-  assert.deepEqual([byKey.get(`p-close:${agentTrade}`)?.job, byKey.get(`p-close:${agentTrade}`)?.money, byKey.get(`p-close:${agentTrade}`)?.text], ['close', 1.2, 'Took profit on my SOL long: +$1.20.'])
+  assert.equal(byKey.get(`p-open:${agentTrade}`)?.text, 'I made a call: long SOL, $12 at 3×, stop $68.60. No money on it. The 1-hour trend is up, and price dipped to its recent average and held.')
+  assert.deepEqual([byKey.get(`p-close:${agentTrade}`)?.job, byKey.get(`p-close:${agentTrade}`)?.money, byKey.get(`p-close:${agentTrade}`)?.text], ['close', 1.2, 'Took profit on my SOL long call: +$1.20.'])
   assert.equal(byKey.get(`p-note:${agentTrade}`)?.text, 'My SOL long took profit at your target, as planned.')
   assert.equal(byKey.get(`p-note:${yourTrade}`)?.text, 'Your SOL long hit its stop, which did its job: you lost 7% of the margin, not all of it.')
   assert.equal(byKey.has(`p-open:${yourTrade}`), false, 'your own trades are not agent steps')
@@ -116,7 +116,7 @@ test('a close in the engine writes the close and the debrief as it happens, and 
   const close = rows.find(r => r.key === `p-close:${id}`)!
   assert.equal(close.job, 'close')
   assert.ok(close.money! < 0)
-  assert.match(close.text, /^The stop on my SOL long filled: −\$\d+\.\d\d\.$/)
+  assert.match(close.text, /^The stop on my SOL long call filled: −\$\d+\.\d\d\.$/)
   assert.ok(rows.find(r => r.key === `p-note:${id}`), 'debrief written')
   const n = rows.length
   steps.fillSteps(wallet, true)

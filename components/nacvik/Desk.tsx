@@ -2,17 +2,13 @@
 
 import { AnimatePresence, motion } from 'framer-motion'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import type { PositionView } from '@/lib/views'
-import { cleanCheck, RULE_TEXT, type TradeFacts } from '@/lib/graduation/rules'
 import { compact, held, pct, px, usd } from '@/lib/client/format'
-import { useTrade } from '@/lib/client/hooks'
 import { useSteps } from '@/lib/client/agent'
 import { TokenIcon, useNow } from '@/components/kit'
-import { asView } from '@/components/venue/data'
-import { Sheet, tell } from '@/components/venue/bits'
-import type { Pos } from '@/components/venue/store'
+import { tell } from '@/components/venue/bits'
+import type { Closed, Pos } from '@/components/venue/store'
 import type { Proposal } from '@/lib/client/agent'
-import { fundingText, useWide, venueName } from '@/components/venue/lib'
+import { fundingText, plain, useWide, venueName } from '@/components/venue/lib'
 import { MarketPane } from '@/components/venue/Markets'
 import type { Fan } from './Picture'
 import { PictureArea, Under } from './PictureArea'
@@ -24,7 +20,8 @@ import { JOBS, useHx, type JobKey } from './state'
 
 /**
  * The desk: your trade as a sentence, the picture of what it can do in dollars, and your agent's work
- * beside it. Who holds the trade decides which side carries the weight.
+ * beside it. Who holds the trade decides which side carries the weight. Every order is real USDC on your
+ * Pacifica account, inside your limits; when one of your trades closes, the desk debriefs it.
  */
 /**
  * On a desktop the picture takes what the screen has left after the sentence and the button, so a sentence
@@ -70,18 +67,18 @@ export function Desk() {
   const h = useHx()
   const { v } = h
   const wide = useWide()
-  const account = h.money === 'real' && !h.example ? 'real' : 'practice'
-  const open = v.positions(account).filter(p => p.marketId === v.marketId)
-  const ex = h.example && h.money === 'real'
-  // The EXAMPLE states stand on their own: a practice trade you left open doesn't join them.
+  const open = v.positions().filter(p => p.marketId === v.marketId)
+  const ex = h.example
+  // The EXAMPLE states stand on their own: nothing of a live account joins them.
   const mine = ex ? null : (open.find(p => p.by === 'you') ?? null)
   const its = ex ? null : (open.find(p => p.by === 'agent') ?? null)
+  const holding = mine ?? its
   const c = useCoaching()
   const pr = h.proposal
   const prKey = pr ? `${pr.account}:${pr.id}` : null
   // "Write my own trade instead" sets its question aside, until it asks something new.
   const [own, setOwn] = useState<string | null>(null)
-  const asked = pr != null && !mine && own !== prKey
+  const asked = pr != null && !holding && own !== prKey
   const pick = v.pick
   const askedMarket = asked ? pr.marketId : null
   const marketId = v.marketId
@@ -89,15 +86,16 @@ export function Desk() {
     if (askedMarket && askedMarket !== marketId) pick(askedMarket)
   }, [askedMarket]) // eslint-disable-line react-hooks/exhaustive-deps
   const root = useFitPicture()
+  const debrief = !ex && !holding && v.closed ? v.closed : null
   return (
-    <div ref={root} className="hx-desk px-4 lg:px-0" data-asked={asked ? '1' : undefined} data-open={mine ? '1' : undefined}>
+    <div ref={root} className="hx-desk px-4 lg:px-0" data-asked={asked ? '1' : undefined} data-open={holding ? '1' : undefined}>
       {wide && (
         <div data-area="list" className="min-w-0">
           <MarketPane />
         </div>
       )}
       <MarketHead wide={wide} />
-      {asked ? <Asked p={pr} c={c} wide={wide} onOwn={() => setOwn(prKey)} /> : ex ? <RealYou /> : mine ? <Position key={mine.key} p={mine} /> : v.debrief ? <Debrief p={v.debrief} /> : <Ticket />}
+      {asked ? <Asked p={pr} c={c} wide={wide} onOwn={() => setOwn(prKey)} /> : ex ? <RealYou /> : holding ? <Position key={holding.key} p={holding} /> : debrief ? <Debrief key={`${debrief.symbol}-${debrief.at}`} c={debrief} /> : <Ticket />}
       <AgentSide wide={wide} said={pr ? null : c.reply} card={pr ? <ProposalCard key={prKey} p={pr} c={c} actions={wide || !asked} /> : null} />
       {wide && (
         <div data-area="under" className="min-w-0">
@@ -154,7 +152,7 @@ function MarketHead({ wide }: { wide: boolean }) {
           <button onClick={() => v.open('market')} data-market className="press mt-1.5 text-[13.5px] num flex items-center gap-1.5" style={{ color: 'var(--ink-3)' }}>
             {m ? (
               <>
-                {m.kind === 'perp' ? 'Pacifica · Solana mainnet' : 'Solana token · practice'} · Vol {compact(m.volume24h)} {m.kind === 'perp' ? `· Funding ${fundingText(funding)}/h` : ''} {m.minOrder != null ? `· Min $${m.minOrder}` : ''}
+                {m.kind === 'perp' ? 'Pacifica · Solana mainnet' : 'Solana token · not on Pacifica'} · Vol {compact(m.volume24h)} {m.kind === 'perp' ? `· Funding ${fundingText(funding)}/h` : ''} {m.minOrder != null ? `· Min $${m.minOrder}` : ''}
               </>
             ) : (
               <span aria-hidden className="skel inline-block h-[13px] w-[300px] max-w-full" />
@@ -190,11 +188,9 @@ function Asked({ p, c, wide, onOwn }: { p: Proposal; c: Coaching; wide: boolean;
         <p className="text-[15.5px] leading-snug mt-3" style={{ color: 'var(--ink-2)' }}>
           A correction resizes this trade in front of you, and your agent keeps it as a rule in its Playbook.
         </p>
-        {p.account === 'real' && (
-          <p className="text-[15.5px] leading-snug mt-2" style={{ color: 'var(--ink-2)' }}>
-            Real USDC: only what you put in is at risk, and you can lose it.
-          </p>
-        )}
+        <p className="text-[15.5px] leading-snug mt-2" style={{ color: 'var(--ink-2)' }}>
+          Real USDC from your Pacifica account. Only what you put in is at risk, and you can lose it.
+        </p>
         <button type="button" data-own onClick={onOwn} className="press mt-4 h-11 px-4 rounded-full text-[14.5px] font-medium" style={{ boxShadow: 'inset 0 0 0 1px var(--line)' }}>
           Write my own trade instead
         </button>
@@ -210,7 +206,6 @@ function livePnl(p: { side: 'long' | 'short'; entry: number; margin: number; lev
   return ((p.side === 'long' ? 1 : -1) * (p.margin * p.lev * (mark - p.entry))) / p.entry - fee
 }
 const money = (n: number) => usd(n).replace('.00', '')
-const pctText = (x: number) => pct(x, { dp: Math.abs(x * 100 - Math.round(x * 100)) < 0.05 ? 0 : 1 })
 
 /** What an open trade loses if its stop fills from here: the whole result at the stop, fees in. */
 function worstOf(p: { side: 'long' | 'short'; entry: number; margin: number; lev: number; stop: number | null }, fees = 0) {
@@ -218,116 +213,36 @@ function worstOf(p: { side: 'long' | 'short'; entry: number; margin: number; lev
   return Math.max(-p.margin, livePnl(p, p.stop) - fees)
 }
 
-function Small({ children, on, onClick, k }: { children: ReactNode; on?: boolean; onClick: () => void; k: string }) {
-  return (
-    <button type="button" data-choice={k} aria-pressed={on} onClick={onClick} className="press flex-1 min-w-0 h-11 rounded-[13px] text-[15px] font-semibold num" style={on ? { background: 'var(--ink)', color: 'var(--on-ink)' } : { background: 'var(--raised)', color: 'var(--ink)', boxShadow: 'inset 0 0 0 1px var(--line)' }}>
-      {children}
-    </button>
-  )
-}
-
-/** Your open trade: the sentence becomes the PnL, and the picture keeps its slope. */
+/** An open trade on your account, yours or your agent's: the sentence becomes the PnL, and the picture keeps its slope. */
 function Position({ p }: { p: Pos }) {
   const { v } = useHx()
-  const wide = useWide()
-  const trade = useTrade()
   const now = useNow()
   const [closing, setClosing] = useState(false)
-  const [edit, setEdit] = useState<null | 'stop' | 'target'>(null)
-  // The stop while a finger is moving it; saved when it lets go.
-  const [dragged, setDragged] = useState<number | null>(null)
-  const last = useRef<number | null>(null)
   const checked = priceChecks.get(p.marketId) ?? null
-  const fee = p.row?.fee_open ?? 0
-  const mark = p.real?.mark ?? v.price
-  const pnl = p.real?.upnl ?? livePnl(p, mark, fee)
-  const stop = dragged ?? p.stop
+  const mark = p.real.mark ?? v.price
+  const pnl = p.real.upnl ?? livePnl(p, mark)
   const long = p.side === 'long'
-  const size = p.margin * p.lev
-  const worst = worstOf({ ...p, stop }, fee * 2)
-  const best = p.target != null ? livePnl(p, p.target, fee * 2) : null
-  const away = (x: number | null) => (x == null ? null : Math.abs(x - p.entry) / p.entry)
-  const liqDist = p.liq != null ? Math.abs(p.entry - p.liq) / p.entry : 1
-  const canMove = Boolean(p.row)
-  const fan: Fan = { who: 'you', side: p.side, from: p.entry, stop, stopUsd: -worst, target: p.target, targetUsd: best, liq: p.liq, margin: p.margin, holding: true }
-
-  const save = async (next: { stop?: number | null; target?: number | null }) => {
-    if (!p.row) return
-    try {
-      const out = await trade.mutateAsync({ action: 'stops', id: p.row.id, stop: next.stop !== undefined ? next.stop : p.stop, target: next.target !== undefined ? next.target : p.target })
-      v.tradeDone('stops', asView(out.position as unknown as Record<string, unknown>))
-    } catch (e) {
-      tell(e instanceof Error ? e.message : 'Couldn’t move it.', 'error')
-    } finally {
-      setDragged(null)
-      if (!wide) setEdit(null)
-    }
-  }
-  const drag = (price: number) => {
-    if (mark == null) return
-    // A stop only makes sense on the losing side of the price, and short of liquidation.
-    const lim = p.liq != null ? (long ? p.liq * 1.004 : p.liq * 0.996) : null
-    const x = long ? Math.min(mark * 0.998, lim != null ? Math.max(lim, price) : price) : Math.max(mark * 1.002, lim != null ? Math.min(lim, price) : price)
-    last.current = x
-    setDragged(x)
-  }
-  const dragEnd = () => {
-    if (last.current == null) return
-    const x = last.current
-    last.current = null
-    void save({ stop: x })
-  }
+  const fees = p.margin * p.lev * 0.0004 * 2
+  const worst = worstOf(p, fees)
+  const best = p.target != null ? livePnl(p, p.target, fees) : null
+  const its = p.by === 'agent'
+  const fan: Fan = { who: its ? 'agent' : 'you', side: p.side, from: p.entry, stop: p.stop, stopUsd: -worst, target: p.target, targetUsd: best, liq: p.liq, margin: p.margin, holding: true }
   const close = async () => {
     setClosing(true)
     try {
-      if (p.real) {
-        await v.money.close(p.symbol)
-        tell(`Closed on Pacifica: ${signed(pnl)}.`, 'ok')
-      } else if (p.row) {
-        const out = await trade.mutateAsync({ action: 'close', id: p.row.id })
-        const pos = asView(out.position as unknown as Record<string, unknown>)
-        v.tradeDone('close', pos)
-        v.setDebrief(pos)
-      }
+      await v.money.close(p.symbol)
+      tell(`Closed on Pacifica: about ${signed(pnl)}.`, 'ok')
     } catch (e) {
       tell(e instanceof Error ? e.message : 'Couldn’t close the trade.', 'error')
     } finally {
       setClosing(false)
     }
   }
-  const near = (a: number | null, b: number) => a != null && Math.abs(a - b) < 0.0008
-  // The sheet keeps its last words while it slides away.
-  const lastEdit = useRef<'stop' | 'target'>('stop')
-  if (edit) lastEdit.current = edit
-  const shown = edit ?? lastEdit.current
-  const chips = (which: 'stop' | 'target') => (
-    <>
-      <div className="flex gap-1.5">
-        {which === 'stop'
-          ? [0.01, 0.02, 0.03, 0.05].filter(x => x < liqDist * 0.95).map(x => (
-              <Small key={x} k={`s${x * 100}`} on={near(away(p.stop), x)} onClick={() => save({ stop: long ? p.entry * (1 - x) : p.entry * (1 + x) })}>
-                {pctText(x)}
-              </Small>
-            ))
-          : [0.02, 0.04, 0.06, 0.1].map(x => (
-              <Small key={x} k={`t${x * 100}`} on={near(away(p.target), x)} onClick={() => save({ target: long ? p.entry * (1 + x) : p.entry * (1 - x) })}>
-                {pctText(x)}
-              </Small>
-            ))}
-        <Small k="none" on={which === 'stop' ? p.stop == null : p.target == null} onClick={() => save(which === 'stop' ? { stop: null } : { target: null })}>
-          None
-        </Small>
-      </div>
-      <p className="text-[13px] mt-2.5 leading-snug" style={{ color: 'var(--ink-3)' }}>
-        {which === 'stop' ? 'From your entry. You can also drag the stop on the picture. Moving it further away is a habit your agent notes.' : 'From your entry. It closes for you there.'}
-      </p>
-    </>
-  )
   return (
     <>
       <div data-area="you" className="min-w-0">
-        <div className="text-[13px] font-medium flex items-center gap-2" style={{ color: 'var(--ink-3)' }}>
-          <Dot size={8} /> Your {p.real ? 'real ' : ''}trade · open {p.openedAt ? held(Math.max(0, now - p.openedAt)) : ''} {v.money.example && p.real && <Ex />}
+        <div className="text-[13px] font-medium flex items-center gap-2" style={{ color: its ? 'var(--agent-ink)' : 'var(--ink-3)' }}>
+          {its ? <Ring size={10} /> : <Dot size={8} />} {its ? 'Your agent’s trade' : 'Your trade'} · open {p.openedAt ? held(Math.max(0, now - p.openedAt)) : ''} {v.money.example && <Ex />}
         </div>
         <div className="wide num text-[52px] lg:text-[64px] leading-[1.02] mt-1" style={{ color: tone(pnl) }} data-pnl>
           {signed(pnl)}
@@ -337,7 +252,7 @@ function Position({ p }: { p: Pos }) {
         </div>
         <p className="text-[15.5px] leading-snug num mt-2" style={{ color: 'var(--ink-2)' }} data-worst>
           Worst case from here <b className="font-semibold" style={{ color: 'var(--down)' }}>{signed(worst)}</b>
-          {stop != null ? <>, if your stop at {px(stop)} fills.</> : <>: no stop, so only liquidation closes it.</>}
+          {p.stop != null ? <>, if the stop at {px(p.stop)} fills.</> : <>: Pacifica shows no stop on it, so only liquidation closes it.</>}
           {best != null && (
             <>
               {' '}
@@ -345,100 +260,94 @@ function Position({ p }: { p: Pos }) {
             </>
           )}
         </p>
-        {p.real && checked && (
-          <p className="text-[13px] leading-snug num mt-1.5" style={{ color: 'var(--ink-3)' }} data-price-check>
-            Checked: {p.symbol} {px(checked.pacifica)} on Pacifica{checked.coingecko != null ? `, ${px(checked.coingecko)} on CoinGecko` : ''}.
+        {its && p.real.who === 'agent' && (
+          <p className="text-[14px] leading-snug mt-2" style={{ color: 'var(--agent-ink)' }}>
+            Your agent placed it inside its limits. You can close it any time.
           </p>
         )}
-        {canMove && (
-          <div className="mt-2.5 lg:mt-3">
-            <div className="flex gap-2">
-              {(['stop', 'target'] as const).map(k => (
-                <button key={k} type="button" data-edit={k} aria-expanded={edit === k} onClick={() => setEdit(e => (e === k ? null : k))} className="press h-9 lg:h-10 px-3.5 lg:px-4 rounded-full text-[13.5px] lg:text-[14px] font-medium" style={edit === k && wide ? { background: 'var(--ink)', color: 'var(--on-ink)' } : { boxShadow: 'inset 0 0 0 1px var(--line)' }}>
-                  {k === 'stop' ? 'Move stop' : p.target != null ? 'Move take profit' : 'Add take profit'}
-                </button>
-              ))}
-            </div>
-            {wide ? (
-              <AnimatePresence initial={false}>
-                {edit && (
-                  <motion.div key={edit} initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.18 }} className="overflow-hidden">
-                    <div className="pt-2.5">{chips(edit)}</div>
-                  </motion.div>
-                )}
-              </AnimatePresence>
-            ) : (
-              <Sheet
-                open={edit != null}
-                onClose={() => setEdit(null)}
-                see
-                title={
-                  <span className="strong text-[19px]" data-edit-sheet>
-                    {shown === 'stop' ? 'Move your stop' : p.target != null ? 'Move your take profit' : 'Add a take profit'}
-                  </span>
-                }
-              >
-                {chips(shown)}
-              </Sheet>
-            )}
-          </div>
+        {checked && (
+          <p className="text-[13px] leading-snug num mt-1.5" style={{ color: 'var(--ink-3)' }} data-price-check>
+            Checked before the order: {p.symbol} {px(checked.pacifica)} on Pacifica{checked.coingecko != null ? `, ${px(checked.coingecko)} on CoinGecko` : ''}.
+          </p>
         )}
       </div>
-      <PictureArea fan={fan} onDragStop={canMove && p.stop != null ? drag : undefined} onDragEnd={dragEnd} />
+      <PictureArea fan={fan} who={its ? 'agent' : 'you'} />
       <div data-area="controls" className="min-w-0">
-        <button data-close onClick={close} disabled={closing || trade.isPending} className="press w-full h-[56px] rounded-[18px] text-[17px] font-semibold num disabled:opacity-50" style={{ background: 'var(--ink)', color: 'var(--on-ink)' }}>
-          {closing ? 'Closing…' : `Close trade · ${signed(pnl)}`}
+        <button data-close onClick={close} disabled={closing} className="press w-full h-[56px] rounded-[18px] text-[17px] font-semibold num disabled:opacity-50" style={{ background: 'var(--ink)', color: 'var(--on-ink)' }}>
+          {closing ? 'Closing…' : `${its ? 'Close its trade' : 'Close trade'} · ${signed(pnl)}`}
         </button>
         <p className="mt-1.5 text-center text-[12.5px] num" style={{ color: 'var(--ink-3)' }}>
-          {p.real ? 'A market order on Pacifica for the whole position.' : `At the live price · ${money(size)} position · fee ${usd(size * 0.0004)}`}
+          A market order on Pacifica for the whole position.
         </p>
       </div>
     </>
   )
 }
 
-function factsOf(p: PositionView): TradeFacts | null {
-  const c = p.context as (Partial<TradeFacts> & { riskPct?: number }) | null
-  if (!c || c.riskPct == null) return null
-  return { stopPct: c.stopPct ?? null, riskPct: c.riskPct, leverage: p.leverage, widened: Boolean(c.widened), chased: c.chased ?? null, lastResult: c.lastResult ?? null, sinceLastMin: c.sinceLastMin ?? null, sizeVsLast: c.sizeVsLast ?? null, liquidated: p.reason === 'liquidated' }
-}
-
-/** The debrief: what it made, whether it was clean, and what your agent took from it. */
-function Debrief({ p }: { p: PositionView }) {
+/**
+ * The debrief, after one of your trades closes: the result, how it ended, and what your agent took from it.
+ * The result is the last one Pacifica showed until the fill is read (a few seconds); then it is the fill's,
+ * fees in, with your agent's note on the trade.
+ */
+function Debrief({ c }: { c: Closed }) {
   const h = useHx()
   const { v } = h
-  const f = factsOf(p)
-  const check = f ? cleanCheck(f) : null
-  const pnl = p.pnl ?? 0
-  // The server's count when it has caught up; this trade added by hand until then.
-  const counted = v.path.recent.some(s => s.id === p.id)
-  const clean = Math.min(h.needed, h.clean + (!counted && check?.clean ? 1 : 0))
-  const reason = p.reason === 'stop' ? 'Your stop filled' : p.reason === 'target' ? 'Your take profit filled' : p.reason === 'liquidated' ? 'Liquidated' : 'You closed it'
+  const lesson = v.lessonOf(c)
+  const pnl = lesson?.pnl ?? c.pnl
+  const how = lesson ? (lesson.reason === 'stop' ? 'Your stop filled' : lesson.reason === 'target' ? 'Your take profit filled' : lesson.reason === 'liquidated' ? 'Liquidated' : 'You closed it') : c.how === 'you' ? 'You closed it' : 'It closed on Pacifica'
+  const lines = lesson?.note ? [...lesson.note.bad, ...lesson.note.good].slice(0, 3) : []
   const offer = useAskOffer()
+  const read = h.learned?.trades ?? v.me?.you.stats.trades ?? 0
   return (
     <>
       <div data-area="you" className="min-w-0" data-debrief>
         <div className="text-[13px] font-medium flex items-center gap-2" style={{ color: 'var(--ink-3)' }}>
-          <Dot size={8} /> {reason} after {held(Math.max(0, (p.closed_at ?? p.opened_at) - p.opened_at))}
+          <Dot size={8} /> {how}
+          {lesson ? ` after ${held(Math.max(0, (lesson.closed_at ?? lesson.opened_at) - lesson.opened_at))}` : ''}
         </div>
         <motion.div initial={{ scale: 1.12 }} animate={{ scale: 1 }} transition={SPRING} className="wide num text-[52px] lg:text-[64px] leading-[1.02] mt-1 origin-left" style={{ color: tone(pnl) }} data-result>
+          {lesson ? '' : '≈ '}
           {signed(pnl)}
         </motion.div>
         <div className="text-[15.5px] font-medium mt-1.5 num">
-          {p.side === 'long' ? 'Long' : 'Short'} {p.symbol} at {p.leverage}× · {px(p.entry)} to {p.exit != null ? px(p.exit) : '—'} · fees {usd((p.fee_open ?? 0) + (p.fee_close ?? 0))}
+          {c.side === 'long' ? 'Long' : 'Short'} {c.symbol} at {lesson?.leverage ?? c.lev}× ·{' '}
+          {lesson ? (
+            <>
+              {px(lesson.entry)} to {lesson.exit != null ? px(lesson.exit) : px(c.entry)} · fees {usd((lesson.fee_open ?? 0) + (lesson.fee_close ?? 0))}
+            </>
+          ) : (
+            <>in at {px(c.entry)} · reading the fill from Pacifica</>
+          )}
         </div>
-        <div className="mt-4 flex items-center gap-3">
-          <span className="flex gap-1.5" aria-label={`${clean} of ${h.needed} clean trades`}>
-            {Array.from({ length: h.needed }).map((_, i) => (
-              <motion.span key={i} initial={false} animate={{ scale: i === clean - 1 && check?.clean ? [0.3, 1.35, 1] : 1 }} transition={{ duration: 0.6, delay: 0.5 }} className="block w-[16px] h-[16px] rounded-full" style={i < clean ? { background: 'var(--ink)' } : { boxShadow: 'inset 0 0 0 1.5px var(--ink-3)' }} />
-            ))}
-          </span>
-          <span className="text-[15px] leading-snug" style={{ color: 'var(--ink-2)' }}>
-            <b className="font-semibold" style={{ color: 'var(--ink)' }}>
-              {check?.clean ? 'A clean trade.' : check ? 'Not a clean one.' : ''}
-            </b>{' '}
-            {check?.clean ? `${clean} of ${h.needed} toward your real account.` : check ? `${RULE_TEXT[check.broken[0]]}.` : ''}
-          </span>
+        <div className="mt-4 rounded-[18px] px-4 py-3.5" style={{ background: 'var(--panel)' }} data-took>
+          <div className="text-[13px] font-semibold flex items-center gap-2" style={{ color: 'var(--agent-ink)' }}>
+            <Ring size={11} live={!lesson} /> What your agent took from this trade
+          </div>
+          {lesson ? (
+            <div className="mt-2 grid gap-1.5">
+              {lines.length ? (
+                lines.map((l, i) => (
+                  <Voice key={i} size={16.5}>
+                    {plain(l)}
+                  </Voice>
+                ))
+              ) : (
+                <Voice size={16.5}>A clean one: a stop set with the trade, and nothing I’d change.</Voice>
+              )}
+              <p className="text-[13px] mt-1 num" style={{ color: 'var(--ink-3)' }}>
+                {lesson.note?.numbers ? `${lesson.note.numbers} ` : ''}
+                {read > 0 ? `It has read ${read} of your trades.` : ''}
+              </p>
+            </div>
+          ) : (
+            <div className="mt-2.5 grid gap-2">
+              <span className="skel block h-[13px] w-[86%]" />
+              <span className="skel block h-[13px] w-[54%]" />
+              <p className="text-[13px] num" style={{ color: 'var(--ink-3)' }}>
+                It reads the fill from Pacifica, then adds the trade to what it knows about how you trade.
+              </p>
+            </div>
+          )}
         </div>
       </div>
       <PictureArea fan={null} />
@@ -446,18 +355,18 @@ function Debrief({ p }: { p: PositionView }) {
         {offer ? (
           <div className="grid gap-2" data-debrief-hold>
             <AskHold />
-            <button data-next onClick={() => v.setDebrief(null)} className="press w-full h-[48px] rounded-[16px] text-[15.5px] font-semibold" style={{ boxShadow: 'inset 0 0 0 1.5px var(--line)' }}>
+            <button data-next onClick={() => v.setClosed(null)} className="press w-full h-[48px] rounded-[16px] text-[15.5px] font-semibold" style={{ boxShadow: 'inset 0 0 0 1.5px var(--line)' }}>
               Write the next trade
             </button>
           </div>
         ) : (
           <>
-            <button data-next onClick={() => v.setDebrief(null)} className="press w-full h-[56px] rounded-[18px] text-[17px] font-semibold" style={{ background: 'var(--ink)', color: 'var(--on-ink)' }}>
+            <button data-next onClick={() => v.setClosed(null)} className="press w-full h-[56px] rounded-[18px] text-[17px] font-semibold" style={{ background: 'var(--ink)', color: 'var(--on-ink)' }}>
               Write the next trade
             </button>
-            <p className="mt-1.5 text-[12.5px] text-center" style={{ color: 'var(--ink-3)' }}>
-              Clean: a stop before you open, 5% or less at risk, 5× or less. Profit doesn’t count either way.
-            </p>
+            <button onClick={() => h.go('agent')} className="press mt-1.5 w-full h-9 text-[13.5px] font-medium" style={{ color: 'var(--agent-ink)' }}>
+              See what it has learned
+            </button>
           </>
         )}
       </div>
@@ -465,7 +374,7 @@ function Debrief({ p }: { p: PositionView }) {
   )
 }
 
-/** While practice's share of today's Claude budget is spent, your practice agent neither trades nor asks. Say so, with the time it's back. */
+/** While the calls' share of today's Claude budget is spent, your agent makes no calls. Say so, with the time it's back. */
 export function Paused({ className = '' }: { className?: string }) {
   const h = useHx()
   const now = useNow()
@@ -475,43 +384,43 @@ export function Paused({ className = '' }: { className?: string }) {
   const at = `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`
   return (
     <p className={cx('text-[13.5px] leading-snug font-medium', className)} style={{ color: 'var(--ink-2)' }} data-paused role="status">
-      Your agent is paused in practice until {at} UTC. Today’s limit for Claude calls in practice is reached.
+      Your agent’s calls pause until {at} UTC: today’s share of Claude for calls is used. Real money keeps its own.
     </p>
   )
 }
 
-/** True when the hold can be offered here: practice USDC, a written strategy, and your agent switched off. */
+/** True when the hold can be offered here: your agent has earned asking you first, your money is ready, and it is off. */
 export function useAskOffer() {
   const h = useHx()
   const { v } = h
-  const practice = !(v.mode === 'real' && v.realOpen)
-  return !h.example && v.signedIn && practice && Boolean(h.learned?.strategy) && h.seat === 'you' && h.locked == null
+  return !h.example && v.signedIn && !v.guest && h.seat === 'you' && Boolean(h.gates?.canAsk) && h.lockedFor('together') == null
 }
 
 /**
- * The handover, in the flow: once your strategy is written, one hold lets your agent ask you first, on
- * practice USDC. The same hold as the Handover page, at the same speed. Nothing starts without it.
+ * The handover, in the flow: once your agent's calls have earned it, one hold lets it ask you first with
+ * real money. The same hold as the Handover page, at the same speed. Nothing starts without it.
  */
 export function AskHold({ compact = false }: { compact?: boolean }) {
   const h = useHx()
-  const n = h.rules.length
+  const g = h.gates
   return (
     <div className="min-w-0" data-ask-hold>
       <p className={cx('leading-snug', compact ? 'text-[14px] mb-2' : 'text-[15px] mb-2 text-center')} style={{ color: 'var(--ink-2)' }}>
         <b className="font-semibold" style={{ color: 'var(--ink)' }}>
-          Your strategy is written{n ? `: ${n} ${n === 1 ? 'rule' : 'rules'}` : ''}.
+          {g ? `${g.calls} calls made` : 'Its calls are in'}
+          {h.record ? `, ${signed(h.record.agent.pnl)}` : ''}.
         </b>{' '}
         Hold to let it ask you first.
       </p>
       <HoldButton data-hold-ask="1" ms={2100} onDone={() => h.setSeat('together')} hint="Keep holding" label="Hold to let it ask you first" className={compact ? '!h-[48px] !rounded-[16px] !text-[15.5px]' : ''} />
       <p className="mt-1.5 text-[12.5px] text-center" style={{ color: 'var(--ink-3)' }}>
-        Practice USDC. It asks before every trade. Let go early and nothing changes.
+        Real USDC. It asks before every trade. Let go early and nothing changes.
       </p>
     </div>
   )
 }
 
-/** Your side when the money is real and your agent holds some of the work (EXAMPLE states). */
+/** Your side when your agent holds some of the work (EXAMPLE states). */
 function RealYou() {
   const h = useHx()
   const { v } = h
@@ -542,7 +451,7 @@ function RealYou() {
           <h1 className="sent text-[24px] lg:text-[28px] leading-[1.18] mt-2">{resting ? 'Nothing open. It’s waiting for a setup your strategy would take.' : 'You trade. Your agent reads, notices and debriefs.'}</h1>
         )}
         <div className="mt-3 hidden lg:block">
-          <Limits today={h.today} />
+          <Limits today={h.today} edit={false} />
         </div>
       </div>
       <PictureArea fan={fan} who="agent" />
@@ -564,18 +473,31 @@ function RealYou() {
   )
 }
 
-/** The one set of limits, drawn as what stays in your hands, with how much of today is used. */
-export function Limits({ today, used }: { today?: number; used?: { trade: number; lev: number } }) {
+const share = (f: number) => `${(f * 100).toFixed(f * 100 < 1 ? 1 : 0)}%`
+
+/**
+ * Both sets of limits, drawn as what stays in your hands: yours for the whole account (what one trade may
+ * lose at its stop, the most leverage, where your day stops), and your agent's, always inside yours. With
+ * how much of today's stop is used.
+ */
+export function Limits({ today, edit = true }: { today?: number; edit?: boolean }) {
   const { v } = useHx()
-  const L = v.real.limits
+  const mine = v.real.mine.now
+  const next = v.real.mine.next
+  const A = v.real.limits
+  const equity = v.real.account?.equity ?? 0
+  const perTrade = equity > 0 ? Math.floor(equity * mine.riskPct * 100) / 100 : null
+  const dayStop = v.real.today.stopUsd
   const lost = Math.max(0, -(today ?? 0))
-  const k = Math.min(1, lost / (L.dailyLossUsd || 10))
-  const stopped = v.real.today.stopped && today != null
+  const k = dayStop ? Math.min(1, lost / dayStop) : 0
+  const stopped = v.real.today.mineStopped
+  const agentStopped = v.real.today.stopped && !stopped
+  const looser = next ? (Object.keys(next).filter(x => x !== 'from') as (keyof typeof mine)[]) : []
   return (
     <div className="rounded-[18px] px-4 py-3.5" style={{ boxShadow: 'inset 0 0 0 1.5px var(--ink)' }} data-limits>
-      <div className="flex items-center justify-between">
-        <span className="text-[13px] font-medium flex items-center gap-2">
-          <Dot size={8} /> Real-money limits
+      <div className="flex items-center justify-between gap-3">
+        <span className="text-[13px] font-semibold flex items-center gap-2">
+          <Dot size={8} /> Your limits
         </span>
         {today != null && (
           <span className="text-[13px] font-semibold num" style={{ color: tone(today) }}>
@@ -583,30 +505,50 @@ export function Limits({ today, used }: { today?: number; used?: { trade: number
           </span>
         )}
       </div>
-      <div className="grid grid-cols-4 gap-2 mt-3 num">
+      <div className="grid grid-cols-3 gap-2 mt-3 num">
         {[
-          [`$${L.perTradeUsd}`, 'a trade', used ? `$${used.trade} here` : null],
-          [`${L.maxLeverage}×`, 'at most', used ? `${used.lev}× here` : null],
-          ['Stop', 'on every order', null],
-          [`−$${L.dailyLossUsd}`, 'ends the day', null],
-        ].map(([n, kk, u]) => (
-          <div key={kk as string}>
-            <div className="strong text-[18px] leading-none">{n}</div>
+          [share(mine.riskPct), perTrade != null ? `${usd(perTrade)} a trade, at its stop` : 'of the account a trade, at its stop'],
+          [`${mine.maxLeverage}×`, 'leverage at most'],
+          [`−${share(mine.dailyPct)}`, dayStop != null ? `−${usd(dayStop)} ends your day` : 'of the account ends your day'],
+        ].map(([n, kk]) => (
+          <div key={kk}>
+            <div className="strong text-[19px] leading-none">{n}</div>
             <div className="text-[11.5px] mt-1 leading-tight font-medium" style={{ color: 'var(--ink-3)' }}>
-              {u ?? kk}
+              {kk}
             </div>
           </div>
         ))}
       </div>
-      {today != null && (
-        <div className="mt-3.5" data-limits-today>
+      <p className="text-[12.5px] mt-2.5 leading-snug" style={{ color: 'var(--ink-2)' }}>
+        A stop on every order, yours and your agent’s. The server checks each one before it reaches Pacifica.
+      </p>
+      {looser.length > 0 && next && (
+        <p className="text-[12.5px] mt-1.5 leading-snug num" style={{ color: 'var(--ink-3)' }} data-looser>
+          From 00:00 UTC: {looser.map(x => (x === 'maxLeverage' ? `${next[x]}×` : x === 'riskPct' ? `${share(next[x] ?? 0)} a trade` : `−${share(next[x] ?? 0)} a day`)).join(', ')}.
+        </p>
+      )}
+      <div className="mt-3 pt-3 flex items-start justify-between gap-3" style={{ borderTop: '1px solid var(--line)' }}>
+        <span className="text-[13px] font-semibold flex items-center gap-2 shrink-0" style={{ color: 'var(--agent-ink)' }}>
+          <Ring size={10} /> Your agent
+        </span>
+        <span className="num text-[13px] font-medium text-right" style={{ color: 'var(--agent-ink)' }}>
+          ${A.perTradeUsd} a trade · {Math.min(A.maxLeverage, mine.maxLeverage)}× · −${(v.real.today.agentStopUsd ?? A.dailyLossUsd).toFixed(2).replace('.00', '')} a day · always inside yours
+        </span>
+      </div>
+      {today != null && dayStop != null && (
+        <div className="mt-3" data-limits-today>
           <div className="h-[6px] rounded-full overflow-hidden" style={{ background: 'var(--line)' }}>
             <div className="h-full rounded-full" style={{ width: `${Math.max(k * 100, lost > 0 ? 3 : 0)}%`, background: 'var(--ink)', transition: 'width .5s ease' }} />
           </div>
-          <div className="text-[12.5px] mt-1.5 num" style={{ color: stopped ? 'var(--ink)' : 'var(--ink-2)', fontWeight: stopped ? 600 : 400 }}>
-            {stopped ? 'Trading stopped for today. It opens again tomorrow.' : `${usd(lost)} of the $${L.dailyLossUsd} daily limit used today.`}
+          <div className="text-[12.5px] mt-1.5 num" style={{ color: stopped || agentStopped ? 'var(--ink)' : 'var(--ink-2)', fontWeight: stopped || agentStopped ? 600 : 400 }}>
+            {stopped ? 'Your day stop is reached. Trading opens again at 00:00 UTC.' : agentStopped ? 'Your agent’s day stop is reached. You can still trade.' : `${usd(lost)} of your ${usd(dayStop)} day stop used today.`}
           </div>
         </div>
+      )}
+      {edit && v.signedIn && !v.guest && (
+        <button type="button" onClick={() => v.open('limits')} data-change-limits className="press mt-3 h-9 px-3.5 rounded-full text-[13.5px] font-semibold" style={{ boxShadow: 'inset 0 0 0 1px var(--line)' }}>
+          Change your limits
+        </button>
       )}
     </div>
   )
@@ -616,15 +558,15 @@ export function Limits({ today, used }: { today?: number; used?: { trade: number
 export function useJobLine() {
   const h = useHx()
   const { v } = h
-  const trades = v.practice.trades
-  const need = Math.max(0, 5 - (h.learned?.trades ?? trades))
+  const g = h.gates
+  const need = g?.need ?? h.learned?.needed ?? 5
   return (k: JobKey): string => {
     const its = h.jobs[k] === 'agent'
     if (k === 'read') return h.read?.support || h.read?.resistance ? `${[h.read?.support, h.read?.resistance].filter(Boolean).length === 1 ? '1 level' : '2 levels'} on ${v.market?.symbol ?? 'SOL'}, 1h` : 'reading the 1h chart'
     if (k === 'notice') return its ? `${Math.max(v.noted, h.example ? 41 : 1)} noted about how you trade` : 'starts with your first trade'
     if (k === 'learn') return its ? `your strategy, ${h.learned?.strategy?.lines?.length ?? h.learned?.strategy?.rules.length ?? 0} rules` : `${need} more ${need === 1 ? 'trade' : 'trades'} and it writes your strategy`
-    if (k === 'propose') return its ? (h.proposal ? 'asking you now' : 'when your strategy fits') : 'yours'
-    if (k === 'place') return its ? 'inside your limits' : h.seat === 'together' ? 'yours: you say yes' : 'yours'
+    if (k === 'propose') return its ? (h.proposal ? 'asking you now' : 'when your strategy fits') : g?.strategy ? `its calls: ${Math.min(g.calls, g.callsToAsk)} of ${g.callsToAsk}` : 'yours'
+    if (k === 'place') return its ? 'inside your limits' : h.seat === 'together' ? (g ? `you say yes · ${Math.min(g.approved, g.approvedToAuto)} of ${g.approvedToAuto}` : 'yours: you say yes') : 'yours'
     if (k === 'manage') return its ? (h.agentPos ? 'holding, stop set' : 'stop on every order') : 'yours'
     if (k === 'close') return its ? 'at its stop or take profit' : 'yours'
     return its ? 'after every trade' : 'starts with your first close'
@@ -638,23 +580,25 @@ export function useAgentNow(scope: 'market' | 'all' = 'market', said: string | n
   const { v } = h
   const now = useNow()
   const log = useSteps({ limit: scope === 'all' ? 40 : 12 })
-  const real = h.money === 'real'
-  const account = real && !h.example ? 'real' : 'practice'
-  const open = v.positions(account).filter(p => scope === 'all' || p.marketId === v.marketId)
+  const open = v.positions().filter(p => scope === 'all' || p.marketId === v.marketId)
   const mine = h.example ? null : (open.find(p => p.by === 'you') ?? null)
   const its = h.example ? null : (open.find(p => p.by === 'agent') ?? null)
+  // Its call on this market (a trade with no money), when it has one open.
+  const call = h.example ? null : ((v.me?.agent.open ?? []).find(p => scope === 'all' || p.market_id === v.marketId) ?? null)
   const steps: AnyStep[] = h.example ? h.steps : (log.data?.steps ?? [])
-  // The countdown only exists while your agent is on (it asks first, or it trades).
-  const nextAt = h.example || h.seat === 'you' ? null : (log.data?.nextLookAt ?? null)
+  const nextAt = h.example ? null : (log.data?.nextLookAt ?? null)
   const left = nextAt != null ? Math.max(0, nextAt - now) : null
   const note = v.noticed[0]?.text
-  const deb = scope === 'market' ? v.debrief : null
-  const itsPnl = its ? (its.real?.upnl ?? livePnl(its, its.real?.mark ?? v.price, its.row?.fee_open ?? 0)) : 0
-  const itsWorst = its ? worstOf(its, (its.row?.fee_open ?? 0) * 2) : 0
+  const deb = scope === 'market' ? v.closed : null
+  const lesson = deb ? v.lessonOf(deb) : null
+  const itsPnl = its ? (its.real.upnl ?? livePnl(its, its.real.mark ?? v.price)) : 0
+  const itsWorst = its ? worstOf(its) : 0
+  const callPnl = call ? (call.upnl ?? 0) : 0
   const fresh = steps[0] && now - steps[0].at < 900 ? steps[0] : null
-  const ex = h.example && real
+  const ex = h.example
   const pr = h.proposal
-  const state = pr ? 'asking' : ex ? (h.seat === 'you' ? 'watching' : h.agentPos ? 'trading' : 'waiting') : its ? 'trading' : h.seat === 'together' ? 'asks first' : h.seat === 'agent' ? 'looking' : h.learned?.strategy ? 'ready' : 'learning'
+  const strategy = Boolean(h.learned?.strategy)
+  const state = pr ? 'asking' : ex ? (h.seat === 'you' ? 'making calls' : h.agentPos ? 'trading' : 'waiting') : its ? 'trading' : h.seat === 'together' ? 'asks first' : h.seat === 'agent' ? 'looking' : strategy ? 'making calls' : 'learning'
   const text =
     said ??
     (pr
@@ -662,20 +606,73 @@ export function useAgentNow(scope: 'market' | 'all' = 'market', said: string | n
       : ex
         ? (h.steps[0]?.text ?? h.readText)
         : deb
-          ? (deb.note?.bad[0] ?? deb.note?.good[0] ?? 'Debriefed. I’ve added it to what I know about how you trade.')
+          ? lesson
+            ? (lesson.note?.bad[0] ?? lesson.note?.good[0] ?? 'Debriefed. I’ve added it to what I know about how you trade.')
+            : 'Reading the fill from Pacifica. Then it goes into what I know about how you trade.'
           : (note ??
             (its
-              ? `I’m ${its.side} ${its.symbol} from ${px(its.entry)}, ${signed(itsPnl)} so far. Worst case from here ${signed(itsWorst)}.`
+              ? `I’m ${its.side} ${its.symbol} from ${px(its.entry)} with your USDC, ${signed(itsPnl)} so far. Worst case from here ${signed(itsWorst)}.`
               : mine
-                ? `I’m watching with you.${mine.stop == null ? ' There’s no stop on this one.' : v.price != null ? ` Your stop is ${pct(Math.abs(v.price - mine.stop) / v.price, { dp: 1 })} away.` : ''}`
-                : (fresh?.text ?? h.readText))))
-  const job: JobKey = pr ? 'propose' : ex ? (h.steps[0]?.job ?? 'read') : deb ? 'debrief' : note ? 'notice' : its ? 'manage' : mine ? 'notice' : (fresh?.job ?? 'read')
+                ? `I’m watching with you.${mine.stop == null ? ' Pacifica shows no stop on this one.' : v.price != null ? ` Your stop is ${pct(Math.abs(v.price - mine.stop) / v.price, { dp: 1 })} away.` : ''}`
+                : call
+                  ? `My call: ${call.side} ${call.symbol} from ${px(call.entry)}, ${signed(callPnl)} so far. No money on it.`
+                  : (fresh?.text ?? h.readText))))
+  const job: JobKey = pr ? 'propose' : ex ? (h.steps[0]?.job ?? 'read') : deb ? 'debrief' : note ? 'notice' : its ? 'manage' : mine ? 'notice' : call ? 'propose' : (fresh?.job ?? 'read')
   const verb = JOBS.find(j => j.key === job)?.verb ?? 'Reads'
-  const trades = Math.min(5, h.learned?.trades ?? v.practice.trades)
   const waiting = v.loading && !h.example
-  return { state, text, job, verb, steps, left, waiting, mine, its, itsPnl, itsWorst, real, trades }
+  return { state, text, job, verb, steps, left, waiting, mine, its, call, itsPnl, itsWorst }
 }
 export type AnyStep = { at: number; job: JobKey; text: string; money?: number; skipped?: boolean; by?: 'claude' | 'rules' }
+
+/**
+ * How far your agent has come, as one line of beads: your trades toward its strategy, then its calls toward
+ * asking you first, then the real trades you said yes to toward trading on its own.
+ */
+export function Earned({ className = '' }: { className?: string }) {
+  const h = useHx()
+  const g = h.gates
+  const have = h.learned?.trades ?? h.v.me?.you.stats.trades ?? 0
+  let n = 0
+  let of = 5
+  let words = ''
+  let ring = true
+  if (!g?.strategy) {
+    const need = Math.max(1, g?.need ?? h.learned?.needed ?? 5)
+    of = Math.min(8, have + need)
+    n = Math.min(of, have)
+    words = `${need} more of your trades to its strategy`
+    ring = false
+  } else if (g.calls < g.callsToAsk) {
+    of = g.callsToAsk
+    n = g.calls
+    words = `${g.calls} of ${g.callsToAsk} calls to ask you first`
+  } else if (h.seat === 'together' && g.approved < g.approvedToAuto) {
+    of = g.approvedToAuto
+    n = g.approved
+    words = `${g.approved} of ${g.approvedToAuto} real trades to trade on its own`
+  } else
+    return (
+      <span className={cx('text-[13px] font-medium', className)} style={{ color: 'var(--agent-ink)' }}>
+        {h.seat === 'you' ? (g.canAsk ? 'It has earned asking you first' : 'It wrote your strategy') : h.seat === 'together' ? 'It asks before every trade' : 'It trades inside your limits'}
+      </span>
+    )
+  return (
+    <span className={cx('flex items-center gap-2 min-w-0', className)} data-earned>
+      <span className="flex gap-1 shrink-0" aria-hidden>
+        {Array.from({ length: of }).map((_, i) =>
+          ring ? (
+            <span key={i} className="block w-[9px] h-[9px] rounded-full" style={i < n ? { boxShadow: 'inset 0 0 0 2.6px var(--agent)' } : { boxShadow: 'inset 0 0 0 1.5px var(--agent-line)' }} />
+          ) : (
+            <span key={i} className="block w-[9px] h-[9px] rounded-full" style={i < n ? { background: 'var(--ink)' } : { boxShadow: 'inset 0 0 0 1.5px var(--ink-3)' }} />
+          ),
+        )}
+      </span>
+      <span className="text-[13px] font-medium num truncate" style={{ color: 'var(--agent-ink)' }}>
+        {words}
+      </span>
+    </span>
+  )
+}
 
 /**
  * Your agent's side. On a phone it is one full-width band on the wash: the step it is on, the eight
@@ -686,7 +683,7 @@ function AgentSide({ wide, said, card }: { wide: boolean; said: string | null; c
   const h = useHx()
   const { v } = h
   const line = useJobLine()
-  const { state, text, job, verb, steps, left, waiting, real, trades } = useAgentNow('market', said)
+  const { state, text, job, verb, steps, left, waiting } = useAgentNow('market', said)
 
   const head = (
     <div className="flex items-center justify-between gap-3">
@@ -729,29 +726,13 @@ function AgentSide({ wide, said, card }: { wide: boolean; said: string | null; c
       </motion.div>
     </AnimatePresence>
   )
-  const progress = h.learned?.strategy ? (
-    <span className="text-[13px] font-medium" style={{ color: 'var(--agent-ink)' }}>
-      It wrote your strategy
-    </span>
-  ) : (
-    <span className="flex items-center gap-2">
-      <span className="flex gap-1" aria-hidden>
-        {[0, 1, 2, 3, 4].map(i => (
-          <span key={i} className="block w-[9px] h-[9px] rounded-full" style={i < trades ? { background: 'var(--agent)' } : { boxShadow: 'inset 0 0 0 1.5px var(--agent-line)' }} />
-        ))}
-      </span>
-      <span className="text-[13px] font-medium num" style={{ color: 'var(--agent-ink)' }}>
-        {trades} of 5 trades to your strategy
-      </span>
-    </span>
-  )
   const nextLook = left != null && (
     <span className="text-[13px] font-medium num whitespace-nowrap" style={{ color: 'var(--agent-ink)' }} data-next-look>
       {left > 0 ? `Next look in ${mmss(left)}` : 'Looking now'}
     </span>
   )
-  // The hold is offered here too, whenever a strategy exists and your agent is off (the debrief carries its own).
-  const offer = useAskOffer() && !v.debrief && !card
+  // The hold is offered here too, whenever its calls have earned it and your agent is off (the debrief carries its own).
+  const offer = useAskOffer() && !v.closed && !card
 
   if (!wide && card)
     return (
@@ -765,14 +746,14 @@ function AgentSide({ wide, said, card }: { wide: boolean; said: string | null; c
         {head}
         <div className="mt-1.5 min-h-[70px]">{says}</div>
         <button onClick={() => h.go('agent')} className="press mt-1.5 w-full flex items-center justify-between gap-3 text-left" aria-label="Open your agent">
-          {real && steps.length ? (
+          {h.example && steps.length ? (
             <span className="text-[13px] font-medium num flex items-center gap-2" style={{ color: 'var(--agent-ink)' }}>
-              {steps.length} steps today {h.example && <Ex />}
+              {steps.length} steps today <Ex />
             </span>
           ) : (
-            progress
+            <Earned />
           )}
-          <span className="flex items-center gap-2">
+          <span className="flex items-center gap-2 shrink-0">
             {nextLook}
             <svg width="8" height="10" viewBox="0 0 8 10" aria-hidden>
               <path d="M2 1.5 6 5 2 8.5" fill="none" stroke="var(--agent-ink)" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
@@ -795,7 +776,7 @@ function AgentSide({ wide, said, card }: { wide: boolean; said: string | null; c
       {card ? <div className="mt-5">{card}</div> : <div className="mt-4 min-h-[92px]">{says}</div>}
       {!card && (
         <div className="mt-3 flex items-center justify-between gap-3">
-          {progress}
+          <Earned />
           {nextLook}
         </div>
       )}
@@ -854,7 +835,7 @@ function AgentSide({ wide, said, card }: { wide: boolean; said: string | null; c
           ))
         ) : (
           <p className="text-[14px] leading-snug" style={{ color: 'var(--ink-2)' }}>
-            Nothing yet. Each thing it reads, notices or trades lands here with its time.
+            Nothing yet. Each thing it reads, notices or calls lands here with its time.
           </p>
         )}
       </div>

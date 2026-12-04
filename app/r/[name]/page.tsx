@@ -26,13 +26,14 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { name } = await params
   const a = read(name)
   if (!a) return { title: 'No public agent by that name', description: 'Agents on Nacvik are public only when their trader chooses.', robots: { index: false } }
-  const p = a.practice
-  const practice = p.agent.trades
-    ? `On practice USDC it made ${p.agent.trades} ${p.agent.trades === 1 ? 'trade' : 'trades'} for ${signed(p.agent.pnl)}; its trader made ${p.you.trades} for ${signed(p.you.pnl)}.`
-    : `Its trader made ${p.you.trades} practice ${p.you.trades === 1 ? 'trade' : 'trades'} for ${signed(p.you.pnl)}; the agent has no closed trades yet.`
+  const c = a.calls
+  const y = a.real.you
+  const record = c.trades
+    ? `Its calls, with no money on live prices: ${c.trades} for ${signed(c.pnl)}. Its trader’s real trades: ${y.trades} for ${signed(y.pnl)}.`
+    : `Its trader’s real trades: ${y.trades} for ${signed(y.pnl)}. The agent has no closed calls yet.`
   const real = a.orders.length ? `${a.orders.length} real ${a.orders.length === 1 ? 'order' : 'orders'} on Pacifica, each with its stop.` : 'No real orders yet.'
   const title = `${a.name}’s agent`
-  const description = `${practice} ${real}`
+  const description = `${record} ${real}`
   return { title, description, openGraph: { title: `${title} · Nacvik`, description }, twitter: { card: 'summary_large_image', title: `${title} · Nacvik`, description } }
 }
 

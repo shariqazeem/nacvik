@@ -1,7 +1,8 @@
 import crypto from 'node:crypto'
 import { db, now } from '@/lib/db'
 import type { PublicAgent, PublicAgentCard, PublicOrder, PublicSetting, PublicSide, Step } from '@/lib/client/agent'
-import { ensure as ensureLive } from '@/lib/live/store'
+import { modeOf } from '@/lib/live/limits'
+import { accountRow, ensure as ensureLive } from '@/lib/live/store'
 import { positionsOf, type Position } from '@/lib/practice/book'
 import { isGuest } from '@/lib/session'
 import { rulesFor } from './coach'
@@ -11,8 +12,8 @@ import { agentOf } from './trader'
 
 /**
  * Your agent in public, only when you choose (the founder's idea: no black box, a track record anyone can
- * read). A short name of your choosing makes its page, /r/<name>: its practice record beside yours, its
- * real record, its Playbook with where each rule came from, its steps with their times, its real orders with
+ * read). A short name of your choosing makes its page, /r/<name>: its calls beside your real trades, both
+ * real records, its Playbook with where each rule came from, its steps with their times, its real orders with
  * their stops, fills and results, and your deposits. Your wallet shows only if you choose; a deposit's
  * transaction names your wallet on Solscan, so those come with the same choice. Any other address in its
  * words is taken out. A wallet account only: guests have nothing to vouch for a record.
@@ -54,7 +55,7 @@ export function publicOf(wallet: string): PublicSetting | null {
 
 /** On or off, its name, and whether your wallet shows. The name stays yours while it's off. */
 export function setPublic(wallet: string, o: { on: boolean; name?: string; showWallet?: boolean }): PublicSetting {
-  if (isGuest(wallet)) throw new Error('Connect your Solana wallet to make your agent public. Your practice comes with you.')
+  if (isGuest(wallet)) throw new Error('Connect your Solana wallet to make your agent public.')
   table()
   const d = db()
   const t = now()
@@ -120,9 +121,20 @@ function ordersOf(wallet: string, limit: number): OrderRow[] {
     .all(wallet, limit) as OrderRow[]
 }
 
-function realOf(rows: OrderRow[], who: 'you' | 'agent') {
-  const closed = rows.filter(r => r.who === who && r.pnl != null)
-  return { trades: closed.length, wins: closed.filter(r => (r.pnl as number) > 0).length, pnl: cents(closed.reduce((s, r) => s + (r.pnl as number), 0)) }
+/** One side's closed real orders, oldest first, with the running result after each close. */
+function realOf(rows: OrderRow[], who: 'you' | 'agent'): PublicSide {
+  const closed = rows.filter(r => r.who === who && r.pnl != null).sort((a, b) => (a.closed_at ?? a.at) - (b.closed_at ?? b.at))
+  let run = 0
+  const curve = closed.map(r => ({ at: r.closed_at ?? r.at, pnl: cents((run += r.pnl as number)) }))
+  const pnls = closed.map(r => r.pnl as number)
+  return {
+    trades: closed.length,
+    wins: pnls.filter(x => x > 0).length,
+    pnl: cents(run),
+    best: pnls.length ? cents(Math.max(...pnls)) : null,
+    worst: pnls.length ? cents(Math.min(...pnls)) : null,
+    curve: curve.slice(-200),
+  }
 }
 
 const num = (s: string | null) => (s == null || s === '' || !Number.isFinite(Number(s)) ? null : Number(s))
@@ -174,11 +186,12 @@ export function publicAgent(name: string): PublicAgent | null {
     publicSince: r.on_at ?? r.updated_at,
     agent: {
       status: a?.status ?? 'learning',
+      mode: modeOf(accountRow(wallet)?.status),
       startedAt: a?.started_at ?? null,
       headline: mind?.strategy.headline ? scrub(mind.strategy.headline, wallet) : null,
       by: mind ? 'claude' : strategy ? 'rules' : null,
     },
-    practice: { agent: sideOf(positionsOf(wallet, 'agent', 'closed', 500)), you: sideOf(positionsOf(wallet, 'you', 'closed', 500)) },
+    calls: sideOf(positionsOf(wallet, 'agent', 'closed', 500)),
     real: { agent: realOf(orders, 'agent'), you: realOf(orders, 'you') },
     playbook: rulesFor(wallet, strategy, a?.updated_at ?? 0).map(x => ({ ...x, text: scrub(x.text, wallet), why: scrub(x.why, wallet) })),
     steps,
@@ -211,14 +224,13 @@ export function publicAgents(limit = 20): PublicAgentCard[] {
   return rows.map(r => {
     const mind = mindOf(r.wallet)
     const orders = ordersOf(r.wallet, 500)
-    const agent = realOf(orders, 'agent')
     return {
       name: r.slug,
       url: urlOf(r.slug),
       publicSince: r.on_at ?? r.updated_at,
       headline: mind?.strategy.headline ? scrub(mind.strategy.headline, r.wallet) : null,
-      practice: { agent: brief(sideOf(positionsOf(r.wallet, 'agent', 'closed', 500))), you: brief(sideOf(positionsOf(r.wallet, 'you', 'closed', 500))) },
-      real: { trades: agent.trades, pnl: agent.pnl },
+      calls: brief(sideOf(positionsOf(r.wallet, 'agent', 'closed', 500))),
+      real: { agent: brief(realOf(orders, 'agent')), you: brief(realOf(orders, 'you')) },
     }
   })
 }

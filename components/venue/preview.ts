@@ -1,14 +1,14 @@
-import { REAL_LIMITS, type RealView } from '@/lib/client/real'
+import { MY_DEFAULTS, REAL_LIMITS, type RealView } from '@/lib/client/real'
 
 /**
  * Dev-only previews of the real-money and return screens, for looking at them without a wallet:
- * ?preview=open|funded|key|proposal|tomorrow (and ?preview=graduation to replay the moment).
+ * ?preview=open|funded|key|proposal|tomorrow.
  * Every number here is EXAMPLE data and the screen says so. Production never reads this: the switch is
  * compiled out unless NODE_ENV is development.
  */
 
-export type Preview = 'open' | 'funded' | 'key' | 'proposal' | 'tomorrow' | 'graduation'
-const ALL: Preview[] = ['open', 'funded', 'key', 'proposal', 'tomorrow', 'graduation']
+export type Preview = 'open' | 'funded' | 'key' | 'proposal' | 'tomorrow'
+const ALL: Preview[] = ['open', 'funded', 'key', 'proposal', 'tomorrow']
 
 export function readPreview(): Preview | null {
   if (process.env.NODE_ENV !== 'development') return null
@@ -29,21 +29,22 @@ export function exampleReal(p: Preview, sol: number): RealView {
   const base: RealView = {
     declaredAt: null,
     state: 'open',
-    path: { clean: 5, needed: 5, ready: true },
     wallet: EXAMPLE_WALLET,
     account: { balance: 0, equity: 0, available: 0, withdrawable: 0 },
     key: { bound: false, boundAt: null, agentWallet: null },
     agentMode: 'off',
     limits: REAL_LIMITS,
-    today: { pnl: 0, stopped: false },
+    mine: { now: MY_DEFAULTS, next: null },
+    today: { pnl: 0, stopped: false, mineStopped: false, stopUsd: null, agentStopUsd: REAL_LIMITS.dailyLossUsd },
     positions: [],
     orders: [],
     proposals: [],
     activity: [],
   }
-  if (p === 'open' || p === 'graduation') return base
+  if (p === 'open') return base
   const deposit = { kind: 'deposit' as const, amount: 25, tx: EXAMPLE_TX, at: t - 5400, status: 'done' as const }
-  if (p === 'funded') return { ...base, account: { balance: 25, equity: 25, available: 25, withdrawable: 25 }, activity: [deposit] }
+  const day = (equity: number, pnl = 0) => ({ pnl, stopped: false, mineStopped: false, stopUsd: Math.floor(equity * MY_DEFAULTS.dailyPct * 100) / 100, agentStopUsd: Math.min(REAL_LIMITS.dailyLossUsd, Math.floor(equity * MY_DEFAULTS.dailyPct * 100) / 100) })
+  if (p === 'funded') return { ...base, account: { balance: 25, equity: 25, available: 25, withdrawable: 25 }, activity: [deposit], today: day(25) }
   const entry = sol * 0.994
   const position = { symbol: 'SOL', side: 'long' as const, amount: 60 / entry, entry, mark: sol, liquidation: entry * (1 - 0.31), upnl: (60 / entry) * (sol - entry), marginUsd: 20, leverage: 3, stop: entry * 0.98, target: entry * 1.04, who: 'you' as const, openedAt: t - 2700 }
   const funded: RealView = {
@@ -54,7 +55,7 @@ export function exampleReal(p: Preview, sol: number): RealView {
     positions: [position],
     orders: [{ id: 1, who: 'you', symbol: 'SOL', side: 'long', notional: 60, leverage: 3, stop: String(position.stop), target: String(position.target), why: null, orderId: 482913, error: null, at: t - 2700 }],
     activity: [deposit],
-    today: { pnl: position.upnl, stopped: false },
+    today: day(25, position.upnl),
   }
   if (p === 'key') return funded
   if (p === 'proposal') {
@@ -63,7 +64,7 @@ export function exampleReal(p: Preview, sol: number): RealView {
       ...funded,
       positions: [],
       account: { balance: 25, equity: 25, available: 25, withdrawable: 25 },
-      today: { pnl: 0, stopped: false },
+      today: day(25),
       proposals: [{ id: 7, symbol: 'SOL', side: 'long', marginUsd: 20, leverage: 3, stop, target: sol * 1.033, worstUsd: 0.99, why: 'SOL is sitting on a level it held, with the 1-hour trend up. My stop goes just under the level.', at: t - 60, expiresAt: t + 540 }],
     }
   }

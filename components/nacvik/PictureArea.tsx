@@ -46,14 +46,14 @@ export function Under() {
     <div className="grid grid-cols-2 gap-10 pt-6" style={{ borderTop: '1px solid var(--line)' }} data-under>
       <section>
         <h3 className="text-[13px] font-medium flex items-center gap-2" style={{ color: 'var(--ink-3)' }}>
-          Your record beside your agent’s {h.example && <Ex />}
+          Your trades beside its calls {h.example && <Ex />}
         </h3>
         {has ? (
           <div className="mt-2">
             <Beside r={r} height={118} />
           </div>
         ) : (
-          <Empty lines={['Your line starts with your first close.', 'Your agent’s line starts once it trades practice USDC beside you.']} />
+          <Empty lines={['Your line starts with your first closed trade.', 'Its line starts with its first call: a trade with no money, on live prices.']} />
         )}
       </section>
       <section>

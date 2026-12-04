@@ -124,22 +124,22 @@ export const claudeBackAt = (account: 'practice' | 'real' = 'practice'): number 
 }
 
 /**
- * The engine's lines about the budget, or null: once per UTC day per process, the day practice reaches its
- * share and the day the whole budget runs out.
+ * The engine's lines about the budget, or null: once per UTC day per process, the day the agents' calls
+ * reach their share and the day the whole budget runs out.
  */
 let toldDay = -1
 let toldPracticeDay = -1
 export function budgetNotice(): string | null {
   const b = budget()
   const k = b.byKind
-  const calls = `${b.used} of ${b.limit} calls (Ask ${k.ask}, verdicts ${k.verdict}, strategies ${k.strategy}, summaries ${k.summary})`
+  const used = `${b.used} of ${b.limit} requests (Ask ${k.ask}, verdicts ${k.verdict}, strategies ${k.strategy}, summaries ${k.summary})`
   if (b.left <= 0) {
     if (toldDay === b.day) return null
     toldDay = toldPracticeDay = b.day
-    return `Claude's budget for today is spent: ${calls}. Until 00:00 UTC no agent trades or proposes, practice or real; Ask, strategies and summaries use their plain versions.`
+    return `Claude's budget for today is spent: ${used}. Until 00:00 UTC no agent makes calls, trades or proposes; Ask, strategies and summaries use their plain versions.`
   }
   const practice = capFor('verdict', b.limit)
   if (b.used < practice || toldPracticeDay === b.day) return null
   toldPracticeDay = b.day
-  return `Practice has used its share of Claude for today: ${calls}. Until 00:00 UTC practice agents don't trade or propose; the last ${b.limit - practice} calls are kept for agents trading real money.`
+  return `Agents' calls have used their share of Claude for today: ${used}. Until 00:00 UTC agents make no calls; the last ${b.limit - practice} requests are kept for agents trading real money.`
 }

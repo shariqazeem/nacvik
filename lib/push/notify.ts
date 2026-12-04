@@ -238,13 +238,13 @@ export function closeNotice(o: { account: Account; id: number; symbol: string; s
   }
 }
 
-/** Real trading stopped for the day at the −$10 stop. */
+/** Real trading stopped for the day at your day stop. */
 export function stopNotice(o: { day: number; lossUsd: number; limitUsd: number }): Notice {
   return {
     kind: 'stop',
     key: `stop:${o.day}`,
     title: 'Real trading stopped for today',
-    body: `Down ${usd(o.lossUsd)}, past the −$${o.limitUsd} daily stop. It opens again at 00:00 UTC.`,
+    body: `Down ${usd(o.lossUsd)}, past the −${usd(o.limitUsd).replace(/\.00$/, '')} daily stop. It opens again at 00:00 UTC.`,
     url: '/account',
     until: (o.day + 1) * 86_400,
     tag: 'daily-stop',

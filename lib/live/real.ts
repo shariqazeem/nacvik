@@ -3,6 +3,7 @@ import nacl from 'tweetnacl'
 import { db, event, now } from '@/lib/db'
 import { isGuest } from '@/lib/session'
 import { agentOf, passed, readStep } from '@/lib/agent/trader'
+import { gateReason, gatesOf } from '@/lib/agent/gates'
 import { proposeText, realPlaceText, step } from '@/lib/agent/steps'
 import { coached, correctionValues } from '@/lib/agent/coach'
 import { verdictFor } from '@/lib/agent/verdict'
@@ -11,8 +12,6 @@ import type { Meter, Proposal } from '@/lib/client/agent'
 import { decide } from '@/lib/agent/decide'
 import { readMarket } from '@/lib/agent/read'
 import { pacMarkets, pacPrices, type PacMarket } from '@/lib/markets/pacifica'
-import { REAL_PATH, realPath } from '@/lib/path'
-import { positionsOf } from '@/lib/practice/book'
 import { cleanDraft, type Because } from '@/lib/practice/draft'
 import { TAKER_FEE } from '@/lib/practice/math'
 import type { RealActivity, RealOrder, RealPosition, RealProposal, RealView } from '@/lib/client/real'
@@ -36,9 +35,15 @@ import {
   type Signer,
 } from './pacifica'
 import {
+  agentCap,
   agentSize,
   buildOrder,
+  changeMyLimits,
+  dayStops,
   leastMargin,
+  myCap,
+  myLimitsKept,
+  myLimitsNow,
   CLOSE_SLIPPAGE,
   FLOW_EVENTS,
   modeOf,
@@ -51,6 +56,7 @@ import {
   WITHDRAW_FEE_USD,
   type AgentMode,
   type BuiltOrder,
+  type MyLimits,
   type OrderAsk,
 } from './limits'
 import { accountRow, ensure, isBound, type AccountRow, type ActivityRow, type OrderRow, type ProposalRow } from './store'
@@ -59,9 +65,12 @@ import { accountRow, ensure, isBound, type AccountRow, type ActivityRow, type Or
  * Real money on Pacifica, server side. Your USDC sits in your own Pacifica account; Nacvik holds one
  * trading key for it, approved by one signature from your wallet, and that key only places orders: yours
  * when you tap Place, your agent's when its mode allows. Every order, yours or your agent's, goes through
- * placeOrder: signed in, not a guest, five clean practice trades, a key, up to $25 at 3×, a stop on the right
- * side of the price and before liquidation, the day's −$10 stop not hit, Pacifica's $10 minimum, the amount
- * on the lot. Withdrawals are signed by your own wallet and go to your own wallet.
+ * placeOrder: signed in with a wallet, a key, a stop on the right side of the price and before liquidation,
+ * Pacifica's $10 minimum, the amount on the lot, and the limits of whoever places it:
+ * - yours: what one trade can lose at its stop (2% of the account unless you change it), your leverage
+ *   (5×), and the account's day stop (−5%);
+ * - your agent's: up to $25 a trade, 3×, its day stop at −$10, and inside yours.
+ * Withdrawals are signed by your own wallet and go to your own wallet.
  */
 
 const usd = (n: number) => `${n < 0 ? '−' : ''}$${Math.abs(n).toFixed(2)}`
@@ -99,7 +108,33 @@ export function forgetReads(wallet: string) {
   lastReconcile.delete(wallet)
 }
 
-export const pathOf = (wallet: string) => realPath(positionsOf(wallet, 'you', 'closed', 500))
+// ---- your limits: tighter applies now, looser from the next UTC day ----
+
+/** Your limits today, and any looser ones waiting for tomorrow. */
+export function myLimitsOf(wallet: string, r: AccountRow | undefined = accountRow(wallet)): { now: MyLimits; next: (Partial<MyLimits> & { from: number }) | null } {
+  const kept = myLimitsKept(r?.mine ?? null, utcDay(now()))
+  const { next, ...cur } = kept
+  return { now: cur, next: next ?? null }
+}
+
+/** Changes your limits (each inside its bounds). Tighter applies at once; looser waits for 00:00 UTC. */
+export function setMyLimits(wallet: string, want: Partial<MyLimits>): { now: MyLimits; later: Partial<MyLimits> | null } {
+  ensure()
+  const t = now()
+  const r = accountRow(wallet)
+  const out = changeMyLimits(r?.mine ?? null, want, utcDay(t))
+  db()
+    .prepare(
+      `INSERT INTO live_accounts (wallet, agent_wallet, agent_sealed, status, limits, mine, created_at, updated_at) VALUES (?, '', '', 'off', ?, ?, ?, ?)
+       ON CONFLICT(wallet) DO UPDATE SET mine = excluded.mine, updated_at = excluded.updated_at`,
+    )
+    .run(wallet, JSON.stringify(REAL_LIMITS), JSON.stringify(out.kept), t, t)
+  const pct = (f: number) => `${+(f * 100).toFixed(1)}%`
+  const words = (l: Partial<MyLimits>) =>
+    [l.riskPct != null && `${pct(l.riskPct)} a trade at the stop`, l.maxLeverage != null && `${l.maxLeverage}× at most`, l.dailyPct != null && `the day stops at −${pct(l.dailyPct)}`].filter(Boolean).join(', ')
+  event(wallet, 'limits', `Your limits: ${words(out.now)}.${out.later ? ` From 00:00 UTC: ${words(out.later)}.` : ''}`)
+  return { now: out.now, later: out.later }
+}
 
 // ---- the declaration: 18 or older, and not living where Pacifica isn't available ----
 
@@ -227,10 +262,12 @@ export function setAgentMode(wallet: string, mode: AgentMode) {
   const r = accountRow(wallet)
   const cur = modeOf(r?.status)
   if (mode !== 'off') {
-    const path = pathOf(wallet)
-    if (!path.ready) throw new Error(`Real money opens after ${path.needed} clean practice trades.`)
+    if (isGuest(wallet)) throw new Error('Connect your Solana wallet first.')
     if (!isBound(r)) throw new Error('Approve trading first: one signature in your wallet.')
-    if (!agentOf(wallet)?.learned?.strategy) throw new Error('Your agent needs a strategy from your trades first.')
+    // It earns each step on evidence (lib/agent/gates.ts). Stepping back down is always open.
+    const g = gatesOf(wallet)
+    const why = mode === 'ask' ? (cur === 'ask' || cur === 'auto' ? null : gateReason(g, 'ask')) : cur === 'auto' ? null : gateReason(g, 'auto')
+    if (why) throw new Error(why)
   }
   if (!r || cur === mode) return
   db().prepare('UPDATE live_accounts SET status = ?, updated_at = ? WHERE wallet = ?').run(mode, now(), wallet)
@@ -243,11 +280,11 @@ export function setAgentMode(wallet: string, mode: AgentMode) {
       ? 'Your agent is off for real money.'
       : mode === 'ask'
         ? 'Your agent asks you before each real trade.'
-        : `Your agent trades real USDC on its own: up to $${REAL_LIMITS.perTradeUsd} a trade, ${REAL_LIMITS.maxLeverage}× at most, a stop on every order.`,
+        : `Your agent trades real USDC on its own: up to $${REAL_LIMITS.perTradeUsd} a trade, ${REAL_LIMITS.maxLeverage}× at most, a stop on every order, and inside your limits.`,
   )
 }
 
-// ---- today: the −$10 daily stop ----
+// ---- today: the day stops (yours for the account, your agent's −$10) ----
 
 function flowsToday(wallet: string, day: number): number {
   const rows = db().prepare("SELECT kind, amount FROM live_activity WHERE wallet = ? AND status != 'failed' AND at >= ?").all(wallet, day * 86_400) as { kind: string; amount: number }[]
@@ -265,39 +302,64 @@ async function pacificaPnl(wallet: string, equity: number, day: number, maxAgeMs
 }
 
 /**
- * Today's profit or loss on Pacifica (00:00 UTC on), and whether the day's stop has been hit. A stop is
+ * Today on the account: `pnl` since 00:00 UTC; `stopped` when your agent opens nothing more today (its −$10,
+ * or your day stop); `mineStopped` when the account opens nothing more today, yours included (your day stop,
+ * a share of the day's starting equity); and both stops in dollars.
+ */
+export type Today = { pnl: number | null; stopped: boolean; mineStopped: boolean; stops: { you: number | null; agent: number }; mine: MyLimits }
+
+/**
+ * Today's profit or loss on Pacifica (00:00 UTC on), and whether either day stop has been hit. A stop is
  * confirmed by reading everything again together before it holds for the day, so a deposit caught between
  * two reads never stops trading.
  */
-async function todayOf(wallet: string, r: AccountRow | undefined, equity: number | null): Promise<{ pnl: number | null; stopped: boolean }> {
+async function todayOf(wallet: string, r: AccountRow | undefined, equity: number | null): Promise<Today> {
   const day = utcDay(now())
-  const stopped = r?.stopped_day === day
-  if (equity == null || !Number.isFinite(equity)) return { pnl: null, stopped }
-  if (r && r.day !== day) {
+  const mine = myLimitsNow(r?.mine ?? null, day)
+  if (r && r.day !== day && equity != null && Number.isFinite(equity)) {
     db().prepare('UPDATE live_accounts SET day = ?, day_start_equity = ? WHERE wallet = ?').run(day, equity, wallet)
     r.day = day
     r.day_start_equity = equity
   }
+  const stops = dayStops(r?.day === day ? (r.day_start_equity ?? equity) : equity, mine)
+  const was = { agent: r?.stopped_day === day, you: r?.mine_stopped_day === day }
+  const held = (pnl: number | null): Today => ({ pnl, stopped: was.agent || was.you, mineStopped: was.you, stops, mine })
+  if (equity == null || !Number.isFinite(equity)) return held(null)
   // Pacifica's history didn't answer: equity against this morning's, less today's deposits and withdrawals.
   const fallback = (eq: number) => (r?.day_start_equity != null ? eq - r.day_start_equity - flowsToday(wallet, day) : null)
   const pnl = (await pacificaPnl(wallet, equity, day, 5_000).catch(() => null)) ?? fallback(equity)
-  if (pnl == null || stopped || !stoppedToday(pnl)) return { pnl, stopped }
+  const crosses = (x: number) => ({ agent: !was.agent && stoppedToday(x, stops.agent), you: !was.you && stops.you != null && stoppedToday(x, stops.you) })
+  if (pnl == null) return held(null)
+  const first = crosses(pnl)
+  if (!first.agent && !first.you) return held(pnl)
 
   await sleep(1_000)
   forgetReads(wallet)
   const again = await pacAccount(wallet).catch(() => null)
   const eq = again ? Number(again.account_equity) : NaN
   const sure = Number.isFinite(eq) ? ((await pacificaPnl(wallet, eq, day, 0).catch(() => null)) ?? fallback(eq)) : null
-  // Couldn't read it again: no new orders this time, but the day isn't stopped on one read.
-  if (sure == null) return { pnl, stopped: true }
-  if (!stoppedToday(sure) || !r) return { pnl: sure, stopped: stoppedToday(sure) }
-  db().prepare('UPDATE live_accounts SET stopped_day = ? WHERE wallet = ?').run(day, wallet)
-  r.stopped_day = day
-  const stopText = `Real trading stopped for today: down ${usd(-sure)}, past the −$${REAL_LIMITS.dailyLossUsd} daily stop. It opens again at 00:00 UTC.`
-  const stopId = event(wallet, 'live_stopped', stopText)
-  step(wallet, 'real', 'manage', stopText, { key: `e:${stopId}` })
-  notify(wallet, stopNotice({ day, lossUsd: -sure, limitUsd: REAL_LIMITS.dailyLossUsd }))
-  return { pnl: sure, stopped: true }
+  // Couldn't read it again: no new orders this time from whoever crossed, but the day isn't stopped on one read.
+  if (sure == null) return { pnl, stopped: true, mineStopped: was.you || first.you, stops, mine }
+  const now2 = crosses(sure)
+  if (r && now2.you) {
+    db().prepare('UPDATE live_accounts SET mine_stopped_day = ? WHERE wallet = ?').run(day, wallet)
+    r.mine_stopped_day = day
+    const text = `Trading stopped for today: the account is down ${usd(-sure)}, past your day stop of −${usd(stops.you ?? 0)} (${+(mine.dailyPct * 100).toFixed(1)}% of the account). It opens again at 00:00 UTC.`
+    const id = event(wallet, 'live_stopped', text)
+    step(wallet, 'real', 'manage', text, { key: `e:${id}` })
+    notify(wallet, stopNotice({ day, lossUsd: -sure, limitUsd: stops.you ?? 0 }))
+  }
+  if (r && now2.agent) {
+    db().prepare('UPDATE live_accounts SET stopped_day = ? WHERE wallet = ?').run(day, wallet)
+    r.stopped_day = day
+    if (!now2.you) {
+      const text = `Your agent stopped for today: the account is down ${usd(-sure)}, past its −$${stops.agent} day stop. It trades again at 00:00 UTC.`
+      const id = event(wallet, 'live_stopped', text)
+      step(wallet, 'real', 'manage', text, { key: `e:${id}` })
+    }
+  }
+  const you = was.you || now2.you
+  return { pnl: sure, stopped: was.agent || now2.agent || you, mineStopped: you, stops, mine }
 }
 
 // ---- orders: yours, your agent's, and closing ----
@@ -368,6 +430,14 @@ async function fillOf(wallet: string, symbol: string): Promise<number | null> {
   return null
 }
 
+/** Who opened a position from Nacvik: one of our orders on its market went out within two minutes of it. */
+function holderOf(wallet: string, p: PacPosition): 'you' | 'agent' | null {
+  const openedAt = p.created_at ? Math.floor(p.created_at / 1000) : null
+  if (openedAt == null) return null
+  const row = db().prepare('SELECT who FROM live_orders WHERE wallet = ? AND symbol = ? AND reduce_only = 0 AND order_id IS NOT NULL AND ABS(at - ?) <= 120 ORDER BY id DESC LIMIT 1').get(wallet, p.symbol, openedAt) as { who: 'you' | 'agent' } | undefined
+  return row?.who ?? null
+}
+
 export type RealAsk = OrderAsk & { symbol: string; why?: string | null; by?: 'claude' | 'rules' | null; log?: unknown; proposal?: { id: number; worstUsd: number } }
 
 /**
@@ -376,9 +446,7 @@ export type RealAsk = OrderAsk & { symbol: string; why?: string | null; by?: 'cl
  * its stop loss and take profit attached, and records it with who placed it.
  */
 export async function placeOrder(wallet: string, who: 'you' | 'agent', ask: RealAsk, opts: { waitFill?: boolean } = {}): Promise<{ orderId: number | null; fill: number | null; row: number; check: PriceCheck }> {
-  if (isGuest(wallet)) throw new Error('Connect your Solana wallet for real money. Your practice comes with you.')
-  const path = pathOf(wallet)
-  if (!path.ready) throw new Error(`Real money opens after ${path.needed} clean practice trades. You have ${path.clean}.`)
+  if (isGuest(wallet)) throw new Error('Connect your Solana wallet to trade.')
   const r = accountRow(wallet)
   if (!isBound(r)) throw new Error('Approve trading first: one signature in your wallet.')
   if (!isSymbol(ask.symbol)) throw new Error('Pick a Pacifica market.')
@@ -387,12 +455,26 @@ export async function placeOrder(wallet: string, who: 'you' | 'agent', ask: Real
 
   const [{ spec, mark }, account, positions] = await Promise.all([marketAndMark(symbol), pacAccount(wallet), pacPositions(wallet)])
   if (!account) throw new Error('Add USDC to your Pacifica account first.')
-  const today = await todayOf(wallet, r, Number(account.account_equity))
-  if (today.stopped) throw new Error(`Real trading has stopped for today at −$${REAL_LIMITS.dailyLossUsd}. It opens again at 00:00 UTC.`)
-  if (positions.some(p => p.symbol === symbol)) throw new Error(`Your ${symbol} position is already open. Close it first.`)
+  const equity = Number(account.account_equity)
+  const today = await todayOf(wallet, r, equity)
+  if (today.mineStopped) throw new Error(`Trading has stopped for today: the account reached your day stop${today.stops.you != null ? ` of −${usd(today.stops.you)}` : ''}. It opens again at 00:00 UTC.`)
+  if (who === 'agent' && today.stopped) throw new Error(`Your agent has stopped for today at −$${today.stops.agent}. It trades again at 00:00 UTC.`)
+  // One account, one position per market: whoever holds a market keeps it until it closes.
+  const holding = positions.find(p => p.symbol === symbol)
+  if (holding) {
+    const its = holderOf(wallet, holding) === 'agent'
+    throw new Error(
+      who === 'agent'
+        ? `You hold ${symbol}, so your agent leaves it alone.`
+        : its
+          ? `Your agent holds ${symbol} right now. Close its trade first, or wait for its stop or take profit.`
+          : `Your ${symbol} position is already open. Close it first.`,
+    )
+  }
 
   const fee = Number(account.taker_fee) > 0 ? Number(account.taker_fee) : TAKER_FEE
-  const o = buildOrder(spec, mark, ask, fee)
+  const cap = who === 'you' ? myCap(equity, today.mine) : agentCap(equity, today.mine)
+  const o = buildOrder(spec, mark, ask, fee, cap)
   if (ask.proposal && o.worstUsd > ask.proposal.worstUsd * 1.25 + 0.05) {
     throw new Error('The price moved since your agent asked, so this trade could now lose more than it said. Skip this one; it asks again if the setup comes back.')
   }
@@ -688,16 +770,16 @@ async function reconcile(wallet: string) {
 
 // ---- the view every screen reads ----
 
-const emptyView = (state: RealView['state'], path: RealView['path'], wallet: string | null): RealView => ({
+const emptyView = (state: RealView['state'], wallet: string | null, mine: RealView['mine'] = { now: myLimitsNow(null, 0), next: null }): RealView => ({
   state,
-  path,
   wallet,
   account: null,
   key: { bound: false, boundAt: null, agentWallet: null },
   declaredAt: null,
   agentMode: 'off',
   limits: { ...REAL_LIMITS },
-  today: { pnl: 0, stopped: false },
+  mine,
+  today: { pnl: 0, stopped: false, mineStopped: false, stopUsd: null, agentStopUsd: REAL_LIMITS.dailyLossUsd },
   positions: [],
   orders: [],
   proposals: [],
@@ -759,26 +841,21 @@ function positionOut(p: PacPosition, mark: number | null, leverage: number | nul
 
 const settled = <T>(r: PromiseSettledResult<T>): T | null => (r.status === 'fulfilled' ? r.value : null)
 
-/** Everything real money shows, for whoever is asking: signed out, a guest, on the road, or open. */
+/** Everything real money shows, for whoever is asking: signed out, a guest (an old practice session), or a wallet. */
 export async function realView(id: string | null): Promise<RealView> {
-  if (!id) return emptyView('signed-out', { clean: 0, needed: REAL_PATH.clean, ready: false }, null)
-  const rp = pathOf(id)
-  const path = { clean: rp.clean, needed: rp.needed, ready: rp.ready }
-  if (isGuest(id)) return emptyView('guest', path, null)
+  if (!id) return emptyView('signed-out', null)
+  if (isGuest(id)) return emptyView('guest', null)
   ensure()
   const wallet = id
-  const view = emptyView(path.ready ? 'open' : 'road', path, wallet)
   const r = accountRow(wallet)
+  const view = emptyView('open', wallet, myLimitsOf(wallet, r))
   const t = now()
   const rows = db().prepare('SELECT * FROM live_orders WHERE wallet = ? ORDER BY id DESC LIMIT 50').all(wallet) as OrderRow[]
-  const hasActivity = Boolean(db().prepare('SELECT 1 FROM live_activity WHERE wallet = ? LIMIT 1').get(wallet))
   view.key = { bound: isBound(r), boundAt: isBound(r) ? r.bound_at : null, agentWallet: isBound(r) ? r.agent_wallet : null }
   view.declaredAt = r?.declared_at ?? null
   view.agentMode = modeOf(r?.status)
   view.orders = rows.map(o => orderOut(o, t))
-  // Before real money opens there's nothing to read on Pacifica, unless something already happened there.
-  if (!path.ready && !r && !hasActivity && !rows.length) return view
-
+  // Every wallet's Pacifica account is read: an account opened on Pacifica's own app counts too.
   const [account, positions, orders, leverages, prices] = await Promise.allSettled([
     cached(`acct:${wallet}`, 5_000, () => pacAccount(wallet)),
     cached(`pos:${wallet}`, 4_000, () => pacPositions(wallet)),
@@ -796,7 +873,7 @@ export async function realView(id: string | null): Promise<RealView> {
 
   await reconcile(wallet).catch(() => {})
   const today = await todayOf(wallet, r, acct ? Number(acct.account_equity) : null)
-  view.today = { pnl: today.pnl != null ? Math.round(today.pnl * 100) / 100 : 0, stopped: today.stopped }
+  view.today = { pnl: today.pnl != null ? Math.round(today.pnl * 100) / 100 : 0, stopped: today.stopped, mineStopped: today.mineStopped, stopUsd: today.stops.you, agentStopUsd: today.stops.agent }
 
   const proposals = db().prepare("SELECT * FROM live_proposals WHERE wallet = ? AND status = 'pending' AND expires_at > ? ORDER BY id DESC LIMIT 10").all(wallet, t) as ProposalRow[]
   view.proposals = proposals.map(
@@ -826,13 +903,22 @@ function recentlyFailed(wallet: string, symbol: string, t: number): boolean {
 
 const cents = (n: number) => Math.round(n * 100) / 100
 
-/** Every limit a real proposal must fit: $25 a trade, 3×, what's left of today's −$10, the stop before liquidation. */
-export function realMeters(o: Pick<BuiltOrder, 'marginUsd' | 'leverage' | 'mark' | 'stop' | 'liquidation' | 'worstUsd'>, todayPnl: number | null, rules: { size: number | null; leverage: number | null }): Meter[] {
+/**
+ * Every limit a real proposal must fit: $25 a trade, its leverage, what it loses at the stop against your
+ * limit a trade, what's left of today's stop, and the stop before liquidation.
+ */
+export function realMeters(
+  o: Pick<BuiltOrder, 'marginUsd' | 'leverage' | 'mark' | 'stop' | 'liquidation' | 'worstUsd'>,
+  todayPnl: number | null,
+  rules: { size: number | null; leverage: number | null },
+  cap: { dayStopUsd: number; riskUsd: number | null; maxLeverage: number } = { dayStopUsd: REAL_LIMITS.dailyLossUsd, riskUsd: null, maxLeverage: REAL_LIMITS.maxLeverage },
+): Meter[] {
   const lossSoFar = Math.max(0, -(todayPnl ?? 0))
   return [
     { label: 'Per trade', used: cents(o.marginUsd), max: Math.min(REAL_LIMITS.perTradeUsd, rules.size ?? Infinity), unit: 'usd' },
-    { label: 'Leverage', used: o.leverage, max: Math.min(REAL_LIMITS.maxLeverage, rules.leverage ?? Infinity), unit: 'x' },
-    { label: 'Today', used: cents(lossSoFar + o.worstUsd), max: REAL_LIMITS.dailyLossUsd, unit: 'usd' },
+    { label: 'Leverage', used: o.leverage, max: Math.min(cap.maxLeverage, rules.leverage ?? Infinity), unit: 'x' },
+    ...(cap.riskUsd != null ? [{ label: 'At the stop', used: cents(o.worstUsd), max: cap.riskUsd, unit: 'usd' as const }] : []),
+    { label: 'Today', used: cents(lossSoFar + o.worstUsd), max: cap.dayStopUsd, unit: 'usd' },
     { label: 'Stop vs liquidation', used: cents((Math.abs(o.mark - Number(o.stop)) / o.mark) * 100), max: cents((Math.abs(o.mark - o.liquidation) / o.mark) * 100), unit: 'pct' },
   ]
 }
@@ -903,14 +989,17 @@ export async function correctRealProposal(wallet: string, id: number, kind: 'sma
     if (leverage <= 1) throw new Error('It’s already at 1×.')
     leverage -= 1
   }
-  const o = buildOrder(spec, mark, { side: p.side, marginUsd, leverage, stopPrice: p.stop, targetPrice: p.target }, fee)
-  const today = account ? await todayOf(wallet, accountRow(wallet), Number(account.account_equity)).catch(() => null) : null
+  const equity = Number(account?.account_equity)
+  const mine = myLimitsOf(wallet).now
+  const o = buildOrder(spec, mark, { side: p.side, marginUsd, leverage, stopPrice: p.stop, targetPrice: p.target }, fee, Number.isFinite(equity) ? agentCap(equity, mine) : undefined)
+  const today = account ? await todayOf(wallet, accountRow(wallet), equity).catch(() => null) : null
   const values = correctionValues(wallet)
   const rules = { size: kind === 'smaller' ? o.marginUsd : values.size, leverage: kind === 'less-leverage' ? o.leverage : values.leverage }
   const was = { marginUsd: p.margin_usd, leverage: p.leverage }
+  const meters = realMeters(o, today?.pnl ?? null, rules, { dayStopUsd: today?.stops.agent ?? REAL_LIMITS.dailyLossUsd, riskUsd: Number.isFinite(equity) ? agentCap(equity, mine).riskUsd : null, maxLeverage: Math.min(REAL_LIMITS.maxLeverage, mine.maxLeverage) })
   const changed = db()
     .prepare("UPDATE live_proposals SET margin_usd = ?, leverage = ?, stop = ?, target = ?, worst_usd = ?, best_usd = ?, meters = ?, was = ? WHERE id = ? AND status = 'pending'")
-    .run(o.marginUsd, o.leverage, Number(o.stop), o.target == null ? null : Number(o.target), o.worstUsd, bestOf(o, fee), JSON.stringify(realMeters(o, today?.pnl ?? null, rules)), JSON.stringify(was), id).changes
+    .run(o.marginUsd, o.leverage, Number(o.stop), o.target == null ? null : Number(o.target), o.worstUsd, bestOf(o, fee), JSON.stringify(meters), JSON.stringify(was), id).changes
   if (changed !== 1) throw new Error('You already answered this one.')
   return realProposalOut(db().prepare('SELECT * FROM live_proposals WHERE id = ?').get(id) as ProposalRow)
 }
@@ -935,7 +1024,7 @@ export async function liveTick(): Promise<{ placed: number; proposed: number }> 
     try {
       const mode = modeOf(r.status)
       const learnedStrategy = agentOf(r.wallet)?.learned?.strategy
-      if (!learnedStrategy || mode === 'off' || isGuest(r.wallet) || !pathOf(r.wallet).ready) continue
+      if (!learnedStrategy || mode === 'off' || isGuest(r.wallet)) continue
       const { strategy: s, maxMarginUsd, rules } = coached(r.wallet, learnedStrategy, 'real')
       const acct = await pacAccount(r.wallet)
       if (!acct) continue
@@ -961,12 +1050,12 @@ export async function liveTick(): Promise<{ placed: number; proposed: number }> 
         const call = decide(s, read)
         if (!call) continue
         readStep(r.wallet, 'real', symbol, call.side, call.why)
-        const size = agentSize({ equity, available: Number(acct.available_to_spend), marginPct: s.marginPct, leverage: s.leverage, market: info, mark, maxMarginUsd })
+        const size = agentSize({ equity, available: Number(acct.available_to_spend), marginPct: s.marginPct, leverage: s.leverage, market: info, mark, maxMarginUsd, mine: today.mine, stopPct: s.stopPct, fee })
         if (!size) continue
         const ask: OrderAsk = { side: call.side, marginUsd: size.marginUsd, leverage: size.leverage, stopPct: s.stopPct, targetPct: s.targetPct }
         let o: BuiltOrder
         try {
-          o = buildOrder(info, mark, ask, fee)
+          o = buildOrder(info, mark, ask, fee, agentCap(equity, today.mine))
         } catch {
           continue
         }
@@ -983,7 +1072,7 @@ export async function liveTick(): Promise<{ placed: number; proposed: number }> 
           read,
           mark,
           recentTrades: (db().prepare("SELECT symbol, side, notional, leverage, why, error, at FROM live_orders WHERE wallet = ? AND who = 'agent' AND reduce_only = 0 ORDER BY id DESC LIMIT 5").all(r.wallet) as unknown[]),
-          money: { equity, available: Number(acct.available_to_spend), openPositions: open.length, todayPnl: today.pnl, limits: { perTradeUsd: REAL_LIMITS.perTradeUsd, maxLeverage: REAL_LIMITS.maxLeverage, dailyStopUsd: REAL_LIMITS.dailyLossUsd }, thisTrade: { marginUsd: o.marginUsd, leverage: o.leverage, worstUsd: o.worstUsd } },
+          money: { equity, available: Number(acct.available_to_spend), openPositions: open.length, todayPnl: today.pnl, limits: { perTradeUsd: REAL_LIMITS.perTradeUsd, maxLeverage: Math.min(REAL_LIMITS.maxLeverage, today.mine.maxLeverage), dailyStopUsd: today.stops.agent }, thisTrade: { marginUsd: o.marginUsd, leverage: o.leverage, worstUsd: o.worstUsd } },
         })
         if (!verdict) continue
         if (!verdict.take) {
@@ -1000,7 +1089,7 @@ export async function liveTick(): Promise<{ placed: number; proposed: number }> 
           }
           continue
         }
-        const meters = realMeters(o, today.pnl, correctionValues(r.wallet))
+        const meters = realMeters(o, today.pnl, correctionValues(r.wallet), { dayStopUsd: today.stops.agent, riskUsd: agentCap(equity, today.mine).riskUsd, maxLeverage: Math.min(REAL_LIMITS.maxLeverage, today.mine.maxLeverage) })
         // The check and the insert in one write transaction: one proposal waiting per market, whoever looks.
         const pid = db()
           .transaction(() => {

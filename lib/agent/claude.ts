@@ -149,7 +149,7 @@ export async function writeSummary(facts: unknown): Promise<string> {
     messages: [
       {
         role: 'user',
-        content: `I've been away. Here is what you did for me in that time, as JSON: the trades you made with practice USDC and with real USDC, how each ended and for how much (fees included), what is still open, what you asked me first and how I answered, the setups you passed on, and your log lines. Write one sentence for me about it: the thing most worth knowing. Use only these facts and numbers. Plain words, no markdown, no list, no greeting.\n\n${JSON.stringify(facts)}`,
+        content: `I've been away. Here is what you did for me in that time, as JSON: your calls (trades with no money on live prices) and the trades you made with real USDC, how each ended and for how much (fees included), what is still open, what you asked me first and how I answered, the setups you passed on, and your log lines. Write one sentence for me about it: the thing most worth knowing. Use only these facts and numbers. Plain words, no markdown, no list, no greeting.\n\n${JSON.stringify(facts)}`,
       },
     ],
   })

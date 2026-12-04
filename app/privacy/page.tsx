@@ -11,8 +11,9 @@ export const metadata: Metadata = {
 }
 
 const TOC = [
-  { id: 'practice', title: 'When you practise' },
   { id: 'wallet', title: 'When you sign in' },
+  { id: 'learning', title: 'What your agent learns from' },
+  { id: 'real', title: 'Real money' },
   { id: 'push', title: 'Notifications' },
   { id: 'ip', title: 'Your IP address' },
   { id: 'others', title: 'Who else sees what' },
@@ -36,21 +37,25 @@ export default function Page() {
     <DocPage
       kicker="Your data"
       title="What Nacvik keeps, and who sees it"
-      lead="No ads, no trackers, no analytics, and we never ask for your name or email. We keep what your practice and your agent need to work, and this page lists all of it."
+      lead="No ads, no trackers, no analytics, and we never ask for your name or email. We keep what your trading and your agent need to work, and this page lists all of it."
       toc={TOC}
       other={{ href: '/risks', label: 'Risks' }}
     >
-      <Section id="practice" title="When you practise">
+      <Section id="wallet" title="When you sign in with a wallet">
         <P>
-          Practice needs no account. Your browser gets one cookie, <Code>pp_session</Code>, holding a random practice id. Only our server can read it, and it lasts 30 days.
+          We keep your wallet’s public address. To sign in, your wallet signs a one-time message: no transaction is sent, and we never ask for a private key or a seed phrase. Your browser then gets one cookie, <Code>pp_session</Code>, signed by our server, and it lasts 30 days.
         </P>
-        <P>With that id we keep your practice: your trades and the reasons you gave, your positions, your agent’s steps, its proposals and your answers, your corrections, and the strategy Claude wrote from your trades.</P>
       </Section>
 
-      <Section id="wallet" title="When you sign in with a wallet">
-        <P>We keep your wallet’s public address. To sign in, your wallet signs a one-time message: no transaction is sent, and we never ask for a private key or a seed phrase.</P>
+      <Section id="learning" title="What your agent learns from">
         <P>
-          If you use real money, we also keep when you made the declaration, your deposits and withdrawals with their Solana transactions, the orders you and your agent placed with their stops and fills, and your trading key, encrypted with AES-256-GCM. Taking the key back deletes it; we keep a note of when it was made and when you took it back.
+          Your trading history on Pacifica, read by your wallet’s public address: its fills and orders, which anyone can read on Pacifica. Then everything you do here: your trades and the reasons you gave, your limits, your agent’s calls and steps, its proposals and your answers, your corrections, and the strategy Claude wrote from your trades.
+        </P>
+      </Section>
+
+      <Section id="real" title="Real money">
+        <P>
+          We keep when you made the declaration, your deposits and withdrawals with their Solana transactions, the orders you and your agent placed with their stops and fills, and your trading key, encrypted with AES-256-GCM. Taking the key back deletes it; we keep a note of when it was made and when you took it back.
         </P>
       </Section>
 

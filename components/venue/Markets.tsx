@@ -12,8 +12,8 @@ import { fundingText } from './lib'
 import { AgentRing } from '@/components/agent/AgentMarks'
 import { useVenue } from './store'
 
-/** Pacifica's categories in plain words, plus any Solana token for practice. */
-const GROUPS: { key: Market['category'] | 'all' | 'tokens'; label: string }[] = [
+/** Pacifica's categories in plain words. Every market here trades with real USDC. */
+const GROUPS: { key: Market['category'] | 'all'; label: string }[] = [
   { key: 'all', label: 'All perps' },
   { key: 'crypto', label: 'Crypto' },
   { key: 'meme', label: 'Memes' },
@@ -21,7 +21,6 @@ const GROUPS: { key: Market['category'] | 'all' | 'tokens'; label: string }[] = 
   { key: 'commodity', label: 'Gold & oil' },
   { key: 'index', label: 'Indices' },
   { key: 'fx', label: 'FX' },
-  { key: 'tokens', label: 'Solana tokens' },
 ]
 type Sort = 'volume' | 'movers' | 'funding'
 
@@ -36,9 +35,9 @@ export function MarketsScreen() {
     return () => clearTimeout(t)
   }, [q])
   const search = useSearch(debounced)
-  const base = group === 'tokens' ? v.trending : v.perps.filter(m => group === 'all' || m.category === group)
+  const base = v.perps.filter(m => group === 'all' || m.category === group)
   const rows = useMemo(() => {
-    const list = debounced.trim() ? (search.data ?? []) : [...base]
+    const list = debounced.trim() ? (search.data ?? []).filter(m => m.kind === 'perp') : [...base]
     if (debounced.trim()) return list
     return list.sort((a, b) => (sort === 'volume' ? (b.volume24h ?? 0) - (a.volume24h ?? 0) : sort === 'movers' ? Math.abs(b.change24h ?? 0) - Math.abs(a.change24h ?? 0) : Math.abs(b.funding ?? 0) - Math.abs(a.funding ?? 0)))
   }, [base, sort, debounced, search.data])
@@ -54,19 +53,19 @@ export function MarketsScreen() {
       <div className="flex flex-col lg:flex-row lg:items-end lg:justify-between lg:gap-8">
         <div>
           <h1 className="wide leading-[1] text-[30px] lg:text-[44px]">Markets</h1>
-          <p className="text-[14px] text-ink-2 mt-2">Perps on Pacifica, a perps exchange on Solana, and any Solana token for practice.</p>
+          <p className="text-[14px] text-ink-2 mt-2">Perps on Pacifica, a perps exchange on Solana. You trade them with real USDC, from $10.</p>
         </div>
         <div className="grid grid-cols-3 gap-2 mt-4 lg:mt-0 lg:w-[520px]">
           <Tile label="Perps" value={v.perps.length ? String(v.perps.length) : '…'} />
           <Tile label="24h volume" value={vol ? compact(vol) : '…'} />
-          <Tile label="Solana tokens" value={v.trending.length ? String(v.trending.length) : '…'} />
+          <Tile label="Crypto perps" value={v.perps.length ? String(v.perps.filter(m => m.category === 'crypto' || m.category === 'meme').length) : '…'} />
         </div>
       </div>
 
       <div className="mt-5 flex gap-3 flex-col lg:flex-row lg:items-center">
         <label className="flex items-center gap-2 rounded-[14px] bg-paper-2 px-3.5 h-11 focus-within:bg-white focus-within:ring-1 focus-within:ring-ink lg:w-[360px]">
           <IconSearch size={16} className="text-ink-3" />
-          <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search any market or Solana token" className="w-full outline-none text-[15px] bg-transparent" aria-label="Search markets" />
+          <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search any market" className="w-full outline-none text-[15px] bg-transparent" aria-label="Search markets" />
         </label>
         <div className="flex gap-1 p-[3px] rounded-[12px] bg-paper-2 self-start">
           {(
@@ -91,12 +90,11 @@ export function MarketsScreen() {
           ))}
         </div>
       )}
-      {traded.size > 0 && !debounced.trim() && group !== 'tokens' && v.mode !== 'real' && (
+      {traded.size > 0 && !debounced.trim() && (
         <p className="mt-3 text-[12.5px] text-ink-3 flex items-center gap-1.5">
           <AgentRing size={11} /> Markets you’ve traded. Your agent reads these.
         </p>
       )}
-      {(group === 'tokens' || v.mode === 'real') && <p className="mt-3 text-[12.5px] text-ink-3">{v.mode === 'real' ? 'Your real account trades Pacifica perps. Solana tokens stay practice.' : 'Any Solana token with enough liquidity practises as a perp, on live Jupiter prices. Real money trades Pacifica perps.'}</p>}
 
       {(
         <div className="hidden lg:grid mt-5 grid-cols-[minmax(0,2.2fr)_1fr_0.8fr_1fr_1fr_0.7fr] gap-4 px-3 pb-2 text-[12px] font-semibold text-ink-3 border-b border-line">
@@ -104,7 +102,7 @@ export function MarketsScreen() {
           <span className="text-right">Price</span>
           <span className="text-right">24h</span>
           <span className="text-right">24h volume</span>
-          <span className="text-right">{group === 'tokens' ? 'Liquidity' : 'Funding · 1h'}</span>
+          <span className="text-right">Funding · 1h</span>
           <span className="text-right">Max</span>
         </div>
       )}
@@ -132,7 +130,7 @@ export function MarketsScreen() {
                       {m.kind === 'perp' && <span className="text-ink-3 font-medium">-PERP</span>}
                       {ring}
                     </span>
-                    <span className="block text-[12px] text-ink-3 truncate">{m.kind === 'perp' ? m.name : `${m.name} · practice`}</span>
+                    <span className="block text-[12px] text-ink-3 truncate">{m.kind === 'perp' ? m.name : `${m.name} · spot`}</span>
                   </span>
                 </span>
                 <span className="num text-right text-[15px] font-semibold">{p != null ? px(p) : '—'}</span>
@@ -148,7 +146,7 @@ export function MarketsScreen() {
                 <span className="min-w-0 flex-1">
                   <span className="flex items-center gap-1.5">
                     <span className="font-semibold text-[15.5px] truncate">{m.symbol}</span>
-                    <span className={cx('h-[18px] px-1.5 rounded-[5px] text-[10.5px] font-bold num grid place-items-center', m.kind === 'perp' ? 'bg-ink text-white' : 'bg-paper-2 text-ink-3')}>{m.kind === 'perp' ? `${m.maxLeverage}×` : 'practice'}</span>
+                    <span className={cx('h-[18px] px-1.5 rounded-[5px] text-[10.5px] font-bold num grid place-items-center', m.kind === 'perp' ? 'bg-ink text-white' : 'bg-paper-2 text-ink-3')}>{m.kind === 'perp' ? `${m.maxLeverage}×` : 'spot'}</span>
                     {ring}
                   </span>
                   <span className="block text-[12px] text-ink-3 num truncate mt-0.5">
@@ -181,12 +179,12 @@ function Tile({ label, value }: { label: string; value: string }) {
   )
 }
 
-const PANE_GROUPS: { key: Market['category'] | 'all' | 'tokens'; label: string }[] = [
+const PANE_GROUPS: { key: Market['category'] | 'all'; label: string }[] = [
   { key: 'all', label: 'All' },
   { key: 'crypto', label: 'Crypto' },
   { key: 'meme', label: 'Memes' },
   { key: 'stock', label: 'Stocks' },
-  { key: 'tokens', label: 'Tokens' },
+  { key: 'commodity', label: 'Gold & oil' },
 ]
 
 /** Desktop Trade's left pane: every market with its live price, and a search. The same list, with less room. */
@@ -201,10 +199,10 @@ export function MarketPane() {
   }, [q])
   const search = useSearch(debounced)
   const rows = useMemo(() => {
-    if (debounced.trim()) return search.data ?? []
-    const base = group === 'tokens' ? v.trending : v.perps.filter(m => group === 'all' || m.category === group)
+    if (debounced.trim()) return (search.data ?? []).filter(m => m.kind === 'perp')
+    const base = v.perps.filter(m => group === 'all' || m.category === group)
     return [...base].sort((a, b) => (b.volume24h ?? 0) - (a.volume24h ?? 0))
-  }, [group, debounced, search.data, v.perps, v.trending])
+  }, [group, debounced, search.data, v.perps])
   const visible = rows.slice(0, 80)
   const live = usePrices(visible.slice(0, 30).map(m => m.id))
   // Most perps share one funding rate: the row says funding only where it differs.
@@ -220,18 +218,18 @@ export function MarketPane() {
       <div className="px-4 pt-4 pb-2.5">
         <label className="flex items-center gap-2 rounded-[12px] bg-paper-2 px-3 h-10 focus-within:bg-white focus-within:ring-1 focus-within:ring-ink">
           <IconSearch size={15} className="text-ink-3" />
-          <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search markets and tokens" className="w-full outline-none text-[14px] bg-transparent" aria-label="Search markets" />
+          <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search markets" className="w-full outline-none text-[14px] bg-transparent" aria-label="Search markets" />
         </label>
-        <div className="mt-2.5 flex gap-1">
+        <div className="mt-2.5 flex gap-0.5 overflow-x-auto no-sb">
           {PANE_GROUPS.map(g => (
-            <button key={g.key} onClick={() => setGroup(g.key)} className={cx('h-7 px-2 rounded-full text-[12.5px] font-semibold press', group === g.key ? 'bg-ink text-white' : 'text-ink-3 hover:text-ink')}>
+            <button key={g.key} onClick={() => setGroup(g.key)} className={cx('h-7 px-1.5 rounded-full text-[12.5px] font-semibold press shrink-0 whitespace-nowrap', group === g.key ? 'bg-ink text-white' : 'text-ink-3 hover:text-ink')}>
               {g.label}
             </button>
           ))}
         </div>
       </div>
       <div className="grid grid-cols-[minmax(0,1fr)_auto] px-4 pb-1.5 text-[12px] font-semibold text-ink-3 border-b border-line">
-        <span>{debounced.trim() ? 'Results' : group === 'tokens' ? `${v.trending.length} Solana tokens · practice` : rows.length ? `${rows.length} perps on Pacifica` : 'Perps on Pacifica'}</span>
+        <span>{debounced.trim() ? 'Results' : rows.length ? `${rows.length} perps on Pacifica` : 'Perps on Pacifica'}</span>
         <span>Price · 24h</span>
       </div>
       <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain">
@@ -246,7 +244,7 @@ export function MarketPane() {
               <span className="min-w-0 flex-1">
                 <span className="flex items-center gap-1.5 text-[14px] font-semibold leading-tight">
                   <span className="truncate">{m.symbol}</span>
-                  <span className="text-[12px] font-semibold text-ink-3 num">{m.kind === 'perp' ? `${m.maxLeverage}×` : 'practice'}</span>
+                  <span className="text-[12px] font-semibold text-ink-3 num">{m.kind === 'perp' ? `${m.maxLeverage}×` : 'spot'}</span>
                 </span>
                 <span className="block text-[12px] text-ink-3 num leading-tight mt-[2px]">{m.kind === 'perp' ? `Vol ${compact(m.volume24h)}${base != null && m.funding != null && Math.abs(m.funding - base) > 1e-9 ? ` · ${fundingText(m.funding)}/h` : ''}` : `Liq ${compact(m.liquidity)}`}</span>
               </span>

@@ -11,7 +11,7 @@ const archivo = Archivo({ subsets: ['latin'], axes: ['wdth'], variable: '--font-
 // Night colours are set before the first paint, so the page never flashes the wrong paper.
 const NIGHT = `try{var q=new URLSearchParams(location.search).get('demo');if(q==='night'||(!q&&localStorage.getItem('nv-night')==='1'))document.documentElement.dataset.night='1'}catch(e){}`
 
-const description = 'Trade perps on Solana. Practise free on live prices; your AI agent learns your strategy from every trade; after five clean trades, trade real money with small limits, or let your agent trade it for you.'
+const description = 'Trade perps on Solana with real USDC. Your agent learns how you trade, makes calls with no money, asks before each real trade, then trades for you inside your limits.'
 
 export const metadata: Metadata = {
   metadataBase: new URL(site),

@@ -1,7 +1,7 @@
 'use client'
 
 import { useMutation, useQuery, useQueryClient, type QueryClient, type UseMutationResult, type UseQueryResult } from '@tanstack/react-query'
-import { post, reach, useMe, useSession } from './hooks'
+import { post, reach, useSession } from './hooks'
 
 /**
  * Your agent, for the screens: what it did (the step log), what it asks (proposals, practice and real, one
@@ -101,7 +101,6 @@ export type Summary = {
   latest?: { account: Account; positionId?: number; orderId?: number; symbol: string; side: 'long' | 'short'; pnl: number | null; open: boolean; would: boolean | null } | null
 }
 
-export type PracticeMode = 'off' | 'ask' | 'auto'
 
 // ---- your agent in public (opt-in): /r/<name> ----
 
@@ -133,8 +132,8 @@ export type PublicOrder = {
 }
 
 /**
- * A public agent's page (GET /api/r/<name>): its practice record beside its trader's, its real record, its
- * Playbook (each rule with where it came from), its steps with their times, its real orders, and the
+ * A public agent's page (GET /api/r/<name>): its calls beside its trader's real trades, both real records,
+ * its Playbook (each rule with where it came from), its steps with their times, its real orders, and the
  * deposits behind them. `wallet` and each deposit's `tx` (a Solscan link names the wallet) are there only
  * when the owner chose to show the wallet. Any other address in its words is taken out.
  */
@@ -143,9 +142,12 @@ export type PublicAgent = {
   url: string
   wallet: string | null
   publicSince: number
-  agent: { status: 'learning' | 'ready' | 'asking' | 'trading' | string; startedAt: number | null; headline: string | null; by: 'claude' | 'rules' | null }
-  practice: { agent: PublicSide; you: PublicSide }
-  real: { agent: Pick<PublicSide, 'trades' | 'wins' | 'pnl'>; you: Pick<PublicSide, 'trades' | 'wins' | 'pnl'> }
+  /** `mode` is what it may do with real USDC: nothing yet (it makes calls), ask its trader first, or trade on its own. */
+  agent: { status: 'learning' | 'ready' | 'asking' | 'trading' | string; mode: 'off' | 'ask' | 'auto'; startedAt: number | null; headline: string | null; by: 'claude' | 'rules' | null }
+  /** Its calls: trades with no money on live prices, $25 at 3× at most, closed like real ones. */
+  calls: PublicSide
+  /** Real USDC on Pacifica, placed through Nacvik: its trades and its trader's. */
+  real: { agent: PublicSide; you: PublicSide }
   playbook: CoachRule[]
   steps: Step[]
   orders: PublicOrder[]
@@ -158,8 +160,8 @@ export type PublicAgentCard = {
   url: string
   publicSince: number
   headline: string | null
-  practice: { agent: Pick<PublicSide, 'trades' | 'wins' | 'pnl'>; you: Pick<PublicSide, 'trades' | 'wins' | 'pnl'> }
-  real: { trades: number; pnl: number }
+  calls: Pick<PublicSide, 'trades' | 'wins' | 'pnl'>
+  real: { agent: Pick<PublicSide, 'trades' | 'wins' | 'pnl'>; you: Pick<PublicSide, 'trades' | 'wins' | 'pnl'> }
 }
 
 // ---- plumbing ----
@@ -246,26 +248,6 @@ export function useSetRule(): UseMutationResult<{ ok: true }, Error, { key: stri
     mutationFn: (b: { key: string; active: boolean }) => post<{ ok: true }>('/api/agent/coach', b),
     onSettled: () => refreshAll(qc),
   })
-}
-
-const modeFromStatus = (status: string | undefined): PracticeMode => (status === 'trading' ? 'auto' : status === 'asking' ? 'ask' : 'off')
-
-/** Your practice agent: off, ask you first, or trade on its own. */
-export function usePracticeMode(): { mode: PracticeMode; set: (m: PracticeMode) => Promise<void>; pending: boolean } {
-  const qc = useQueryClient()
-  const me = useMe()
-  const agent = me.data?.agent
-  const m = useMutation({
-    mutationFn: (mode: PracticeMode) => post<{ ok: boolean }>('/api/agent', { action: mode === 'auto' ? 'start' : mode === 'ask' ? 'ask' : 'pause' }),
-    onSettled: () => refreshAll(qc),
-  })
-  return {
-    mode: agent?.mode ?? modeFromStatus(agent?.status),
-    set: async (mode: PracticeMode) => {
-      await m.mutateAsync(mode)
-    },
-    pending: m.isPending,
-  }
 }
 
 /** Since you left: what your agent did after `since` (Unix seconds), with its one sentence. Null until there's a `since`. */

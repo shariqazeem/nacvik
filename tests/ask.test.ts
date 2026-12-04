@@ -69,53 +69,53 @@ test('ask first: your agent proposes a practice trade with Claude’s reason, me
   assert.equal(await trader.agentTick(w), 1)
   assert.equal(positionsOf(w, 'agent', 'open').length, 0, 'asking never trades on its own')
   const [p] = inbox.proposalsFor(w)
-  assert.deepEqual({ account: p.account, symbol: p.symbol, marketId: p.marketId, side: p.side, marginUsd: p.marginUsd, leverage: p.leverage, by: p.by, was: p.was }, { account: 'practice', symbol: 'SOL', marketId: 'pac-SOL', side: 'long', marginUsd: 100, leverage: 5, by: 'claude', was: null })
+  assert.deepEqual({ account: p.account, symbol: p.symbol, marketId: p.marketId, side: p.side, marginUsd: p.marginUsd, leverage: p.leverage, by: p.by, was: p.was }, { account: 'practice', symbol: 'SOL', marketId: 'pac-SOL', side: 'long', marginUsd: 25, leverage: 3, by: 'claude', was: null })
   assert.equal(p.why, answerWith.why)
-  assert.equal(p.worstUsd, 10.4)
-  assert.equal(p.bestUsd, 19.6)
+  assert.equal(p.worstUsd, 1.56)
+  assert.equal(p.bestUsd, 2.94)
   assert.equal(p.expiresAt - p.at, 600)
   assert.deepEqual(p.meters, [
-    { label: 'Per trade', used: 100, max: 200, unit: 'usd' },
-    { label: 'Leverage', used: 5, max: 5, unit: 'x' },
-    { label: 'Stop vs liquidation', used: 2, max: 17.5, unit: 'pct' },
+    { label: 'Per trade', used: 25, max: 200, unit: 'usd' },
+    { label: 'Leverage', used: 3, max: 5, unit: 'x' },
+    { label: 'Stop vs liquidation', used: 2, max: 30.83, unit: 'pct' },
   ])
   assert.equal(await trader.agentTick(w), 0, 'one proposal waiting per market')
   const step = stepsOf(w).find(s => s.job === 'propose')!
-  assert.deepEqual([step.text, step.by, step.ref?.proposalId], ['I asked you first about my SOL long: $100 at 5×, at most −$10.40.', 'claude', p.id])
+  assert.deepEqual([step.text, step.by, step.ref?.proposalId], ['I asked you first about my SOL long: $25 at 3×, at most −$1.56.', 'claude', p.id])
 })
 
 test('coaching: smaller and less leverage resize it, keep it waiting, and write rules; place opens the corrected trade', async () => {
   const w = 'AskWallet111111111111111111111111111111111'
   const [p] = inbox.proposalsFor(w)
   const a = await inbox.answer(w, 'practice', p.id, 'smaller')
-  assert.equal(a.reply, 'Too big. I’ve cut it to $60 and I’ll size the next ones the same.')
-  assert.deepEqual({ marginUsd: a.proposal?.marginUsd, leverage: a.proposal?.leverage, was: a.proposal?.was, worst: a.proposal?.worstUsd }, { marginUsd: 60, leverage: 5, was: { marginUsd: 100, leverage: 5 }, worst: 6.24 })
-  assert.deepEqual({ key: a.rule?.key, text: a.rule?.text, why: a.rule?.why, source: a.rule?.source, active: a.rule?.active }, { key: 'size', text: '$60 a trade.', why: 'From your correction, today.', source: 'correction', active: true })
-  assert.equal(a.proposal?.meters[0].max, 60, 'the size meter now reads against your rule')
+  assert.equal(a.reply, 'Too big. I’ve cut it to $15 and I’ll size the next ones the same.')
+  assert.deepEqual({ marginUsd: a.proposal?.marginUsd, leverage: a.proposal?.leverage, was: a.proposal?.was, worst: a.proposal?.worstUsd }, { marginUsd: 15, leverage: 3, was: { marginUsd: 25, leverage: 3 }, worst: 0.94 })
+  assert.deepEqual({ key: a.rule?.key, text: a.rule?.text, why: a.rule?.why, source: a.rule?.source, active: a.rule?.active }, { key: 'size', text: '$15 a trade.', why: 'From your correction, today.', source: 'correction', active: true })
+  assert.equal(a.proposal?.meters[0].max, 15, 'the size meter now reads against your rule')
   const b = await inbox.answer(w, 'practice', p.id, 'less-leverage')
-  assert.equal(b.reply, 'Too much leverage. I’ve taken it to 4× and I’ll keep the next ones there.')
-  assert.deepEqual({ leverage: b.proposal?.leverage, was: b.proposal?.was, worst: b.proposal?.worstUsd }, { leverage: 4, was: { marginUsd: 60, leverage: 5 }, worst: 5 })
-  assert.equal(b.rule?.text, '4× at most.')
+  assert.equal(b.reply, 'Too much leverage. I’ve taken it to 2× and I’ll keep the next ones there.')
+  assert.deepEqual({ leverage: b.proposal?.leverage, was: b.proposal?.was, worst: b.proposal?.worstUsd }, { leverage: 2, was: { marginUsd: 15, leverage: 3 }, worst: 0.63 })
+  assert.equal(b.rule?.text, '2× at most.')
   assert.equal(inbox.proposalsFor(w).length, 1, 'still waiting')
 
   const c = await inbox.answer(w, 'practice', p.id, 'place')
   const open = positionsOf(w, 'agent', 'open')
   assert.equal(open.length, 1)
-  assert.deepEqual({ margin: open[0].margin, leverage: open[0].leverage }, { margin: 60, leverage: 4 })
+  assert.deepEqual({ margin: open[0].margin, leverage: open[0].leverage }, { margin: 15, leverage: 2 })
   assert.deepEqual(c.placed, { positionId: open[0].id })
-  assert.match(c.reply, /^Placed my SOL long: \$60 at 4×, stop \$69\.\d+\.$/)
+  assert.match(c.reply, /^Placed my SOL long: \$15 at 2×, stop \$69\.\d+\.$/)
   assert.equal(inbox.proposalsFor(w).length, 0)
   await assert.rejects(inbox.answer(w, 'practice', p.id, 'place'), /already placed/)
   const steps = stepsOf(w)
   assert.ok(steps.find(s => s.job === 'place' && s.ref?.positionId === open[0].id && s.ref?.proposalId === p.id && s.by === 'claude'))
   assert.equal(steps.filter(s => s.job === 'learn').length, 2)
 
-  // The rules lie over the strategy: practice keeps 4× and $60; real money is clamped to its own $25 and 3×.
+  // The rules lie over the strategy, for calls and real money alike; real money is also clamped to its own $25 and 3×.
   const practice = coach.coached(w, strategy as never, 'practice')
-  assert.deepEqual([practice.strategy.leverage, practice.maxMarginUsd], [4, 60])
+  assert.deepEqual([practice.strategy.leverage, practice.maxMarginUsd], [2, 15])
   const real = coach.coached(w, strategy as never, 'real')
-  assert.deepEqual([real.strategy.leverage, real.maxMarginUsd], [3, 25])
-  assert.deepEqual(practice.rules.sort(), ['$60 a trade.', '4× at most.'])
+  assert.deepEqual([real.strategy.leverage, real.maxMarginUsd], [2, 15])
+  assert.deepEqual(practice.rules.sort(), ['$15 a trade.', '2× at most.'])
 })
 
 test('wait for the trend: it lets the proposal go and only trades with the trend from then on', async () => {

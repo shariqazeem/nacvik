@@ -7,8 +7,8 @@ import bs58 from 'bs58'
 import nacl from 'tweetnacl'
 
 /**
- * Your agent in public, only when you choose: a short name makes its page, which shows its practice record
- * beside yours, its real record and orders (stop, take profit, fill, result), its Playbook with sources, its
+ * Your agent in public, only when you choose: a short name makes its page, which shows its calls beside
+ * your real trades, both real records and orders (stop, take profit, fill, result), its Playbook with sources, its
  * steps with times and your deposits. No wallet address anywhere unless you choose to show it, deposit
  * transactions included (Solscan names the wallet). Nothing leaves this process.
  */
@@ -85,7 +85,7 @@ test('your choice: a wallet account names its agent; names are checked; off keep
   assert.equal((await post({ cookie: '' }, { on: true })).status, 401)
 })
 
-test('the page: practice beside its trader’s, real orders with stops and results, Playbook, steps; no wallet anywhere', async () => {
+test('the page: its calls beside its trader’s real trades, real orders with stops and results, Playbook, steps; no wallet anywhere', async () => {
   const you = signIn()
   pub.setPublic(you.wallet, { on: true, name: 'trend-sol' })
   closed(you.wallet, 'you', -4, t - 5_000)
@@ -102,9 +102,13 @@ test('the page: practice beside its trader’s, real orders with stops and resul
 
   const page = pub.publicAgent('trend-sol')!
   assert.equal(page.wallet, null)
-  assert.deepEqual([page.practice.you.trades, page.practice.you.wins, page.practice.you.pnl, page.practice.you.best, page.practice.you.worst], [2, 1, -1.5, 2.5, -4])
-  assert.deepEqual(page.practice.agent.curve.map(c => c.pnl), [1.2, 2])
-  assert.deepEqual(page.real, { agent: { trades: 1, wins: 1, pnl: 0.95 }, you: { trades: 1, wins: 0, pnl: -0.4 } })
+  // Its calls are its closed no-money trades; its trader's side is real orders only (old practice trades don't count).
+  assert.deepEqual([page.calls.trades, page.calls.wins, page.calls.pnl, page.calls.best, page.calls.worst], [2, 2, 2, 1.2, 0.8])
+  assert.deepEqual(page.calls.curve.map(c => c.pnl), [1.2, 2])
+  assert.deepEqual([page.real.agent.trades, page.real.agent.wins, page.real.agent.pnl, page.real.agent.best, page.real.agent.worst], [1, 1, 0.95, 0.95, 0.95])
+  assert.deepEqual([page.real.you.trades, page.real.you.wins, page.real.you.pnl], [1, 0, -0.4])
+  assert.deepEqual(page.real.you.curve.map(c => c.pnl), [-0.4])
+  assert.equal(page.agent.mode, 'off')
   assert.equal(page.orders.length, 3, 'only orders that went through')
   assert.deepEqual(
     { ...page.orders.find(o => o.pnl === 0.95)!, at: 0, closedAt: 0, why: null },

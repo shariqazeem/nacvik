@@ -18,7 +18,12 @@ export type AccountRow = {
   limits: string
   day: number | null
   day_start_equity: number | null
+  /** The day your agent's daily stop was hit (−$10, or yours when tighter): it opens nothing more that day. */
   stopped_day: number | null
+  /** Your limits, as kept (lib/live/limits.ts MyLimitsKept); null until you change them. */
+  mine: string | null
+  /** The day your own daily stop was hit: the account opens nothing more that day, yours or your agent's. */
+  mine_stopped_day: number | null
   taken_back_at: number | null
   /** When you first said you're 18 or older and don't live where Pacifica isn't available (the bind needs it). */
   declared_at: number | null
@@ -100,7 +105,7 @@ export type ActivityRow = {
 }
 
 /** Bump when the schema below changes: a running process (a dev server's hot reload) then runs it again once. */
-const SCHEMA = 6
+const SCHEMA = 7
 const g = globalThis as unknown as { __liveSchema?: number | boolean }
 
 function addColumn(table: string, column: string, spec: string) {
@@ -216,6 +221,9 @@ export function ensure() {
   // Your yes or no on your agent's trade ("Would you have taken it?").
   addColumn('live_orders', 'would', 'INTEGER')
   addColumn('live_orders', 'would_at', 'INTEGER')
+  // Your limits (JSON MyLimitsKept; null is the defaults), and the day your own daily stop was hit.
+  addColumn('live_accounts', 'mine', 'TEXT')
+  addColumn('live_accounts', 'mine_stopped_day', 'INTEGER')
   // The agent's three modes replace on/paused: 'on' traded on its own, 'paused' didn't.
   db().exec("UPDATE live_accounts SET status = 'auto' WHERE status = 'on'; UPDATE live_accounts SET status = 'off' WHERE status = 'paused';")
   g.__liveSchema = SCHEMA

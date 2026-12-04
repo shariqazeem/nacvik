@@ -1,28 +1,13 @@
 import type { NextRequest } from 'next/server'
-import { fail, json, signedIn } from '@/lib/api'
-import { agentTick, setAgentStatus } from '@/lib/agent/trader'
+import { fail, signedIn } from '@/lib/api'
 
 export const dynamic = 'force-dynamic'
 
-/** Your practice agent: start (it trades on its own), ask (it asks you first), or pause. */
+/**
+ * There is nothing to switch on here any more: your agent makes its calls on its own as soon as it has a
+ * strategy from your trades. Real money is switched in /api/real (mode: off, ask or auto).
+ */
 export async function POST(req: NextRequest) {
-  const wallet = signedIn(req)
-  if (!wallet) return fail('Sign in first.', 401)
-  const b = (await req.json().catch(() => ({}))) as { action?: string }
-  try {
-    if (b.action === 'start' || b.action === 'ask') {
-      setAgentStatus(wallet, b.action === 'start' ? 'trading' : 'asking')
-      // A first look right away, so it doesn't sit idle until the engine's next minute. Its last check shares a
-      // write transaction with the trade or proposal, so it can't double up with the engine's own look.
-      void agentTick(wallet).catch(() => 0)
-      return json({ ok: true })
-    }
-    if (b.action === 'pause') {
-      setAgentStatus(wallet, 'paused')
-      return json({ ok: true })
-    }
-    return fail('Unknown action.')
-  } catch (e) {
-    return fail(e instanceof Error ? e.message : 'Couldn’t change your agent.')
-  }
+  if (!signedIn(req)) return fail('Connect your Solana wallet first.', 401)
+  return fail('Your agent makes its calls on its own once it has a strategy. For real money, choose who trades on the handover page.', 410)
 }

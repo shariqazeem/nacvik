@@ -2,7 +2,7 @@ import { ImageResponse } from 'next/og'
 import { AGENT, INK, INK_2, INK_3, LINE, LOSS, OG_SIZE, OgDot, OgLogo, OgRing, PANEL, PAPER, ogFonts } from '@/lib/og/card'
 
 export const alt =
-  'Nacvik. You trade. Your agent learns how you trade. Then it trades for you. A practice trade on Solana: long SOL with $100 at 5×, stop 2%, which costs $10.40 at its stop, not your $100.'
+  'Nacvik. You trade. Your agent learns how you trade. Then it trades for you. A perps trade on Solana: long SOL with $100 at 5×, stop 2%, which costs $10.40 at its stop, not your $100.'
 export const size = OG_SIZE
 export const contentType = 'image/png'
 export const runtime = 'nodejs'
@@ -52,7 +52,7 @@ export default function OpenGraphImage() {
           </div>
 
           <div style={{ display: 'flex', flexDirection: 'column', flex: 1, marginLeft: 24, padding: '30px 30px 28px', background: PANEL, borderRadius: 28, border: `1px solid ${LINE}` }}>
-            <div style={{ display: 'flex', fontSize: 17, fontWeight: 500, color: INK_3, letterSpacing: 0.4 }}>PRACTICE · LIVE PRICES</div>
+            <div style={{ display: 'flex', fontSize: 17, fontWeight: 500, color: INK_3, letterSpacing: 0.4 }}>BEFORE YOU OPEN</div>
             <div style={{ display: 'flex', flexDirection: 'column', marginTop: 14, fontSize: 31, fontWeight: 800, lineHeight: 1.22, letterSpacing: -0.8 }}>
               <div style={{ display: 'flex' }}>Long SOL with $100</div>
               <div style={{ display: 'flex' }}>at 5×, stop 2%</div>
@@ -64,7 +64,7 @@ export default function OpenGraphImage() {
             <div style={{ display: 'flex', marginTop: 16, fontSize: 64, lineHeight: 1, color: LOSS, ...WIDE }}>−$10.40</div>
             <div style={{ display: 'flex', marginTop: 8, fontSize: 27, fontWeight: 800, letterSpacing: -0.6 }}>not your $100.</div>
             <div style={{ display: 'flex', marginTop: 'auto', fontSize: 19, fontWeight: 500, lineHeight: 1.3, color: INK_2 }}>
-              You see the loss in dollars before you open. Free, no wallet needed.
+              You see the loss in dollars before you open, and every order carries its stop.
             </div>
           </div>
         </div>

@@ -269,40 +269,28 @@ test('web-push signs with keys in the form scripts/vapid-keys.cjs writes them', 
 
 const strategy = { markets: [{ id: 'pac-SOL', symbol: 'SOL', maxLeverage: 20 }], sides: ['long'], withTrendOnly: false, entry: 'trend', maxMove1h: 0.03, leverage: 5, marginPct: 0.1, stopPct: 0.02, targetPct: 0.04, cooldownMin: 30, maxPerDay: 3, rules: [], by: 'claude' }
 
-test('practice: your agent’s ask, the trade it opens on its own, and its stop each send one notice; a close by you sends none', async () => {
+test('calls send no notices: no money moves, so nothing reaches your phone; they are sized like its real trades', async () => {
   const w = 'PracticePush1111111111111111111111111111111'
   ensureUser(w)
   db().prepare("UPDATE agents SET status = 'ready', learned = ?, updated_at = ? WHERE wallet = ?").run(JSON.stringify({ trades: 5, wins: 3, pnl: 4, best: [], mistakes: [], strategy, needed: 0 }), nowSec(), w)
   push.subscribe(w, browser(70))
 
-  trader.setAgentStatus(w, 'asking')
-  assert.equal(await trader.agentTick(w), 1)
-  const proposal = db().prepare('SELECT id, expires_at FROM agent_proposals WHERE wallet = ?').get(w) as { id: number; expires_at: number }
-  const ask = outbox(w).find(n => n.kind === 'ask')!
-  assert.deepEqual({ key: ask.key, title: ask.title, body: ask.body, until: ask.until }, { key: `ask:practice:${proposal.id}`, title: 'Your agent asks: long SOL', body: 'Practice: $100 at 5×, at most −$10.40. It waits 10 minutes for your answer.', until: proposal.expires_at })
-
   trader.setAgentStatus(w, 'trading')
   assert.equal(await trader.agentTick(w), 1)
   const [p] = positionsOf(w, 'agent', 'open')
-  const fill = outbox(w).find(n => n.kind === 'fill')!
-  assert.equal(fill.key, `fill:practice:${p.id}`)
-  assert.equal(fill.title, 'Your agent went long SOL')
-  assert.match(fill.body, /^Practice: \$100 at 5×, filled at \$70\.\d\d, stop \$69\.42\.$/)
+  // Its strategy says 5× and 10% of the balance; a call is sized like its real trades: $25 at most, 3× at most.
+  assert.ok(p.margin <= 25, `margin ${p.margin}`)
+  assert.equal(p.leverage, 3)
 
   // The engine marks it below its stop.
   const closed = tick(p, 69, null)!
   assert.equal(closed.reason, 'stop')
   trader.afterClose(closed)
-  const close = outbox(w).find(n => n.kind === 'close')!
-  assert.equal(close.key, `close:practice:${p.id}`)
-  assert.equal(close.title, 'Your agent’s SOL long hit its stop')
-  assert.match(close.body, /^Practice: closed at \$6[89]\.\d\d, −\$\d+\.\d\d after fees\.$/)
-
-  // You close one of its trades yourself: you know already.
-  const market = (await getMarket('pac-SOL'))!
-  const mine = await openPosition({ wallet: w, who: 'agent', market, side: 'long', margin: 10, leverage: 2, stop: 69, target: 75, mark: MARK, equity: 1000, context: () => null })
-  trader.afterClose(closePosition(mine, MARK, 'manual'))
-  assert.equal(outbox(w).filter(n => n.kind === 'close').length, 1)
+  // Only the hello from turning notifications on.
+  assert.deepEqual(
+    outbox(w).map(n => n.kind),
+    ['hello'],
+  )
 })
 
 // ---- real money: your agent's trades, followed to their end on Pacifica ----

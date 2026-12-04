@@ -115,17 +115,18 @@ const parse = <T>(s: string | null): T | null => {
 
 type PosRow = { id: number; who: 'you' | 'agent'; symbol: string; side: string; margin: number; leverage: number; stop: number | null; target: number | null; status: string; opened_at: number; closed_at: number | null; pnl: number | null; reason: string | null; context: string | null; note: string | null }
 
+/** A call opening: the agent's no-money trade on live prices, sized like its real ones. */
 export function practicePlaceText(p: Pick<PosRow, 'symbol' | 'side' | 'margin' | 'leverage' | 'stop'>, why?: string | null) {
-  return `I opened my ${p.symbol} ${p.side}: ${money(p.margin)} at ${lev(p.leverage)}${p.stop ? `, stop ${px(p.stop)}` : ''}.${why ? ` ${why}` : ''}`
+  return `I made a call: ${p.side} ${p.symbol}, ${money(p.margin)} at ${lev(p.leverage)}${p.stop ? `, stop ${px(p.stop)}` : ''}. No money on it.${why ? ` ${why}` : ''}`
 }
 
 export function practiceCloseText(p: Pick<PosRow, 'who' | 'symbol' | 'side' | 'pnl' | 'reason'>) {
   const pnl = signed(p.pnl ?? 0)
-  const whose = p.who === 'agent' ? mine(p.side, p.symbol) : `your ${p.symbol} ${p.side}`
+  const whose = p.who === 'agent' ? `my ${p.symbol} ${p.side} call` : `your ${p.symbol} ${p.side}`
   if (p.reason === 'target') return `Took profit on ${whose}: ${pnl}.`
   if (p.reason === 'stop') return `The stop on ${whose} filled: ${pnl}.`
   if (p.reason === 'liquidated') return `${whose[0].toUpperCase()}${whose.slice(1)} was liquidated: ${pnl}.`
-  return p.who === 'agent' ? `You closed ${whose}: ${pnl}.` : `You closed ${whose}: ${pnl}.`
+  return `You closed ${whose}: ${pnl}.`
 }
 
 /**
@@ -207,7 +208,7 @@ export function fillSteps(wallet: string, force = false) {
         const symbol = e.text.split(':')[0]
         add('practice', 'propose', `I passed on ${e.text}`, { key, at: e.at, skipped: true, by: 'claude', ref: { symbol } })
       } else if (e.kind === 'agent_mind') add('practice', 'learn', e.text.replace(/^Your agent /, 'I '), { key, at: e.at, by: 'claude' })
-      else if (e.kind === 'agent_ready') add('practice', 'learn', 'I have a strategy from your trades.', { key, at: e.at })
+      else if (e.kind === 'agent_ready') add('practice', 'learn', 'I have a strategy from your trades. I make calls now: no money, live prices, sized like my real trades.', { key, at: e.at })
       else if (e.kind === 'live_stopped') add('real', 'manage', e.text, { key, at: e.at })
     }
 
@@ -347,7 +348,7 @@ export function heartbeat(): { lastLookAt: number | null; nextLookAt: number | n
   return { lastLookAt: r.at, nextLookAt: Math.max(next, t) }
 }
 
-/** The heartbeat as it matters to you: only while your agent is on, in practice or with real money. */
+/** The heartbeat as it matters to you: while your agent makes calls, or is on with real money. */
 export function lookFor(wallet: string): { lastLookAt: number | null; nextLookAt: number | null } {
   const a = db().prepare('SELECT status FROM agents WHERE wallet = ?').get(wallet) as { status: string } | undefined
   const practiceOn = a?.status === 'trading' || a?.status === 'asking'

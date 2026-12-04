@@ -15,7 +15,7 @@ export function DocPage({ kicker, title, lead, toc, other, children }: { kicker:
             <Logo size={20} />
           </Link>
           <Link href="/" className="press h-10 px-4 rounded-full text-[14px] font-semibold flex items-center" style={{ background: 'var(--ink)', color: 'var(--on-ink)' }}>
-            Start practising
+            Open Nacvik
           </Link>
         </div>
       </header>

@@ -119,27 +119,6 @@ export function Btn({ children, onClick, tone = 'ink', disabled, className = '',
   )
 }
 
-/** Clean practice trades toward the real account: ink arcs, one per trade (ink is you; magenta stays the agent's). */
-export function RoadRing({ done, of = 5, size = 18, light = false }: { done: number; of?: number; size?: number; light?: boolean }) {
-  const w = Math.max(2.2, size * 0.14)
-  const r = size / 2 - w / 2
-  const c = size / 2
-  const seg = 360 / of
-  const gap = done >= of ? 0 : 14
-  const arc = (i: number) => {
-    const a0 = ((i * seg + gap / 2 - 90) * Math.PI) / 180
-    const a1 = (((i + 1) * seg - gap / 2 - 90) * Math.PI) / 180
-    return `M${c + r * Math.cos(a0)},${c + r * Math.sin(a0)} A${r},${r} 0 0 1 ${c + r * Math.cos(a1)},${c + r * Math.sin(a1)}`
-  }
-  const on = light ? '#FFFFFF' : '#0B0B0C'
-  const off = light ? 'rgba(255,255,255,.25)' : '#D9D9D5'
-  return (
-    <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="shrink-0" aria-hidden>
-      {done >= of ? <circle cx={c} cy={c} r={r} fill="none" stroke={on} strokeWidth={w} /> : Array.from({ length: of }).map((_, i) => <path key={i} d={arc(i)} fill="none" stroke={i < done ? on : off} strokeWidth={w} strokeLinecap="round" style={{ transition: 'stroke .5s ease' }} />)}
-    </svg>
-  )
-}
-
 /**
  * A market's move in ink, with a small triangle drawn like the candles: hollow when up, solid when down.
  * Green and red-orange stay for your profit and loss only.
@@ -221,65 +200,4 @@ export function tell(text: string, kind: 'ok' | 'error' | 'plain' = 'plain') {
   if (kind === 'ok') toast.success(text, o)
   else if (kind === 'error') toast.error(text, o)
   else toast(text, o)
-}
-
-/** How steep the road is at each step: slow at first, then up to the line (a bonding curve's shape). */
-const rise = (t: number) => 0.14 * t + 0.86 * t * t * t
-
-/**
- * The road to real money as a small drawing: your clean practice trades rising to a line, and the line is
- * real money on Solana mainnet. You are the ink dot. It is a drawing of where you are, never a score.
- */
-export function Road({ clean, of = 5, height = 96, dark = false, label = true, className = '' }: { clean: number; of?: number; height?: number; dark?: boolean; label?: boolean; className?: string }) {
-  const box = useRef<HTMLDivElement>(null)
-  const [W, setW] = useState(0)
-  useEffect(() => {
-    const el = box.current
-    if (!el) return
-    const ro = new ResizeObserver(([e]) => setW(Math.round(e.contentRect.width)))
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [])
-  const T = label ? 24 : 8
-  const B = height - 8
-  const L = 7
-  const R = W - 9
-  const pt = (t: number) => [L + t * (R - L), B - rise(t) * (B - T)] as const
-  const path = (from: number, to: number) => {
-    let d = ''
-    const n = 36
-    for (let i = 0; i <= n; i++) {
-      const [x, y] = pt(from + ((to - from) * i) / n)
-      d += `${i ? 'L' : 'M'}${x.toFixed(1)},${y.toFixed(1)}`
-    }
-    return d
-  }
-  const t = Math.max(0, Math.min(1, clean / of))
-  const fg = dark ? '#FFFFFF' : '#0B0B0C'
-  const quiet = dark ? 'rgba(255,255,255,.35)' : '#C9C9CF'
-  const [yx, yy] = pt(t)
-  return (
-    <div ref={box} className={cx('relative', className)} style={{ height }} role="img" aria-label={`${Math.min(clean, of)} of ${of} clean practice trades toward real money`}>
-      {W > 0 && (
-        <svg width={W} height={height} className="absolute inset-0 select-none" style={{ overflow: 'visible' }}>
-          {label && (
-            <text x={0} y={T - 9} fontSize={10.5} fontWeight={700} letterSpacing="0.08em" fill={fg}>
-              REAL MONEY · SOLANA MAINNET
-            </text>
-          )}
-          <line x1={0} x2={W} y1={T} y2={T} stroke={fg} strokeWidth={t >= 1 ? 2.2 : 1.3} />
-          <path d={path(t, 1)} fill="none" stroke={quiet} strokeWidth={1.6} strokeDasharray="1.5 6" strokeLinecap="round" />
-          {t > 0 && <path key={clean} d={path(0, t)} fill="none" stroke={fg} strokeWidth={2.6} strokeLinecap="round" className="dr-print" />}
-          {Array.from({ length: of }).map((_, i) => {
-            const [x, y] = pt((i + 1) / of)
-            const on = i + 1 <= clean
-            return <circle key={i} cx={x} cy={y} r={on ? 3.2 : 2.6} fill={on ? fg : dark ? '#0B0B0C' : '#FFFFFF'} stroke={on ? fg : quiet} strokeWidth={1.3} />
-          })}
-          <motion.g initial={false} animate={{ x: yx, y: yy }} transition={{ duration: 0.9, ease: [0.3, 0.7, 0.2, 1] }}>
-            <circle r={5.6} fill={fg} stroke={dark ? '#0B0B0C' : '#FFFFFF'} strokeWidth={1.8} />
-          </motion.g>
-        </svg>
-      )}
-    </div>
-  )
 }

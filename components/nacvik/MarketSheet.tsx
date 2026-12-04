@@ -69,7 +69,7 @@ export function MarketSheet() {
           <TokenIcon src={m.icon} symbol={m.symbol} size={30} />
           <div>
             <div className="strong text-[20px] leading-none">{venueName(m)}</div>
-            <div className="text-[12px] text-ink-3 mt-1">{perp ? `${m.name} · Pacifica · Solana mainnet` : `${m.name} · Solana token · practice`}</div>
+            <div className="text-[12px] text-ink-3 mt-1">{perp ? `${m.name} · Pacifica · Solana mainnet` : `${m.name} · Solana token`}</div>
           </div>
         </div>
       }

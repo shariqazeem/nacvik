@@ -4,14 +4,14 @@ import { isGuest } from '@/lib/session'
 import type { Side } from '@/lib/practice/math'
 import type { AgentMode } from '@/lib/live/limits'
 import { PacificaError } from '@/lib/live/pacifica'
-import { answerProposal, closePosition, completeBind, pathOf, placeOrder, prepareBind, prepareWithdraw, realView, recordDeposit, setAgentMode, takeKeyBack, withdraw } from '@/lib/live/real'
+import { answerProposal, closePosition, completeBind, placeOrder, prepareBind, prepareWithdraw, realView, recordDeposit, setAgentMode, setMyLimits, takeKeyBack, withdraw } from '@/lib/live/real'
 
 export const dynamic = 'force-dynamic'
 
 /**
  * Real money on Pacifica (lib/live/real.ts). GET: everything the screens show, for whoever asks (signed
- * out, a guest, on the road to real money, or open). POST: one action at a time; every order goes through
- * the same server checks, whoever places it.
+ * out, an old practice session, or a wallet). POST: one action at a time; every order goes through the
+ * same server checks, whoever places it.
  */
 export async function GET(req: NextRequest) {
   try {
@@ -24,23 +24,16 @@ export async function GET(req: NextRequest) {
 
 const num = (v: unknown) => (v == null || v === '' ? null : Number(v))
 
-function requireOpen(wallet: string) {
-  const p = pathOf(wallet)
-  if (!p.ready) throw new Error(`Real money opens after ${p.needed} clean practice trades. You have ${p.clean}.`)
-}
-
 export async function POST(req: NextRequest) {
   const wallet = signedIn(req)
-  if (!wallet) return fail('Sign in first.', 401)
-  if (isGuest(wallet)) return fail('Connect your Solana wallet for real money. Your practice comes with you.', 403)
+  if (!wallet) return fail('Connect your Solana wallet first.', 401)
+  if (isGuest(wallet)) return fail('Connect your Solana wallet to trade.', 403)
   const b = (await req.json().catch(() => ({}))) as Record<string, unknown>
   try {
     switch (b.action) {
       case 'prepare-bind':
-        requireOpen(wallet)
         return json(prepareBind(wallet, { declared: b.declared === true }))
       case 'bind':
-        requireOpen(wallet)
         if (typeof b.signature !== 'string' || !b.timestamp || !b.expiryWindow) return fail('Approve in your wallet first.')
         await completeBind(wallet, b.signature, Number(b.timestamp), Number(b.expiryWindow), { declared: b.declared === true })
         return json({ ok: true })
@@ -66,6 +59,12 @@ export async function POST(req: NextRequest) {
         if (b.answer !== 'place' && b.answer !== 'skip') return fail('Place it or skip this one.')
         const res = await answerProposal(wallet, id, b.answer)
         return json({ ok: true, ...(res ?? {}) })
+      }
+      case 'limits': {
+        const want: Record<string, number> = {}
+        for (const k of ['riskPct', 'maxLeverage', 'dailyPct'] as const) if (b[k] != null && Number.isFinite(Number(b[k]))) want[k] = Number(b[k])
+        if (!Object.keys(want).length) return fail('Pick a limit to change.')
+        return json(setMyLimits(wallet, want))
       }
       case 'take-back':
         return json({ ok: true, ...takeKeyBack(wallet) })

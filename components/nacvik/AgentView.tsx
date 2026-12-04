@@ -7,19 +7,21 @@ import { compact, pct, px, usd } from '@/lib/client/format'
 import { reach } from '@/lib/client/hooks'
 import { useWide, type AgentLevel } from '@/components/venue/lib'
 import { Chart } from './Chart'
-import { PublicSwitch, SeeReal } from './PublicAgent'
+import { PublicSwitch } from './PublicAgent'
 import { Limits, Paused, useAgentNow, useJobLine, type AnyStep } from './Desk'
 import { Beside } from './PassView'
 import { Costs } from './PictureArea'
 import { ProposalCard, Rules, useCoaching } from './Proposal'
 import { clock, cx, Dot, Ex, Ring, signed, tone, Voice, Wire } from './bits'
 import { JOBS, useHx, type JobKey } from './state'
+import type { Skill } from '@/lib/agent/skills'
 
 /**
- * Your agent at work. What it says now, its record beside yours, and the eight jobs of a trade on one
- * line: a finished job is one line of evidence with its time, the live one is open with its numbers, a
- * job ahead says what would start it, and a job still in your hands says what would hand it over. Under
- * that: what it asks, the Playbook it trades by, today's log, and a place to ask it anything.
+ * Your agent at work. What it says now, the six skills it has learned from your trades, your trades beside
+ * its calls, and the eight jobs of a trade on one line: a finished job is one line of evidence with its
+ * time, the live one is open with its numbers, a job ahead says what would start it, and a job still in
+ * your hands says what would hand it over. Under that: what it asks, the Playbook it trades by, today's
+ * log, and a place to ask it anything.
  */
 
 type Cg = { rank: number | null; marketCapUsd: number | null; volume24hUsd: number | null; change7d: number | null }
@@ -63,7 +65,8 @@ export function AgentView() {
   const cg = useQuery({ queryKey: ['hx-cg', sym], queryFn: async () => fetch(`/api/market/context?symbol=${sym}`).then(r => (r.ok ? (r.json() as Promise<{ context: Cg | null }>) : { context: null })).then(d => d.context).catch(() => null), staleTime: 120_000 })
   const s = h.learned?.strategy ?? null
   const last = v.me?.you.closed[0] ?? null
-  const need = Math.max(0, h.learned ? h.learned.needed : 5 - v.practice.trades)
+  const have = h.learned?.trades ?? v.me?.you.stats.trades ?? 0
+  const need = Math.max(0, h.learned ? h.learned.needed : 5 - have)
   const pr = h.proposal
   const asks = useRef<HTMLDivElement>(null)
   const toAsks = () => (setPicked('propose'), setTimeout(() => asks.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60))
@@ -86,7 +89,7 @@ export function AgentView() {
     read: 'It reads from your first minute.',
     notice: 'Yours until your first trade. Then it notices every word you change.',
     learn: `Yours for ${need || 'a few'} more ${need === 1 ? 'trade' : 'trades'}. Then it writes your strategy.`,
-    propose: s ? 'Yours. Choose “It asks you first” and it starts finding trades.' : 'Yours until it has written your strategy.',
+    propose: s ? (h.gates?.canAsk || h.example ? 'Yours. Choose “It asks you first” on the Handover page and it brings you trades.' : `Yours until it has made 5 calls on your strategy. ${h.gates?.calls ?? 0} so far.`) : 'Yours until it has written your strategy.',
     place: h.seat === 'together' ? 'Yours: it places only what you say yes to.' : 'Yours until you hand it over, on the Handover page.',
     manage: 'Yours until it places a trade. Then its stop is in the order.',
     close: 'Yours until it places a trade. Then its stop or take profit closes it.',
@@ -149,11 +152,11 @@ export function AgentView() {
       <>
         <div className="flex gap-1.5 max-w-[300px]">
           {[0, 1, 2, 3, 4].map(i => (
-            <span key={i} className="block h-[8px] flex-1 rounded-full" style={{ background: i < a.trades ? 'var(--agent)' : 'var(--agent-line)' }} />
+            <span key={i} className="block h-[8px] flex-1 rounded-full" style={{ background: i < have ? 'var(--agent)' : 'var(--agent-line)' }} />
           ))}
         </div>
         <p className="text-[15px] mt-2.5" style={{ color: 'var(--ink-2)' }}>
-          {a.trades} of 5 trades. After five it writes your strategy in plain words, with what each habit made or cost you.
+          {Math.min(have, 5)} of 5 of your trades. After five it writes your strategy in plain words, with what each habit made or cost you.
         </p>
       </>
     ),
@@ -169,9 +172,9 @@ export function AgentView() {
     place: (
       <>
         {ev('place') && <Voice className="mb-3">{ev('place')!.text}</Voice>}
-        <Limits today={a.real ? h.today : undefined} />
+        <Limits today={h.today} />
         <p className="text-[13px] mt-2" style={{ color: 'var(--ink-3)' }}>
-          The server holds these. Every number your agent proposes is cut back to fit before an order exists.
+          The server checks these. Every number your agent proposes is cut back to fit before an order exists.
         </p>
       </>
     ),
@@ -256,7 +259,6 @@ export function AgentView() {
         <span className="text-[13.5px] font-medium" style={{ color: 'var(--ink-2)' }}>
           {h.agentJobs} of 8 jobs {h.agentJobs === 1 ? 'is' : 'are'} your agent’s now.
         </span>
-        {!h.example && v.guest && <SeeReal />}
         {pr && (
           <button onClick={toAsks} className="press h-9 px-3.5 rounded-full text-[13.5px] font-semibold lg:hidden" style={{ background: 'var(--ink)', color: 'var(--on-ink)' }}>
             It asks you now
@@ -266,29 +268,41 @@ export function AgentView() {
     </header>
   )
 
-  // ---- 2. its record beside yours ---------------------------------------------------------------
+  // ---- 2. your trades beside its calls, and its real trades on your account ------------------------
   const has = h.record && (h.record.you.trades > 0 || h.record.agent.trades > 0)
+  const itsReal = h.example ? { trades: 3, wins: 2, pnl: 1.42 } : (v.me?.agent.real ?? null)
   const record = (
     <section data-record>
       <h2 className="text-[13px] font-medium flex items-center gap-2" style={{ color: 'var(--ink-3)' }}>
-        Its record beside yours · practice USDC {h.example && <Ex />}
+        Your trades beside its calls {h.example && <Ex />}
       </h2>
       {has ? (
         <div className="mt-2">
-          <Beside r={h.record!} height={wide ? 150 : 104} />
+          <Beside r={h.record!} height={wide ? 150 : 104} names={['You', 'Calls']} />
         </div>
       ) : (
         <div className="mt-2.5 grid gap-2">
           <div className="flex items-center gap-3 text-[14.5px]" style={{ color: 'var(--ink-2)' }}>
-            <Dot size={9} /> Your line starts with your first close.
+            <Dot size={9} /> Your line starts with your first closed trade.
           </div>
           <div className="flex items-center gap-3 text-[14.5px]" style={{ color: 'var(--ink-2)' }}>
-            <Ring size={11} /> Your agent’s line starts once it trades practice USDC beside you.
+            <Ring size={11} /> Its line starts with its first call: a trade with no money, on live prices.
           </div>
         </div>
       )}
+      <p className="text-[12.5px] mt-2 leading-snug" style={{ color: 'var(--ink-3)' }}>
+        {itsReal && itsReal.trades > 0 ? (
+          <span className="num">
+            Its real trades on your account: <b className="font-semibold" style={{ color: tone(itsReal.pnl) }}>{signed(itsReal.pnl)}</b> in {itsReal.trades}, {itsReal.wins} up.
+          </span>
+        ) : (
+          'Calls carry no money. They are sized like its real trades, so the two lines compare.'
+        )}
+      </p>
     </section>
   )
+
+  const skills = <Skills />
 
   // ---- 3. the eight stations --------------------------------------------------------------------
   const stations = (
@@ -424,7 +438,8 @@ export function AgentView() {
     return (
       <div data-agent-view>
         {head}
-        <div className="grid grid-cols-2 gap-6 items-start mt-8">
+        <div className="mt-8">{Panel({ k: 'skills', children: skills })}</div>
+        <div className="grid grid-cols-2 gap-6 items-start mt-6">
           <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
             {Panel({ k: 'stations', children: stations })}
             {Panel({ k: 'log', children: log })}
@@ -442,6 +457,7 @@ export function AgentView() {
   return (
     <div className="px-4 grid grid-cols-[minmax(0,1fr)] gap-5 pb-4" data-agent-view>
       {head}
+      {Panel({ k: 'skills', children: skills })}
       {Panel({ k: 'record', children: record })}
       {Panel({ k: 'stations', children: stations })}
       {Panel({ k: 'playbook', children: playbook })}
@@ -530,7 +546,7 @@ function Ask() {
       )}
       {!asked && (
         <div className="flex gap-2 flex-wrap mt-4">
-          {['What’s my biggest mistake?', 'Am I ready for real money?'].map(st => (
+          {['What’s my biggest mistake?', 'Is my agent ready to trade for me?'].map(st => (
             <button key={st} data-starter onClick={() => ask(st)} disabled={!v.signedIn} className="press h-10 px-3.5 rounded-full text-[14px] font-medium disabled:opacity-40" style={{ boxShadow: 'inset 0 0 0 1px var(--line)' }}>
               {st}
             </button>
@@ -544,7 +560,7 @@ function Ask() {
           void ask(q)
         }}
       >
-        <input value={q} onChange={e => setQ(e.target.value)} placeholder={v.signedIn ? 'Why do I keep losing after a loss?' : 'Make a trade first, then ask'} maxLength={400} aria-label="Your question" className="flex-1 min-w-0 h-12 rounded-[14px] px-4 text-[15px] outline-none bg-transparent" style={{ boxShadow: 'inset 0 0 0 1.5px var(--line)', color: 'var(--ink)' }} />
+        <input value={q} onChange={e => setQ(e.target.value)} placeholder={v.signedIn ? 'Why do I keep losing after a loss?' : 'Connect your wallet, then ask'} maxLength={400} aria-label="Your question" className="flex-1 min-w-0 h-12 rounded-[14px] px-4 text-[15px] outline-none bg-transparent" style={{ boxShadow: 'inset 0 0 0 1.5px var(--line)', color: 'var(--ink)' }} />
         <button type="submit" disabled={!q.trim() || busy} className="press h-12 px-5 rounded-[14px] text-[15px] font-semibold disabled:opacity-40" style={{ background: 'var(--ink)', color: 'var(--on-ink)' }}>
           Ask
         </button>
@@ -555,8 +571,138 @@ function Ask() {
         </p>
       )}
       <p className="text-[12.5px] mt-2" style={{ color: 'var(--ink-3)' }}>
-        Your agent runs on Claude. It answers from your record: {usd(v.practice.equity)} practice USDC, {v.practice.trades} {v.practice.trades === 1 ? 'trade' : 'trades'}.
+        Your agent runs on Claude. It answers from your record: {v.me?.you.stats.trades ?? 0} closed {(v.me?.you.stats.trades ?? 0) === 1 ? 'trade' : 'trades'}
+        {(v.real.account?.equity ?? 0) > 0 ? `, ${usd(v.real.account?.equity ?? 0)} on Pacifica` : ''}.
       </p>
+    </section>
+  )
+}
+
+// ---- the six skills: what it has learned from your trades, each one checkable ---------------------
+
+const EX_SKILLS: Skill[] = [
+  { key: 'markets', name: 'Markets', state: 'learned', line: 'It trades SOL and ETH. It leaves DOGE alone: −$7.10 there.', n: 14, need: 0, bars: [{ label: 'SOL', pnl: 4.18, n: 8, wins: 4 }, { label: 'ETH', pnl: -3.9, n: 3, wins: 1 }, { label: 'DOGE', pnl: -7.1, n: 3, wins: 1 }] },
+  { key: 'direction', name: 'Direction', state: 'learned', line: 'Long or short, only with the 1-hour trend. Against the trend you lost $9.80.', n: 14, need: 0, bars: [{ label: 'Longs', pnl: 1.3, n: 9, wins: 5 }, { label: 'Shorts', pnl: -8.12, n: 5, wins: 1 }, { label: 'With the trend', pnl: 2.98, n: 8, wins: 5 }, { label: 'Against it', pnl: -9.8, n: 6, wins: 1 }] },
+  { key: 'entries', name: 'Entries', state: 'learned', line: 'It waits for price to come back to a level, like your winning entries. Your chases cost $8.40.', n: 14, need: 0, bars: [{ label: 'At a level', pnl: 11.4, n: 6, wins: 5 }, { label: 'Chasing a run', pnl: -8.4, n: 5, wins: 0 }, { label: 'Neither', pnl: -9.82, n: 3, wins: 1 }] },
+  { key: 'size', name: 'Size', state: 'learned', line: 'Your trades put about 1.8% of the account at risk at the stop. It trades at 3×, the leverage that worked for you, inside its limits.', n: 14, need: 0, bars: [{ label: '1–3×', pnl: 2.1, n: 9, wins: 5 }, { label: '4–7×', pnl: -5.02, n: 4, wins: 1 }, { label: '8× and up', pnl: -3.9, n: 1, wins: 0 }] },
+  { key: 'exits', name: 'Exits', state: 'learned', line: 'Stop 1.6% away, take profit 3.2% away.', n: 14, need: 0, bars: [{ label: 'Stop', pnl: -12.3, n: 7, wins: 0 }, { label: 'Take profit', pnl: 9.1, n: 4, wins: 4 }, { label: 'By hand', pnl: -3.62, n: 3, wins: 2 }] },
+  { key: 'habits', name: 'Habits', state: 'learned', line: 'It never copies the 2 habits that cost you $13.50.', n: 14, need: 0, bars: [{ label: 'A bigger trade after a loss', pnl: -9.6, n: 4, wins: 0 }, { label: 'Chasing a run', pnl: -3.9, n: 2, wins: 0 }] },
+]
+const SKILL_KEYS = ['markets', 'direction', 'entries', 'size', 'exits', 'habits'] as const
+const SKILL_WAIT: Record<(typeof SKILL_KEYS)[number], string> = {
+  markets: 'It reads every market you trade.',
+  direction: 'It watches which side you win on.',
+  entries: 'It reads the chart at every entry: at a level, chasing a run, or neither.',
+  size: 'It measures each trade against your account at the time.',
+  exits: 'It watches how each of your trades ends.',
+  habits: 'It looks for revenge trades, chases, widened stops and too much leverage.',
+}
+const monthOf = (sec: number) => new Date(sec * 1000).toLocaleDateString('en-GB', { month: 'short', year: 'numeric' })
+
+/**
+ * What it has learned, as six skills you can check: each says what it does now because of your trades, and
+ * opens the groups of trades behind it, with what each made or cost. Over it, how far it has read your
+ * Pacifica history.
+ */
+function Skills() {
+  const h = useHx()
+  const { v } = h
+  const wide = useWide()
+  const [open, setOpen] = useState<string | null>(null)
+  const got = h.example ? EX_SKILLS : (h.learned?.skills ?? [])
+  const list: Skill[] = SKILL_KEYS.map(
+    k =>
+      got.find(x => x.key === k) ?? {
+        key: k,
+        name: k[0].toUpperCase() + k.slice(1),
+        state: 'learning',
+        line: `${SKILL_WAIT[k]} It starts with your first closed trade.`,
+        n: 0,
+        need: 3,
+        bars: [],
+      },
+  )
+  const learnedN = list.filter(x => x.state === 'learned').length
+  const hist = h.example ? null : (v.me?.history ?? null)
+  const reading = hist != null && (hist.importing || hist.running)
+  const status = h.example
+    ? 'Read 14 of your trades in 3 markets.'
+    : !v.signedIn || v.guest
+      ? 'Connect your wallet and it reads your Pacifica history first.'
+      : reading
+        ? `Reading your Pacifica history${hist.trades ? `: ${hist.trades} ${hist.trades === 1 ? 'trade' : 'trades'} so far` : ''}.`
+        : hist && hist.trades > 0
+          ? `Read ${hist.trades} of your ${hist.trades === 1 ? 'trade' : 'trades'} in ${hist.markets} ${hist.markets === 1 ? 'market' : 'markets'}${hist.first ? `, back to ${monthOf(hist.first)}` : ''}.${hist.elsewhere ? ` ${hist.elsewhere} made on Pacifica’s own app.` : ''}`
+          : 'It learns from your first closed trade, here or on Pacifica’s own app.'
+  return (
+    <section data-skills>
+      <div className="flex items-baseline justify-between gap-3 flex-wrap">
+        <h2 className="sent text-[22px] lg:text-[24px] leading-none flex items-center gap-3">
+          What it has learned {h.example && <Ex />}
+        </h2>
+        <span className="text-[13.5px] font-medium num" style={{ color: 'var(--agent-ink)' }}>
+          {learnedN} of 6 skills
+        </span>
+      </div>
+      <p className="text-[14px] mt-2 flex items-center gap-2 num" style={{ color: 'var(--ink-2)' }} data-history-line>
+        <Ring size={11} live={reading} /> {status}
+      </p>
+      <div className={cx('mt-3 grid gap-2', wide ? 'grid-cols-3' : 'grid-cols-1')}>
+        {list.map(sk => {
+          const on = sk.state === 'learned'
+          const isOpen = open === sk.key
+          const max = Math.max(0.01, ...sk.bars.map(b => Math.abs(b.pnl)))
+          return (
+            <div key={sk.key} className="rounded-[18px] min-w-0" style={{ background: 'var(--raised)', boxShadow: on ? 'inset 0 0 0 1px var(--line), inset 3px 0 0 var(--agent)' : 'inset 0 0 0 1px var(--line)' }} data-skill={sk.key} data-state={sk.state}>
+              <button type="button" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : sk.key)} className="press w-full text-left px-4 py-3.5" disabled={!sk.bars.length}>
+                <span className="flex items-center justify-between gap-3">
+                  <span className="strong text-[16.5px]">{sk.name}</span>
+                  <span className="flex items-center gap-1.5 text-[12.5px] font-medium num" style={{ color: on ? 'var(--agent-ink)' : 'var(--ink-3)' }}>
+                    <Ring size={10} color={on ? undefined : 'var(--ink-3)'} />
+                    {on ? 'learned' : sk.need > 0 ? `${sk.need} more ${sk.need === 1 ? 'trade' : 'trades'}` : 'waiting for a strategy'}
+                  </span>
+                </span>
+                <span className="block text-[14.5px] leading-snug mt-1.5" style={{ color: on ? 'var(--ink)' : 'var(--ink-2)' }}>
+                  {sk.line}
+                </span>
+                {sk.bars.length > 0 && !isOpen && (
+                  <span className="block text-[12.5px] font-medium mt-2" style={{ color: 'var(--ink-3)' }}>
+                    From {sk.n} of your trades · see them
+                  </span>
+                )}
+              </button>
+              <AnimatePresence initial={false}>
+                {isOpen && (
+                  <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.2 }} className="overflow-hidden">
+                    <div className="px-4 pb-3.5 grid gap-2" data-skill-bars>
+                      {sk.bars.map(b => (
+                        <div key={b.label} className="min-w-0">
+                          <div className="flex items-baseline justify-between gap-3 text-[13.5px]">
+                            <span className="font-medium truncate">
+                              {b.label}
+                              <span className="font-normal num" style={{ color: 'var(--ink-3)' }}>
+                                {' '}
+                                · {b.n} {b.n === 1 ? 'trade' : 'trades'}
+                                {sk.key !== 'habits' ? ` · ${b.wins} up` : ''}
+                              </span>
+                            </span>
+                            <span className="num font-semibold shrink-0" style={{ color: tone(b.pnl) }}>
+                              {signed(b.pnl)}
+                            </span>
+                          </div>
+                          <div className="mt-1 h-[5px] rounded-full overflow-hidden" style={{ background: 'var(--line)' }}>
+                            <div className="h-full rounded-full" style={{ width: `${Math.max(4, (Math.abs(b.pnl) / max) * 100)}%`, background: tone(b.pnl) }} />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
+          )
+        })}
+      </div>
     </section>
   )
 }

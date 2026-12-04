@@ -267,5 +267,5 @@ const setting = setPublic(wallet, { on: true, name: NAME, showWallet: false })
 const page = publicAgent(NAME)
 if (!page) throw new Error('The example agent isn’t public; nothing to show.')
 console.log(
-  `${setting.url}  (layout stills only: ${page.practice.you.trades} trades of yours, ${page.practice.agent.trades} of the agent’s, ${page.playbook.length} Playbook rules, ${page.steps.length} steps, ${page.orders.length} real orders, ${page.deposits.length} deposit)`,
+  `${setting.url}  (layout stills only: ${page.real.you.trades} real trades of yours, ${page.calls.trades} calls, ${page.playbook.length} Playbook rules, ${page.steps.length} steps, ${page.orders.length} real orders, ${page.deposits.length} deposit)`,
 )

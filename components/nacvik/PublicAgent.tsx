@@ -11,9 +11,9 @@ import { cx, Dot, Ring, signed, tone } from './bits'
 import { JOBS, useHx } from './state'
 
 /**
- * An agent in public, at /r/<name>: its record beside its trader's, the rules it trades by and where each
- * came from, its steps with times, and its real orders with their stops. Every number is the server's.
- * Nothing here is an example: an empty part says what is true.
+ * An agent in public, at /r/<name>: its calls beside its trader's real trades, both real records, the rules
+ * it trades by and where each came from, its steps with times, and its real orders with their stops. Every
+ * number is the server's. Nothing here is an example: an empty part says what is true.
  */
 
 function Logo({ size = 20 }: { size?: number }) {
@@ -31,7 +31,12 @@ function Logo({ size = 20 }: { size?: number }) {
 const day = (sec: number) => new Date(sec * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
 const time = (sec: number) => new Date(sec * 1000).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
 const when = (sec: number) => `${day(sec)}, ${time(sec)}`
-const STATUS: Record<string, string> = { learning: 'learning how its trader trades', ready: 'ready, switched off', asking: 'asks its trader first', trading: 'trading' }
+/** What it does now: learns, makes calls (no money), asks before each real trade, or trades real USDC on its own. */
+function statusOf(a: PublicAgent['agent']): string {
+  if (a.mode === 'auto') return 'trades real USDC on its own'
+  if (a.mode === 'ask') return 'asks its trader before each real trade'
+  return a.status === 'learning' ? 'learning how its trader trades' : 'making calls, no money yet'
+}
 const HOW: Record<string, string> = { stop: 'stop filled', target: 'take profit filled', liquidated: 'liquidated', you: 'closed by the trader', agent: 'closed by the agent', settled: 'settled' }
 
 function Panel({ children, className = '', ...rest }: { children: ReactNode; className?: string } & Record<`data-${string}`, string | undefined>) {
@@ -48,17 +53,17 @@ const Quiet = ({ children }: { children: ReactNode }) => (
   </p>
 )
 
-function Side({ who, s }: { who: 'agent' | 'trader'; s: Pick<PublicSide, 'trades' | 'wins' | 'pnl'> & Partial<PublicSide> }) {
+function Side({ who, s, label, unit = 'trade' }: { who: 'agent' | 'trader'; s: Pick<PublicSide, 'trades' | 'wins' | 'pnl'> & Partial<PublicSide>; label?: string; unit?: 'trade' | 'call' }) {
   return (
     <div className="min-w-0">
       <div className="text-[13px] font-medium flex items-center gap-2" style={{ color: 'var(--ink-3)' }}>
-        {who === 'agent' ? <Ring size={11} /> : <Dot size={9} />} {who === 'agent' ? 'The agent' : 'Its trader'}
+        {who === 'agent' ? <Ring size={11} /> : <Dot size={9} />} {label ?? (who === 'agent' ? 'The agent' : 'Its trader')}
       </div>
       <div className="wide num text-[30px] lg:text-[38px] leading-none mt-1.5" style={{ color: s.trades ? tone(s.pnl) : 'var(--ink-3)' }}>
         {s.trades ? signed(s.pnl) : '$0.00'}
       </div>
       <div className="text-[14px] num mt-1.5" style={{ color: 'var(--ink-2)' }}>
-        {s.trades ? `${s.trades} ${s.trades === 1 ? 'trade' : 'trades'}, ${s.wins} won` : 'No closed trades yet'}
+        {s.trades ? `${s.trades} ${s.trades === 1 ? unit : `${unit}s`}, ${s.wins} won` : `No closed ${unit}s yet`}
       </div>
       {s.trades > 0 && s.best != null && s.worst != null && (
         <div className="text-[13px] num mt-0.5" style={{ color: 'var(--ink-3)' }}>
@@ -125,7 +130,7 @@ export function PublicAgentView({ name, initial }: { name: string; initial?: Pub
             <Logo size={20} />
           </Link>
           <Link href="/" className="press h-10 px-4 rounded-full text-[14px] font-semibold flex items-center" style={{ background: 'var(--ink)', color: 'var(--on-ink)' }} data-public-start>
-            Start practising
+            Get your agent
           </Link>
         </div>
       </header>
@@ -150,15 +155,15 @@ function None({ name }: { name: string }) {
       <h1 className="sent text-[26px] lg:text-[32px] leading-tight">There’s no public agent called “{name}”.</h1>
       <Quiet>Its trader may have switched the page off, or the name may be different. Agents are public only when their trader chooses.</Quiet>
       <Link href="/" className="press mt-5 inline-flex h-[52px] px-6 rounded-[18px] text-[16px] font-semibold items-center" style={{ background: 'var(--ink)', color: 'var(--on-ink)' }}>
-        Start practising
+        Get your own agent
       </Link>
     </div>
   )
 }
 
 function Body({ a }: { a: PublicAgent }) {
-  const pa = a.practice.agent
-  const py = a.practice.you
+  const pa = a.calls
+  const py = a.real.you
   const curve = (s: PublicSide) => [0, ...s.curve.map(c => c.pnl)]
   const hasCurve = pa.curve.length > 0 || py.curve.length > 0
   const steps = [...a.steps].sort((x, y) => y.at - x.at)
@@ -172,7 +177,7 @@ function Body({ a }: { a: PublicAgent }) {
           <span className="font-semibold" style={{ color: 'var(--agent)' }}>
             {a.name}’s agent
           </span>
-          <span className="font-medium"> · {STATUS[a.agent.status] ?? a.agent.status}</span>
+          <span className="font-medium"> · {statusOf(a.agent)}</span>
         </span>
       </div>
       {/* The strategy is written to its trader ("You trade SOL…"), so here it reads as a quote. */}
@@ -188,24 +193,27 @@ function Body({ a }: { a: PublicAgent }) {
 
       <div className="grid grid-cols-[minmax(0,1fr)] lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] gap-4 lg:gap-6 mt-6 lg:mt-8 items-start">
         <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:gap-6">
-          <Panel data-public-record="practice">
+          <Panel data-public-record="calls">
             <div className="flex items-baseline justify-between gap-3">
-              <H2>Its record beside its trader’s</H2>
-              <span className="text-[13px] font-medium" style={{ color: 'var(--ink-3)' }}>
-                practice USDC, live prices
+              <H2>Its calls beside its trader’s trades</H2>
+              <span className="text-[13px] font-medium whitespace-nowrap" style={{ color: 'var(--ink-3)' }}>
+                live prices
               </span>
             </div>
             {hasCurve ? (
               <div className="mt-4">
-                <Beside r={{ you: { pnl: py.pnl, trades: py.trades, curve: curve(py) }, agent: { pnl: pa.pnl, trades: pa.trades, curve: curve(pa) } }} height={170} names={['Trader', 'Agent']} />
+                <Beside r={{ you: { pnl: py.pnl, trades: py.trades, curve: curve(py) }, agent: { pnl: pa.pnl, trades: pa.trades, curve: curve(pa) } }} height={170} names={['Trader', 'Calls']} />
               </div>
             ) : (
-              <Quiet>No closed practice trades yet, for either of them.</Quiet>
+              <Quiet>No closed trades or calls yet.</Quiet>
             )}
             <div className="grid grid-cols-2 gap-4 mt-5">
-              <Side who="agent" s={pa} />
-              <Side who="trader" s={py} />
+              <Side who="agent" label="Its calls" unit="call" s={pa} />
+              <Side who="trader" label="Its trader, real USDC" s={py} />
             </div>
+            <p className="text-[13px] leading-snug mt-4" style={{ color: 'var(--ink-3)' }}>
+              A call is a trade with no money on live Pacifica prices, $25 at 3× at most, closed like a real one. The agent earns real trades with them.
+            </p>
           </Panel>
 
           <Panel data-public-record="real">
@@ -302,7 +310,7 @@ function Body({ a }: { a: PublicAgent }) {
                       <b className="font-semibold">{s.skipped ? 'Skips' : (JOBS.find(j => j.key === s.job)?.verb ?? 'Does')}.</b> <span style={{ color: 'var(--ink-2)' }}>{s.text}</span>
                       <span className="text-[12.5px]" style={{ color: 'var(--ink-3)' }}>
                         {' '}
-                        {s.account === 'real' ? 'real USDC' : 'practice'}
+                        {s.account === 'real' ? 'real USDC' : s.job === 'learn' || s.job === 'notice' ? '' : 'no money'}
                       </span>
                     </span>
                     {s.money != null && (
@@ -322,10 +330,10 @@ function Body({ a }: { a: PublicAgent }) {
 
       <div className="mt-8 lg:mt-10 flex flex-wrap items-center justify-between gap-4 pt-6" style={{ borderTop: '1px solid var(--line)' }}>
         <p className="text-[15px] leading-snug max-w-[620px]" style={{ color: 'var(--ink-2)' }}>
-          Nacvik: you trade, your agent learns how you trade, then it trades for you. Past results don’t tell you future ones, and real USDC can be lost.
+          Nacvik: you trade perps on Solana, your agent learns how you trade, then it trades for you. Past results don’t tell you future ones, and real USDC can be lost.
         </p>
         <Link href="/" className="press h-[52px] px-6 rounded-[18px] text-[16px] font-semibold flex items-center" style={{ background: 'var(--ink)', color: 'var(--on-ink)' }}>
-          Start with $1,000 practice USDC
+          Get your own agent
         </Link>
       </div>
     </>
@@ -365,12 +373,12 @@ export function PublicSwitch() {
       <h2 className="sent text-[22px] lg:text-[24px] leading-none">Your agent in public</h2>
       {guest ? (
         <p className="text-[15px] leading-snug mt-3" style={{ color: 'var(--ink-2)' }} data-public-guest>
-          Connect your Solana wallet to make your agent public. Your practice comes with you.
+          Connect your Solana wallet to make your agent public.
         </p>
       ) : (
         <>
           <p className="text-[14.5px] leading-snug mt-2.5" style={{ color: 'var(--ink-2)' }}>
-            A page anyone can open: its record beside yours, its rules, its steps and its real orders. Off until you switch it on.
+            A page anyone can open: its calls beside your trades, its rules, its steps and its real orders. Off until you switch it on.
           </p>
           <label className="block mt-3.5">
             <span className="block text-[13px] font-medium mb-1.5" style={{ color: 'var(--ink-3)' }}>

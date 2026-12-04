@@ -93,7 +93,7 @@ export function ProposalCard({ p, c, actions = true, className = '' }: { p: Prop
           <Ring size={12} live /> Your agent asks {h.example && <Ex />}
         </span>
         <span className="num whitespace-nowrap" style={{ color: 'var(--ink-3)' }}>
-          {real ? 'real USDC' : 'practice'}
+          {real ? 'real USDC' : 'no money'}
           {left > 0 && left < 3600 ? ` · waits ${mmss(left)}` : ''}
         </span>
       </div>
@@ -179,7 +179,7 @@ export function ProposalCard({ p, c, actions = true, className = '' }: { p: Prop
   )
 }
 
-/** Place and Skip. Real money only goes on a hold; a practice trade is one tap. */
+/** Place and Skip. Real money only goes on a hold. */
 export function ProposalActions({ p, c, className = '' }: { p: Proposal; c: Coaching; className?: string }) {
   const real = p.account === 'real'
   const label = c.busy === 'place' ? 'Placing…' : `Place · risk ${usd(p.worstUsd)}`

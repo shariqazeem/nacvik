@@ -1,22 +1,21 @@
 'use client'
 
 import { AnimatePresence, motion } from 'framer-motion'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { RULE_TEXT } from '@/lib/graduation/rules'
-import { usd } from '@/lib/client/format'
+import { useEffect, useState, type ReactNode } from 'react'
+import { pct, usd } from '@/lib/client/format'
+import { REAL_LIMITS, type MyLimits } from '@/lib/client/real'
 import { cx } from '@/components/ui'
-import { AgentRing } from '@/components/agent/AgentMarks'
-import { useSignIn } from '@/components/wallet/Wallet'
-import { Btn, Example, IcCheck, IcWallet, Road, Sheet, tell } from './bits'
+import { Dot, Ring } from '@/components/nacvik/bits'
+import { Btn, Example, IcCheck, IcWallet, Sheet, tell } from './bits'
 import { isDeclared, setDeclared, shortAddr, solscanTx } from './lib'
 import { useVenue } from './store'
 
-/** Every sheet the venue opens, one at a time: your account, the road, moving USDC, and the trading key. */
+/** Every sheet the venue opens, one at a time: meeting your agent, your limits, moving USDC, and the trading key. */
 export function Sheets() {
   return (
     <>
       <Onboarding />
-      <RoadSheet />
+      <LimitsSheet />
       <AddUsdc />
       <Withdraw />
       <ApproveTrading />
@@ -32,177 +31,254 @@ const Title = ({ children, example = false }: { children: ReactNode; example?: b
   </div>
 )
 
-// ---- 1. Onboarding: your account, then your agent ---------------------------------------------------
+// ---- 1. Meeting your agent: it reads your Pacifica history while you watch ---------------------------
 
 function Onboarding() {
   const v = useVenue()
-  const signIn = useSignIn()
   const open = v.sheet === 'onboard'
-  const [step, setStep] = useState<'account' | 'agent'>('account')
-  const [busy, setBusy] = useState(false)
-  const connecting = useRef(false)
-  useEffect(() => {
-    if (open) setStep(v.signedIn ? 'agent' : 'account')
-  }, [open]) // eslint-disable-line react-hooks/exhaustive-deps
-  // The wallet's own sheet takes over to connect and sign in; when it's done, come back to meet the agent.
-  useEffect(() => {
-    if (!connecting.current || !v.wallet || v.guest) return
-    connecting.current = false
-    setStep('agent')
-    v.open('onboard')
-  }, [v.wallet, v.guest]) // eslint-disable-line react-hooks/exhaustive-deps
-  const guest = async () => {
-    setBusy(true)
-    try {
-      await v.ready()
-      setStep('agent')
-    } catch (e) {
-      tell(e instanceof Error ? e.message : 'Couldn’t start your practice account.', 'error')
-    } finally {
-      setBusy(false)
-    }
-  }
   return (
     <Sheet open={open} onClose={v.close} tall z={75}>
-      <AnimatePresence mode="wait" initial={false}>
-        {step === 'account' ? (
-          <motion.div key="a" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, x: -24 }} transition={{ duration: 0.2 }} className="pt-2" data-onboard="account">
-            <h2 className="font-heading font-black tight text-[28px] leading-[1.05]">Open your account</h2>
-            <p className="text-[15px] text-ink-2 mt-2 leading-snug">You start with $1,000 practice USDC on live Pacifica prices, and your agent starts learning how you trade.</p>
-            <div className="grid gap-2.5 mt-5">
-              <Btn
-                onClick={() => {
-                  connecting.current = true
-                  v.close()
-                  signIn.open()
-                }}
-                className="w-full"
-              >
-                <IcWallet size={19} /> Connect a Solana wallet
-              </Btn>
-              <Btn tone="line" onClick={guest} className="w-full" disabled={busy}>
-                {busy ? (
-                  <>
-                    <span className="w-4 h-4 rounded-full border-2 border-ink/20 border-t-ink animate-spin" /> Opening your practice account…
-                  </>
-                ) : (
-                  <span data-guest>Practise as a guest</span>
-                )}
-              </Btn>
-            </div>
-            <p className="text-[12.5px] text-ink-3 mt-3.5 leading-snug text-center">Phantom, Solflare or Backpack: you sign one message, no transaction. As a guest, your trades and your agent move into your wallet when you connect it.</p>
-          </motion.div>
-        ) : (
-          <MeetAgent
-            key="m"
-            onDone={() => {
-              v.close()
-              if (v.tab !== 'trade') v.go('trade')
-              setTimeout(v.toTicket, 320)
-            }}
-          />
-        )}
-      </AnimatePresence>
+      {v.signedIn && !v.guest ? <MeetAgent /> : <ConnectFirst />}
     </Sheet>
   )
 }
 
-/** You are the dot. Your agent is the ring. The mark plays, then the agent says its first line. */
-function MeetAgent({ onDone }: { onDone: () => void }) {
+function ConnectFirst() {
+  const v = useVenue()
+  return (
+    <div className="pt-2" data-onboard="account">
+      <h2 className="font-heading font-black tight text-[28px] leading-[1.05]">Connect your wallet</h2>
+      <p className="text-[15px] text-ink-2 mt-2 leading-snug">Your agent reads your trading history on Pacifica by your address. Then it learns from every trade you make here, with real USDC.</p>
+      <Btn
+        onClick={() => {
+          v.close()
+          v.connect()
+        }}
+        className="w-full mt-5"
+      >
+        <IcWallet size={19} /> Connect a Solana wallet
+      </Btn>
+      <p className="text-[12.5px] text-ink-3 mt-3.5 leading-snug text-center">Phantom, Solflare or Backpack. You sign one message: no transaction, no fee.</p>
+    </div>
+  )
+}
+
+const SKILL_NAMES = ['Markets', 'Direction', 'Entries', 'Size', 'Exits', 'Habits']
+const month = (sec: number) => new Date(sec * 1000).toLocaleDateString('en-GB', { month: 'short', year: 'numeric' })
+
+/**
+ * You are the dot. Your agent is the ring. It says its first line, then reads your Pacifica history in front
+ * of you: the trades it found, the markets, and the six skills it builds from them. Then the way it earns
+ * your money, and the next step: USDC in, or your first trade.
+ */
+function MeetAgent() {
+  const v = useVenue()
   const [t, setT] = useState(0)
   useEffect(() => {
-    const ids = [setTimeout(() => setT(1), 350), setTimeout(() => setT(2), 1050), setTimeout(() => setT(3), 1500)]
+    const ids = [setTimeout(() => setT(1), 350), setTimeout(() => setT(2), 1000), setTimeout(() => setT(3), 1500)]
     return () => ids.forEach(clearTimeout)
   }, [])
+  const h = v.me?.history ?? null
+  const learned = v.me?.agent.learned ?? null
+  const skills = learned?.skills ?? []
+  const reading = !h || h.importing || h.running
+  const n = h?.trades ?? 0
+  const line = reading
+    ? n > 0
+      ? `Reading your Pacifica history. ${n} ${n === 1 ? 'trade' : 'trades'} so far.`
+      : 'Reading your Pacifica history.'
+    : n > 0
+      ? `I read ${n} of your ${n === 1 ? 'trade' : 'trades'} in ${h?.markets ?? 0} ${(h?.markets ?? 0) === 1 ? 'market' : 'markets'}${h?.first ? `, back to ${month(h.first)}` : ''}.`
+      : h?.error
+        ? 'Pacifica didn’t answer just now. I try again in a few minutes, and I learn from every trade you make here.'
+        : 'You have no closed trades on Pacifica yet. I learn from your first one here.'
+  const next = learned?.strategy ? 'I have a strategy from your trades. I start making calls now: trades with no money, on live prices.' : `${Math.max(1, learned?.needed ?? 5)} more of your trades and I write your strategy.`
+  const finish = (to: 'deposit' | 'ticket' | null) => {
+    if (to === 'deposit') return v.open('deposit')
+    v.close()
+    if (to === 'ticket') {
+      if (v.tab !== 'trade') v.go('trade')
+      setTimeout(v.toTicket, 320)
+    }
+  }
   return (
-    <motion.div initial={{ opacity: 0, x: 24 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.22 }} className="pt-3 pb-1" data-onboard="agent">
-      <div className="flex justify-center">
-        <svg width="200" height="100" viewBox="0 0 200 100" aria-label="You and your agent">
-          <motion.circle cx="58" cy="42" r="24" fill="#0B0B0C" initial={{ scale: 0, y: -26 }} animate={{ scale: 1, y: 0 }} transition={{ type: 'spring', stiffness: 380, damping: 17 }} style={{ transformOrigin: '58px 42px' }} />
-          <motion.circle cx="138" cy="42" r="19" fill="none" stroke="#D21DBE" strokeWidth="11" initial={{ pathLength: 0, rotate: -90 }} animate={t >= 1 ? { pathLength: 1, rotate: -90 } : {}} transition={{ duration: 0.7, ease: [0.3, 0.7, 0.2, 1] }} style={{ transformOrigin: '138px 42px' }} />
-          <motion.circle cx="138" cy="42" r="19" fill="none" stroke="#D21DBE" strokeWidth="11" initial={{ opacity: 0 }} animate={t >= 2 ? { opacity: 1 } : {}} transition={{ duration: 0.01 }} />
-          <motion.text x="58" y="92" textAnchor="middle" fontSize="13" fontWeight="600" fill="#3F3F46" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.25 }}>
-            You
-          </motion.text>
-          <motion.text x="138" y="92" textAnchor="middle" fontSize="13" fontWeight="600" fill="#D21DBE" initial={{ opacity: 0 }} animate={t >= 1 ? { opacity: 1 } : {}} transition={{ delay: 0.45 }}>
+    <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.2 }} className="pt-3 pb-1" data-onboard="agent">
+      <div className="flex items-center justify-center gap-5">
+        <motion.span initial={{ scale: 0, y: -18 }} animate={{ scale: 1, y: 0 }} transition={{ type: 'spring', stiffness: 380, damping: 17 }} className="inline-flex flex-col items-center gap-2">
+          <Dot size={44} />
+          <span className="text-[13px] font-semibold text-ink-2">You</span>
+        </motion.span>
+        <motion.span initial={{ scaleX: 0 }} animate={t >= 1 ? { scaleX: 1 } : {}} transition={{ duration: 0.45 }} className="block h-[2px] w-14 bg-line origin-left -mt-6" />
+        <motion.span initial={{ scale: 0.4, opacity: 0 }} animate={t >= 1 ? { scale: 1, opacity: 1 } : {}} transition={{ type: 'spring', stiffness: 300, damping: 18 }} className="inline-flex flex-col items-center gap-2">
+          <Ring size={44} live={reading} />
+          <span className="text-[13px] font-semibold" style={{ color: 'var(--agent-ink)' }}>
             Your agent
-          </motion.text>
-        </svg>
+          </span>
+        </motion.span>
       </div>
-      <motion.h2 initial={{ opacity: 0, y: 8 }} animate={t >= 2 ? { opacity: 1, y: 0 } : {}} className="font-heading font-black tight text-[28px] leading-[1.05] text-center mt-3">
+      <motion.h2 initial={{ opacity: 0, y: 8 }} animate={t >= 2 ? { opacity: 1, y: 0 } : {}} className="font-heading font-black tight text-[28px] leading-[1.05] text-center mt-4">
         Meet your agent
       </motion.h2>
-      <motion.div initial={{ opacity: 0, y: 8 }} animate={t >= 2 ? { opacity: 1, y: 0 } : {}} transition={{ delay: 0.12 }} className="mt-4 rounded-[20px] bg-paper-2 p-4 flex gap-3">
-        <AgentRing size={18} className="mt-[3px]" />
-        <p className="text-[15.5px] leading-snug font-medium">I’m your agent. I know nothing about how you trade yet. I learn from every trade you make, even the small things.</p>
+      <motion.p initial={{ opacity: 0, y: 8 }} animate={t >= 2 ? { opacity: 1, y: 0 } : {}} transition={{ delay: 0.1 }} className="text-[15px] text-ink-2 leading-snug text-center mt-2 [text-wrap:balance]">
+        It learns how you trade from your real trades: your Pacifica history first, then every trade you make here.
+      </motion.p>
+
+      <motion.div initial={{ opacity: 0, y: 8 }} animate={t >= 3 ? { opacity: 1, y: 0 } : {}} className="mt-4 rounded-[20px] bg-paper-2 p-4" data-history>
+        <div className="flex gap-3">
+          <Ring size={16} live={reading} className="mt-[3px] shrink-0" />
+          <p className="text-[15px] leading-snug font-semibold num" aria-live="polite">
+            {line}
+          </p>
+        </div>
+        {n > 0 && (
+          <ul className="mt-3 grid grid-cols-3 gap-1.5" data-skills>
+            {SKILL_NAMES.map(name => {
+              const s = skills.find(x => x.name === name)
+              const on = s?.state === 'learned'
+              return (
+                <li key={name} className={cx('h-9 rounded-[11px] px-2.5 flex items-center gap-1.5 text-[13px] font-semibold', on ? 'bg-white' : 'text-ink-3')} style={on ? { boxShadow: 'inset 0 0 0 1px var(--line)' } : { boxShadow: 'inset 0 0 0 1px var(--line)' }}>
+                  <span className="inline-block w-2 h-2 rounded-full shrink-0" style={on ? { background: 'var(--agent)' } : { boxShadow: 'inset 0 0 0 1.5px var(--ink-3)' }} />
+                  {name}
+                </li>
+              )
+            })}
+          </ul>
+        )}
+        {!reading && <p className="text-[13.5px] text-ink-2 leading-snug mt-3">{next}</p>}
       </motion.div>
-      <motion.div initial={{ opacity: 0 }} animate={t >= 3 ? { opacity: 1 } : {}}>
-        <Btn className="w-full mt-5" onClick={onDone}>
-          <span data-first-trade>Build my first trade</span>
-        </Btn>
-        <p className="text-[12px] text-ink-3 mt-2.5 text-center">After five trades it writes your strategy and trades it beside you, on practice USDC.</p>
+
+      <motion.div initial={{ opacity: 0 }} animate={t >= 3 ? { opacity: 1 } : {}} transition={{ delay: 0.15 }}>
+        <ol className="mt-4 grid gap-2 text-[14px] leading-snug" data-earns>
+          {[
+            ['Learns', 'your strategy, from your trades.'],
+            ['Calls', `${5} trades with no money, on live prices.`],
+            ['Asks', 'before each real trade. After 3 you said yes to, it can trade on its own.'],
+          ].map(([k, rest], i) => (
+            <li key={k} className="flex items-start gap-2.5">
+              <span className="w-[20px] h-[20px] rounded-full grid place-items-center shrink-0 text-[11px] font-bold num mt-[1px]" style={{ boxShadow: 'inset 0 0 0 1.5px var(--agent)', color: 'var(--agent-ink)' }}>
+                {i + 1}
+              </span>
+              <span>
+                <b className="font-semibold">{k}</b> {rest}
+              </span>
+            </li>
+          ))}
+        </ol>
+        <p className="text-[12.5px] text-ink-3 mt-2.5 leading-snug num">
+          Its limits: ${REAL_LIMITS.perTradeUsd} a trade, {REAL_LIMITS.maxLeverage}×, −${REAL_LIMITS.dailyLossUsd} a day, always inside yours. Taking it back is one tap.
+        </p>
+        {v.funded ? (
+          <Btn className="w-full mt-4" onClick={() => finish('ticket')}>
+            <span data-first-trade>Build my first trade</span>
+          </Btn>
+        ) : (
+          <>
+            <Btn className="w-full mt-4" onClick={() => finish('deposit')}>
+              <span data-onboard-add>Add USDC to trade</span>
+            </Btn>
+            <button onClick={() => finish(null)} className="w-full h-11 mt-1 text-[14.5px] font-semibold text-ink-2 press" data-onboard-later>
+              Look around first
+            </button>
+          </>
+        )}
       </motion.div>
     </motion.div>
   )
 }
 
-// ---- 2. The road: a real account being prepared, never a lock ---------------------------------------
+// ---- 2. Your limits: what any one trade may lose, the leverage, and the day stop --------------------
 
-const HABITS = ['A stop loss set before you open', '5% of your balance or less at risk at that stop', '5× leverage or less', 'A stop never moved further away', 'No chasing a move that already ran', 'No bigger trade straight after a loss']
+const RISK = [0.005, 0.01, 0.02, 0.03, 0.05]
+const LEV = [1, 2, 3, 5, 10]
+const DAY = [0.02, 0.03, 0.05, 0.07, 0.1]
+const pc = (f: number) => pct(f, { dp: f < 0.01 ? 1 : 0 })
 
-function RoadSheet() {
-  const v = useVenue()
-  const signIn = useSignIn()
-  const lim = v.real.limits
-  const guestReady = v.guest && v.path.ready
+function Chips<T extends number>({ values, value, label, onPick, name }: { values: T[]; value: T; label: (x: T) => string; onPick: (x: T) => void; name: string }) {
   return (
-    <Sheet open={v.sheet === 'road'} onClose={v.close} tall z={72} title={<Title>Real money</Title>}>
-      <div className="rounded-[22px] border-[1.5px] border-dashed border-[#B9B9BE] px-4 pt-4 pb-3.5">
-        <Road clean={v.path.clean} of={v.path.needed} height={104} />
-        <div className="mt-2 flex items-baseline justify-between gap-3">
-          <span className="text-[15px] font-semibold">{guestReady ? 'Connect your Solana wallet to open it.' : 'Opens after five clean practice trades.'}</span>
-          <span className="text-[12.5px] text-ink-3 num whitespace-nowrap">
-            {Math.min(v.path.clean, v.path.needed)} of {v.path.needed} clean trades
-          </span>
+    <div className="mt-2 flex gap-1.5" role="radiogroup" aria-label={name}>
+      {values.map(x => (
+        <button key={x} role="radio" aria-checked={x === value} onClick={() => onPick(x)} className={cx('flex-1 h-11 rounded-[13px] text-[15px] font-semibold num press', x === value ? 'bg-ink text-white' : 'bg-paper-2')}>
+          {label(x)}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+function LimitsSheet() {
+  const v = useVenue()
+  const open = v.sheet === 'limits'
+  const cur = v.real.mine.now
+  const [d, setD] = useState<MyLimits>(cur)
+  const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    if (open) setD(cur)
+  }, [open]) // eslint-disable-line react-hooks/exhaustive-deps
+  const equity = v.real.account?.equity ?? 0
+  const changed = d.riskPct !== cur.riskPct || d.maxLeverage !== cur.maxLeverage || d.dailyPct !== cur.dailyPct
+  const looser = d.riskPct > cur.riskPct || d.maxLeverage > cur.maxLeverage || d.dailyPct > cur.dailyPct
+  const next = v.real.mine.next
+  const save = async () => {
+    setBusy(true)
+    try {
+      const out = await v.money.setLimits(d)
+      v.close()
+      tell(out.later ? 'Saved. Tighter limits apply now; looser ones from 00:00 UTC.' : 'Saved. Your limits apply now.', 'ok')
+    } catch (e) {
+      tell(e instanceof Error ? e.message : 'Your limits didn’t save. Try again.', 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
+  const money = (f: number) => (equity > 0 ? ` · ${usd(Math.floor(equity * f * 100) / 100)} now` : '')
+  return (
+    <Sheet open={open} onClose={v.close} z={80} title={<Title example={v.money.example}>Your limits</Title>}>
+      <p className="text-[14px] text-ink-2 leading-snug">Every trade on your account stays inside these, yours and your agent’s.</p>
+      <div className="mt-4" data-limit="risk">
+        <div className="flex items-baseline justify-between gap-3">
+          <span className="text-[15px] font-semibold">Most a trade can lose at its stop</span>
+          <span className="text-[12.5px] text-ink-3 num whitespace-nowrap">of your account{money(d.riskPct)}</span>
         </div>
-        {guestReady && <p className="text-[13.5px] text-ink-2 mt-1">Your practice comes with you.</p>}
+        <Chips name="Most a trade can lose" values={RISK} value={d.riskPct} label={pc} onPick={x => setD({ ...d, riskPct: x })} />
       </div>
-      <p className="mt-4 text-[14px] text-ink-2 leading-snug">
-        <span className="font-semibold text-ink">What opens:</span> your own account on Pacifica, on Solana mainnet, funded with USDC from your wallet. Up to ${lim.perTradeUsd} a trade, {lim.maxLeverage}× at most, a stop on every order, and it stops for the day at −${lim.dailyLossUsd}. Trade it yourself, or let your agent trade it.
-      </p>
-      <div className="mt-5 text-[13px] font-semibold text-ink">A clean trade has</div>
-      <ul className="mt-1.5 grid gap-1">
-        {HABITS.map(h => (
-          <li key={h} className="flex items-start gap-2 text-[14px] text-ink-2 leading-snug">
-            <IcCheck size={14} className="mt-[3px] shrink-0 text-ink" />
-            {h}
-          </li>
-        ))}
-      </ul>
-      <p className="mt-2 text-[12.5px] text-ink-3">Profit doesn’t count either way.</p>
-      {v.path.recent.length > 0 && (
-        <ul className="mt-4 divide-y divide-line border-t border-line">
-          {v.path.recent.slice(0, 4).map(s => (
-            <li key={s.id} className="flex items-center gap-3 py-2.5">
-              <span className={cx('w-[18px] h-[18px] rounded-full grid place-items-center shrink-0', s.clean ? 'bg-ink text-white' : 'border-[1.5px] border-ink-3')}>{s.clean && <IcCheck size={11} />}</span>
-              <span className="min-w-0 flex-1 text-[14px] font-semibold truncate">{s.label}</span>
-              <span className="text-[12px] text-ink-3 truncate max-w-[52%]">{s.clean ? 'Clean' : RULE_TEXT[s.broken[0]]}</span>
-            </li>
-          ))}
-        </ul>
+      <div className="mt-4" data-limit="leverage">
+        <span className="text-[15px] font-semibold">Leverage, at most</span>
+        <Chips name="Leverage" values={LEV} value={d.maxLeverage} label={x => `${x}×`} onPick={x => setD({ ...d, maxLeverage: x })} />
+      </div>
+      <div className="mt-4" data-limit="day">
+        <div className="flex items-baseline justify-between gap-3">
+          <span className="text-[15px] font-semibold">Stop for the day after losing</span>
+          <span className="text-[12.5px] text-ink-3 num whitespace-nowrap">of your account{money(d.dailyPct)}</span>
+        </div>
+        <Chips name="Day stop" values={DAY} value={d.dailyPct} label={pc} onPick={x => setD({ ...d, dailyPct: x })} />
+      </div>
+      <p className="text-[13px] text-ink-2 mt-4 leading-snug">{looser ? 'Tighter limits apply now. Looser ones apply from 00:00 UTC, so a bad day can’t loosen them in the moment.' : 'Tighter limits apply now. Looser ones wait for 00:00 UTC.'}</p>
+      {next && (
+        <p className="text-[13px] text-ink-3 mt-1.5 leading-snug num" data-limits-next>
+          From 00:00 UTC: {[next.riskPct != null && `${pc(next.riskPct)} a trade`, next.maxLeverage != null && `${next.maxLeverage}×`, next.dailyPct != null && `−${pc(next.dailyPct)} a day`].filter(Boolean).join(' · ')}
+        </p>
       )}
-      <Btn
-        className="w-full mt-5"
-        onClick={() => {
-          v.close()
-          if (guestReady) return signIn.open()
-          if (!v.signedIn) return setTimeout(() => v.open('onboard'), 250)
-          if (v.tab !== 'trade') v.go('trade')
-          setTimeout(v.toTicket, 320)
-        }}
-      >
-        {guestReady ? 'Connect wallet' : v.signedIn ? 'Write a practice trade' : 'Start with $1,000 practice USDC'}
-      </Btn>
+      <div className="mt-3 rounded-[16px] bg-paper-2 px-4 py-3 flex items-start gap-2.5 text-[13.5px] leading-snug num">
+        <Ring size={13} className="mt-[3px] shrink-0" />
+        <span>
+          Your agent: ${v.real.limits.perTradeUsd} a trade, {v.real.limits.maxLeverage}×, −${v.real.limits.dailyLossUsd} a day, always inside yours.
+        </span>
+      </div>
+      {(v.signedIn && !v.guest) || v.preview ? (
+        <Btn className="w-full mt-4" onClick={save} disabled={busy || !changed}>
+          <span data-limits-save>{busy ? 'Saving…' : changed ? 'Save my limits' : 'No changes'}</span>
+        </Btn>
+      ) : (
+        <Btn
+          className="w-full mt-4"
+          onClick={() => {
+            v.close()
+            v.connect()
+          }}
+        >
+          <IcWallet size={18} /> Connect your wallet to set them
+        </Btn>
+      )}
     </Sheet>
   )
 }
@@ -244,7 +320,7 @@ function Declaration({ d }: { d: Dec }) {
         </span>
       </label>
       <p className="text-[12.5px] text-ink-3 leading-snug">
-        Perps are for adults. Practice is open to everyone, everywhere.{' '}
+        Perps are for adults, and you can lose what you put in.{' '}
         <a href="/risks" target="_blank" rel="noopener" className="font-semibold underline underline-offset-[3px] text-ink-2" data-risks-link>
           Read the risks
         </a>
@@ -332,7 +408,7 @@ function AddUsdc() {
       {step == null ? (
         <>
           <p className="text-[13.5px] text-ink-2 mt-3 leading-snug" data-everything>
-            Your agent can trade everything in your Pacifica account, within the limits. Add only what you’d let it trade.
+            Your agent can trade from everything in your Pacifica account, inside your limits and its own. Add only what you’d let it trade.
           </p>
           <div className="mt-4 flex gap-2">
             {[25, 50, 100].map(x => (
@@ -351,7 +427,7 @@ function AddUsdc() {
             </label>
           )}
           <p className="text-[13px] text-ink-2 mt-3 leading-snug">
-            {tooSmall ? 'Pacifica’s smallest deposit is $10.' : tooMuch ? `Your wallet holds ${usd(bal)} USDC.` : `It arrives in your own Pacifica account. You trade it up to $${v.real.limits.perTradeUsd} a trade, ${v.real.limits.maxLeverage}× at most, with a stop on every order.`}
+            {tooSmall ? 'Pacifica’s smallest deposit is $10.' : tooMuch ? `Your wallet holds ${usd(bal)} USDC.` : `It arrives in your own Pacifica account. Every order has a stop, and with your limits one trade can lose at most ${usd(Math.floor(value * v.real.mine.now.riskPct * 100) / 100)} at its stop.`}
           </p>
           <Declaration d={dec} />
           <Btn className="w-full mt-3" onClick={go} disabled={tooSmall || tooMuch || !dec.ok}>
@@ -496,9 +572,15 @@ function ApproveTrading() {
   }
   return (
     <Sheet open={v.sheet === 'approve'} onClose={v.close} z={80} title={<Title example={v.money.example}>Approve trading</Title>}>
-      <p className="text-[15px] text-ink-2 leading-snug">Nacvik gets a trading key for your Pacifica account. It only places orders: yours when you tap Place, and your agent’s only if you allow it. Always inside your limits.</p>
+      <p className="text-[15px] text-ink-2 leading-snug">Nacvik gets a trading key for your Pacifica account. It only places orders: yours when you hold Place, and your agent’s only when you let it. Always inside your limits.</p>
       <ul className="mt-4 grid gap-2 text-[14px] leading-snug">
-        {[`Up to $${v.real.limits.perTradeUsd} a trade, ${v.real.limits.maxLeverage}× at most`, 'A stop on every order', `Stops for the day at −$${v.real.limits.dailyLossUsd}`, 'Withdrawals go to your own wallet.'].map(x => (
+        {[
+          `Your trades: at most ${pct(v.real.mine.now.riskPct, { dp: v.real.mine.now.riskPct < 0.01 ? 1 : 0 })} of the account at the stop, ${v.real.mine.now.maxLeverage}× at most`,
+          `Your agent’s: up to $${v.real.limits.perTradeUsd} a trade, ${v.real.limits.maxLeverage}×, −$${v.real.limits.dailyLossUsd} a day`,
+          'A stop on every order',
+          `The account stops for the day at −${pct(v.real.mine.now.dailyPct, { dp: 0 })}`,
+          'Withdrawals go to your own wallet.',
+        ].map(x => (
           <li key={x} className="flex items-start gap-2.5">
             <IcCheck size={15} className="mt-[2px] shrink-0" />
             <span className="num">{x}</span>

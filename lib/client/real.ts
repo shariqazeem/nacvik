@@ -7,7 +7,7 @@ import { PublicKey, type Connection } from '@solana/web3.js'
 import bs58 from 'bs58'
 import { useSession } from './hooks'
 import { MIN_DEPOSIT, depositTransaction, usdcAccountOf } from '@/lib/live/deposit'
-import { REAL_LIMITS, WITHDRAW_FEE_USD } from '@/lib/live/limits'
+import { MY_BOUNDS, MY_DEFAULTS, REAL_LIMITS, WITHDRAW_FEE_USD, marginForRisk, type MyLimits } from '@/lib/live/limits'
 
 /**
  * Real money, for the screens: one query (useReal) and the actions. The money sits in the user's own
@@ -78,8 +78,8 @@ export type RealActivity = {
   status: 'pending' | 'done' | 'failed'
 }
 export type RealView = {
-  state: 'signed-out' | 'guest' | 'road' | 'open'
-  path: { clean: number; needed: number; ready: boolean }
+  /** 'guest' is an old practice session: it trades nothing until a wallet connects. */
+  state: 'signed-out' | 'guest' | 'open'
   wallet: string | null
   /** Read live from Pacifica; null before the first deposit or when Pacifica didn't answer. */
   account: { balance: number; equity: number; available: number; withdrawable: number } | null
@@ -87,9 +87,15 @@ export type RealView = {
   /** When you first said you're 18 or older and don't live where Pacifica isn't available (Unix seconds); null before. */
   declaredAt: number | null
   agentMode: 'off' | 'ask' | 'auto'
+  /** Your agent's limits: $25 a trade, 3×, a stop on every order, −$10 a day (and inside yours). */
   limits: RealLimits
-  /** Since 00:00 UTC, deposits and withdrawals left out. `stopped`: the −$10 daily stop was hit; orders wait for tomorrow. */
-  today: { pnl: number; stopped: boolean }
+  /** Your limits now, and looser ones waiting for 00:00 UTC (`from` is the UTC day number). */
+  mine: { now: MyLimits; next: (Partial<MyLimits> & { from: number }) | null }
+  /**
+   * Since 00:00 UTC, deposits and withdrawals left out. `mineStopped`: your day stop was hit (`stopUsd`), so the
+   * account opens nothing more today. `stopped`: your agent opens nothing more today (its −$10, `agentStopUsd`, or yours).
+   */
+  today: { pnl: number; stopped: boolean; mineStopped: boolean; stopUsd: number | null; agentStopUsd: number }
   positions: RealPosition[]
   orders: RealOrder[]
   /** Your agent's proposals waiting for Place it or Skip this one (Ask me first), newest first. */
@@ -97,7 +103,8 @@ export type RealView = {
   activity: RealActivity[]
 }
 
-export { MIN_DEPOSIT, REAL_LIMITS, WITHDRAW_FEE_USD }
+export { MIN_DEPOSIT, MY_BOUNDS, MY_DEFAULTS, REAL_LIMITS, WITHDRAW_FEE_USD, marginForRisk }
+export type { MyLimits }
 
 const clients = new Set<QueryClient>()
 function refresh() {
@@ -198,15 +205,25 @@ export async function approveTrading(wallet: WalletContextState, o: { declared?:
 export type PriceCheckOut = { pacifica: number; coingecko: number | null; gap: number | null }
 
 /**
- * Your own real order on Pacifica: `market` is the app's id ("pac-SOL"), `marginUsd` up to $25, `leverage`
- * a whole 1 to 3, `stopPct` required (0.02 is 2% from the price), `targetPct` optional. `log` is what you
- * changed while writing it (the practice ticket's draft log). Resolves once Pacifica takes it, with the
- * fill when the position shows within about three seconds (null otherwise; it shows on the next refresh),
- * and the price check. Throws with the reason when the check refuses it (more than 1% apart).
+ * Your own real order on Pacifica: `market` is the app's id ("pac-SOL"), `marginUsd`, a whole `leverage`
+ * up to your limit, `stopPct` required (0.02 is 2% from the price), `targetPct` optional. What it loses at
+ * the stop must fit your limit a trade. `log` is what you changed while writing it (the ticket's draft log).
+ * Resolves once Pacifica takes it, with the fill when the position shows within about three seconds (null
+ * otherwise; it shows on the next refresh), and the price check. Throws with the reason when a check
+ * refuses it.
  */
 export async function placeRealOrder(o: { market: string; side: 'long' | 'short'; marginUsd: number; leverage: number; stopPct: number; targetPct: number | null; log?: unknown }): Promise<{ orderId: number | null; fill: number | null; check: PriceCheckOut }> {
   try {
     return await call<{ orderId: number | null; fill: number | null; check: PriceCheckOut }>({ action: 'order', ...o })
+  } finally {
+    refresh()
+  }
+}
+
+/** Changes your limits. Tighter applies at once; looser from 00:00 UTC. Resolves with both. */
+export async function setMyLimits(want: Partial<MyLimits>): Promise<{ now: MyLimits; later: Partial<MyLimits> | null }> {
+  try {
+    return await call<{ now: MyLimits; later: Partial<MyLimits> | null }>({ action: 'limits', ...want })
   } finally {
     refresh()
   }
@@ -312,7 +329,7 @@ export async function depositUsdc(
   if (!owner || !wallet.connected) throw new Error('Connect your wallet first.')
   if (!Number.isFinite(amount) || amount < MIN_DEPOSIT) throw new Error(`Pacifica’s smallest deposit is $${MIN_DEPOSIT}.`)
   const view = await getView()
-  if (!view.wallet) throw new Error('Connect your Solana wallet first. Your practice comes with you.')
+  if (!view.wallet) throw new Error('Connect your Solana wallet first.')
   if (view.wallet !== owner.toBase58()) throw new Error(`Switch your wallet to ${short(view.wallet)}, the one you signed in with. A deposit goes to the Pacifica account of the wallet that sends it.`)
   const have = await walletUsdc(view.wallet)
   if (have != null && have + 1e-9 < amount) throw new Error(`Your wallet has ${money(have)} USDC.`)

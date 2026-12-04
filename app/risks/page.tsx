@@ -1,6 +1,6 @@
 import type { Metadata } from 'next'
 import { DocPage, Facts, P, Section } from '@/components/nacvik/Doc'
-import { REAL_LIMITS } from '@/lib/live/limits'
+import { MY_BOUNDS, MY_DEFAULTS, REAL_LIMITS } from '@/lib/live/limits'
 
 const description = 'What can go wrong when you trade perps on Nacvik, yourself or through your agent, in plain words.'
 
@@ -14,8 +14,9 @@ export const metadata: Metadata = {
 const TOC = [
   { id: 'leverage', title: 'Leverage cuts both ways' },
   { id: 'stops', title: 'Stops limit losses' },
+  { id: 'limits', title: 'Your limits' },
   { id: 'agent', title: 'Your agent can lose too' },
-  { id: 'practice', title: 'Practice isn’t the market' },
+  { id: 'calls', title: 'Calls aren’t the market' },
   { id: 'money', title: 'Where your money is' },
   { id: 'advice', title: 'Not advice' },
   { id: 'who', title: 'Who can use real money' },
@@ -24,11 +25,13 @@ const TOC = [
 /** The risks, in one place: what perps, stops, the agent and the venue can cost you. Every number is the code's own. */
 export default function Page() {
   const L = REAL_LIMITS
+  const M = MY_DEFAULTS
+  const pct = (n: number) => `${+(n * 100).toFixed(1)}%`
   return (
     <DocPage
       kicker="Risks"
       title="Perps can lose money fast, and sometimes all of it."
-      lead="Nacvik is built to help you lose less while you learn: practice first, a stop on every trade, and small limits on real money. None of that makes perps safe. This page says what can go wrong, in plain words."
+      lead="Nacvik is built to help you lose less: your own limits on every trade, a stop on every order, and smaller limits on your agent. None of that makes perps safe. This page says what can go wrong, in plain words."
       toc={TOC}
       other={{ href: '/privacy', label: 'What Nacvik keeps' }}
     >
@@ -44,9 +47,17 @@ export default function Page() {
         <P>Real stops are held on Pacifica, so they still trigger if Nacvik is down. If Pacifica is down, or the price jumps past your stop, it can fill late and far from its price.</P>
       </Section>
 
+      <Section id="limits" title="Your limits make losses smaller. They don’t stop them.">
+        <P>Every order on your account, yours and your agent’s, is checked against your limits before it’s placed. Unless you change them:</P>
+        <Facts items={[`A trade loses at most ${pct(M.riskPct)} of your account at its stop`, `${M.maxLeverage}× at most`, `No new orders after a ${pct(M.dailyPct)} loss in a day`]} />
+        <P>
+          You can set them from {pct(MY_BOUNDS.riskPct[0])} to {pct(MY_BOUNDS.riskPct[1])} a trade, {MY_BOUNDS.maxLeverage[0]}× to {MY_BOUNDS.maxLeverage[1]}×, and {pct(MY_BOUNDS.dailyPct[0])} to {pct(MY_BOUNDS.dailyPct[1])} a day. Tighter limits apply at once; looser ones wait for 00:00 UTC. A stop can fill worse than its price, so a trade can still lose more than its limit said.
+        </P>
+      </Section>
+
       <Section id="agent" title="Your agent can lose too">
-        <P>Your agent trades the strategy it learned from your trades, and Claude says yes or no to each setup from your record. Both can be wrong. A good practice record doesn’t promise a good real one.</P>
-        <P>With real money, every order your agent places is held to these limits:</P>
+        <P>Your agent trades the strategy it learned from your trades, and Claude says yes or no to each setup from your record. Both can be wrong. Good calls don’t promise good real trades.</P>
+        <P>It makes calls first, then asks you before each real trade, and trades on its own only after real trades you said yes to have closed. Every real order it places is held to these limits, and to yours when they’re tighter:</P>
         <Facts items={[`$${L.perTradeUsd} a trade`, `${L.maxLeverage}× at most`, 'A stop on every order', `No new orders after −$${L.dailyLossUsd} in a day`]} />
         <P>
           Trades already open stay open until a stop or take profit closes them, so a day can end below <span className="whitespace-nowrap">−${L.dailyLossUsd}</span>. The limits make losses smaller. They don’t stop them.
@@ -54,9 +65,9 @@ export default function Page() {
         <P>Before every real order, Pacifica’s price is checked against CoinGecko’s; more than 1% apart, and the order isn’t placed. One tap switches your agent off. Trades it has open keep their stops.</P>
       </Section>
 
-      <Section id="practice" title="Practice isn’t the market">
+      <Section id="calls" title="Calls aren’t the market">
         <P>
-          Practice runs on live Pacifica prices, with fees, funding and liquidation, but its orders never reach the market. Real orders can fill worse, most of all when the market is fast or thin. Practice builds habits: a practice profit isn’t money, and doesn’t mean you’ll make it with real money.
+          Your agent’s calls run on live Pacifica prices, with fees, funding and liquidation, but they place no orders. Real orders can fill worse, most of all when the market is fast or thin. A call’s profit isn’t money, and doesn’t mean its real trades will make any.
         </P>
       </Section>
 
@@ -76,7 +87,7 @@ export default function Page() {
 
       <Section id="who" title="Who can use real money">
         <P>
-          Practice is open to everyone. Real money is for people who are 18 or older and don’t live in the US or anywhere else Pacifica isn’t available, and you confirm both before your first step to real money. Pacifica’s own rules apply to your account there:{' '}
+          Nacvik trades real money, so it is for people who are 18 or older and don’t live in the US or anywhere else Pacifica isn’t available. You confirm both before you add USDC or approve trading. Pacifica’s own rules apply to your account there:{' '}
           <a href="https://pacifica.gitbook.io/docs/trading-on-pacifica/overview" target="_blank" rel="noreferrer" className="font-semibold underline underline-offset-[3px]" style={{ color: 'var(--ink)' }}>
             Pacifica’s docs
           </a>

@@ -48,18 +48,6 @@ const OPEN_IN = [
 ]
 const isPhone = () => typeof navigator !== 'undefined' && (/iPhone|iPad|iPod|Android/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1))
 
-/** A one-time token that carries a guest's practice into the wallet's browser. Without one, the link still opens. */
-async function carryToken(): Promise<string | null> {
-  try {
-    const r = await fetch('/api/auth/carry', { method: 'POST', signal: AbortSignal.timeout(4000) })
-    if (!r.ok) return null
-    const d = (await r.json()) as { token?: string; carry?: string }
-    return d.token ?? d.carry ?? null
-  } catch {
-    return null
-  }
-}
-
 function SignInProvider({ children }: { children: ReactNode }) {
   const { wallets, wallet, select, connect, connected, connecting, publicKey, signMessage, disconnect } = useWallet()
   const session = useSession()
@@ -102,7 +90,7 @@ function SignInProvider({ children }: { children: ReactNode }) {
         await qc.invalidateQueries({ queryKey: ['session'] })
         await qc.invalidateQueries({ queryKey: ['me'] })
         setSheet(false)
-        toast.success(out.adopted ? 'Wallet connected. Your practice trades and your agent came with you.' : 'Wallet connected. You have $1,000 in practice USDC.')
+        toast.success('Wallet connected. Your agent is reading your Pacifica history.')
       } catch (e) {
         const m = e instanceof Error ? e.message : String(e)
         toast.error(/reject|cancel|denied|declined/i.test(m) ? 'Sign-in cancelled in the wallet.' : m.slice(0, 140))
@@ -126,38 +114,23 @@ function SignInProvider({ children }: { children: ReactNode }) {
     qc.removeQueries({ queryKey: ['me'] })
   }, [disconnect, qc])
 
-  // Arriving inside a wallet's browser with ?carry=: take over the guest's practice once, then drop the token
-  // from the address. A token the server refuses just means a fresh start, with nothing shown.
-  const carried = useRef(false)
+  // An old link into a wallet's browser may still carry ?carry= from the practice days: drop it from the
+  // address, and open the wallet sheet, since you came here to sign in.
   useEffect(() => {
-    if (carried.current) return
     const u = new URL(window.location.href)
-    const token = u.searchParams.get('carry')
-    if (!token) return
-    carried.current = true
+    if (!u.searchParams.has('carry')) return
     u.searchParams.delete('carry')
     window.history.replaceState(window.history.state, '', u.pathname + u.search + u.hash)
-    fetch('/api/auth/guest', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ carry: token }) })
-      .then(async r => {
-        if (!r.ok) return
-        await qc.invalidateQueries({ queryKey: ['session'] })
-        await qc.invalidateQueries({ queryKey: ['me'] })
-        // You came here to sign in: the wallet is one tap away.
-        setSheet(true)
-      })
-      .catch(() => {})
-  }, [qc])
+    setSheet(true)
+  }, [])
   const [phone, setPhone] = useState(false)
   useEffect(() => setPhone(isPhone()), [])
   const [going, setGoing] = useState<string | null>(null)
   const openIn = async (w: (typeof OPEN_IN)[number]) => {
     if (going) return
     setGoing(w.name)
-    // Only a guest has practice to carry; anyone else just opens the page.
-    const token = session.data?.guest ? await carryToken() : null
     const u = new URL(window.location.href)
     u.searchParams.delete('carry')
-    if (token) u.searchParams.set('carry', token)
     window.location.href = w.link(u.toString(), window.location.origin)
     setTimeout(() => setGoing(null), 2500)
   }
@@ -168,7 +141,7 @@ function SignInProvider({ children }: { children: ReactNode }) {
     <Ctx.Provider value={value}>
       {children}
       <Sheet open={sheet} onClose={() => setSheet(false)} title="Connect a wallet">
-        <p className="text-[14px] text-ink-2 leading-snug -mt-1">You sign one message. No transaction, no fee, nothing leaves your wallet. Your practice trades and your agent come with you.</p>
+        <p className="text-[14px] text-ink-2 leading-snug -mt-1">You sign one message: no transaction, no fee. Then your agent reads your trading history on Pacifica, by your address.</p>
         {installed.length ? (
           <div className="mt-4 grid gap-2">
             {installed.map(w => (

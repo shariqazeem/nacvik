@@ -3,7 +3,8 @@ import { getMarket, pricesFor } from '@/lib/markets/universe'
 import { balanceOf, equityOf, lastClosed, openPosition, positionsOf, saveNote, type Position } from '@/lib/practice/book'
 import { lessonsOf } from '@/lib/live/realtrades'
 import { skillsFrom } from './skills'
-import { closeNotice, fillNotice, notify } from '@/lib/push/notify'
+import { myLimitsNow, utcDay } from '@/lib/live/limits'
+import { ensure as liveTables } from '@/lib/live/store'
 import type { Side } from '@/lib/practice/math'
 import { learn, noteFor, type Learned } from './learn'
 import { decide } from './decide'
@@ -16,10 +17,22 @@ import { MIN_PRACTICE_MARGIN } from './limits'
 import { ensureProposals, expirePractice, practiceRecentlyAnswered, practiceWaiting, proposePractice } from './proposals'
 
 /**
- * Your agent's life: it learns from every trade you close, and once you start it, it trades your
- * strategy with its own practice USDC, next to you, so you can see whether it trades you better
- * than you do before any real money is involved.
+ * Your agent's life: it learns from every real trade you close, and as soon as it has a strategy it makes
+ * calls: trades with no money on live prices, sized like its real ones (up to $25 at up to 3×, inside your
+ * leverage). Its calls are its record beside yours, and they are how it earns the next step
+ * (lib/agent/gates.ts): asking you first with real money, then trading on its own.
  */
+
+/** Your own leverage limit (lib/live/limits.ts), which a call never goes above. */
+function yourLeverage(wallet: string): number {
+  liveTables()
+  const r = db().prepare('SELECT mine FROM live_accounts WHERE wallet = ?').get(wallet) as { mine: string | null } | undefined
+  return myLimitsNow(r?.mine ?? null, utcDay(now())).maxLeverage
+}
+
+/** What a call is sized to: its real limits, so a call's result is what the real trade would have made. */
+export const CALL_MAX_MARGIN = 25
+export const CALL_MAX_LEVERAGE = 3
 
 export type AgentStatus = 'learning' | 'ready' | 'trading' | 'asking' | 'paused'
 export type AgentRow = { wallet: string; status: AgentStatus; learned: Learned | null; trained_on: number; version: number; started_at: number | null; updated_at: number }
@@ -41,15 +54,16 @@ export function relearn(wallet: string): Learned {
   const learned = withSkills(overlay(raw, wallet), lessons)
   const cur = agentOf(wallet)
   const seen = new Set((cur?.learned?.mistakes ?? []).map(f => f.key))
+  // Calls start on their own once there's a strategy, and never ask: asking you first is for real money.
   const on = cur?.status === 'trading' || cur?.status === 'asking'
-  const status: AgentStatus = !learned.strategy ? (on ? cur.status : 'learning') : cur?.status === 'learning' || !cur ? 'ready' : cur.status
+  const status: AgentStatus = !learned.strategy ? (on ? cur.status : 'learning') : 'trading'
   const changed = (cur?.trained_on ?? 0) !== learned.trades
   db()
-    .prepare('UPDATE agents SET learned = ?, trained_on = ?, version = version + ?, status = ?, updated_at = ? WHERE wallet = ?')
-    .run(JSON.stringify(learned), learned.trades, changed && learned.strategy ? 1 : 0, status, now(), wallet)
-  if (cur?.status === 'learning' && status === 'ready') {
-    const id = event(wallet, 'agent_ready', 'Your agent has a strategy from your trades. Start it to see how it does next to you.')
-    step(wallet, 'practice', 'learn', 'I have a strategy from your trades.', { key: `e:${id}` })
+    .prepare('UPDATE agents SET learned = ?, trained_on = ?, version = version + ?, status = ?, started_at = CASE WHEN ? THEN COALESCE(started_at, ?) ELSE started_at END, updated_at = ? WHERE wallet = ?')
+    .run(JSON.stringify(learned), learned.trades, changed && learned.strategy ? 1 : 0, status, status === 'trading' ? 1 : 0, now(), now(), wallet)
+  if ((cur?.status ?? 'learning') === 'learning' && learned.strategy) {
+    const id = event(wallet, 'agent_ready', 'Your agent has a strategy from your trades. It starts making calls: trades with no money, on live prices, sized like its real ones.')
+    step(wallet, 'practice', 'learn', 'I have a strategy from your trades. I make calls now: no money, live prices, sized like my real trades.', { key: `e:${id}` })
   }
   // A habit it hadn't seen in your trades before: noticed once.
   if (cur?.learned) {
@@ -63,14 +77,14 @@ export function relearn(wallet: string): Learned {
   return learned
 }
 
-/** Your practice agent's mode: trading on its own, asking you first, or paused. Waiting proposals end with a change. */
+/** The calls' state, for tests and older agents: making calls, asking first (no longer offered) or paused. Waiting proposals end with a change. */
 export function setAgentStatus(wallet: string, status: 'trading' | 'asking' | 'paused') {
   const cur = agentOf(wallet)
   if (!cur?.learned?.strategy) throw new Error('Your agent needs a few more of your trades first.')
   db().prepare('UPDATE agents SET status = ?, started_at = COALESCE(started_at, ?), updated_at = ? WHERE wallet = ?').run(status, now(), now(), wallet)
   ensureProposals()
   db().prepare("UPDATE agent_proposals SET status = 'expired' WHERE wallet = ? AND status = 'pending'").run(wallet)
-  const text = { trading: 'Your agent started trading your strategy with its practice USDC.', asking: 'Your agent asks you first before each practice trade.', paused: 'You paused your agent.' }[status]
+  const text = { trading: 'Your agent makes calls on your strategy: no money, live prices.', asking: 'Your agent asks you first before each call.', paused: 'Your agent’s calls are paused.' }[status]
   event(wallet, status === 'trading' ? 'agent_start' : status === 'asking' ? 'agent_ask' : 'agent_pause', text)
 }
 
@@ -80,28 +94,23 @@ export function afterClose(p: Position) {
   saveNote(p.id, note)
   const ref = { positionId: p.id, symbol: p.symbol }
   const at = p.closed_at ?? undefined
-  if (p.who === 'agent') {
-    step(p.wallet, 'practice', 'close', practiceCloseText(p), { key: `p-close:${p.id}`, at, ref, money: p.pnl })
-    // Its stop, its take profit or a liquidation: you hear about it. A close by you, you already know.
-    if (p.reason === 'stop' || p.reason === 'target' || p.reason === 'liquidated') {
-      notify(p.wallet, closeNotice({ account: 'practice', id: p.id, symbol: p.symbol, side: p.side, reason: p.reason, exit: p.exit, pnl: p.pnl ?? 0, at: p.closed_at ?? undefined }))
-    }
-  }
+  // A call closing is its record, not news: no notice. Real money sends its own (lib/live/real.ts).
+  if (p.who === 'agent') step(p.wallet, 'practice', 'close', practiceCloseText(p), { key: `p-close:${p.id}`, at, ref, money: p.pnl })
   const debrief = debriefText(p, note)
   if (debrief) step(p.wallet, 'practice', 'debrief', debrief, { key: `p-note:${p.id}`, at, ref })
   if (p.who === 'you') relearn(p.wallet)
 }
 
 /**
- * One look at the market for one agent. On its own it opens at most one trade per market, inside its limits;
- * asking you first, it proposes instead. Your rules are laid over the strategy first, Claude says yes or no
+ * One look at the market for one agent's calls. It opens at most one call per market, sized like its real
+ * trades; an older agent left asking you first proposes instead. Your rules are laid over the strategy first, Claude says yes or no
  * to each setup (remembered while the setup lasts), and the last check before a trade or a proposal shares
  * one write transaction with it, so the engine and the web app can't both act on the same market.
  */
 export async function agentTick(wallet: string): Promise<number> {
   const a = agentOf(wallet)
   const learnedStrategy = a?.learned?.strategy
-  if (!a || (a.status !== 'trading' && a.status !== 'asking') || !learnedStrategy) return 0
+  if (!a || a.status === 'paused' || a.status === 'learning' || !learnedStrategy) return 0
   const asking = a.status === 'asking'
   const { strategy: s, maxMarginUsd, rules } = coached(wallet, learnedStrategy, 'practice')
   expirePractice(wallet)
@@ -149,9 +158,10 @@ export async function agentTick(wallet: string): Promise<number> {
     const prices = await pricesFor(open.map(p => p.market_id))
     const { equity } = equityOf(wallet, 'agent', prices)
     const balance = balanceOf(wallet, 'agent')
-    const margin = Math.min(balance * 0.98, equity * s.marginPct, maxMarginUsd ?? Infinity)
+    // Sized like its real trades: up to $25 at up to 3×, never above your own leverage limit.
+    const margin = Math.min(balance * 0.98, equity * s.marginPct, maxMarginUsd ?? Infinity, CALL_MAX_MARGIN)
     if (margin < MIN_PRACTICE_MARGIN) continue
-    const leverage = Math.max(1, Math.min(s.leverage, market.maxLeverage))
+    const leverage = Math.max(1, Math.min(s.leverage, market.maxLeverage, CALL_MAX_LEVERAGE, yourLeverage(wallet)))
     const mark = market.price
     const stop = call.side === 'long' ? mark * (1 - s.stopPct) : mark * (1 + s.stopPct)
     const target = call.side === 'long' ? mark * (1 + s.targetPct) : mark * (1 - s.targetPct)
@@ -179,7 +189,6 @@ export async function agentTick(wallet: string): Promise<number> {
         guard: () => taken() ?? (practiceWaiting(wallet).includes(m.id) ? `Your agent is already asking you about ${m.symbol}.` : null),
       })
       step(wallet, 'practice', 'place', practicePlaceText(p, why), { key: `p-open:${p.id}`, at: p.opened_at, ref: { positionId: p.id, symbol: p.symbol }, by })
-      notify(wallet, fillNotice({ account: 'practice', id: p.id, symbol: p.symbol, side: p.side, marginUsd: p.margin, leverage: p.leverage, fill: p.entry, stop: p.stop }))
       acted++
     } catch {
       // A stop that would sit past liquidation, too little balance, or this market taken a moment ago: skip it.
@@ -213,9 +222,14 @@ export function readStep(wallet: string, account: 'practice' | 'real', symbol: s
   step(wallet, account, 'read', `I read ${symbol}: ${why.charAt(0).toLowerCase()}${why.slice(1)}`, { ref: { symbol } })
 }
 
-/** Every agent that's on (trading or asking you first), one look each. */
+/** Every agent with a strategy, one look each for its calls. */
 export async function agentsTick(): Promise<number> {
   expirePractice()
+  // Agents from before calls started on their own (ready to start, paused, or asking you first about calls)
+  // make calls now. Asking you first is for real money (lib/live/real.ts).
+  db()
+    .prepare("UPDATE agents SET status = 'trading', started_at = COALESCE(started_at, ?), updated_at = ? WHERE status IN ('ready', 'paused', 'asking') AND json_extract(learned, '$.strategy') IS NOT NULL")
+    .run(now(), now())
   const rows = db().prepare("SELECT wallet FROM agents WHERE status IN ('trading', 'asking')").all() as { wallet: string }[]
   let n = 0
   for (const r of rows) n += await agentTick(r.wallet).catch(() => 0)

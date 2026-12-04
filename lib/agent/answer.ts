@@ -38,7 +38,7 @@ export function recordAnswer(wallet: string, question: string): string {
   } else if (/\b(you|your|agent)\b.*\b(trades?|did|made|doing|record)\b|\bdid you\b/.test(q) && !/\bmy\b/.test(q)) {
     const mine = positionsOf(wallet, 'agent', 'closed', 500)
     const pnl = mine.reduce((s, p) => s + (p.pnl ?? 0), 0)
-    body = mine.length ? `I’ve closed ${plural(mine.length, 'practice trade')}, ${mine.filter(p => (p.pnl ?? 0) > 0).length} up, ${signed(pnl)} in all.` : 'I haven’t closed a trade yet.'
+    body = mine.length ? `I’ve closed ${plural(mine.length, 'call')}, ${mine.filter(p => (p.pnl ?? 0) > 0).length} up, ${signed(pnl)} in all. Calls carry no money.` : 'I haven’t closed a call yet.'
   } else if (/worst|mistake|wrong|cost|los[se]|bad|habit|improve|better|fix|stop doing/.test(q)) {
     body = worst ? finding('What costs you most', worst) : `${totals} Nothing in it stands out as costing you yet.`
   } else if (/best|good|well|work|strength|right|edge/.test(q)) {

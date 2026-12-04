@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from 'react'
 import { usd } from '@/lib/client/format'
 import { shortAddr, useWide } from '@/components/venue/lib'
 import { useSignIn } from '@/components/wallet/Wallet'
-import { Limits } from './Desk'
+import { Earned, Limits } from './Desk'
 import { Money } from './Money'
 import { TellMe } from './Push'
 import { cx, Dot, Ex, Ring, signed, SOFT, SPRING, tone, Voice } from './bits'
@@ -15,8 +15,8 @@ import { JOBS, useHx, type JobKey, type Record2, type Seat, type Who } from './s
 /**
  * The handover. Not a setting: a thing you do. Press and hold, and the dot travels into the ring while
  * the jobs cross the page one at a time; let go early and they all come back. Taking it back is one tap,
- * because giving work away should take longer than getting it back. The evidence for each step is drawn
- * right beside it: its record next to yours, what it learned from you, the habits of yours it will skip.
+ * because giving work away should take longer than getting it back. Each step is earned, and the evidence
+ * is drawn right beside it: its calls next to your trades, then its real trades on your account.
  */
 
 const NEXT: Record<Seat, Seat | null> = { you: 'together', together: 'agent', agent: null }
@@ -40,10 +40,8 @@ export function PassView() {
   const [moment, setMoment] = useState<Seat | null>(null)
   const raf = useRef(0)
   const t0 = useRef(0)
-  const onReal = h.example ? h.money === 'real' : v.mode === 'real' && v.realOpen
-  const itsTrades = h.record?.agent.trades ?? 0
-  // Real money is only handed over on evidence: its own practice record, beside yours.
-  const why = h.locked ?? (onReal && !h.example && itsTrades === 0 ? 'First let it trade practice USDC beside you. Hand over on Practice, then come back.' : null)
+  // Each step is earned on the server too (lib/agent/gates.ts): a strategy, then 5 calls, then 3 real trades you said yes to.
+  const why = h.locked
   const can = next != null && why == null
   const pending: JobKey[] = h.seat === 'you' ? ['propose', 'manage', 'close'] : h.seat === 'together' ? ['place'] : []
   const ms = h.seat === 'you' ? 2100 : 1500
@@ -92,7 +90,7 @@ export function PassView() {
     <div>
       <div className="flex items-center justify-between gap-3">
         <span className="text-[13px] font-medium flex items-center gap-2" style={{ color: 'var(--ink-3)' }}>
-          The handover · {onReal ? 'real USDC' : 'practice USDC'} {h.example && <Ex />}
+          The handover · real USDC {h.example && <Ex />}
         </span>
         <span className="flex items-center gap-1.5" aria-hidden>
           {(['you', 'together', 'agent'] as Seat[]).map(s => (
@@ -113,13 +111,14 @@ export function PassView() {
     </div>
   )
 
-  // ---- the hero: its practice record beside yours -------------------------------------------------
+  // ---- the hero: its calls beside your trades, then its real trades on your account ------------------
   const r = h.record
   const has = r != null && (r.you.trades > 0 || r.agent.trades > 0)
+  const itsReal = h.example ? { trades: 3, wins: 2, pnl: 1.42 } : (v.me?.agent.real ?? null)
   const hero = (
     <section data-evidence="record" className="min-w-0">
       <h2 className="text-[13px] font-medium flex items-center gap-2" style={{ color: 'var(--ink-3)' }}>
-        The evidence: its practice record beside yours {h.example && <Ex />}
+        The evidence: your trades beside its calls {h.example && <Ex />}
       </h2>
       {has ? (
         <>
@@ -129,23 +128,28 @@ export function PassView() {
           <p className="text-[14.5px] lg:text-[15.5px] leading-snug mt-2 num" style={{ color: 'var(--ink-2)' }} data-verdict>
             {r.agent.trades > 0 ? (
               <>
-                Same prices, same days. You: <b className="font-semibold" style={{ color: tone(r.you.pnl) }}>{signed(r.you.pnl)}</b> in {r.you.trades} {r.you.trades === 1 ? 'trade' : 'trades'}. Your agent: <b className="font-semibold" style={{ color: tone(r.agent.pnl) }}>{signed(r.agent.pnl)}</b> in {r.agent.trades}.
+                Same markets, same days. You: <b className="font-semibold" style={{ color: tone(r.you.pnl) }}>{signed(r.you.pnl)}</b> in {r.you.trades} {r.you.trades === 1 ? 'trade' : 'trades'}. Its calls, with no money on them: <b className="font-semibold" style={{ color: tone(r.agent.pnl) }}>{signed(r.agent.pnl)}</b> in {r.agent.trades}.
               </>
             ) : (
-              <>Your line is drawn. Your agent’s line starts when it trades practice USDC beside you.</>
+              <>Your line is drawn. Your agent’s line starts with its first call: a trade with no money, on live prices.</>
             )}
           </p>
+          {itsReal != null && itsReal.trades > 0 && (
+            <p className="text-[14px] leading-snug mt-1.5 num flex items-center gap-2" style={{ color: 'var(--ink-2)' }} data-its-real>
+              <Ring size={11} /> Its real trades on your account: <b className="font-semibold" style={{ color: tone(itsReal.pnl) }}>{signed(itsReal.pnl)}</b> in {itsReal.trades}, {itsReal.wins} up.
+            </p>
+          )}
         </>
       ) : (
         <div className="mt-3 rounded-[20px] px-4 py-5 grid gap-3" style={{ boxShadow: 'inset 0 0 0 1px var(--line)' }}>
           <div className="flex items-center gap-3 text-[15px]" style={{ color: 'var(--ink-2)' }}>
-            <Dot size={10} /> Your line starts with your first close.
+            <Dot size={10} /> Your line starts with your first closed trade.
           </div>
           <div className="flex items-center gap-3 text-[15px]" style={{ color: 'var(--ink-2)' }}>
-            <Ring size={12} /> Your agent’s line starts once it trades practice USDC beside you.
+            <Ring size={12} /> Your agent’s line starts with its first call: a trade with no money, on live prices.
           </div>
           <p className="text-[13px]" style={{ color: 'var(--ink-3)' }}>
-            Nothing is handed over until both lines are on this chart.
+            It asks you first after 5 calls, and trades on its own after 3 real trades you said yes to.
           </p>
         </div>
       )}
@@ -191,6 +195,7 @@ export function PassView() {
 
   const hold = (
     <div className="grid gap-3" data-hold-panel>
+      {next && !can && <Earned />}
       {next && <Crossing pending={pending} prog={prog} can={can} />}
       {next && (
         <button
@@ -217,7 +222,7 @@ export function PassView() {
       )}
       {next && can && (
         <p className="text-[12.5px] text-center -mt-1" style={{ color: 'var(--ink-3)' }}>
-          Let go early and nothing changes.{onReal ? ' Real USDC: only what you put in is at risk, and you can lose it.' : ''}
+          Let go early and nothing changes. Real USDC: only what you put in is at risk, and you can lose it.
         </p>
       )}
       {h.seat !== 'you' && (
@@ -236,11 +241,8 @@ export function PassView() {
 
   const limits = (
     <section data-limits-section>
-      <Limits today={onReal ? h.today : undefined} />
-      <p className="text-[12.5px] mt-2 leading-snug" style={{ color: 'var(--ink-3)' }}>
-        The server holds these on every real order, yours and your agent’s. Practice has no limits, so you can learn what they are for.
-      </p>
-      <p className="text-[12.5px] mt-1.5 leading-snug" style={{ color: 'var(--ink-3)' }} data-real-markets>
+      <Limits today={h.today} />
+      <p className="text-[12.5px] mt-2 leading-snug" style={{ color: 'var(--ink-3)' }} data-real-markets>
         With real USDC your agent trades only markets CoinGecko also prices, and each order is checked against it first. It doesn’t trade stock, metal, oil or FX perps with real USDC.
       </p>
       <p className="text-[12.5px] mt-2.5 flex gap-4 font-semibold" data-doc-links>
@@ -338,23 +340,20 @@ function Crossing({ pending, prog, can }: { pending: JobKey[]; prog: number; can
   )
 }
 
-/** Your real account, as the steps it takes: each one opens the real thing. */
+/** Your account, as the steps it takes: each one opens the real thing. */
 function Checklist() {
   const h = useHx()
   const { v } = h
   const signIn = useSignIn()
   const wide = useWide()
   const ex = h.example
-  const earned = ex || v.path.ready || v.realOpen
-  const wallet = ex || Boolean(v.preview) || v.realOpen || (!v.guest && Boolean(v.wallet))
-  const funded = ex ? h.demo !== 'grad' : (v.real.account?.balance ?? 0) > 0
-  const approved = ex ? h.demo !== 'grad' : v.real.key.bound
-  const needed = v.path.needed || 5
+  const wallet = ex || Boolean(v.preview) || (!v.guest && Boolean(v.wallet))
+  const funded = ex || v.funded
+  const approved = ex || v.real.key.bound
   const rows: { k: string; ok: boolean; title: string; note: string; cta: string; go: () => void; ready: boolean }[] = [
-    { k: 'earn', ok: earned, title: 'Earn it with five clean trades', note: earned ? 'Done. A stop every time, small risk, 5× or less.' : `${Math.min(v.path.clean, needed)} of ${needed}. A stop before you open, 5% or less at risk, 5× or less.`, cta: 'See the five', go: () => v.open('road'), ready: true },
-    { k: 'wallet', ok: wallet, title: 'Connect wallet', note: wallet ? (v.wallet && !ex ? `${shortAddr(v.wallet, 4, 4)} · Solana` : 'Connected.') : 'A Solana wallet. Your practice record comes with you.', cta: signIn.busy ? 'Check your wallet…' : 'Connect', go: () => signIn.open(), ready: true },
-    { k: 'usdc', ok: funded, title: 'Add USDC', note: funded ? (ex ? 'In your Pacifica account.' : `${usd(v.real.account?.balance ?? 0)} in your Pacifica account.`) : 'From your wallet to your own Pacifica account. Withdrawals go to your own wallet.', cta: 'Add USDC', go: () => v.open('deposit'), ready: earned && wallet },
-    { k: 'approve', ok: approved, title: 'Approve trading', note: approved ? 'A trading key places orders inside the limits.' : 'You approve a trading key in your wallet. It places orders inside the limits.', cta: 'Approve', go: () => v.open('approve'), ready: earned && wallet && funded },
+    { k: 'wallet', ok: wallet, title: 'Connect wallet', note: wallet ? (v.wallet && !ex ? `${shortAddr(v.wallet, 4, 4)} · Solana` : 'Connected.') : 'A Solana wallet. Your agent reads your Pacifica history by your address.', cta: signIn.busy ? 'Check your wallet…' : 'Connect', go: v.connect, ready: true },
+    { k: 'usdc', ok: funded, title: 'Add USDC', note: funded ? (ex ? 'In your Pacifica account.' : `${usd(v.real.account?.equity ?? 0)} in your Pacifica account.`) : 'From your wallet to your own Pacifica account, from $10. Withdrawals go to your own wallet.', cta: 'Add USDC', go: () => v.open('deposit'), ready: wallet },
+    { k: 'approve', ok: approved, title: 'Approve trading', note: approved ? 'A trading key places orders inside your limits.' : 'You approve a trading key in your wallet. It places orders inside your limits.', cta: 'Approve', go: () => v.open('approve'), ready: wallet && funded },
   ]
   const done = rows.filter(x => x.ok).length
   const nextRow = rows.find(x => !x.ok)
@@ -362,13 +361,13 @@ function Checklist() {
     <section data-checklist>
       <div className="flex items-baseline justify-between gap-3">
         <h2 className="sent text-[22px] lg:text-[24px] leading-none flex items-center gap-3">
-          Your real account {ex && <Ex />}
+          Your account {ex && <Ex />}
         </h2>
         <span className="text-[13.5px] font-medium num" style={{ color: 'var(--ink-3)' }}>
           {done === rows.length ? 'ready' : `${done} of ${rows.length}`}
         </span>
       </div>
-      <div className="mt-3 lg:grid lg:grid-cols-4 lg:gap-4">
+      <div className="mt-3 lg:grid lg:grid-cols-3 lg:gap-4">
         {rows.map((x, i) => {
           const isNext = nextRow?.k === x.k
           return (
@@ -391,7 +390,7 @@ function Checklist() {
                 </span>
                 {x.k === 'usdc' && (
                   <span className="block text-[13.5px] leading-snug mt-1.5" style={{ color: 'var(--ink-2)' }} data-everything>
-                    Your agent can trade everything in your Pacifica account, within the limits. Add only what you’d let it trade.
+                    Your agent can trade from everything in your Pacifica account, inside your limits and its own. Add only what you’d let it trade.
                   </span>
                 )}
               </span>
@@ -439,8 +438,9 @@ function Moment({ seat }: { seat: Seat }) {
 /** The least the record's paper spans, in dollars. */
 const MIN_SPAN = 10
 
-/** Two lines on one paper: your practice trades in ink, your agent's in magenta, from the same start. */
-export function Beside({ r, height = 120, names = ['You', 'Agent'] }: { r: Record2; height?: number; names?: [string, string] }) {
+/** Two lines on one paper: your trades in ink, your agent's calls in magenta, from the same start. */
+export function Beside({ r, height = 120, names = ['You', 'Calls'], units = ['trade', 'call'] }: { r: Record2; height?: number; names?: [string, string]; units?: [string, string] }) {
+  const count = (n: number, u: string) => `${n} ${n === 1 ? u : `${u}s`}`
   const W = 340
   const H = height
   const all = [...r.you.curve, ...r.agent.curve, 0]
@@ -461,7 +461,7 @@ export function Beside({ r, height = 120, names = ['You', 'Agent'] }: { r: Recor
   const yl = close ? (ye.y > ae.y ? ye.y + 12 : ye.y - 12) : ye.y
   const al = close ? (ye.y > ae.y ? ae.y - 12 : ae.y + 12) : ae.y
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} className="w-full" style={{ overflow: 'visible' }} role="img" aria-label={`You ${signed(r.you.pnl)} in ${r.you.trades} trades; your agent ${signed(r.agent.pnl)} in ${r.agent.trades}.`}>
+    <svg viewBox={`0 0 ${W} ${H}`} className="w-full" style={{ overflow: 'visible' }} role="img" aria-label={`${names[0]} ${signed(r.you.pnl)} in ${count(r.you.trades, units[0])}; ${names[1]} ${signed(r.agent.pnl)} in ${count(r.agent.trades, units[1])}.`}>
       <line x1={0} x2={W - 110} y1={Y(0)} y2={Y(0)} strokeDasharray="2 4" style={{ stroke: 'var(--ink-3)' }} />
       <path d={path(r.you.curve)} fill="none" strokeWidth={2.4} strokeLinejoin="round" pathLength={1} className="hx-draw" style={{ stroke: 'var(--ink)' }} />
       {r.agent.curve.length > 1 && <path d={path(r.agent.curve)} fill="none" strokeWidth={2.4} strokeLinejoin="round" pathLength={1} className="hx-draw" style={{ stroke: 'var(--agent)', animationDelay: '.5s' }} />}
@@ -472,7 +472,7 @@ export function Beside({ r, height = 120, names = ['You', 'Agent'] }: { r: Recor
           {names[0]} {signed(r.you.pnl)}
         </text>
         <text x={ye.x + 14} y={yl + 12} fontSize={10.5} fontWeight={600} style={{ fill: 'var(--ink-3)' }}>
-          {r.you.trades} {r.you.trades === 1 ? 'trade' : 'trades'}
+          {count(r.you.trades, units[0])}
         </text>
         {r.agent.curve.length > 1 && (
           <>
@@ -480,7 +480,7 @@ export function Beside({ r, height = 120, names = ['You', 'Agent'] }: { r: Recor
               {names[1]} {signed(r.agent.pnl)}
             </text>
             <text x={ae.x + 14} y={al + 12} fontSize={10.5} fontWeight={600} style={{ fill: 'var(--ink-3)' }}>
-              {r.agent.trades} trades
+              {count(r.agent.trades, units[1])}
             </text>
           </>
         )}

@@ -4,7 +4,8 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import type { Learned } from '@/lib/agent/learn'
 import type { RealProposal } from '@/lib/client/real'
-import { useAnswer, useCoach, usePracticeMode, useProposals, useSetRule, type Answer, type AnswerResult, type CoachRule, type Proposal } from '@/lib/client/agent'
+import type { Gates } from '@/lib/agent/gates'
+import { useAnswer, useCoach, useProposals, useSetRule, type Answer, type AnswerResult, type CoachRule, type Proposal } from '@/lib/client/agent'
 import { tell } from '@/components/venue/bits'
 import { px } from '@/lib/client/format'
 import { useCandles } from '@/components/venue/Chart'
@@ -13,16 +14,18 @@ import { useVenue } from '@/components/venue/store'
 
 /**
  * The handover, as one model every screen reads. Trading is eight jobs. Each job is in your hands (the
- * ink dot) or your agent's (the magenta ring), and it only changes hands on evidence. Live sessions read
- * the app's own account; `?demo=` shows the states a fresh account can't reach yet, with EXAMPLE numbers.
+ * ink dot) or your agent's (the magenta ring), and it only changes hands on evidence: a strategy from
+ * your real trades, its calls (no-money trades on live prices), then real trades you said yes to
+ * (lib/agent/gates.ts). Live sessions read your Pacifica account; `?demo=` shows the states a fresh
+ * account can't reach yet, with EXAMPLE numbers.
  */
 
 export type Seat = 'you' | 'together' | 'agent'
 export type JobKey = 'read' | 'notice' | 'learn' | 'propose' | 'place' | 'manage' | 'close' | 'debrief'
 export type Who = 'you' | 'agent'
 export type View = 'desk' | 'agent' | 'pass' | 'markets'
-export type Demo = 'grad' | 'beside' | 'ask' | 'auto' | 'back' | 'night' | 'idle'
-const DEMOS: Demo[] = ['grad', 'beside', 'ask', 'auto', 'back', 'night']
+export type Demo = 'beside' | 'ask' | 'auto' | 'back' | 'night' | 'idle'
+const DEMOS: Demo[] = ['beside', 'ask', 'auto', 'back', 'night']
 
 export const JOBS: { key: JobKey; short: string; verb: string; noun: string; yours: string; agents: string }[] = [
   { key: 'read', short: 'Reading the chart', verb: 'Reads', noun: 'Read the chart', yours: 'You read the chart', agents: 'It reads the chart' },
@@ -75,6 +78,7 @@ const EX_LEARNED: Learned = {
   },
   needed: 0,
 }
+const EX_GATES: Gates = { strategy: true, need: 0, calls: 9, callsToAsk: 5, approved: 3, approvedToAuto: 3, canAsk: true, canAuto: true }
 const EX_RECORD: Record2 = {
   you: { pnl: -6.82, trades: 14, curve: [0, 1.9, 0.7, -1.7, -4.1, -2.2, -0.3, -2.8, -5.2, -3.3, -1.4, -3.9, -5.1, -4.2, -6.82] },
   agent: { pnl: 5.36, trades: 9, curve: [0, 0, 0, 0, 0, 1.2, 2.3, 1.5, 2.9, 2.9, 4.1, 3.4, 4.6, 4.6, 5.36] },
@@ -87,26 +91,25 @@ type Hx = {
   view: View
   go: (v: View) => void
   seat: Seat
-  /** Null when the seat can change now; otherwise the plain reason it can't yet. */
+  /** Null when the next step can be taken now; otherwise the plain reason it can't yet. */
   locked: string | null
+  /** The same, for any step: why your agent can't ask first, or trade on its own, yet. */
+  lockedFor: (s: Seat) => string | null
   setSeat: (s: Seat) => void
+  /** How far it has earned your money: its strategy, its calls, the real trades you said yes to. */
+  gates: Gates | null
   jobs: Record<JobKey, Who>
   agentJobs: number
   /** The job that just changed hands, for a few seconds. */
   crossed: { key: JobKey; to: Who; id: number } | null
   learned: Learned | null
-  clean: number
-  needed: number
-  graduated: boolean
-  trial: boolean
-  startTrial: () => void
+  /** Your real trades beside its calls. */
   record: Record2 | null
-  money: 'practice' | 'real'
   balance: number
   today: number
   /** What every open trade on this account loses if its stop fills (its margin, when it has none). */
   atRisk: number
-  /** What your agent asks right now, practice and real. EXAMPLE under ?demo=ask. */
+  /** What your agent asks right now, with real money. EXAMPLE under ?demo=ask. */
   proposals: Proposal[]
   proposal: Proposal | null
   /** Place it, skip it or correct it. Resolves with the agent's reply in its own voice. */
@@ -122,8 +125,6 @@ type Hx = {
   readText: string
   night: boolean
   setNight: (n: boolean) => void
-  grad: boolean
-  endGrad: () => void
   back: boolean
   endBack: () => void
   sheet: null | 'markets' | 'account'
@@ -166,47 +167,41 @@ export function HxProvider({ children }: { children: ReactNode }) {
 
   // ---- who is trading ------------------------------------------------------------------------------
   const [demoSeat, setDemoSeat] = useState<Seat>(demo === 'ask' ? 'together' : demo === 'auto' || demo === 'back' || demo === 'night' ? 'agent' : 'you')
-  const pm = usePracticeMode()
-  const onReal = !demo && v.mode === 'real' && v.realOpen
   const seatOf = (m: 'off' | 'ask' | 'auto'): Seat => (m === 'auto' ? 'agent' : m === 'ask' ? 'together' : 'you')
-  const liveSeat: Seat = onReal ? (v.real.key.bound ? seatOf(v.real.agentMode) : 'you') : v.signedIn ? seatOf(pm.mode) : 'you'
+  const liveSeat: Seat = v.approved ? seatOf(v.real.agentMode) : 'you'
   const seat = demo ? demoSeat : liveSeat
-  const graduated = demo ? true : v.path.ready
   const realLearned = v.me?.agent.learned ?? null
   const learned = demo ? EX_LEARNED : realLearned
-  const clean = demo ? 5 : v.path.clean
-  const needed = v.path.needed || 5
-  const trial = demo ? demo !== 'grad' : pm.mode !== 'off'
-  const pmSet = pm.set
-  const startTrial = useCallback(() => {
-    if (!demo && !pm.pending) pmSet('auto').catch(e => tell(e instanceof Error ? e.message : 'That didn’t go through. Try again.', 'error'))
-  }, [demo, pm.pending, pmSet])
+  const gates: Gates | null = demo ? EX_GATES : (v.me?.gates ?? null)
 
-  const locked = demo
-    ? demo === 'grad'
-      ? 'Add USDC and approve trading first.'
-      : null
-    : !v.signedIn
-      ? 'Start with practice USDC first.'
-      : onReal
-        ? !(v.real.account && v.real.account.balance > 0)
-          ? 'Add USDC to your real account first.'
-          : !v.real.key.bound
-            ? 'Approve trading first.'
-            : v.real.today.stopped
-              ? 'Today’s loss limit was reached. Your agent waits for tomorrow.'
-              : null
-        : !realLearned?.strategy
-          ? `Your agent needs ${Math.max(1, realLearned?.needed ?? 5)} more of your trades before it can trade.`
-          : null
+  // Each step is earned in order: a strategy, its calls, then real trades you said yes to. Then your money
+  // has to be ready for it: USDC in the account, trading approved, and the day not stopped.
+  const lockedFor = useCallback(
+    (s: Seat): string | null => {
+      if (s === 'you' || demo) return null
+      // A dev preview stands in for a connected wallet, with example money.
+      if ((!v.signedIn || v.guest) && !v.preview) return 'Connect your Solana wallet first.'
+      const g = gates
+      if (!g?.strategy) return `Your agent writes your strategy after ${Math.max(1, g?.need ?? learned?.needed ?? 5)} more of your trades.`
+      if (g.calls < g.callsToAsk) return `It asks first after ${g.callsToAsk} calls. It has made ${g.calls}.`
+      if (s === 'agent' && g.approved < g.approvedToAuto) return `It trades on its own after ${g.approvedToAuto} real trades you said yes to. ${g.approved} so far.`
+      if (!v.funded) return 'Add USDC to your account first.'
+      if (!v.approved) return 'Approve trading first.'
+      if (v.real.today.stopped) return 'Today’s loss limit is reached. Your agent waits for tomorrow.'
+      return null
+    },
+    [demo, v.signedIn, v.guest, v.preview, gates, learned?.needed, v.funded, v.approved, v.real.today.stopped],
+  )
+  const nextSeat: Seat | null = seat === 'you' ? 'together' : seat === 'together' ? 'agent' : null
+  const locked = nextSeat ? lockedFor(nextSeat) : null
   const setRealMode = v.money.setAgentMode
   const setSeat = useCallback(
     (s: Seat) => {
       if (demo) return setDemoSeat(s)
       const m = s === 'agent' ? 'auto' : s === 'together' ? 'ask' : 'off'
-      ;(onReal ? setRealMode(m) : pmSet(m)).catch(e => tell(e instanceof Error ? e.message : 'That didn’t go through. Try again.', 'error'))
+      setRealMode(m).catch(e => tell(e instanceof Error ? e.message : 'That didn’t go through. Try again.', 'error'))
     },
-    [demo, onReal, setRealMode, pmSet],
+    [demo, setRealMode],
   )
 
   const closedN = v.me?.you.closed.length ?? 0
@@ -247,9 +242,9 @@ export function HxProvider({ children }: { children: ReactNode }) {
     return () => clearTimeout(t)
   }, [jobs, v.loading])
 
-  // ---- the record beside you ------------------------------------------------------------------------
+  // ---- the record beside you: your real trades, and its calls ---------------------------------------
   const record: Record2 | null = useMemo(() => {
-    if (demo) return demo === 'grad' ? null : EX_RECORD
+    if (demo) return EX_RECORD
     const me = v.me
     if (!me) return null
     const curve = (ps: { pnl: number | null; closed_at: number | null }[]) => {
@@ -270,7 +265,7 @@ export function HxProvider({ children }: { children: ReactNode }) {
   if (demo && sol != null && !base.current) base.current = { p: sol, t: nowS() }
   const b = base.current
   const [answered, setAnswered] = useState<null | 'place' | 'skip'>(null)
-  const exReal = mode != null && mode !== 'grad' && mode !== 'beside'
+  const exReal = mode != null && mode !== 'beside'
   const realMoney = exReal
   const hasSup = Boolean(read?.support)
   const sup = read?.support?.price ?? (b ? b.p * 0.986 : 0)
@@ -314,7 +309,7 @@ export function HxProvider({ children }: { children: ReactNode }) {
   const coach = useCoach()
   const setRuleM = useSetRule()
   const liveProposals = liveP.data?.proposals
-  const proposals: Proposal[] = useMemo(() => (demo ? (exProposal ? [exProposal] : []) : (liveProposals ?? [])), [demo, exProposal, liveProposals])
+  const proposals: Proposal[] = useMemo(() => (demo ? (exProposal ? [exProposal] : []) : (liveProposals ?? []).filter(p => p.account === 'real')), [demo, exProposal, liveProposals])
   const proposal = proposals[0] ?? null
   const ansAsync = ans.mutateAsync
   const respond = useCallback(
@@ -351,7 +346,6 @@ export function HxProvider({ children }: { children: ReactNode }) {
   const liveRules = coach.data?.rules
   const rules: CoachRule[] = useMemo(() => {
     if (!demo) return [...(liveRules ?? [])].sort((x, y) => Number(y.source === 'correction') - Number(x.source === 'correction') || y.at - x.at)
-    if (demo === 'grad') return []
     const mine = (EX_LEARNED.strategy?.lines ?? []).filter(l => !exRules.some(r => r.key === l.key)).map(l => ({ key: l.key, text: l.text, why: l.why ?? '', source: 'trades' as const, at: 0, active: true, impact: l.impact, locked: l.key === 'stop' }))
     return [...exRules, ...mine].map(r => ({ ...r, active: !exOff.includes(r.key) }))
   }, [demo, liveRules, exRules, exOff])
@@ -372,32 +366,12 @@ export function HxProvider({ children }: { children: ReactNode }) {
   }, [b, holding, demo, sup])
   const upnl = agentPos && sol != null ? (60 / agentPos.entry) * (sol - agentPos.entry) - 0.05 : 0
   // ---- the three readouts: you have, at risk now, today ------------------------------------------------
-  const account = onReal ? 'real' : 'practice'
-  const open = v.positions(account)
-  const prices = v.prices
-  const live = useMemo(() => {
-    let risk = 0
-    let un = 0
-    for (const p of open) {
-      const size = p.margin * p.lev
-      risk += p.stop != null ? Math.min(p.margin, (size * Math.abs(p.entry - p.stop)) / p.entry) : p.margin
-      const mark = p.real?.mark ?? prices?.[p.marketId]?.price ?? null
-      if (p.real?.upnl != null) un += p.real.upnl
-      else if (mark != null) un += (size / p.entry) * (p.side === 'long' ? mark - p.entry : p.entry - mark)
-    }
-    return { risk, un }
-  }, [open, prices])
-  const closedToday = useMemo(() => {
-    const d = new Date()
-    d.setHours(0, 0, 0, 0)
-    const from = d.getTime() / 1000
-    const all = [...(v.me?.you.closed ?? []), ...(v.me?.agent.closed ?? [])]
-    return all.filter(p => (p.closed_at ?? 0) >= from).reduce((a, p) => a + (p.pnl ?? 0), 0)
-  }, [v.me])
+  const open = v.positions()
+  const risk = useMemo(() => open.reduce((s, p) => s + (p.stop != null ? Math.min(p.margin, (p.margin * p.lev * Math.abs(p.entry - p.stop)) / p.entry) : p.margin), 0), [open])
   const exRisk = agentPos ? (60 * (agentPos.entry - agentPos.stop)) / agentPos.entry : 0
-  const today = exReal ? (demo === 'back' ? 1.18 : demo === 'night' ? 1.52 : upnl) : onReal ? v.real.today.pnl : closedToday + live.un
-  const balance = exReal ? 25 + (demo === 'back' ? 1.18 : demo === 'night' ? 1.52 : 0) : onReal ? (v.real.account?.equity ?? 0) : v.practice.equity
-  const atRisk = exReal ? exRisk : live.risk
+  const today = exReal ? (demo === 'back' ? 1.18 : demo === 'night' ? 1.52 : upnl) : v.real.today.pnl
+  const balance = exReal ? 25 + (demo === 'back' ? 1.18 : demo === 'night' ? 1.52 : 0) : (v.real.account?.equity ?? 0)
+  const atRisk = exReal ? exRisk : risk
 
   const steps: Step[] = useMemo(() => {
     if (!b || !realMoney) return []
@@ -450,16 +424,8 @@ export function HxProvider({ children }: { children: ReactNode }) {
       localStorage.setItem('nv-night', n ? '1' : '0')
     } catch {}
   }, [])
-  const [grad, setGrad] = useState(demo === 'grad')
   const [back, setBack] = useState(demo === 'back')
   const [sheet, setSheet] = useState<Hx['sheet']>(null)
-  useEffect(() => {
-    if (v.graduating) setGrad(true)
-  }, [v.graduating])
-  const endGrad = useCallback(() => {
-    setGrad(false)
-    v.endGraduation()
-  }, [v])
 
   const h: Hx = {
     v,
@@ -469,18 +435,14 @@ export function HxProvider({ children }: { children: ReactNode }) {
     go,
     seat,
     locked,
+    lockedFor,
     setSeat,
+    gates,
     jobs,
     agentJobs,
     crossed,
     learned,
-    clean,
-    needed,
-    graduated,
-    trial,
-    startTrial,
     record,
-    money: realMoney || onReal ? 'real' : 'practice',
     balance,
     today,
     atRisk,
@@ -496,8 +458,6 @@ export function HxProvider({ children }: { children: ReactNode }) {
     readText,
     night,
     setNight,
-    grad,
-    endGrad,
     back,
     endBack: useCallback(() => setBack(false), []),
     sheet,

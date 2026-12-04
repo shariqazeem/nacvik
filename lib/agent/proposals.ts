@@ -6,7 +6,6 @@ import { equityOf, lastClosed, openPosition, positionsOf } from '@/lib/practice/
 import { liquidationPrice, stopProblem, TAKER_FEE, type Side } from '@/lib/practice/math'
 import { PROPOSAL_TTL_SEC } from '@/lib/live/limits'
 import { ensure as ensureLive } from '@/lib/live/store'
-import { askNotice, notify } from '@/lib/push/notify'
 import { correct, correctionValues, type CoachRule } from './coach'
 import { AGENT_LIMITS, MIN_PRACTICE_MARGIN } from './limits'
 import { readMarket, tradeContext, type MarketRead } from './read'
@@ -203,7 +202,6 @@ export function proposePractice(o: {
     .immediate()
   if (id != null) {
     step(o.wallet, 'practice', 'propose', proposeText(o.side, o.market.symbol, o.marginUsd, o.leverage, worstUsd, false), { key: `pp:${id}`, at: t, by: o.by, ref: { proposalId: id, symbol: o.market.symbol } })
-    notify(o.wallet, askNotice({ account: 'practice', id, symbol: o.market.symbol, side: o.side, marginUsd: cents(o.marginUsd), leverage: o.leverage, worstUsd, expiresAt: t + PROPOSAL_TTL_SEC }))
   }
   return id
 }

@@ -10,7 +10,6 @@ import { levelWas, type LevelWas } from '@/lib/levels'
 /** Helpers the venue shares: how it prints a market, and what the agent reads on a chart and in your trades. */
 
 export type Tab = 'trade' | 'markets' | 'agent' | 'account'
-export type Mode = 'practice' | 'real'
 
 /** Funding per hour as a signed percentage, the way venues print it: +0.0013%. */
 export function fundingText(f: number | null | undefined): string {

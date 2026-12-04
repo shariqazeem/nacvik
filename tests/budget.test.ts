@@ -185,7 +185,7 @@ test('the count: every kind in one daily total in the DB; Ask has an hourly cap 
   reset()
 })
 
-test('the engine says it once each: the day practice reaches its share, and the day the budget runs out', () => {
+test('the engine says it once each: the day the calls reach their share, and the day the budget runs out', () => {
   reset()
   delete process.env.CLAUDE_DAILY_CALLS
   assert.equal(budgetNotice(), null)
@@ -195,13 +195,13 @@ test('the engine says it once each: the day practice reaches its share, and the 
   for (let i = 0; i < 15; i++) spend('verdict')
   assert.equal(
     budgetNotice(),
-    "Practice has used its share of Claude for today: 17 of 20 calls (Ask 1, verdicts 15, strategies 0, summaries 1). Until 00:00 UTC practice agents don't trade or propose; the last 3 calls are kept for agents trading real money.",
+    "Agents' calls have used their share of Claude for today: 17 of 20 requests (Ask 1, verdicts 15, strategies 0, summaries 1). Until 00:00 UTC agents make no calls; the last 3 requests are kept for agents trading real money.",
   )
   assert.equal(budgetNotice(), null)
   for (let i = 0; i < 3; i++) assert.equal(spend('verdict', { real: true }), 'ok')
   assert.equal(
     budgetNotice(),
-    "Claude's budget for today is spent: 20 of 20 calls (Ask 1, verdicts 18, strategies 0, summaries 1). Until 00:00 UTC no agent trades or proposes, practice or real; Ask, strategies and summaries use their plain versions.",
+    "Claude's budget for today is spent: 20 of 20 requests (Ask 1, verdicts 18, strategies 0, summaries 1). Until 00:00 UTC no agent makes calls, trades or proposes; Ask, strategies and summaries use their plain versions.",
   )
   assert.equal(budgetNotice(), null)
   delete process.env.CLAUDE_DAILY_CALLS
@@ -371,7 +371,7 @@ test('Ask past its share answers from your record, and says so in one plain sent
   // The same answers without the route, on what it can say from the record.
   assert.equal(recordAnswer(you.id, 'How am I doing?').split('\n\n')[1].split('. ')[0], 'You’ve closed 3 trades, 1 up, −$7.50 in all')
   assert.equal(recordAnswer(you.id, 'What is my strategy?').split('\n\n')[1], 'I don’t have a strategy yet: I need 2 more closed trades of yours.')
-  assert.equal(recordAnswer(you.id, 'How did you do?').split('\n\n')[1], 'I haven’t closed a trade yet.')
+  assert.equal(recordAnswer(you.id, 'How did you do?').split('\n\n')[1], 'I haven’t closed a call yet.')
   assert.match(recordAnswer(guest().id, 'Anything?'), /You haven’t closed a trade on your Pacifica account yet/)
   delete process.env.CLAUDE_DAILY_CALLS
   reset()

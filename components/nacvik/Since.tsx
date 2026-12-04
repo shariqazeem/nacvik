@@ -148,7 +148,7 @@ function Since({ s, example = false, onClose, onWould }: { s: Summary; example?:
           {L && (
             <div className="mt-4 rounded-[20px] p-4 lg:p-5" style={{ boxShadow: 'inset 0 0 0 1px var(--line)' }} data-would={would == null ? 'ask' : would ? 'yes' : 'no'}>
               <div className="text-[13px] font-medium num" style={{ color: 'var(--ink-3)' }}>
-                Its latest trade · {L.side === 'long' ? 'Long' : 'Short'} {L.symbol} · {L.account === 'real' ? 'real USDC' : 'practice'}
+                Its latest {L.account === 'real' ? 'trade' : 'call'} · {L.side === 'long' ? 'Long' : 'Short'} {L.symbol} · {L.account === 'real' ? 'real USDC' : 'no money'}
                 {L.open ? ' · still open' : L.pnl != null ? ' · ' : ''}
                 {!L.open && L.pnl != null && (
                   <b className="font-semibold" style={{ color: tone(L.pnl) }}>

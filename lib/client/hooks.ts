@@ -1,17 +1,14 @@
 'use client'
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import type { Learned } from '@/lib/agent/learn'
 import type { Market } from '@/lib/markets/types'
 import type { PositionView } from '@/lib/views'
-import type { RealPath } from '@/lib/path'
+import type { HistoryState } from '@/lib/live/learnreal'
+import type { Gates } from '@/lib/agent/gates'
 import type { PublicSetting } from './agent'
 
 export type Book = {
-  balance: number
-  equity: number
-  inPositions: number
-  start: number
   open: PositionView[]
   closed: PositionView[]
   stats: { trades: number; wins: number; pnl: number }
@@ -19,23 +16,29 @@ export type Book = {
 export type AgentStatus = 'learning' | 'ready' | 'trading' | 'asking' | 'paused'
 export type Me = {
   wallet: string
+  /** An old practice session with no wallet: it trades nothing. */
+  guest: boolean
+  /** Your closed real trades on Pacifica, newest first, as your agent learns them (open ones are in useReal). */
   you: Book
+  /** Its calls: no-money trades on live prices, sized like its real ones, and what it learned from you. */
   agent: Book & {
+    /** Its own closed real trades on your account. */
+    real: { trades: number; wins: number; pnl: number }
     status: AgentStatus
-    /** Practice: off, ask you first, or on its own (from status: trading is auto, asking is ask). */
-    mode: 'off' | 'ask' | 'auto'
     learned: Learned | null
     startedAt: number | null
     version: number
   }
+  /** How far your agent has earned your money: its strategy, its calls, the real trades you said yes to. Null for an old practice session. */
+  gates: Gates | null
   events: { at: number; kind: string; text: string }[]
-  /** Your road to real money: clean practice trades so far, out of the few it takes. */
-  path: RealPath
+  /** How far your agent has read your Pacifica history; null for an old practice session. */
+  history: HistoryState | null
   /** Whether your agent's AI (Claude) is switched on for this server. */
   ai: boolean
   /**
-   * While today's Claude budget is spent: when it's back (the next 00:00 UTC, Unix seconds); null otherwise.
-   * Until then no agent trades or asks, practice or real, and Ask answers from your record.
+   * While the calls' share of today's Claude budget is spent: when it's back (the next 00:00 UTC, Unix
+   * seconds); null otherwise. Real money keeps the rest of the day.
    */
   aiPausedUntil: number | null
   /** Your agent in public (opt-in, /r/<name>): null until you choose. Change it with useSetPublic. */
@@ -73,18 +76,6 @@ export async function post<T>(url: string, body: unknown): Promise<T> {
 export type Session = { wallet: string | null; guest: boolean }
 export function useSession() {
   return useQuery({ queryKey: ['session'], queryFn: () => getJson<Session>('/api/auth/me'), staleTime: 60_000 })
-}
-
-/** Start practising with no wallet (a guest session); a wallet sign-in later keeps everything. */
-export function useGuest() {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: () => post<{ wallet: string; guest: boolean }>('/api/auth/guest', {}),
-    onSuccess: async () => {
-      await qc.invalidateQueries({ queryKey: ['session'] })
-      await qc.invalidateQueries({ queryKey: ['me'] })
-    },
-  })
 }
 
 /** You and your agent, refreshed every few seconds while signed in. */
@@ -126,19 +117,7 @@ export function usePrices(ids: string[]) {
   })
 }
 
-export function useTrade() {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: (body: Record<string, unknown>) => post<{ position: PositionView }>('/api/trade', body),
-    // After an error too: if the connection dropped after the trade reached the server, it shows up.
-    onSettled: () => qc.invalidateQueries({ queryKey: ['me'] }),
-  })
-}
-
-export function useAgentAction() {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: (action: 'start' | 'pause') => post<{ ok: boolean }>('/api/agent', { action }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['me'] }),
-  })
+/** Asks the server to read your newest Pacifica fills now (after a close), instead of at its next round. */
+export async function readFillsNow(): Promise<void> {
+  await reach('/api/agent/history', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }).catch(() => undefined)
 }

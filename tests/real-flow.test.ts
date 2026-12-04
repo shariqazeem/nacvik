@@ -117,6 +117,8 @@ const { verdictDeps } = await import('../lib/agent/verdict')
 const { stepsOf } = await import('../lib/agent/steps')
 const { forgetSpotPrices } = await import('../lib/coingecko')
 const push = await import('../lib/push/notify')
+const { fillsOf } = await import('../lib/live/history')
+const { utcDay } = await import('../lib/live/limits')
 
 const owner = nacl.sign.keyPair()
 const wallet = bs58.encode(owner.publicKey)
@@ -126,6 +128,30 @@ const writes = () => sent.length
 const notices = (kind: string) => db().prepare('SELECT key, title, body FROM push_outbox WHERE wallet = ? AND kind = ? ORDER BY id').all(wallet, kind) as { key: string; title: string; body: string }[]
 /** A minute passes for the orders already sent (Pacifica shows a new position within seconds). */
 const aMinuteLater = () => db().prepare('UPDATE live_orders SET at = at - 60 WHERE wallet = ?').run(wallet)
+
+/** Its calls: closed no-money trades on live prices. */
+function agentCalls(n: number) {
+  const t = nowSec() - 20_000
+  for (let i = 0; i < n; i++)
+    db()
+      .prepare(
+        `INSERT INTO positions (wallet, who, market_id, symbol, kind, side, leverage, max_leverage, margin, size, qty, entry, liq, stop, target, fee_open, funding, funded_at, status, opened_at, closed_at, exit, fee_close, pnl, reason, hi, lo)
+         VALUES (?, 'agent', 'pac-SOL', 'SOL', 'perp', 'long', 3, 20, 25, 75, 1, 70, 49, 68.6, 72.8, 0.03, 0, ?, 'closed', ?, ?, 71, 0.03, 0.9, 'target', 71, 70)`,
+      )
+      .run(wallet, t + i * 100, t + i * 100, t + i * 100 + 50)
+}
+/** One of its real trades on your account, closed: its order here, and both fills in your Pacifica history. */
+let fillId = 5_000_000
+function agentRealTrade(i: number) {
+  fillsOf(wallet) // the history tables
+  // Days ago, so it counts toward what it has earned and not toward today's orders.
+  const at = Date.now() - 3 * 86_400_000 + i * 120_000
+  const oid = 7_000_000 + i
+  db().prepare("INSERT INTO live_orders (wallet, symbol, side, amount, notional, leverage, order_id, at, who) VALUES (?, 'SOL', 'long', '0.1', 7, 3, ?, ?, 'agent')").run(wallet, oid, Math.floor(at / 1000))
+  const fill = db().prepare('INSERT INTO pac_fills (id, wallet, order_id, symbol, side, amount, price, entry, fee, pnl, cause, at) VALUES (?, ?, ?, ?, ?, 0.1, ?, 70, 0.01, ?, ?, ?)')
+  fill.run(++fillId, wallet, oid, 'SOL', 'open_long', 70, -0.01, 'normal', at)
+  fill.run(++fillId, wallet, oid + 100_000, 'SOL', 'close_long', 71, 0.09, 'normal', at + 60_000)
+}
 
 function cleanTrade(i: number) {
   const t = nowSec() - 10_000 + i * 100
@@ -144,24 +170,16 @@ test('old rows read the new way: on is auto, paused is off, old orders are your 
   assert.equal((await real.realView('OLD_PAUSED')).agentMode, 'off')
 })
 
-test('on the road: no orders, no key, no Pacifica reads, until five clean trades', async () => {
+test('signed in: real money is open at once, and nothing trades without an approved key', async () => {
   ensureUser(wallet)
-  for (let i = 0; i < 4; i++) cleanTrade(i)
-  const v = await real.realView(wallet)
-  assert.equal(v.state, 'road')
-  assert.deepEqual(v.path, { clean: 4, needed: 5, ready: false })
-  await assert.rejects(real.placeOrder(wallet, 'you', { symbol: 'SOL', side: 'long', marginUsd: 20, leverage: 3, stopPct: 0.02 }), /opens after 5 clean practice trades. You have 4/)
-  assert.throws(() => real.setAgentMode(wallet, 'ask'), /opens after 5/)
-  assert.equal(writes(), 0)
-})
-
-test('open: the fifth clean trade opens real money; nothing trades without an approved key', async () => {
-  cleanTrade(4)
+  // Old practice rows gate nothing now.
+  for (let i = 0; i < 2; i++) cleanTrade(i)
   const v = await real.realView(wallet)
   assert.equal(v.state, 'open')
   assert.equal(v.account, null)
   assert.equal(v.key.bound, false)
   await assert.rejects(real.placeOrder(wallet, 'you', { symbol: 'SOL', side: 'long', marginUsd: 20, leverage: 3, stopPct: 0.02 }), /Approve trading first/)
+  assert.throws(() => real.setAgentMode(wallet, 'ask'), /Approve trading first/)
   assert.equal(writes(), 0)
 })
 
@@ -199,8 +217,15 @@ test('every limit is checked on the server, and nothing is sent when one fails',
   points.push({ account_equity: '30', pnl: '0', timestamp: now - 60_000 })
   const before = writes()
   const no = (ask: Parameters<typeof real.placeOrder>[2], re: RegExp) => assert.rejects(real.placeOrder(wallet, 'you', ask), re)
-  await no({ symbol: 'SOL', side: 'long', marginUsd: 26, leverage: 3, stopPct: 0.02 }, /up to \$25 each/)
-  await no({ symbol: 'SOL', side: 'long', marginUsd: 20, leverage: 5, stopPct: 0.02 }, /up to 3×/)
+  // Your limits, by default: 2% of the account at a stop ($0.60 on $30), 5× at most.
+  await no({ symbol: 'SOL', side: 'long', marginUsd: 20, leverage: 6, stopPct: 0.02 }, /Your limit is 5×/)
+  await no({ symbol: 'SOL', side: 'long', marginUsd: 20, leverage: 3, stopPct: 0.02 }, /could lose \$1\.25 at its stop\. Your limit is \$0\.60 a trade \(2% of your account\)/)
+  // Looser limits wait for 00:00 UTC...
+  assert.deepEqual(real.setMyLimits(wallet, { riskPct: 0.05 }).later, { riskPct: 0.05 })
+  await no({ symbol: 'SOL', side: 'long', marginUsd: 20, leverage: 3, stopPct: 0.02 }, /Your limit is \$0\.60 a trade/)
+  // ...and then apply: 5% is $1.50 on $30.
+  db().prepare("UPDATE live_accounts SET mine = json_set(mine, '$.next.from', ?) WHERE wallet = ?").run(utcDay(nowSec()), wallet)
+  assert.equal(real.myLimitsOf(wallet).now.riskPct, 0.05)
   await no({ symbol: 'SOL', side: 'long', marginUsd: 20, leverage: 3 }, /needs a stop loss/)
   await no({ symbol: 'SOL', side: 'long', marginUsd: 20, leverage: 3, stopPrice: 75 }, /stop loss goes below/)
   await no({ symbol: 'SOL', side: 'long', marginUsd: 20, leverage: 3, stopPct: 0.32 }, /liquidat/)
@@ -279,11 +304,16 @@ test('your agent: off, ask me first, on its own; a proposal is placed or skipped
   const ecdh = crypto.createECDH('prime256v1')
   ecdh.generateKeys()
   push.subscribe(wallet, { endpoint: 'https://fcm.googleapis.com/fcm/send/real-flow', keys: { p256dh: ecdh.getPublicKey().toString('base64url'), auth: crypto.randomBytes(16).toString('base64url') } })
-  assert.throws(() => real.setAgentMode(wallet, 'ask'), /needs a strategy/)
+  assert.throws(() => real.setAgentMode(wallet, 'ask'), /writes your strategy after/)
   const strategy = { markets: [{ id: 'pac-SOL', symbol: 'SOL', maxLeverage: 20 }], sides: ['long'], withTrendOnly: false, entry: 'level', maxMove1h: 0.03, leverage: 3, marginPct: 0.1, stopPct: 0.02, targetPct: 0.04, cooldownMin: 30, maxPerDay: 3, rules: [] }
   db()
     .prepare('INSERT INTO agents (wallet, status, learned, trained_on, version, updated_at) VALUES (?, ?, ?, 5, 1, ?) ON CONFLICT(wallet) DO UPDATE SET status = excluded.status, learned = excluded.learned')
     .run(wallet, 'ready', JSON.stringify({ strategy }), nowSec())
+  // It earns each step: 5 calls before it may ask.
+  assert.throws(() => real.setAgentMode(wallet, 'ask'), /asks first after 5 calls. It has made 0 so far/)
+  agentCalls(4)
+  assert.throws(() => real.setAgentMode(wallet, 'ask'), /It has made 4 so far/)
+  agentCalls(1)
   real.setAgentMode(wallet, 'ask')
   assert.equal((await real.realView(wallet)).agentMode, 'ask')
 
@@ -318,6 +348,9 @@ test('your agent: off, ask me first, on its own; a proposal is placed or skipped
   const c = propose()
   db().prepare('UPDATE live_proposals SET expires_at = ? WHERE id = ?').run(nowSec() - 1, c)
   await assert.rejects(real.answerProposal(wallet, c, 'place'), /expired/)
+  // Then 3 real trades you said yes to, closed, before it trades on its own.
+  assert.throws(() => real.setAgentMode(wallet, 'auto'), /on its own after 3 real trades you said yes to have closed. 0 so far/)
+  for (let i = 0; i < 3; i++) agentRealTrade(i)
   real.setAgentMode(wallet, 'auto')
   assert.equal((await real.realView(wallet)).agentMode, 'auto')
   real.setAgentMode(wallet, 'off')
@@ -497,7 +530,8 @@ test('real money with Claude: a no is a step with its reason; a yes is a proposa
   assert.equal(calls, 1)
   const setup = seen[0] as { setup: { account: string }; account: { limits: unknown; thisTrade: { marginUsd: number } } }
   assert.equal(setup.setup.account, 'real USDC on Pacifica')
-  assert.deepEqual(setup.account.limits, { perTradeUsd: 25, maxLeverage: 3, dailyStopUsd: 10 })
+  // Its day stop is its −$10, or yours when tighter: 5% of the $30 the day started with.
+  assert.deepEqual(setup.account.limits, { perTradeUsd: 25, maxLeverage: 3, dailyStopUsd: 1.5 })
   assert.equal(setup.account.thisTrade.marginUsd, 21)
   const pass = stepsOf(wallet, { account: 'real' }).find(x => x.job === 'propose' && x.skipped)!
   assert.deepEqual([pass.text, pass.by], [`I passed on SOL: ${answerWith.why}`, 'claude'])
@@ -511,11 +545,13 @@ test('real money with Claude: a no is a step with its reason; a yes is a proposa
   const [p] = inbox.proposalsFor(wallet).filter(x => x.account === 'real')
   assert.deepEqual({ marginUsd: p.marginUsd, leverage: p.leverage, by: p.by, why: p.why, stop: p.stop, target: p.target, was: p.was }, { marginUsd: 21, leverage: 3, by: 'claude', why: answerWith.why, stop: 69.42, target: 73.67, was: null })
   assert.ok(p.bestUsd! > 1 && p.worstUsd > 1)
+  // Its limits, and yours: what one trade may lose at its stop, and today's stop (the tighter of yours and its −$10).
   assert.deepEqual(p.meters.map(m => [m.label, m.used, m.max]), [
     ['Per trade', 21, 25],
     ['Leverage', 3, 3],
-    ['Today', p.worstUsd, 10],
-    ['Stop vs liquidation', 2, p.meters[3].max],
+    ['At the stop', p.worstUsd, 1.5],
+    ['Today', p.worstUsd, 1.5],
+    ['Stop vs liquidation', 2, p.meters[4].max],
   ])
 
   // Too big: ×0.6, rebuilt through the order checks. Too much leverage: one step down. Both keep it waiting.
@@ -620,7 +656,7 @@ test('the declaration: kept the first time per wallet; a deposit carries it and 
   assert.equal(declaredAt(other), row.declared_at)
 })
 
-test('the day’s −$10 stop: deposits and withdrawals don’t count, losses do, and it holds until tomorrow', async () => {
+test('the day stop, yours (5% of the account by default): deposits and withdrawals don’t count, losses do, and it holds until tomorrow', async () => {
   // A deposit Pacifica's history shows before the account does is not a loss: the stop is confirmed on a second read.
   accountOnce = { ...account!, account_equity: '18', balance: '18' }
   real.forgetReads(wallet)
@@ -628,21 +664,25 @@ test('the day’s −$10 stop: deposits and withdrawals don’t count, losses do
   assert.equal(v.today.stopped, false)
   assert.equal(v.today.pnl, 0)
   assert.equal((db().prepare('SELECT stopped_day FROM live_accounts WHERE wallet = ?').get(wallet) as { stopped_day: number | null }).stopped_day, null)
-  // A point taken after the withdrawal and the deposit: down $4 on trading.
-  points = [...points, { account_equity: '39', pnl: '-4', timestamp: Date.now() + 1 }]
+  // The day started at $30: your day stop is 5% of it, $1.50, and your agent's is the tighter of yours and its −$10.
+  assert.equal(v.today.stopUsd, 1.5)
+  assert.equal(v.today.agentStopUsd, 1.5)
+  // A point taken after the withdrawal and the deposit: down $1 on trading.
+  points = [...points, { account_equity: '39', pnl: '-1', timestamp: Date.now() + 1 }]
   account = { ...account!, account_equity: '39', balance: '39' }
   real.forgetReads(wallet)
   v = await real.realView(wallet)
-  assert.equal(v.today.pnl, -4)
+  assert.equal(v.today.pnl, -1)
   assert.equal(v.today.stopped, false)
-  // Down $10.50.
-  account = { ...account, account_equity: '32.5', balance: '32.5' }
+  // Down $1.60.
+  account = { ...account, account_equity: '38.4', balance: '38.4' }
   real.forgetReads(wallet)
   v = await real.realView(wallet)
-  assert.equal(v.today.pnl, -10.5)
+  assert.equal(+(v.today.pnl ?? 0).toFixed(2), -1.6)
+  assert.equal(v.today.mineStopped, true)
   assert.equal(v.today.stopped, true)
   assert.ok(db().prepare("SELECT 1 FROM events WHERE wallet = ? AND kind = 'live_stopped'").get(wallet))
-  assert.deepEqual(notices('stop').map(n => [n.title, n.body]), [['Real trading stopped for today', 'Down $10.50, past the −$10 daily stop. It opens again at 00:00 UTC.']])
+  assert.deepEqual(notices('stop').map(n => [n.title, n.body]), [['Real trading stopped for today', 'Down $1.60, past the −$1.50 daily stop. It opens again at 00:00 UTC.']])
   aMinuteLater()
   await assert.rejects(real.placeOrder(wallet, 'you', { symbol: 'SOL', side: 'long', marginUsd: 20, leverage: 3, stopPct: 0.02 }), /stopped for today/)
   // A bounce back doesn't reopen it today.
@@ -676,7 +716,7 @@ test('take the key back: our only copy is deleted, the agent is off, a new appro
   assert.notEqual(real.prepareBind(wallet).agentWallet, agentWallet)
 })
 
-test('guests and the signed out see the road, never an account', async () => {
+test('guests and the signed out see no account', async () => {
   assert.equal((await real.realView(null)).state, 'signed-out')
   const g = await real.realView('guest_0123456789abcdef01234567')
   assert.equal(g.state, 'guest')

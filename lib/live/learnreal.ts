@@ -1,7 +1,7 @@
 import { db } from '@/lib/db'
 import { relearn } from '@/lib/agent/trader'
-import { syncHistory, syncedWallets } from './history'
-import { readEntries } from './realtrades'
+import { syncHistory, syncState, syncedWallets, type SyncState } from './history'
+import { readEntries, realTrades } from './realtrades'
 import { ensure as liveTables } from './store'
 
 /**
@@ -47,6 +47,23 @@ export async function historyRound(force = false): Promise<{ wallets: number; ad
     round.running = false
   }
   return { wallets: wallets.length, added }
+}
+
+/** How far your agent has read your Pacifica history: fills kept, your closed trades, those with the chart read at entry. */
+export type HistoryState = SyncState & { importing: boolean; trades: number; elsewhere: number; read: number; first: number | null; markets: number }
+
+export function historyState(wallet: string): HistoryState {
+  const s = syncState(wallet)
+  const yours = (s.fills ? realTrades(wallet) : []).filter(t => t.closedAt != null && !t.truncated && t.who === 'you')
+  return {
+    ...s,
+    importing: imports.has(wallet),
+    trades: yours.length,
+    elsewhere: yours.filter(t => t.source === 'pacifica').length,
+    read: yours.filter(t => t.read != null).length,
+    first: yours.length ? Math.min(...yours.map(t => t.openedAt)) : null,
+    markets: new Set(yours.map(t => t.symbol)).size,
+  }
 }
 
 /**

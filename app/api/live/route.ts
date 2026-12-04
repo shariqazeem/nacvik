@@ -1,7 +1,6 @@
 import type { NextRequest } from 'next/server'
 import { fail, json, signedIn } from '@/lib/api'
 import { completeBind, liveView, prepareBind, setLive } from '@/lib/live/live'
-import { pathOf } from '@/lib/live/real'
 import { isGuest } from '@/lib/session'
 
 export const dynamic = 'force-dynamic'
@@ -13,7 +12,7 @@ export const dynamic = 'force-dynamic'
 export async function GET(req: NextRequest) {
   const wallet = signedIn(req)
   if (!wallet) return fail('Sign in first.', 401)
-  if (isGuest(wallet)) return fail('Connect your Solana wallet for real money. Your practice comes with you.', 403)
+  if (isGuest(wallet)) return fail('Connect your Solana wallet to trade.', 403)
   return json(await liveView(wallet))
 }
 
@@ -22,14 +21,12 @@ type Body = { action?: string; signature?: string; timestamp?: number; expiryWin
 export async function POST(req: NextRequest) {
   const wallet = signedIn(req)
   if (!wallet) return fail('Sign in first.', 401)
-  if (isGuest(wallet)) return fail('Connect your Solana wallet for real money. Your practice comes with you.', 403)
+  if (isGuest(wallet)) return fail('Connect your Solana wallet to trade.', 403)
   const b = (await req.json().catch(() => ({}))) as Body
   try {
     switch (b.action) {
       case 'prepare-bind':
       case 'bind': {
-        const p = pathOf(wallet)
-        if (!p.ready) return fail(`Real money opens after ${p.needed} clean practice trades. You have ${p.clean}.`)
         if (b.action === 'prepare-bind') return json(prepareBind(wallet, { declared: b.declared === true }))
         if (!b.signature || !b.timestamp || !b.expiryWindow) return fail('Missing the signature.')
         await completeBind(wallet, b.signature, b.timestamp, b.expiryWindow, { declared: b.declared === true })

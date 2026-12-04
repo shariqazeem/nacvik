@@ -10,8 +10,9 @@ import { useWide, venueName } from '@/components/venue/lib'
 import { Sheets } from '@/components/venue/Sheets'
 import { AccountButton } from '@/components/wallet/Wallet'
 import { liquidationPrice, TAKER_FEE } from '@/lib/practice/math'
+import { marginForRisk } from '@/lib/client/real'
 import { Picture, type Fan } from './Picture'
-import { DayView, Grad } from './Moments'
+import { DayView } from './Moments'
 import { SinceExample, SinceLive } from './Since'
 import { SeeReal } from './PublicAgent'
 import { MarketSheet } from './MarketSheet'
@@ -38,7 +39,20 @@ function Frame({ children }: { children: ReactNode }) {
   const h = useHx()
   const { v } = h
   const wide = useWide()
-  const first = !h.demo && !v.loading && !v.signedIn && !v.preview && h.view === 'desk'
+  // Signed out, the first screen leads until you connect, or choose to look around first (this visit only).
+  const [looking, setLooking] = useState(false)
+  useEffect(() => {
+    try {
+      setLooking(sessionStorage.getItem('nv-look') === '1')
+    } catch {}
+  }, [])
+  const look = useCallback(() => {
+    setLooking(true)
+    try {
+      sessionStorage.setItem('nv-look', '1')
+    } catch {}
+  }, [])
+  const first = !h.demo && !v.loading && !v.signedIn && !v.preview && h.view === 'desk' && !looking
   // One line under the wire: a job that just crossed, or the job of the bead you tapped.
   const [named, setNamed] = useState<Said | null>(null)
   const t = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -61,8 +75,7 @@ function Frame({ children }: { children: ReactNode }) {
       <main className={cx('pt-[calc(57px+env(safe-area-inset-top))] pb-[calc(var(--bar-h)+28px+env(safe-area-inset-bottom))]', h.view === 'desk' ? 'lg:pt-[64px] lg:pb-0' : 'mx-auto max-w-[1320px] lg:px-10 lg:pt-[100px] lg:pb-14 pt-[calc(72px+env(safe-area-inset-top))]')}>{children}</main>
       {!wide && <Bar said={said} name={name} />}
       {wide && <Said said={said} />}
-      <AnimatePresence>{first && <First key="first" />}</AnimatePresence>
-      <AnimatePresence>{h.grad && <Grad key="grad" />}</AnimatePresence>
+      <AnimatePresence>{first && <First key="first" onLook={look} />}</AnimatePresence>
       <AnimatePresence>{h.demo === 'night' && h.view === 'desk' && <DayView key="day" />}</AnimatePresence>
       <AnimatePresence>{h.back && h.demo === 'back' && h.view === 'desk' && <SinceExample key="since-ex" />}</AnimatePresence>
       {!h.demo && v.signedIn && h.view === 'desk' && <SinceLive />}
@@ -86,14 +99,19 @@ export function Logo({ size = 19, word = true }: { size?: number; word?: boolean
   )
 }
 
-/** You have · At risk now · Today, for the account that is live: practice, or real USDC. */
+/** You have · At risk now · Today, on your Pacifica account. Signed out, the place is the way in. */
 function Readouts({ onClick, big = false }: { onClick?: () => void; big?: boolean }) {
   const h = useHx()
   const { v } = h
-  const real = h.money === 'real'
   const wait = v.loading && !h.demo
+  if (!wait && !h.demo && !v.preview && (!v.signedIn || v.guest))
+    return big ? null : (
+      <button onClick={v.connect} data-readouts-connect className="press h-10 px-4 rounded-full text-[14px] font-semibold flex items-center gap-2" style={{ background: 'var(--ink)', color: 'var(--on-ink)' }}>
+        <span className="inline-block w-2 h-2 rounded-full" style={{ background: 'var(--on-ink)' }} /> Connect wallet
+      </button>
+    )
   const items: { k: string; n: string; c?: string; w: number }[] = [
-    { k: real ? 'You have · real' : 'You have · practice', n: v.signedIn || h.demo ? usd(h.balance) : '$1,000.00', w: 64 },
+    { k: 'You have', n: usd(h.balance), w: 64 },
     { k: 'At risk now', n: h.atRisk > 0.004 ? usd(h.atRisk) : '$0', w: 40 },
     { k: 'Today', n: Math.abs(h.today) < 0.005 ? '$0' : signed(h.today), c: tone(h.today), w: 44 },
   ]
@@ -110,7 +128,7 @@ function Readouts({ onClick, big = false }: { onClick?: () => void; big?: boolea
           </span>
         </span>
       ))}
-      {h.example && real && !onClick && <Ex />}
+      {h.example && !onClick && <Ex />}
     </C>
   )
 }
@@ -149,8 +167,8 @@ function MarketButton() {
 
 function Preview() {
   return (
-    <span className="flex items-center gap-1.5 text-[11.5px] font-medium whitespace-nowrap" style={{ color: 'var(--ink-3)' }}>
-      <Ex /> Development preview. Not your account.
+    <span className="flex items-center gap-1.5 text-[11.5px] font-medium whitespace-nowrap" style={{ color: 'var(--ink-3)' }} title="Development preview. Not your account.">
+      <Ex /> <span className="hidden 2xl:inline">Development preview. Not your account.</span>
     </span>
   )
 }
@@ -236,7 +254,7 @@ function WireNav({ name, bead = 13, gap = 8 }: { name: (k: JobKey) => void; bead
   return (
     <div data-wire className="min-w-0 flex flex-col justify-center gap-1">
       <div className="flex items-center justify-center gap-2.5">
-        <button onClick={() => h.go('pass')} data-wire-state aria-current={on ? 'page' : undefined} className="press block text-center text-[14px] leading-none whitespace-nowrap min-w-0">
+        <button onClick={() => h.go('pass')} data-wire-state aria-current={on ? 'page' : undefined} className="press block text-center text-[14px] leading-[18px] truncate min-w-0">
           <span className="strong" style={{ textDecoration: on ? 'underline' : undefined, textUnderlineOffset: 5, textDecorationThickness: 2 }}>
             {SEAT_NAME[h.seat]}
           </span>
@@ -346,24 +364,15 @@ function Said({ said }: { said: Said | null }) {
   )
 }
 
-/** The phone's account sheet, behind the readouts: which account is live, night colours, your wallet. */
+/** The phone's account sheet, behind the readouts: your Pacifica account, your limits, night colours, your wallet. */
 function AccountSheet() {
   const h = useHx()
   const { v } = h
   const open = h.sheet === 'account'
-  const row = (mode: 'practice' | 'real', label: string, value: string, note: string) => {
-    const on = v.mode === mode
-    return (
-      <button onClick={() => (v.setMode(mode), h.setSheet(null))} aria-pressed={on} data-mode={mode} className="press w-full h-[64px] px-4 rounded-[18px] flex items-center gap-3 text-left" style={{ boxShadow: `inset 0 0 0 ${on ? 2 : 1}px ${on ? 'var(--ink)' : 'var(--line)'}`, background: 'var(--raised)' }}>
-        <span className="flex-1 min-w-0">
-          <span className="block text-[15.5px] strong">{label}</span>
-          <span className="block text-[12.5px] mt-0.5" style={{ color: 'var(--ink-3)' }}>
-            {note}
-          </span>
-        </span>
-        <span className="num text-[16px] font-semibold">{value}</span>
-      </button>
-    )
+  const a = v.real.account
+  const go = (fn: () => void) => () => {
+    h.setSheet(null)
+    setTimeout(fn, 180)
   }
   return (
     <AnimatePresence>
@@ -374,23 +383,35 @@ function AccountSheet() {
               <h2 className="text-[20px] strong">Your account</h2>
               <NightButton />
             </div>
-            <div className="mt-4 grid gap-2.5">
-              {row('practice', 'Practice', v.signedIn ? usd(v.practice.equity) : '$1,000.00', 'Free USDC on live prices')}
-              {v.realOpen ? row('real', 'Real USDC', usd(v.real.account?.equity ?? 0), 'On Pacifica, Solana mainnet') : (
-                <Link href="/account" onClick={() => h.setSheet(null)} className="press h-[64px] px-4 rounded-[18px] flex items-center gap-3" style={{ border: '1.5px dashed var(--line)' }}>
-                  <span className="flex-1">
-                    <span className="block text-[15.5px] strong">Real USDC</span>
-                    <span className="block text-[12.5px] mt-0.5" style={{ color: 'var(--ink-3)' }}>
-                      {v.path.ready ? 'Earned. Open it on the handover page.' : `Earn it with five clean trades: ${v.path.clean} of ${v.path.needed || 5}.`}
-                    </span>
-                  </span>
-                </Link>
-              )}
+            <div className="mt-3 rounded-[18px] px-4 py-3.5" style={{ boxShadow: 'inset 0 0 0 1px var(--line)', background: 'var(--raised)' }} data-acct-real>
+              <div className="flex items-baseline justify-between gap-3">
+                <span className="text-[13px] font-medium" style={{ color: 'var(--ink-3)' }}>
+                  On Pacifica, Solana mainnet {v.money.example && <Ex />}
+                </span>
+                <span className="num text-[12.5px]" style={{ color: 'var(--ink-3)' }}>
+                  {usd(a?.available ?? 0)} free
+                </span>
+              </div>
+              <div className="wide num text-[30px] leading-none mt-2">{usd(a?.equity ?? 0)}</div>
+              <div className="mt-3 grid grid-cols-2 gap-2">
+                <button onClick={go(() => v.open('deposit'))} data-acct-add className="press h-11 rounded-[14px] text-[15px] font-semibold" style={{ background: 'var(--ink)', color: 'var(--on-ink)' }}>
+                  Add USDC
+                </button>
+                <button onClick={go(() => v.open('withdraw'))} disabled={(a?.withdrawable ?? 0) <= 0} className="press h-11 rounded-[14px] text-[15px] font-semibold disabled:opacity-40" style={{ boxShadow: 'inset 0 0 0 1.5px var(--ink)' }}>
+                  Withdraw
+                </button>
+              </div>
             </div>
+            <button onClick={go(() => v.open('limits'))} className="press mt-2.5 w-full min-h-[52px] px-4 rounded-[18px] flex items-center justify-between gap-3 text-left" style={{ boxShadow: 'inset 0 0 0 1px var(--line)' }} data-acct-limits>
+              <span className="text-[15px] font-semibold">Your limits</span>
+              <span className="num text-[13.5px]" style={{ color: 'var(--ink-2)' }}>
+                {pct(v.real.mine.now.riskPct, { dp: v.real.mine.now.riskPct < 0.01 ? 1 : 0 })} a trade · {v.real.mine.now.maxLeverage}× · −{pct(v.real.mine.now.dailyPct, { dp: 0 })} a day
+              </span>
+            </button>
             {v.signedIn && <TellMe quiet className="mt-4 px-1" />}
             <div className="mt-4 flex items-center justify-between gap-3">
               <span className="text-[13.5px]" style={{ color: 'var(--ink-2)' }}>
-                {v.guest ? 'You’re a guest. A wallet keeps your trades.' : v.wallet ? 'Signed in with your wallet.' : 'Sign in to keep your trades.'}
+                {v.wallet && !v.guest ? 'Signed in with your wallet.' : 'Connect your wallet to trade.'}
               </span>
               <AccountButton />
             </div>
@@ -415,14 +436,14 @@ function OneToast() {
 
 /**
  * The first ten seconds, signed out. The whole idea, shown before it is told: eight beads start on your
- * side and cross to your agent's, one job at a time. Under it the live market, already being read.
+ * side and cross to your agent's, one job at a time. Under it the live market, already being read. The
+ * way in is your wallet: your agent reads your Pacifica history first, and you trade real USDC.
  */
-function First() {
+function First({ onLook }: { onLook: () => void }) {
   const h = useHx()
   const { v } = h
   const wide = useWide()
   const [n, setN] = useState(0)
-  const [busy, setBusy] = useState(false)
   // The crossing plays once, in under four seconds: eight jobs, one at a time, then it rests.
   useEffect(() => {
     if (n >= 8) return
@@ -432,22 +453,14 @@ function First() {
   const k = Math.min(8, n)
   const jobs = Object.fromEntries(JOBS.map((j, i) => [j.key, i < k ? 'agent' : 'you'])) as Record<JobKey, Who>
   const stage = k === 0 ? 0 : k <= 3 ? 1 : 2
-  const start = async () => {
-    setBusy(true)
-    try {
-      await v.ready()
-    } catch {
-      setBusy(false)
-    }
-  }
   const lines = ['You trade.', 'Your agent learns how you trade.', 'Then it trades for you.']
   return (
     <motion.section exit={{ y: '-100%' }} transition={{ duration: 0.6, ease: [0.7, 0, 0.2, 1] }} className="fixed inset-0 z-[60] overflow-y-auto" style={{ background: 'var(--paper)' }} data-first>
       <div className="mx-auto max-w-[1400px] min-h-full px-5 lg:px-10 pt-5 lg:pt-8 pb-6 lg:pb-10 flex flex-col">
         <div className="flex items-center justify-between">
           <Logo size={wide ? 22 : 19} />
-          <button onClick={() => v.open('onboard')} data-signin className="press h-10 px-4 rounded-full text-[14px] font-medium" style={{ boxShadow: 'inset 0 0 0 1px var(--line)' }}>
-            Sign in with a wallet
+          <button onClick={onLook} data-look className="press h-10 px-4 rounded-full text-[14px] font-medium" style={{ boxShadow: 'inset 0 0 0 1px var(--line)' }}>
+            Look around first
           </button>
         </div>
 
@@ -471,7 +484,7 @@ function First() {
               ))}
             </h1>
             <p className="text-[16px] lg:text-[21px] leading-snug font-medium mt-3 lg:mt-5 lg:max-w-[560px]" style={{ color: 'var(--ink-2)' }} data-answer-line>
-              It keeps what works for you and skips the habits that cost you.
+              Perps on Solana, with real USDC and small, capped losses. Your agent keeps what works for you and skips the habits that cost you.
             </p>
 
             <div className="mt-5 lg:mt-9 lg:max-w-[560px]">
@@ -487,7 +500,7 @@ function First() {
               <div className="h-7 mt-3.5 relative">
                 <AnimatePresence mode="wait">
                   <motion.p key={k} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.18 }} className="absolute inset-x-0 text-[15.5px] lg:text-[18px] font-bold text-center whitespace-nowrap">
-                    {k === 0 ? 'A trade is eight jobs. Today all eight are yours.' : k >= 8 ? 'You set the limits. One tap switches it off.' : <span style={{ color: 'var(--agent-ink)' }}>{JOBS[k - 1].agents}.</span>}
+                    {k === 0 ? 'A trade is eight jobs. Today all eight are yours.' : k >= 8 ? 'It earns each one. One tap takes it back.' : <span style={{ color: 'var(--agent-ink)' }}>{JOBS[k - 1].agents}.</span>}
                   </motion.p>
                 </AnimatePresence>
               </div>
@@ -500,14 +513,14 @@ function First() {
         {/* On a phone the start button waits at the foot of the screen, over a fade of paper, until its own
             place scrolls up to it. It's a child of the full-height column so that it can stick anywhere in it. */}
         <div className="sticky bottom-0 z-10 -mx-5 px-5 pt-4 pb-[calc(10px+env(safe-area-inset-bottom))] bg-[linear-gradient(to_top,var(--paper)_72%,transparent)] lg:static lg:mx-0 lg:px-0 lg:pt-0 lg:pb-0 lg:mt-8 lg:bg-none lg:max-w-[620px]" data-start-bar>
-          <button data-start onClick={start} disabled={busy} className="press w-full h-[58px] lg:h-[72px] rounded-[20px] lg:rounded-[24px] text-[17.5px] lg:text-[21px] font-semibold flex items-center justify-center gap-2.5" style={{ background: 'var(--ink)', color: 'var(--on-ink)' }}>
+          <button data-start onClick={v.connect} className="press w-full h-[58px] lg:h-[72px] rounded-[20px] lg:rounded-[24px] text-[17.5px] lg:text-[21px] font-semibold flex items-center justify-center gap-2.5" style={{ background: 'var(--ink)', color: 'var(--on-ink)' }}>
             <span className="inline-block w-2.5 h-2.5 rounded-full" style={{ background: 'var(--on-ink)' }} />
-            {busy ? 'Opening your desk…' : 'Start with $1,000 practice USDC'}
+            Connect your Solana wallet
           </button>
         </div>
         <div className="lg:max-w-[620px]">
           <p className="text-[13px] mt-1 lg:mt-2.5 text-center lg:text-left font-medium" style={{ color: 'var(--ink-3)' }}>
-            Free, on live prices. No wallet needed. Five clean trades earn your real account.
+            Your agent reads your Pacifica history first. Then you trade real USDC from $10, with a stop on every order.
           </p>
           <div className="mt-3 text-center lg:text-left">
             <SeeReal />
@@ -518,11 +531,10 @@ function First() {
   )
 }
 
-
 /**
- * The first touch: drag the stop on the live chart and the loss follows your finger, in dollars. After
- * that, one more line: what ten stops in a row would leave. Nothing is opened; it is the same picture
- * the desk uses.
+ * The first touch: drag the stop on the live chart and the loss follows your finger, in dollars. After that,
+ * the limit that sizes every real trade: on a $100 account a stop may cost at most $2. Nothing is opened;
+ * it is the same picture the desk uses.
  */
 function Drill() {
   const h = useHx()
@@ -530,11 +542,14 @@ function Drill() {
   const [stopPct, setStop] = useState(0.02)
   const [dragged, setDragged] = useState(false)
   const price = v.price
-  const amount = 100
-  const lev = 5
+  const amount = 20
+  const lev = 3
+  const account = 100
+  const cap = 2
   const size = amount * lev
   const liq = price != null ? liquidationPrice(price, 'long', lev, v.market?.maxLeverage ?? 20) : null
   const risk = Math.min(amount, size * stopPct + size * TAKER_FEE * 2)
+  const fitted = marginForRisk({ riskUsd: cap, stopPct, leverage: lev, fee: TAKER_FEE })
   const fan: Fan | null = price != null ? { who: 'you', side: 'long', from: price, stop: price * (1 - stopPct), stopUsd: risk, target: null, targetUsd: null, liq, margin: amount, holding: false } : null
   const drag = (p: number) => {
     if (price == null || liq == null) return
@@ -546,20 +561,24 @@ function Drill() {
       <div className="flex items-baseline justify-between gap-3">
         <span className="text-[15px] lg:text-[17px] strong">Try it: drag the stop.</span>
         <span className="text-[13px] font-medium num" style={{ color: 'var(--ink-3)' }}>
-          Long SOL · $100 at 5× · live
+          Long SOL · $20 at 3× · live
         </span>
       </div>
       <Picture marketId="pac-SOL" live={price} read={h.read} fan={fan} onDragStop={drag} onDragEnd={() => setDragged(true)} invite className="h-[200px] lg:h-[380px] mt-2" />
       <p className="wide num text-[21px] lg:text-[32px] leading-[1.1] mt-2" data-drill-line>
-        <span style={{ color: 'var(--down)' }}>{signed(-risk)}</span>, not your $100.
+        <span style={{ color: 'var(--down)' }}>{signed(-risk)}</span>, not your $20.
       </p>
       <p className="text-[14.5px] lg:text-[17px] leading-snug mt-1 num min-h-[40px]" style={{ color: 'var(--ink-2)' }}>
-        {dragged ? (
+        {!dragged ? (
+          <>That is what a stop loss does: it ends a losing trade at a loss you chose.</>
+        ) : risk <= cap + 0.005 ? (
           <>
-            Ten stops in a row like this leave you <b className="font-semibold" style={{ color: 'var(--ink)' }}>${Math.max(0, Math.round(1000 - 10 * risk)).toLocaleString('en-US')}</b> of your $1,000. Without a stop, one bad trade can take the whole $100.
+            On a ${account} account that’s <b className="font-semibold" style={{ color: 'var(--ink)' }}>{pct(risk / account, { dp: 1 })}</b>. Your limit keeps any one trade under 2% at its stop.
           </>
         ) : (
-          <>That is what a stop loss does: it ends a losing trade at a loss you chose.</>
+          <>
+            On a ${account} account that’s {pct(risk / account, { dp: 1 })}, over the 2% limit. Nacvik would make it <b className="font-semibold" style={{ color: 'var(--ink)' }}>{usd(fitted)}</b>, so the stop costs ${cap}.
+          </>
         )}
       </p>
     </div>
