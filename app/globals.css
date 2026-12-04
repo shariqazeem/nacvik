@@ -52,7 +52,8 @@
   --up: #12805A;
   --down: #C8401C;
   --on-ink: #FFFFFF;
-  --bar-h: 92px;
+  /* No bottom bar: the two places are tabs at the top. Kept as a variable for what sits above the fold's foot. */
+  --bar-h: 0px;
 }
 /* Night: today's ink stage. Neutral, no washes. */
 html[data-night='1'] {
@@ -223,8 +224,9 @@ html[data-night='1'] {
 
 /* The desk. Phone: the market row, your sentence, the picture, your agent's panel, then the button.
    Wide: a venue. The market list on the left, the market and the picture in the middle, your agent on the right. */
-.hx-desk { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-areas: 'head' 'you' 'chart' 'agent' 'controls'; grid-template-rows: auto auto minmax(180px, 1fr) auto auto; gap: 10px; align-items: start; min-height: calc(100dvh - 57px - env(safe-area-inset-top) - var(--bar-h) - 8px - env(safe-area-inset-bottom)); }
+.hx-desk { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-areas: 'head' 'rel' 'chart' 'agent' 'you' 'controls'; grid-template-rows: auto auto minmax(180px, 1fr) auto auto auto; gap: 10px; align-items: start; min-height: calc(100dvh - 57px - env(safe-area-inset-top) - var(--bar-h) - 8px - env(safe-area-inset-bottom)); }
 .hx-desk > [data-area='head'] { grid-area: head; }
+.hx-desk > [data-area='rel'] { grid-area: rel; margin-top: -4px; margin-bottom: -6px; }
 .hx-desk > [data-area='list'], .hx-desk > [data-area='under'] { display: none; }
 .hx-desk > [data-area='chart'] { grid-area: chart; align-self: stretch; display: flex; flex-direction: column; }
 .hx-desk > [data-area='chart'] > [data-picture-box] { flex: 1 1 auto; min-height: 180px; max-height: 420px; }
@@ -232,7 +234,7 @@ html[data-night='1'] {
 .hx-desk[data-asked] { grid-template-areas: 'agent' 'chart' 'controls'; grid-template-rows: auto minmax(150px, 1fr) auto; }
 .hx-desk[data-asked] > [data-area='chart'] > [data-picture-box] { min-height: 150px; }
 .hx-desk[data-asked] > [data-area='you'], .hx-desk[data-asked] > [data-area='head'] { display: none; }
-.hx-desk > [data-area='you'] { grid-area: you; }
+.hx-desk > [data-area='you'] { grid-area: you; border-top: 1px solid var(--line); padding-top: 12px; }
 .hx-desk > [data-area='agent'] { grid-area: agent; }
 .hx-desk > [data-area='controls'] { grid-area: controls; position: sticky; bottom: calc(var(--bar-h) + var(--said-h, 0px) + env(safe-area-inset-bottom)); transition: bottom .25s ease; z-index: 5; background: var(--paper); padding: 6px 0 6px; margin-bottom: -20px; }
 /* What scrolls under the button fades out instead of being cut in half by the bar's edge. */
@@ -245,7 +247,7 @@ html[data-night='1'] {
   .hx-desk > [data-area='head'], .hx-desk[data-asked] > [data-area='head'] { display: block; padding: 22px 32px 0; }
   .hx-desk > [data-area='chart'] { display: block; padding: 10px 32px 0; }
   .hx-desk > [data-area='chart'] > [data-picture-box], .hx-desk[data-asked] > [data-area='chart'] > [data-picture-box] { min-height: 0; max-height: none; }
-  .hx-desk > [data-area='you'], .hx-desk[data-asked] > [data-area='you'] { display: block; padding: 18px 32px 0; }
+  .hx-desk > [data-area='you'], .hx-desk[data-asked] > [data-area='you'] { display: block; padding: 18px 32px 0; border-top: 0; }
   .hx-desk > [data-area='controls'] { position: sticky; bottom: 0; padding: 12px 32px 14px; margin: 0; background: var(--paper); z-index: 5; }
   .hx-desk > [data-area='controls'] > * { max-width: 684px; }
   /* The picture takes what the screen has left after the header (64), its own padding (10) and a little air (15),

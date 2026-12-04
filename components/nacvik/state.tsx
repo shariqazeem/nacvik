@@ -23,7 +23,7 @@ import { useVenue } from '@/components/venue/store'
 export type Seat = 'you' | 'together' | 'agent'
 export type JobKey = 'read' | 'notice' | 'learn' | 'propose' | 'place' | 'manage' | 'close' | 'debrief'
 export type Who = 'you' | 'agent'
-export type View = 'desk' | 'agent' | 'pass' | 'markets'
+export type View = 'desk' | 'agent' | 'pass' | 'markets' | 'replays'
 export type Demo = 'beside' | 'ask' | 'auto' | 'back' | 'night' | 'idle'
 const DEMOS: Demo[] = ['beside', 'ask', 'auto', 'back', 'night']
 
@@ -39,6 +39,12 @@ export const JOBS: { key: JobKey; short: string; verb: string; noun: string; you
 ]
 
 export const SEAT_NAME: Record<Seat, string> = { you: 'You trade', together: 'It asks you first', agent: 'Your agent trades' }
+
+/** The four steps your agent earns, in order. Each is open only on evidence (lib/agent/gates.ts). */
+export const STEPS = ['Watches', 'Calls', 'Asks first', 'Trades'] as const
+export type StepN = 0 | 1 | 2 | 3
+/** Who does what right now, as two short sentences, each with its own mark: the ink dot or the magenta ring. */
+export type Relation = { first: { who: Who; text: string }; second: { who: Who; text: string }; next: string }
 
 export type Step = { at: number; job: JobKey; text: string; money?: number; skipped?: boolean }
 export type Record2 = { you: { pnl: number; trades: number; curve: number[] }; agent: { pnl: number; trades: number; curve: number[] } }
@@ -101,7 +107,7 @@ type Hx = {
   jobs: Record<JobKey, Who>
   agentJobs: number
   /** The job that just changed hands, for a few seconds. */
-  crossed: { key: JobKey; to: Who; id: number } | null
+  crossed: { key: JobKey; to: Who; id: number; step: StepN } | null
   learned: Learned | null
   /** Your real trades beside its calls. */
   record: Record2 | null
@@ -127,9 +133,17 @@ type Hx = {
   setNight: (n: boolean) => void
   back: boolean
   endBack: () => void
-  sheet: null | 'markets' | 'account'
-  setSheet: (s: null | 'markets' | 'account') => void
+  sheet: null | 'markets' | 'account' | 'agent'
+  setSheet: (s: null | 'markets' | 'account' | 'agent') => void
+  /** The step your agent is on: 0 watches, 1 calls, 2 asks first, 3 trades. */
+  step: StepN
+  relation: Relation
+  /** A trade to play back (Replays, or the one that just closed). */
+  replay: ReplayRef | null
+  setReplay: (r: ReplayRef | null) => void
 }
+/** Which trade the replay plays: one of your closed real trades (by id), or a lesson on a real past chart. */
+export type ReplayRef = { kind: 'trade'; id: number; fresh?: boolean } | { kind: 'lesson'; key: string }
 
 const Ctx = createContext<Hx | null>(null)
 export const useHx = () => {
@@ -147,11 +161,11 @@ export function HxProvider({ children }: { children: ReactNode }) {
   const demo = (DEMOS as string[]).includes(demoQ ?? '') ? (demoQ as Demo) : null
   const path = usePathname() ?? '/'
   const router = useRouter()
-  const view: View = path.startsWith('/agent') ? 'agent' : path.startsWith('/account') ? 'pass' : path.startsWith('/markets') ? 'markets' : 'desk'
+  const view: View = path.startsWith('/agent') ? 'agent' : path.startsWith('/account') ? 'pass' : path.startsWith('/markets') ? 'markets' : path.startsWith('/replays') ? 'replays' : 'desk'
   const marketId = v.marketId
   const go = useCallback(
     (n: View) => {
-      const href = n === 'agent' ? '/agent' : n === 'pass' ? '/account' : n === 'markets' ? '/markets' : '/'
+      const href = n === 'agent' ? '/agent' : n === 'pass' ? '/account' : n === 'markets' ? '/markets' : n === 'replays' ? '/replays' : '/'
       const p = new URLSearchParams()
       if (demo) p.set('demo', demo)
       if (n === 'desk' && marketId !== 'pac-SOL') p.set('m', marketId)
@@ -219,28 +233,42 @@ export function HxProvider({ children }: { children: ReactNode }) {
   }, [demo, v.noted, closedN, learned?.strategy, seat])
   const agentJobs = JOBS.filter(j => jobs[j.key] === 'agent').length
 
-  const prev = useRef<Record<JobKey, Who> | null>(null)
-  const settled = useRef(false)
+  // ---- the step it is on, and who does what, in words ------------------------------------------------
+  const step: StepN = seat === 'agent' ? 3 : seat === 'together' ? 2 : learned?.strategy ? 1 : 0
+  const strangerNow = !demo && !v.preview && (!v.signedIn || v.guest)
+  const relation: Relation = useMemo(() => {
+    const g = gates
+    const plural = (n: number, one: string, many: string) => `${n} more ${n === 1 ? one : many}`
+    if (step === 3) return { first: { who: 'agent', text: 'Your agent trades.' }, second: { who: 'you', text: 'You watch.' }, next: 'Inside your limits. One tap takes it back.' }
+    if (step === 2) {
+      const left = g ? Math.max(0, g.approvedToAuto - g.approved) : 3
+      return { first: { who: 'agent', text: 'Your agent asks.' }, second: { who: 'you', text: 'You say yes.' }, next: left > 0 ? `${plural(left, 'yes', 'yeses')}, then it can trade on its own.` : 'It has earned trading on its own.' }
+    }
+    if (step === 1) {
+      const left = g ? Math.max(0, g.callsToAsk - g.calls) : 5
+      return { first: { who: 'you', text: 'You trade.' }, second: { who: 'agent', text: 'Your agent calls.' }, next: left > 0 ? `${plural(left, 'call', 'calls')}, then it can ask you first.` : 'It has earned asking you first.' }
+    }
+    const need = Math.max(1, g?.need ?? learned?.needed ?? 5)
+    return {
+      first: { who: 'you', text: 'You trade.' },
+      second: { who: 'agent', text: 'Your agent watches.' },
+      next: strangerNow ? 'Connect your wallet and it reads your trading history first.' : `${plural(need, 'of your trades', 'of your trades')}, then it writes your strategy.`,
+    }
+  }, [step, gates, learned?.needed, strangerNow])
+
+  const prevStep = useRef<StepN | null>(null)
   const [crossed, setCrossed] = useState<Hx['crossed']>(null)
   useEffect(() => {
-    // Nothing "just changed hands" while the account is still loading.
+    // Nothing "just changed" while the account is still loading.
     if (v.loading) return
-    if (!settled.current) {
-      settled.current = true
-      prev.current = jobs
-      return
-    }
-    const was = prev.current
-    prev.current = jobs
-    if (!was) return
-    const changed = JOBS.filter(j => was[j.key] !== jobs[j.key])
-    if (!changed.length) return
-    const last = changed[changed.length - 1]
+    const was = prevStep.current
+    prevStep.current = step
+    if (was == null || was === step) return
     const id = Date.now()
-    setCrossed({ key: last.key, to: jobs[last.key], id })
+    setCrossed({ key: step > was ? (step === 1 ? 'learn' : step === 2 ? 'propose' : 'place') : 'place', to: step > was ? 'agent' : 'you', id, step })
     const t = setTimeout(() => setCrossed(c => (c?.id === id ? null : c)), 3600)
     return () => clearTimeout(t)
-  }, [jobs, v.loading])
+  }, [step, v.loading])
 
   // ---- the record beside you: your real trades, and its calls ---------------------------------------
   const record: Record2 | null = useMemo(() => {
@@ -425,7 +453,12 @@ export function HxProvider({ children }: { children: ReactNode }) {
     } catch {}
   }, [])
   const [back, setBack] = useState(demo === 'back')
-  const [sheet, setSheet] = useState<Hx['sheet']>(null)
+  const [sheet, setSheet] = useState<Hx['sheet']>(view === 'agent' ? 'agent' : null)
+  const [replay, setReplay] = useState<ReplayRef | null>(null)
+  // /agent is the desk with your agent's sheet open over it, so a link (or a push) lands on the sheet.
+  useEffect(() => {
+    if (view === 'agent') setSheet('agent')
+  }, [view])
 
   const h: Hx = {
     v,
@@ -462,6 +495,10 @@ export function HxProvider({ children }: { children: ReactNode }) {
     endBack: useCallback(() => setBack(false), []),
     sheet,
     setSheet,
+    step,
+    relation,
+    replay,
+    setReplay,
   }
   return <Ctx.Provider value={h}>{children}</Ctx.Provider>
 }

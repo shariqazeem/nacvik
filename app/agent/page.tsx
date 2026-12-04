@@ -1,9 +1,9 @@
 import type { Metadata } from 'next'
-import { AgentView } from '@/components/nacvik/AgentView'
+import { Desk } from '@/components/nacvik/Desk'
 
 export const metadata: Metadata = { title: 'Your agent' }
 
-/** Your agent: the eight jobs of a trade, what it learned from you, and everything it did today. */
+/** Your agent: the desk with its sheet open over it (its steps, the six skills, its strategy, today, Ask). */
 export default function Page() {
-  return <AgentView />
+  return <Desk />
 }

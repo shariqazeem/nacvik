@@ -17,6 +17,8 @@ import { Ticket } from './Ticket'
 import { TellMe } from './Push'
 import { clock, cx, Dot, Ex, HoldButton, priceChecks, Ring, signed, SPRING, tone, Voice } from './bits'
 import { JOBS, useHx, type JobKey } from './state'
+import { Relation, Tabs } from './Frame'
+import { Six } from './AgentView'
 
 /**
  * The desk: your trade as a sentence, the picture of what it can do in dollars, and your agent's work
@@ -95,6 +97,11 @@ export function Desk() {
         </div>
       )}
       <MarketHead wide={wide} />
+      {!wide && !asked && (
+        <div data-area="rel" className="min-w-0">
+          <Relation />
+        </div>
+      )}
       {asked ? <Asked p={pr} c={c} wide={wide} onOwn={() => setOwn(prKey)} /> : ex ? <RealYou /> : holding ? <Position key={holding.key} p={holding} /> : debrief ? <Debrief key={`${debrief.symbol}-${debrief.at}`} c={debrief} /> : <Ticket />}
       <AgentSide wide={wide} said={pr ? null : c.reply} card={pr ? <ProposalCard key={prKey} p={pr} c={c} actions={wide || !asked} /> : null} />
       {wide && (
@@ -119,22 +126,28 @@ function MarketHead({ wide }: { wide: boolean }) {
   )
   if (!wide)
     return (
-      <button data-area="head" data-market onClick={() => v.open('market')} className="press min-w-0 w-full h-[44px] flex items-center gap-2.5 text-left" style={{ borderBottom: '1px solid var(--line)' }} aria-label="This market. Open it">
-        {m ? <TokenIcon src={m.icon} symbol={m.symbol} size={26} /> : <span className="skel block w-[26px] h-[26px] !rounded-full" />}
-        <span className="sent text-[16px] leading-none">{m ? venueName(m) : 'SOL-PERP'}</span>
-        {m?.kind === 'perp' && (
-          <span className="num text-[11.5px] font-semibold px-1.5 h-[18px] rounded-[6px] flex items-center" style={{ background: 'var(--ink)', color: 'var(--on-ink)' }}>
-            {m.maxLeverage}×
+      <div data-area="head" className="min-w-0 h-[48px] flex items-center justify-between gap-2" style={{ borderBottom: '1px solid var(--line)' }}>
+        <button data-market onClick={() => v.open('market')} className="press min-w-0 flex items-center gap-2 text-left h-full" aria-label="This market. Open it">
+          {m ? <TokenIcon src={m.icon} symbol={m.symbol} size={24} /> : <span className="skel block w-[24px] h-[24px] !rounded-full" />}
+          <span className="min-w-0 leading-none">
+            <span className="flex items-center gap-1.5">
+              <span className="sent text-[15px] whitespace-nowrap">{m ? venueName(m) : 'SOL-PERP'}</span>
+              <svg width="9" height="9" viewBox="0 0 10 10" aria-hidden>
+                <path d="M2 3.5 5 6.5 8 3.5" fill="none" stroke="var(--ink-3)" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </span>
+            <span className="flex items-baseline gap-1.5 mt-[3px] text-[12px] whitespace-nowrap">
+              <span className="num font-semibold">{v.price != null ? px(v.price) : <span aria-hidden className="skel inline-block h-[10px] w-[44px] align-middle" />}</span>
+              {ch != null && (
+                <span className="num font-semibold" style={{ color: tone(ch) }}>
+                  {ch > 0 ? '▲' : ch < 0 ? '▼' : ''} {pct(Math.abs(ch))}
+                </span>
+              )}
+            </span>
           </span>
-        )}
-        <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden>
-          <path d="M2 3.5 5 6.5 8 3.5" fill="none" stroke="var(--ink-3)" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
-        </svg>
-        <span className="ml-auto flex items-baseline gap-2.5 text-[13px]">
-          <span className="num sent text-[17px]">{v.price != null ? px(v.price) : <span aria-hidden className="skel inline-block h-[14px] w-[58px] align-middle" />}</span>
-          {change || <span aria-hidden className="skel inline-block h-[12px] w-[72px] align-middle" />}
-        </span>
-      </button>
+        </button>
+        <Tabs />
+      </div>
     )
   return (
     <div data-area="head" className="min-w-0">
@@ -448,7 +461,7 @@ function RealYou() {
             </p>
           </>
         ) : (
-          <h1 className="sent text-[24px] lg:text-[28px] leading-[1.18] mt-2">{resting ? 'Nothing open. It’s waiting for a setup your strategy would take.' : 'You trade. Your agent reads, notices and debriefs.'}</h1>
+          <h1 className="sent text-[24px] lg:text-[28px] leading-[1.18] mt-2">{resting ? 'Nothing open. It’s waiting for a setup your strategy would take.' : `${h.relation.first.text} ${h.relation.second.text}`}</h1>
         )}
         <div className="mt-3 hidden lg:block">
           <Limits today={h.today} edit={false} />
@@ -461,8 +474,8 @@ function RealYou() {
             <Dot size={11} /> Take it back
           </button>
         ) : (
-          <button onClick={() => h.go('pass')} className="press w-full h-[56px] rounded-[18px] text-[17px] font-semibold flex items-center justify-center gap-2.5" style={{ background: 'var(--ink)', color: 'var(--on-ink)' }}>
-            Hand it over again
+          <button onClick={() => h.setSheet('agent')} className="press w-full h-[56px] rounded-[18px] text-[17px] font-semibold flex items-center justify-center gap-2.5" style={{ background: 'var(--ink)', color: 'var(--on-ink)' }}>
+            <Ring size={13} /> Open your agent
           </button>
         )}
         <p className="mt-1.5 text-[12.5px] text-center" style={{ color: 'var(--ink-3)' }}>
@@ -674,42 +687,50 @@ export function Earned({ className = '' }: { className?: string }) {
   )
 }
 
+/** What your agent is doing, in two or three plain words, by the step it's on. */
+const DOING: Record<JobKey, string> = {
+  read: 'reads the chart',
+  notice: 'noticed',
+  learn: 'learns',
+  propose: 'its call',
+  place: 'placed',
+  manage: 'watches',
+  close: 'closed',
+  debrief: 'learns from your trade',
+}
+
 /**
- * Your agent's side. On a phone it is one full-width band on the wash: the step it is on, the eight
- * steps as glyphs, and one sentence in its own voice. On a wide screen it is a run sheet to the fold:
- * the live step, the eight jobs, and today's steps with their times. When it asks, the band is its card.
+ * Your agent's voice, under the chart. On a phone: its name and what it's doing, one sentence in its own
+ * voice, and what it needs next; the whole line opens its sheet. On a wide screen it is the column to the
+ * fold: who does what, its voice, the six skills and today. When it asks, the band is its card.
  */
 function AgentSide({ wide, said, card }: { wide: boolean; said: string | null; card: ReactNode }) {
   const h = useHx()
   const { v } = h
-  const line = useJobLine()
-  const { state, text, job, verb, steps, left, waiting } = useAgentNow('market', said)
+  const { text, job, steps, left, waiting } = useAgentNow('market', said)
+  const doing = job === 'propose' && h.proposal ? 'asks you' : job === 'manage' && h.v.positions().some(p => p.by === 'you') ? 'watches with you' : DOING[job]
 
   const head = (
     <div className="flex items-center justify-between gap-3">
-      <span className="flex items-center gap-2.5 min-w-0">
+      <span className={cx('flex items-center gap-2 min-w-0 font-medium', wide ? 'text-[14px]' : 'text-[13px]')} style={{ color: 'var(--ink-3)' }} data-agent-label>
         <span ref={v.anchor} className="inline-flex">
-          <motion.span key={v.pulse} initial={{ scale: v.pulse ? 1.5 : 1 }} animate={{ scale: 1 }} transition={SPRING} className="inline-flex">
-            <Ring size={wide ? 30 : 22} live />
+          <motion.span key={v.pulse} initial={{ scale: v.pulse ? 1.6 : 1 }} animate={{ scale: 1 }} transition={SPRING} className="inline-flex">
+            <Ring size={wide ? 14 : 12} live />
           </motion.span>
         </span>
-        <span className="text-[14px] lg:text-[15px] leading-snug min-w-0" style={{ color: 'var(--agent-ink)' }}>
+        <span className="truncate">
           <span className="font-semibold" style={{ color: 'var(--agent)' }}>
             Your agent
-          </span>
-          <span className="font-medium"> · {state} · </span>
-          <span className="strong" data-step>
-            {verb}
-          </span>
+          </span>{' '}
+          · <span data-step>{doing}</span>
         </span>
+        {h.example && <Ex />}
       </span>
-      {/* the eight steps as glyphs: a ring where it works, a dot where you do, the live one lit */}
-      <span className={cx('flex items-center gap-[5px] shrink-0', wide && 'hidden')} aria-hidden data-glyphs>
-        {JOBS.map(j => {
-          const hot = j.key === job
-          return h.jobs[j.key] === 'agent' ? <Ring key={j.key} size={hot ? 13 : 9} live={hot} color={hot ? undefined : 'var(--ink-3)'} /> : <Dot key={j.key} size={6} style={{ background: 'var(--ink-3)' }} />
-        })}
-      </span>
+      {left != null && (
+        <span className="text-[12.5px] font-medium num whitespace-nowrap" style={{ color: 'var(--ink-3)' }} data-next-look>
+          {left > 0 ? `Next look in ${mmss(left)}` : 'Looking now'}
+        </span>
+      )}
     </div>
   )
   const says = (
@@ -721,48 +742,36 @@ function AgentSide({ wide, said, card }: { wide: boolean; said: string | null; c
             <span className="skel block h-[14px] w-[64%]" />
           </span>
         ) : (
-          <Voice size={wide ? 20 : 18}>{text}</Voice>
+          <Voice size={wide ? 20 : 17.5}>{text}</Voice>
         )}
       </motion.div>
     </AnimatePresence>
-  )
-  const nextLook = left != null && (
-    <span className="text-[13px] font-medium num whitespace-nowrap" style={{ color: 'var(--agent-ink)' }} data-next-look>
-      {left > 0 ? `Next look in ${mmss(left)}` : 'Looking now'}
-    </span>
   )
   // The hold is offered here too, whenever its calls have earned it and your agent is off (the debrief carries its own).
   const offer = useAskOffer() && !v.closed && !card
 
   if (!wide && card)
     return (
-      <aside data-area="agent" className="min-w-0 rounded-[22px] px-4 pt-3.5 pb-4 mt-2.5" style={{ background: 'var(--panel)' }}>
+      <aside data-area="agent" className="min-w-0 rounded-[22px] px-4 pt-3.5 pb-4 mt-1" style={{ background: 'var(--panel)' }}>
         {card}
       </aside>
     )
   if (!wide)
     return (
-      <aside data-area="agent" className="min-w-0 rounded-[22px] px-4 pt-3 pb-2.5" style={{ background: 'var(--panel)' }}>
-        {head}
-        <div className="mt-1.5 min-h-[70px]">{says}</div>
-        <button onClick={() => h.go('agent')} className="press mt-1.5 w-full flex items-center justify-between gap-3 text-left" aria-label="Open your agent">
-          {h.example && steps.length ? (
-            <span className="text-[13px] font-medium num flex items-center gap-2" style={{ color: 'var(--agent-ink)' }}>
-              {steps.length} steps today <Ex />
-            </span>
-          ) : (
-            <Earned />
-          )}
-          <span className="flex items-center gap-2 shrink-0">
-            {nextLook}
-            <svg width="8" height="10" viewBox="0 0 8 10" aria-hidden>
-              <path d="M2 1.5 6 5 2 8.5" fill="none" stroke="var(--agent-ink)" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+      <aside data-area="agent" className="min-w-0" data-agent-line>
+        <button type="button" onClick={() => h.setSheet('agent')} className="press block w-full text-left" aria-label="Your agent. Open its sheet">
+          {head}
+          <div className="mt-1.5 min-h-[50px]">{says}</div>
+          <span className="mt-1 flex items-center justify-between gap-3 text-[13px] num font-medium" style={{ color: 'var(--ink-2)' }} data-agent-next>
+            <span className="min-w-0">{h.relation.next}</span>
+            <svg width="7" height="11" viewBox="0 0 8 12" aria-hidden className="shrink-0">
+              <path d="M2 1.5 6.5 6 2 10.5" fill="none" stroke="var(--ink-3)" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
             </svg>
           </span>
         </button>
         <Paused className="mt-2" />
         {offer && (
-          <div className="mt-2.5 pt-2.5" style={{ borderTop: '1px solid var(--line)' }}>
+          <div className="mt-3 rounded-[18px] p-3.5" style={{ background: 'var(--panel)' }}>
             <AskHold compact />
           </div>
         )}
@@ -772,14 +781,11 @@ function AgentSide({ wide, said, card }: { wide: boolean; said: string | null; c
 
   return (
     <aside data-area="agent" className="min-w-0 flex flex-col" data-agent-column>
-      {head}
-      {card ? <div className="mt-5">{card}</div> : <div className="mt-4 min-h-[92px]">{says}</div>}
-      {!card && (
-        <div className="mt-3 flex items-center justify-between gap-3">
-          <Earned />
-          {nextLook}
-        </div>
-      )}
+      <Relation next size={15.5} ex={false} />
+      <div className="mt-4 pt-4" style={{ borderTop: '1px solid var(--line)' }}>
+        {head}
+        {card ? <div className="mt-4">{card}</div> : <div className="mt-2.5 min-h-[84px]">{says}</div>}
+      </div>
       <Paused className="mt-3" />
       {offer && (
         <div className="mt-4 rounded-[18px] p-4" style={{ background: 'var(--panel)' }}>
@@ -787,32 +793,18 @@ function AgentSide({ wide, said, card }: { wide: boolean; said: string | null; c
         </div>
       )}
       {!h.example && h.seat === 'together' && !card && <TellMe quiet className="mt-4" />}
-
-      <div className={card ? 'hidden' : 'mt-5'}>
-        {JOBS.map(j => {
-          const mineJob = h.jobs[j.key] !== 'agent'
-          const hot = j.key === job
-          return (
-            <div key={j.key} className="flex items-start gap-3 min-h-[40px] py-2.5" style={{ borderTop: '1px solid var(--line)', boxShadow: hot ? 'inset 2px 0 0 var(--agent)' : undefined, paddingLeft: hot ? 8 : 0 }} data-job-row={j.key} aria-current={hot ? 'step' : undefined}>
-              <span className="w-4 h-5 flex items-center justify-center shrink-0">{mineJob ? <Dot size={8} /> : <Ring size={hot ? 14 : 11} live={hot} color={hot ? undefined : 'var(--ink-3)'} />}</span>
-              <span className={cx('text-[15px] leading-5 w-[80px] shrink-0', hot ? 'strong' : 'font-medium')} style={{ color: mineJob ? 'var(--ink-2)' : 'var(--ink)' }}>
-                {j.verb}
-              </span>
-              <span className="text-[14px] leading-5 min-w-0 num" style={{ color: mineJob ? 'var(--ink-3)' : 'var(--ink-2)' }}>
-                {line(j.key)}
-              </span>
-            </div>
-          )
-        })}
-      </div>
-
-      <div className="mt-5 pt-4" style={{ borderTop: '1px solid var(--line)' }}>
-        <div className="text-[13px] font-semibold mb-1.5 flex items-center gap-2" style={{ color: 'var(--ink-3)' }}>
+      {!card && (
+        <div className="mt-6">
+          <Six compact />
+        </div>
+      )}
+      <div className={card ? 'hidden' : 'mt-6'}>
+        <div className="text-[13px] font-semibold mb-1 flex items-center gap-2" style={{ color: 'var(--ink-3)' }}>
           Today {h.example && <Ex />}
         </div>
         {steps.length ? (
-          steps.slice(0, card ? 2 : 5).map((s, i) => (
-            <div key={i} className="flex gap-3 py-2 text-[15px] leading-snug" data-step-row>
+          steps.slice(0, 3).map((s, i) => (
+            <div key={i} className="flex gap-3 py-1.5 text-[14.5px] leading-snug" data-step-row>
               <span className="num w-11 shrink-0 font-medium" style={{ color: 'var(--ink-3)' }}>
                 {clock(s.at)}
               </span>
@@ -829,7 +821,7 @@ function AgentSide({ wide, said, card }: { wide: boolean; said: string | null; c
           ))
         ) : v.habits.length ? (
           v.habits.slice(0, 2).map(hb => (
-            <Voice key={hb.key} size={16} className="py-1">
+            <Voice key={hb.key} size={15.5} className="py-1">
               {hb.text}
             </Voice>
           ))
@@ -839,8 +831,8 @@ function AgentSide({ wide, said, card }: { wide: boolean; said: string | null; c
           </p>
         )}
       </div>
-      <button onClick={() => h.go('agent')} className="press mt-5 h-11 rounded-[14px] text-[15px] font-medium self-start px-4" style={{ boxShadow: 'inset 0 0 0 1px var(--line)' }}>
-        Watch it work
+      <button type="button" onClick={() => h.setSheet('agent')} className="press mt-5 h-11 rounded-[14px] text-[15px] font-semibold self-start px-4 flex items-center gap-2" style={{ boxShadow: 'inset 0 0 0 1px var(--line)' }} data-open-agent>
+        <Ring size={11} /> Open your agent
       </button>
     </aside>
   )

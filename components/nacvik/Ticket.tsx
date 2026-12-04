@@ -12,7 +12,7 @@ import type { Fan } from './Picture'
 import { TokenIcon } from '@/components/kit'
 import { marketIntent } from './MarketSheet'
 import { PictureArea } from './PictureArea'
-import { Ex, HoldButton, priceChecks, Ring, signed } from './bits'
+import { Dot, Ex, HoldButton, priceChecks, Ring, signed } from './bits'
 import { useHx } from './state'
 
 /**
@@ -345,6 +345,7 @@ export function Ticket() {
   return (
     <>
       <div data-area="you" className="min-w-0" data-ticket>
+        <YouLabel />
         <h1 className="sent text-[27px] lg:text-[34px] leading-[1.42] lg:leading-[1.42]" data-sentence>
           {word('side', d.side === 'long' ? 'Long' : 'Short', `Side: ${d.side}`)} <button type="button" data-word="market" aria-label={`Market: ${sym}. Change it`} onClick={() => ((marketIntent.tab = 'all'), v.open('market'))} className="press relative inline-flex items-center gap-[0.25em] rounded-[10px] px-[9px] h-[1.3em] leading-none align-baseline" style={{ background: 'var(--panel)' }}>{market ? <TokenIcon src={market.icon} symbol={sym} size={22} /> : <span aria-hidden className="skel inline-block shrink-0 !rounded-full" style={{ width: 22, height: 22 }} />}{sym}</button> <span style={{ color: 'var(--ink-3)' }}>with</span> {word('amount', <span className="num">{money(d.amount)}</span>, `Amount ${money(d.amount)}`)} <span style={{ color: 'var(--ink-3)' }}>at</span> {word('lev', <span className="num">{lev}×</span>, `Leverage ${lev}×`)}
           <span style={{ color: 'var(--ink-3)' }}>,</span> {word('stop', <span className="whitespace-nowrap">stop <span className="num">{pctText(d.stopPct)}</span></span>, `Stop loss ${pctText(d.stopPct)}`)}
@@ -426,6 +427,21 @@ function Choice({ on, onClick, children, k }: { on: boolean; onClick: () => void
     <button type="button" data-choice={k} aria-pressed={on} onClick={onClick} className="press flex-1 min-w-0 h-11 rounded-[13px] text-[15.5px] font-semibold num whitespace-nowrap px-1" style={on ? { background: 'var(--ink)', color: 'var(--on-ink)' } : { background: 'var(--raised)', color: 'var(--ink)', boxShadow: 'inset 0 0 0 1px var(--line)' }}>
       {children}
     </button>
+  )
+}
+
+/** Whose sentence this is: yours, with your mark. Your agent's line, above it, carries its own. */
+export function YouLabel({ text = 'your trade, in one sentence' }: { text?: string }) {
+  return (
+    <div className="text-[13px] font-medium flex items-center gap-2 mb-0.5" style={{ color: 'var(--ink-3)' }} data-you-label>
+      <Dot size={8} />
+      <span>
+        <span className="font-semibold" style={{ color: 'var(--ink)' }}>
+          You
+        </span>{' '}
+        · {text}
+      </span>
+    </div>
   )
 }
 

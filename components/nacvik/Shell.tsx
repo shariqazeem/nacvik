@@ -21,12 +21,13 @@ import { SeeReal } from './PublicAgent'
 import { MarketSheet } from './MarketSheet'
 import { TellMe } from './Push'
 import { cx, Dot, Ex, Ring, signed, Skel, SOFT, SPRING, tone, Wire } from './bits'
-import { HxProvider, JOBS, SEAT_NAME, useHx, type JobKey, type Who } from './state'
+import { HxProvider, JOBS, useHx, type JobKey, type StepN, type Who } from './state'
+import { AgentSheet, Tabs } from './Frame'
 
 /**
- * The frame every screen shares, and it is the handover itself. On top: the mark, the market, and three
- * readouts (you have, at risk now, today). The wire, eight beads between your dot and your agent's ring,
- * is the way around: your side, the handover, your agent's side.
+ * The frame every screen shares. On top: the mark, the two places (Trade, Replays) and three readouts (you
+ * have, at risk now, today). How you and your agent relate is said in words on the screens themselves
+ * ("You trade. Your agent calls."), and its sheet opens from any of them.
  */
 export function Shell({ children, looked = false }: { children: ReactNode; looked?: boolean }) {
   return (
@@ -53,34 +54,21 @@ function Frame({ children, looked }: { children: ReactNode; looked: boolean }) {
   const previewQ = useSearchParams().get('preview')
   // An old practice session (a guest) trades nothing now, so it meets the first screen like anyone signed out.
   const first = !h.demo && session.data !== undefined && (!v.signedIn || v.guest) && !previewQ && !v.preview && h.view === 'desk' && !looking
-  // One line under the wire: a job that just crossed, or the job of the bead you tapped.
-  const [named, setNamed] = useState<Said | null>(null)
-  const t = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const name = useCallback(
-    (k: JobKey) => {
-      const j = JOBS.find(x => x.key === k)!
-      const to = h.jobs[k]
-      const id = Date.now()
-      setNamed({ id, to, text: to === 'agent' ? `${j.agents}.` : `${j.yours}.` })
-      if (t.current) clearTimeout(t.current)
-      t.current = setTimeout(() => setNamed(n => (n?.id === id ? null : n)), 2600)
-    },
-    [h.jobs],
-  )
+  // One line when your agent's step changes: up when it earns the next one, down when you take it back.
   const c = h.crossed
-  const said: Said | null = c ? { id: c.id, to: c.to, text: crossedText(c.key, c.to) } : named
+  const said: Said | null = c ? { id: c.id, to: c.to, text: stepText(c.step, c.to) } : null
   return (
-    <div className="min-h-[100dvh] relative" style={{ color: 'var(--ink)' }}>
-      <Top name={name} />
-      <main className={cx('pt-[calc(57px+env(safe-area-inset-top))] pb-[calc(var(--bar-h)+28px+env(safe-area-inset-bottom))]', h.view === 'desk' ? 'lg:pt-[64px] lg:pb-0' : 'mx-auto max-w-[1320px] lg:px-10 lg:pt-[100px] lg:pb-14 pt-[calc(72px+env(safe-area-inset-top))]')}>{children}</main>
-      {!wide && <Bar said={said} name={name} />}
-      {wide && <Said said={said} />}
+    <div className="min-h-[100dvh] relative" style={{ color: 'var(--ink)', ['--top-x' as string]: v.preview && !wide ? '24px' : '0px' }}>
+      <Top />
+      <main className={cx('pt-[calc(57px+var(--top-x)+env(safe-area-inset-top))] pb-[calc(var(--bar-h)+28px+env(safe-area-inset-bottom))]', h.view === 'desk' ? 'lg:pt-[64px] lg:pb-0' : 'mx-auto max-w-[1320px] lg:px-10 lg:pt-[100px] lg:pb-14 pt-[calc(72px+var(--top-x)+env(safe-area-inset-top))]')}>{children}</main>
+      <Said said={said} wide={wide} />
       <AnimatePresence>{first && <First key="first" onLook={look} />}</AnimatePresence>
       <AnimatePresence>{h.demo === 'night' && h.view === 'desk' && <DayView key="day" />}</AnimatePresence>
       <AnimatePresence>{h.back && h.demo === 'back' && h.view === 'desk' && <SinceExample key="since-ex" />}</AnimatePresence>
       {!h.demo && v.signedIn && !v.guest && h.view === 'desk' && <SinceLive />}
       <MarketSheet />
       <AccountSheet />
+      <AgentSheet />
       <Sheets />
       <OneToast />
     </div>
@@ -174,7 +162,7 @@ function Preview() {
 }
 
 /** The top of every screen. */
-function Top({ name }: { name: (k: JobKey) => void }) {
+function Top() {
   const h = useHx()
   const { v } = h
   const wide = useWide()
@@ -197,18 +185,13 @@ function Top({ name }: { name: (k: JobKey) => void }) {
   return (
     <header className="fixed top-0 inset-x-0 z-40" style={{ background: 'var(--paper)', borderBottom: '1px solid var(--line)' }}>
       <div className="px-6 h-[64px] flex items-center gap-6">
-        <div className="flex items-center gap-6 shrink-0 w-[252px]">
-          <button onClick={() => h.go('desk')} className="press" aria-label="Nacvik, your desk">
+        <div className="flex items-center gap-10 shrink-0 min-w-[252px]">
+          <button onClick={() => h.go('desk')} className="press" aria-label="Nacvik, trade">
             <Logo size={22} />
           </button>
+          <Tabs big />
         </div>
-        <div className="flex-1 min-w-[430px] flex items-center justify-center gap-4">
-          <Seat who="you" sub={false} />
-          <div className="w-full max-w-[420px] min-w-0">
-            <WireNav name={name} />
-          </div>
-          <Seat who="agent" sub={false} />
-        </div>
+        <div className="flex-1" />
         <div className="flex items-center gap-5 shrink-0">
           {v.preview && <Preview />}
           <Readouts big={!h.example} />
@@ -222,136 +205,15 @@ function Top({ name }: { name: (k: JobKey) => void }) {
   )
 }
 
-function Seat({ who, sub = true }: { who: Who; sub?: boolean }) {
-  const h = useHx()
-  const on = who === 'you' ? h.view === 'desk' : h.view === 'agent'
-  const trading = who === 'you' ? h.seat !== 'agent' : h.seat !== 'you'
-  const big = who === 'you' ? h.seat === 'you' : h.seat === 'agent'
-  const word = who === 'you' ? (h.seat === 'you' ? 'trading' : h.seat === 'together' ? 'you say yes' : 'resting') : h.seat === 'agent' ? 'trading' : h.seat === 'together' ? 'asks first' : h.learned?.strategy ? 'watching' : 'learning'
-  return (
-    <button data-seat={who} onClick={() => h.go(who === 'you' ? 'desk' : 'agent')} aria-current={on ? 'page' : undefined} aria-label={who === 'you' ? `Your desk. You are ${word}.` : `Your agent. It is ${word}.`} className={cx('press flex items-center gap-2.5 shrink-0 min-h-[44px]', who === 'agent' && 'flex-row-reverse')}>
-      <motion.span animate={{ scale: big ? 1 : 0.74 }} transition={SPRING} className="inline-flex">
-        {who === 'you' ? <Dot size={sub ? 30 : 26} /> : <Ring size={sub ? 30 : 26} live={trading} />}
-      </motion.span>
-      <span className={cx('leading-none', who === 'agent' ? 'text-right' : 'text-left')}>
-        <span className="block strong text-[15px]" style={{ color: who === 'agent' ? 'var(--agent-ink)' : 'var(--ink)', textDecoration: on ? 'underline' : undefined, textUnderlineOffset: 5, textDecorationThickness: 2 }}>
-          {who === 'you' ? 'You' : 'Agent'}
-        </span>
-        {sub && (
-          <span className="block text-[12px] font-medium mt-[5px]" style={{ color: 'var(--ink-3)' }}>
-            {word}
-          </span>
-        )}
-      </span>
-    </button>
-  )
-}
+const stepText = (step: StepN, to: Who) =>
+  to === 'you' ? 'It’s back in your hands. You trade.' : step === 1 ? 'Your agent wrote your strategy. Its calls start now.' : step === 2 ? 'Your agent asks you first now.' : 'Your agent trades on its own now, inside your limits.'
 
-/** The wire as the way around: its sentence opens the handover, and each bead names its job. */
-function WireNav({ name, bead = 13, gap = 8 }: { name: (k: JobKey) => void; bead?: number; gap?: number }) {
-  const h = useHx()
-  const on = h.view === 'pass'
-  return (
-    <div data-wire className="min-w-0 flex flex-col justify-center gap-1">
-      <div className="flex items-center justify-center gap-2.5">
-        <button onClick={() => h.go('pass')} data-wire-state aria-current={on ? 'page' : undefined} className="press block text-center text-[14px] leading-[18px] truncate min-w-0">
-          <span className="strong" style={{ textDecoration: on ? 'underline' : undefined, textUnderlineOffset: 5, textDecorationThickness: 2 }}>
-            {SEAT_NAME[h.seat]}
-          </span>
-          <span className="num font-medium" style={{ color: 'var(--ink-2)' }}>
-            {' '}
-            · {h.seat === 'you' ? 'your agent has ' : ''}
-            {h.agentJobs} of 8 jobs
-          </span>
-        </button>
-        <TakeBack />
-      </div>
-      <Wire jobs={h.jobs} bead={bead} gap={gap} hit={20} hot={h.crossed?.key ?? null} onBead={name} />
-    </div>
-  )
-}
-
-/** The phone's only bar, the height of a thumb. Who trades now, how much of the work has crossed, and the way to each side. */
-function Bar({ said, name }: { said: Said | null; name: (k: JobKey) => void }) {
-  // A sticky button above the bar moves up while the bar says something, so the line never covers it.
-  const on = Boolean(said)
-  useEffect(() => {
-    document.documentElement.style.setProperty('--said-h', on ? '40px' : '0px')
-    return () => void document.documentElement.style.removeProperty('--said-h')
-  }, [on])
-  return (
-    <nav className="fixed bottom-0 inset-x-0 z-40 pb-[env(safe-area-inset-bottom)]" style={{ background: 'var(--paper)', borderTop: '1px solid var(--line)' }} data-dock aria-label="Main">
-      <AnimatePresence initial={false}>
-        {said && (
-          <motion.div key={said.id} initial={{ height: 0, opacity: 0 }} animate={{ height: 40, opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={SPRING} className="overflow-hidden" style={{ background: 'var(--panel)' }} data-crossed role="status">
-            <div className="h-[40px] px-4 flex items-center justify-center gap-2 text-[14px] font-semibold whitespace-nowrap" style={{ color: said.to === 'agent' ? 'var(--agent-ink)' : 'var(--ink)' }}>
-              <motion.span initial={{ x: -70 }} animate={{ x: 0 }} transition={SOFT} className="inline-flex">
-                {said.to === 'agent' ? <Ring size={13} /> : <Dot size={11} />}
-              </motion.span>
-              {said.text}
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-      <div className="h-[var(--bar-h)] px-4 pt-[14px]">
-        <BarState />
-        <div className="mt-0.5 grid grid-cols-[auto_minmax(0,1fr)_auto] gap-3.5 items-center">
-          <Seat who="you" sub={false} />
-          <BarWire name={name} />
-          <Seat who="agent" sub={false} />
-        </div>
-      </div>
-    </nav>
-  )
-}
-function BarState() {
-  const h = useHx()
-  const on = h.view === 'pass'
-  return (
-    <div className="flex items-center justify-center gap-2.5 h-[20px]">
-      <button onClick={() => h.go('pass')} data-wire-state aria-current={on ? 'page' : undefined} className="press block text-center text-[14px] leading-[20px] whitespace-nowrap min-w-0">
-        <span className="strong" style={{ textDecoration: on ? 'underline' : undefined, textUnderlineOffset: 4, textDecorationThickness: 2 }}>
-          {SEAT_NAME[h.seat]}
-        </span>
-        <span className="num font-medium" style={{ color: 'var(--ink-2)' }}>
-          {' '}
-          · {h.seat === 'you' ? 'your agent has ' : ''}
-          {h.agentJobs} of 8 jobs
-        </span>
-        <svg width="8" height="10" viewBox="0 0 8 10" aria-hidden className="inline-block ml-1.5 -mt-px">
-          <path d="M2 1.5 6 5 2 8.5" fill="none" stroke="var(--ink-3)" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
-        </svg>
-      </button>
-      <TakeBack />
-    </div>
-  )
-}
-/** One tap switches your agent off, from any screen. It only shows while your agent holds some of the trading. */
-function TakeBack() {
-  const h = useHx()
-  if (h.seat === 'you') return null
-  return (
-    <button type="button" data-takeback-top onClick={() => h.setSeat('you')} className="press shrink-0 h-[26px] px-2.5 rounded-full text-[12.5px] font-semibold flex items-center gap-1.5 whitespace-nowrap" style={{ boxShadow: 'inset 0 0 0 1.5px var(--ink)', background: 'var(--paper)' }}>
-      <Dot size={7} /> Take it back
-    </button>
-  )
-}
-function BarWire({ name }: { name: (k: JobKey) => void }) {
-  const h = useHx()
-  return <Wire jobs={h.jobs} bead={12} gap={7} hot={h.crossed?.key ?? null} onBead={name} />
-}
-
-const crossedText = (k: JobKey, to: Who) =>
-  to === 'you'
-    ? `${JOBS.find(x => x.key === k)?.short} is back in your hands.`
-    : ({ read: 'Your agent reads the chart now.', notice: 'Your agent notices what you do now.', learn: 'Your agent wrote your strategy.', propose: 'Finding the trade is your agent’s job now.', place: 'Placing the order is your agent’s job now.', manage: 'Managing the trade is your agent’s job now.', close: 'Closing is your agent’s job now.', debrief: 'Your agent debriefs every trade now.' } as Record<JobKey, string>)[k]
-
-/** On a wide screen the same line rises at the foot of the page, clear of the picture. */
-function Said({ said }: { said: Said | null }) {
+/** The line rises under the header, clear of the picture, on a phone and a desktop alike. */
+function Said({ said, wide }: { said: Said | null; wide: boolean }) {
   return (
     <AnimatePresence>
       {said && (
-        <motion.div key={said.id} initial={{ y: -12, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: -8, opacity: 0 }} transition={SPRING} className="fixed z-50 left-1/2 -translate-x-1/2 top-[76px] pointer-events-none" data-crossed role="status">
+        <motion.div key={said.id} initial={{ y: -12, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: -8, opacity: 0 }} transition={SPRING} className={cx('fixed z-50 left-1/2 -translate-x-1/2 pointer-events-none max-w-[calc(100vw-24px)]', wide ? 'top-[76px]' : 'top-[calc(64px+env(safe-area-inset-top))]')} data-crossed role="status">
           <div className="flex items-center gap-2.5 h-10 pl-3.5 pr-4 rounded-full whitespace-nowrap text-[14px] font-semibold" style={{ background: 'var(--ink)', color: 'var(--on-ink)' }}>
             <motion.span initial={{ x: -14 }} animate={{ x: 0 }} transition={SOFT} className="inline-flex">
               {said.to === 'agent' ? <span className="block w-[14px] h-[14px] rounded-full" style={{ border: '3.6px solid var(--agent)' }} /> : <span className="block w-[12px] h-[12px] rounded-full" style={{ background: 'var(--on-ink)' }} />}
