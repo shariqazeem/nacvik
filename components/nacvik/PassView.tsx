@@ -81,11 +81,12 @@ export function PassView() {
 
   // While you hold, the jobs cross one at a time.
   const n = pending.length
-  const crossedN = Math.min(n, Math.floor(prog * n + 0.02))
+  const crossedN = Math.min(n, Math.floor(workDone(prog) * n + 0.02))
   const jobs = { ...h.jobs } as Record<JobKey, Who>
   pending.slice(0, crossedN).forEach(j => (jobs[j] = 'agent'))
   const yours = JOBS.filter(j => jobs[j.key] === 'you')
   const its = JOBS.filter(j => jobs[j.key] === 'agent')
+  const reserve = JOBS.filter(j => h.jobs[j.key] === 'agent').length + n
 
   const head = (
     <div>
@@ -154,7 +155,7 @@ export function PassView() {
   // ---- the job sheet: what is in whose hands ------------------------------------------------------
   const sheet = (
     <LayoutGroup>
-      <div className="grid grid-cols-2 gap-4 lg:gap-10" data-jobs>
+      <div className="grid grid-cols-2 gap-4 lg:gap-10 [--job:36px] lg:[--job:42px]" data-jobs>
         <div>
           <div className="text-[13px] font-medium pb-2 flex items-center justify-between" style={{ borderBottom: '2px solid var(--ink)' }}>
             <span>In your hands</span>
@@ -176,9 +177,13 @@ export function PassView() {
             <span>In your agent’s</span>
             <span className="num">{its.length}</span>
           </div>
-          {its.map(j => (
-            <Job key={j.key} j={j} who="agent" />
-          ))}
+          {/* Room for every job this hold brings, so the sheet keeps its height while you hold and the button
+              stays under your finger. */}
+          <div style={{ minHeight: `calc(var(--job) * ${reserve})` }}>
+            {its.map(j => (
+              <Job key={j.key} j={j} who="agent" />
+            ))}
+          </div>
         </div>
       </div>
     </LayoutGroup>
@@ -284,6 +289,14 @@ export function PassView() {
 }
 
 /**
+ * How much of the work has crossed, from how far the hold is. The work is all across by four fifths of the
+ * hold, so the last job is seen landing in your agent's list before the moment takes the screen.
+ */
+function workDone(prog: number) {
+  return Math.min(1, prog / 0.8)
+}
+
+/**
  * The crossing, drawn. Your dot on the left, your agent's ring on the right, and between them the jobs
  * this hold moves. Each bead travels in its own part of the hold, with its name above or below the line
  * so no two names touch. Let go and they slide home.
@@ -291,6 +304,7 @@ export function PassView() {
 function Crossing({ pending, prog, can }: { pending: JobKey[]; prog: number; can: boolean }) {
   const n = pending.length
   const ease = (t: number) => t * t * (3 - 2 * t)
+  const w = workDone(prog)
   return (
     <div className="relative h-[92px]" aria-hidden data-crossing>
       <span className="absolute left-[30px] right-[34px] top-1/2 h-[2px] -translate-y-1/2 rounded-full" style={{ background: 'var(--line)' }} />
@@ -301,10 +315,11 @@ function Crossing({ pending, prog, can }: { pending: JobKey[]; prog: number; can
         <Ring size={26} live={prog > 0} />
       </span>
       {pending.map((k, i) => {
-        // Each job crosses in its own share of the hold.
-        const t = ease(Math.max(0, Math.min(1, prog * n - i)))
-        const from = 14 + i * 13
-        const to = 86 - (n - 1 - i) * 13
+        // Each job crosses in its own share of the hold. The first to cross waits nearest the agent and lands
+        // farthest in, so a crossing bead never passes another, and labels never stack in flight.
+        const t = ease(Math.max(0, Math.min(1, w * n - i)))
+        const from = 14 + (n - 1 - i) * 13
+        const to = 86 - i * 13
         const x = from + (to - from) * t
         const its = t > 0.5
         const up = i % 2 === 0
@@ -481,7 +496,9 @@ export function Beside({ r, height = 120, names = ['You', 'Agent'] }: { r: Recor
  */
 function Job({ j, who }: { j: (typeof JOBS)[number]; who: Who }) {
   return (
-    <motion.div layoutId={`job-${j.key}`} transition={SOFT} className="flex items-center gap-2.5 h-[36px] lg:h-[42px]" data-job={j.key} data-who={who}>
+    // Opaque, only as wide as its words, and the arriving row on top: a job crossing to your agent passes
+    // over the row sliding into its old place, instead of their words running through each other.
+    <motion.div layoutId={`job-${j.key}`} transition={SOFT} className="relative flex w-fit pr-2 items-center gap-2.5 h-[var(--job)]" style={{ background: 'var(--paper)', zIndex: who === 'agent' ? 2 : 1 }} data-job={j.key} data-who={who}>
       {who === 'you' ? <Dot size={11} /> : <Ring size={13} />}
       <span className="strong text-[15.5px] lg:text-[18px]" style={{ color: who === 'agent' ? 'var(--agent-ink)' : 'var(--ink)' }}>
         {j.short}
