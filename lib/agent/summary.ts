@@ -8,7 +8,7 @@ import { proposalsFor } from './inbox'
 import { lookFor, signed, stepsOf, type Account } from './steps'
 
 /**
- * Since you left: what your agent did after a moment the screen gives (your last visit), practice and real.
+ * Since you left: what your agent did after a moment the screen gives (your last visit), its calls and real trades.
  * The numbers are counted from the records on every call: the trades it made, the result of those that
  * closed (fees included), what's still open, the worst trade against the −$10 a day real money allows,
  * every step with its time, and its latest trade for "Would you have taken it?". The one sentence is
@@ -133,8 +133,8 @@ export async function summaryFor(wallet: string, sinceIn: number): Promise<Summa
       const facts = {
         awayHours: Math.round(((t - since) / 3600) * 10) / 10,
         trades: { made: trades, closed: closed.length, stillOpen: open.length, resultUsd: pnl },
-        closed: closed.slice(-8).map(c => ({ money: c.account === 'real' ? 'real USDC' : 'practice USDC', market: c.symbol, side: c.side, how: c.how, resultUsd: cents(c.pnl) })),
-        stillOpen: open.map(o => ({ money: o.account === 'real' ? 'real USDC' : 'practice USDC', market: o.symbol, side: o.side })),
+        closed: closed.slice(-8).map(c => ({ money: c.account === 'real' ? 'real USDC' : 'a call, no money', market: c.symbol, side: c.side, how: c.how, resultUsd: cents(c.pnl) })),
+        stillOpen: open.map(o => ({ money: o.account === 'real' ? 'real USDC' : 'a call, no money', market: o.symbol, side: o.side })),
         askedYouFirst: { count: asks, youSkipped: skippedByYou, unanswered, waitingForYouNow: waiting.length },
         passedOn: passes,
         realTradingStoppedForTheDay: stopped,

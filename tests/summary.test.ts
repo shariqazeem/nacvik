@@ -92,8 +92,8 @@ test('Claude’s one sentence: once a day, tidied, kept while its numbers hold; 
   assert.deepEqual(
     facts.closed.map(c => [c.money, c.market, c.how, c.resultUsd]),
     [
-      ['practice USDC', 'BTC', 'target', 1.84],
-      ['practice USDC', 'SOL', 'stop', -0.41],
+      ['a call, no money', 'BTC', 'target', 1.84],
+      ['a call, no money', 'SOL', 'stop', -0.41],
       ['real USDC', 'ETH', 'stop', -0.23],
     ],
   )

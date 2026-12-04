@@ -190,7 +190,7 @@ export function notify(wallet: string, n: Notice) {
 // ---- the words ----
 
 type Account = 'practice' | 'real'
-const where = (a: Account) => (a === 'real' ? 'Real money' : 'Practice')
+const where = (a: Account) => (a === 'real' ? 'Real money' : 'A call, no money')
 const lev = (x: number) => `${Number(x.toFixed(1))}×`
 
 /** Your agent asks first: it waits for your answer until the proposal expires. */

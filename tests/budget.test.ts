@@ -282,7 +282,7 @@ test('no Claude, no trade: past the budget a setup gets no yes, practice and rea
   assert.deepEqual(
     paused.map(s => [s.account, s.text, s.skipped]).sort(),
     [
-      ['practice', 'I’ve reached today’s limit for Claude calls in practice. I don’t trade without Claude, so I’m paused until 00:00 UTC.', true],
+      ['practice', 'I’ve reached today’s share of Claude for my calls. I don’t trade without Claude, so I’m paused until 00:00 UTC.', true],
       ['real', 'I’ve reached today’s limit for Claude calls. I don’t trade without Claude, so I’m paused until 00:00 UTC.', true],
     ],
   )
@@ -317,7 +317,7 @@ test('practice never pauses real money: past practice’s share a practice setup
   assert.deepEqual([real?.take, real?.fresh, asked], [true, true, [true]])
   assert.deepEqual(
     stepsOf(wallet).filter(s => s.job === 'manage').map(s => [s.account, s.text]),
-    [['practice', 'I’ve reached today’s limit for Claude calls in practice. I don’t trade without Claude, so I’m paused until 00:00 UTC.']],
+    [['practice', 'I’ve reached today’s share of Claude for my calls. I don’t trade without Claude, so I’m paused until 00:00 UTC.']],
   )
   delete process.env.CLAUDE_DAILY_CALLS
   reset()

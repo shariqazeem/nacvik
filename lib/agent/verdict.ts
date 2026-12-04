@@ -92,7 +92,7 @@ export async function verdictFor(o: VerdictAsk): Promise<Verdict | null> {
   const v = await verdictDeps.callTrade({
     strategy: { headline: s.headline, rules: s.lines?.map(l => l.text) ?? s.rules, sides: s.sides, entry: s.entry, withTrendOnly: s.withTrendOnly, leverage: s.leverage, stopPct: s.stopPct, targetPct: s.targetPct },
     yourCorrections: o.rules,
-    setup: { market: o.symbol, side: o.side, found: o.found, account: o.account === 'real' ? 'real USDC on Pacifica' : 'practice USDC' },
+    setup: { market: o.symbol, side: o.side, found: o.found, account: o.account === 'real' ? 'real USDC on Pacifica' : 'a call: no money, live prices' },
     read: o.read,
     coingecko: await marketContext(o.symbol).catch(() => null),
     yourRecentTrades: o.recentTrades,
@@ -123,9 +123,9 @@ function untilText(at: number, t = now()): string {
   return Math.floor(at / 86_400) > Math.floor(t / 86_400) ? `${hm} tomorrow` : hm
 }
 
-/** Once a UTC day per account, why a setup it found went nowhere. Practice stops at its share of the day (./budget.ts). */
+/** Once a UTC day per account, why a setup it found went nowhere. Calls stop at their share of the day (./budget.ts). */
 function paused(wallet: string, account: Account) {
-  const limit = account === 'real' ? 'today’s limit for Claude calls' : 'today’s limit for Claude calls in practice'
+  const limit = account === 'real' ? 'today’s limit for Claude calls' : 'today’s share of Claude for my calls'
   step(wallet, account, 'manage', `I’ve reached ${limit}. I don’t trade without Claude, so I’m paused until 00:00 UTC.`, {
     key: `budget:${Math.floor(now() / 86_400)}:${account}`,
     skipped: true,

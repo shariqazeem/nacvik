@@ -1,56 +1,44 @@
 # Nacvik
 
-Learn perps by trading them, beside an agent that learns how you trade. When it has earned it, it trades for you, in small amounts. Live on Solana mainnet at **[parallaxpay.xyz](https://parallaxpay.xyz)**.
+Trade perps on Solana with real USDC. Your agent learns how you trade, then it trades for you, in small amounts, inside your limits. Live on Solana mainnet at **[parallaxpay.xyz](https://parallaxpay.xyz)**.
 
-Most people who try perps lose money. Nacvik is built for them: beginners, people who have lost on perps for years, school leavers who want to earn. You learn by doing. Your agent learns from what you do. Then you hand it the work, one job at a time.
+Most people who try perps lose money. Nacvik is built for them: beginners, people who have lost on perps for years, school leavers who want to earn. You trade real USDC on Pacifica from $10, with a stop on every order and your own limits on every trade. Your agent reads your Pacifica history, then every trade you make. It earns your trading one step at a time, on evidence you can check, and one tap takes it back.
 
-![The desk: a trade is one sentence, its stop drawn in dollars on the live chart, with your agent's levels and its eight jobs beside it](docs/screens/desk.jpg)
+![The desk: a trade is one sentence, its stop drawn in dollars on the live chart, with your agent's read and its eight jobs beside it](docs/screens/desk.jpg)
 
 | Your agent | A market, with CoinGecko's context |
 | --- | --- |
-| ![Your agent's page: its read of SOL in one sentence, the levels it drew, CoinGecko's rank and volume, and who holds each of the eight jobs](docs/screens/agent.jpg) | ![The market sheet: Pacifica's price, funding and fees, CoinGecko's rank, market cap and 7-day change, and the price check between them](docs/screens/market.jpg) |
+| ![Your agent's page: its read of SOL in one sentence, the six skills it learns from your trades, and the level it drew with CoinGecko's rank and volume](docs/screens/agent.jpg) | ![The market sheet: Pacifica's price, funding and fees, CoinGecko's rank, market cap and 7-day change, and the price check between them](docs/screens/market.jpg) |
 
-![On a phone: the trade sentence, your agent's read, and the handover](docs/screens/phone.jpg)
+![On a phone: the first screen with a stop you can drag, the trade sentence with your agent's read, and the six skills](docs/screens/phone.jpg)
 
-<sub>Screenshots from parallaxpay.xyz on 4 December 2026, practice accounts.</sub>
+<sub>Screenshots from parallaxpay.xyz on 4 December 2026, signed out.</sub>
 
 ## The handover
 
-A trade is eight jobs: read, notice, learn, propose, place, manage, close, debrief. Every screen shows which jobs are in your hands (an ink dot) and which your agent holds (a magenta ring). A job passes to the agent only when the evidence is in front of you. Handing work over takes a deliberate hold; one tap switches the agent off.
+A trade is eight jobs: read, notice, learn, propose, place, manage, close, debrief. Every screen shows which jobs are in your hands (an ink dot) and which your agent holds (a magenta ring). A job passes to the agent only when the evidence is in front of you. Handing work over takes a deliberate hold; one tap takes it back.
 
-1. **You trade.**
-   - **Practice:** $1,000 practice USDC on live Pacifica prices, with fees, funding and liquidation. No wallet needed.
-   - **The sentence:** a trade is one sentence ("Long SOL with $100 at 5×, stop 2%"). Before you open it, the chart draws its future in dollars: the stop as "−$10.40, not your $100", the take profit, and liquidation.
-   - **Your agent:** it reads the chart, notices what you change, learns from every close and debriefs you.
-2. **It asks you first.**
-   - **The proposal:** once it has a record beside yours, your agent proposes trades: side, size, what the stop costs, what the target makes, and a meter for every limit the trade must fit.
-   - **Coaching:** you coach it with Too big, Wait for the trend, or Too much leverage. Each correction resizes the trade and becomes a rule in its Playbook ("From your correction, today").
-   - **Your answers teach it:** skip two of its proposals of one market and side in a row and it leaves that trade alone for a day, and says so. Claude reads your recent answers before every yes or no. Two new answers (skips, corrections, "would you have taken it?") and Claude rewrites your strategy, even when you no longer trade yourself.
-3. **Your agent trades.**
-   - **Getting there:** after five clean trades you open a real account.
-   - **What it does:** your agent trades your USDC on Pacifica within the real-money limits: $25 a trade, 3× at most, a stop on every order, and no more trading that day after −$10.
-   - **While you're away:** it tells you when it asks, fills or stops. When you come back, it tells you what it did, in one sentence.
+1. **You trade, with real USDC.**
+   - **From $10:** connect a Solana wallet, deposit USDC into Pacifica, approve trading, and trade. Every order carries its stop.
+   - **The sentence:** a trade is one sentence ("Long SOL with $20 at 3×, stop 2%"). Before you open it, the chart draws its future in dollars: the stop as "−$1.25, not your $20", the take profit, and liquidation.
+   - **Your limits:** by default 2% of your balance at risk at the stop, 5× at most, and no more trading that day after −5%. You can set 0.5–5%, 1–10× and 2–10%. A tighter limit applies at once; a looser one waits for 00:00 UTC, so a limit is never loosened in the middle of a bad day.
+2. **Your agent learns how you trade.**
+   - **Your history first:** when you connect, it reads your Pacifica history by your wallet's public address (up to 2,000 fills) and the chart at your last 60 entries. After that it reads what's new every two minutes, trades you make on Pacifica outside Nacvik included (`lib/live/learnreal.ts`).
+   - **Six skills:** Markets, Direction, Entries, Size, Exits and Habits. Each is plain arithmetic on your closed trades, so every number traces back to them. Habits are what cost you (revenge trades, chasing, widened stops, too much leverage), and the agent never copies them (`lib/agent/skills.ts`).
+   - **Your strategy:** after five of your trades, Claude writes your strategy as plain rules, each with the trades and dollars behind it.
+3. **It earns your trading, step by step.** The server checks each step on every change (`lib/agent/gates.ts`); stepping down is always open.
+   1. **It makes calls.** Once it has your strategy, it makes calls: trades with no money on live Pacifica prices, $25 at 3× at most, with fees, funding and liquidation, closed like real ones. Its calls sit beside your real trades on one chart, so you can compare.
+   2. **It asks first.** After five of its calls have closed, it may bring you real trades: side, size, what the stop costs, what the target makes, and a meter for every limit the trade must fit. Nothing is placed until you hold to place it.
+      - **Coaching:** Too big, Wait for the trend, or Too much leverage. Each correction resizes the trade and becomes a rule in its Playbook ("From your correction, today").
+      - **Your answers teach it:** skip two of its proposals of one market and side in a row and it leaves that trade alone for a day, and says so. Claude reads your recent answers before every yes or no, and two new answers (skips, corrections, "would you have taken it?") make Claude rewrite your strategy.
+   3. **It trades on its own.** After three real trades you said yes to have closed, you can let it trade your USDC on its own: $25 a trade, 3× at most, a stop on every order, and no more trading that day after −$10, or your limits where they're tighter. It tells you when it asks, fills or stops, and when you come back, what it did, in one sentence.
 
-**Your agent in public, if you choose:** `/r/<name>` shows its record beside yours, its Playbook rules with where each came from, its steps with times, and its real orders with their stops. Your wallet stays hidden unless you choose to show it (`lib/agent/public.ts`).
-
-A clean trade is one with the habits that keep a real account alive:
-- a stop set before you open;
-- 5% or less of the balance at risk at that stop;
-- 5× or less;
-- the stop never widened;
-- no chasing;
-- no bigger trade straight after a loss.
-
-Profit doesn't count. Every trade says, before you open it, whether it counts.
+**Your agent in public, if you choose:** `/r/<name>` shows its calls beside your real trades, its Playbook rules with where each came from, its steps with times, and its real orders with their stops. Your wallet stays hidden unless you choose to show it (`lib/agent/public.ts`).
 
 ## How Solana is used
 
-- **Sign in with Solana:**
-  - Your wallet signs a one-time message, and no transaction is sent.
-  - Anything you practised as a guest comes with you.
-- **Markets:**
-  - All 80 Pacifica perps, from Pacifica, the perps exchange on Solana.
-  - Solana tokens, priced through Jupiter.
+- **Sign in with Solana:** your wallet signs a one-time message, and no transaction is sent. A signed cookie keeps you signed in for 30 days.
+- **Markets:** all 80 Pacifica perps (crypto, memes, stocks, gold and oil), live from Pacifica, the perps exchange on Solana.
 - **Real money on Pacifica, Solana mainnet:**
   - **Deposit:**
     - Your wallet signs a USDC transfer into Pacifica's vault program (`PCFA5iYgmqK6MqPhWNKg7Yv7auX7VZ4Cx7T1eJyrAMH`).
@@ -63,6 +51,7 @@ Profit doesn't count. Every trade says, before you open it, whether it counts.
     - Every order carries its stop loss (and take profit when there is one). They trigger on the mark price and are held on Pacifica (`lib/live/pacifica.ts`).
   - **Withdraw:** your wallet signs the withdrawal, and withdrawals go to your own wallet.
   - **Take the key back:** this deletes our only copy of the trading key.
+- **Your history:** fills and orders are read from Pacifica's public API by address (`lib/live/history.ts`), one page at a time, within Pacifica's rate limit.
 - **The Phoenix lab** (`lib/phoenix`, `/live/lab`):
   - A private lab for trading on Phoenix, Solana's onchain order book.
   - Every transaction is simulated before a wallet sees it.
@@ -70,7 +59,7 @@ Profit doesn't count. Every trade says, before you open it, whether it counts.
 
 ## How CoinGecko API is used
 
-- **Context for every call your agent makes:** each one, practice or real, carries the market's CoinGecko Pro context:
+- **Context for every setup your agent judges:** each one, for a call or for real money, carries the market's CoinGecko Pro context:
   - rank;
   - market cap;
   - 24-hour volume across exchanges;
@@ -91,20 +80,25 @@ Profit doesn't count. Every trade says, before you open it, whether it counts.
 The agent's judgement is Claude (`claude-opus-5-5`, through the Anthropic SDK with structured outputs, `lib/agent/claude.ts`).
 
 - **Your strategy:**
-  - Claude writes your strategy from your own trades, as plain rules.
+  - Claude writes your strategy from your own trades, your Pacifica history included, as plain rules.
   - Each rule shows the trades and dollars behind it.
-- **Every setup, practice and real:**
-  - **The call:** a yes or a no with its reason, from the setup, your strategy, your coach rules and the CoinGecko context.
+- **Every setup, calls and real:**
+  - **The call:** a yes or a no with its reason, from the setup, your strategy, your coach rules, your recent answers and the CoinGecko context.
   - **Stored:** the reason is kept with the proposal or order, and shown to you.
   - **Cached:** a no is reused for 30 minutes and a yes for 10, unless the read changes, so a setup that lasts doesn't call Claude every minute.
-- **Ask your agent:** answers in plain sentences, streamed, at most 30 an hour per person.
-- **Since you left:** one sentence about the day, at most one call per person a day.
-- **No Claude, no trade:** if Claude can't be reached, or today's call budget is used up (`CLAUDE_DAILY_CALLS`), the agent doesn't trade or propose until it can ask again.
-- **Real money first:** Ask stops at 80% of the day's calls and practice at 85%, so a busy day in practice never pauses an agent trading real money (`lib/agent/budget.ts`).
+- **Ask your agent:** answers about your own trades in plain sentences, streamed, at most 30 an hour per wallet.
+- **Since you left:** one sentence about the day, at most one request per person a day.
+- **No Claude, no trade:** if Claude can't be reached, or today's budget is used up (`CLAUDE_DAILY_CALLS` requests), the agent doesn't trade or propose until it can ask again.
+- **Real money first:** Ask stops at 80% of the day's requests and the agents' calls at 85%, so a busy day of calls never pauses an agent trading real money (`lib/agent/budget.ts`).
 
-## Real-money limits
+## Your limits and your agent's
 
-$25 a trade, 3× at most, a stop on every order, and trading stops for the day at −$10.
+| | You | Your agent |
+| --- | --- | --- |
+| Per trade | 2% of your balance at risk at the stop (0.5–5%) | $25 at most, inside your risk limit |
+| Leverage | 5× (1–10×) | 3×, or yours if lower |
+| Daily stop | −5% of the day's starting balance (2–10%) | −$10, or yours if tighter |
+| Stop on every order | always | always |
 
 **One set of pure checks** (`lib/live/limits.ts`) runs in the browser, on the server, in the engine and in the tests:
 - **Bolder strategies:** your strategy can be bolder than the limits, but a real order is held to them ("Your strategy says $60 at 5×. Real money is held to $25 and 3×, so that is what I place.").
@@ -112,60 +106,61 @@ $25 a trade, 3× at most, a stop on every order, and trading stops for the day a
 - **The stop:** the rule that every order has a stop can't be switched off.
 - **The price check:** every real order first passes the CoinGecko price check above.
 
-**Who can use real money:** practice is open to everyone. Real money needs one declaration on its first step: "I'm 18 or older, and I don't live in the US or anywhere else Pacifica isn't available." The server keeps when it was given, and Approve trading won't proceed without it. Pacifica's own terms bar some countries, and Nacvik places orders from its server, so it must not become a way around that.
+**Who can use it:** Nacvik is real money only. Its first step asks for one declaration: "I'm 18 or older, and I don't live in the US or anywhere else Pacifica isn't available." The server keeps when it was given, and Approve trading won't proceed without it. Pacifica's own terms bar some countries, and Nacvik places orders from its server, so it must not become a way around that.
 
-**Risks and data, in plain words:** [`/risks`](https://parallaxpay.xyz/risks) says what can go wrong, with you or your agent trading, and [`/privacy`](https://parallaxpay.xyz/privacy) lists everything the server keeps and who else sees what. Both are linked from the declaration and from the real-money limits.
+**Risks and data, in plain words:** [`/risks`](https://parallaxpay.xyz/risks) says what can go wrong, with you or your agent trading, and [`/privacy`](https://parallaxpay.xyz/privacy) lists everything the server keeps and who else sees what. Both are linked from the declaration and from your limits.
 
 ## How it's built
 
-- **Stack:** Next.js 15 (App Router), React 19, Tailwind 4, framer-motion and react-query, on SQLite (better-sqlite3, WAL). The web app and the engine share the database.
+- **Stack:** Next.js 15 (App Router), React 19, Tailwind 4, framer-motion and react-query, on SQLite (better-sqlite3, WAL). The web app and the engine share the database. The first screen is rendered on the server with your session, so it arrives ready.
 - **`engine/main.ts`** is always on.
-  - **Every 3 seconds:** it marks every open practice position to the live price (stops, take profits, liquidations, funding), and sends the notifications that are due.
-  - **Every minute:** each agent that's on takes a look, practice and then real.
+  - **Every 3 seconds:** it marks every open call to the live price (stops, take profits, liquidations, funding), and sends the notifications that are due.
+  - **Every minute:** each agent that's on takes a look, calls and then real.
+  - **Every two minutes:** it reads what's new in each wallet's Pacifica history, and the agent relearns when it finds a new trade.
   - **Real trades:** they are followed on Pacifica, to see whether a stop or a take profit closed them.
   - **Looks run beside the marking,** so Claude thinking never holds up a stop. Each look leaves a heartbeat for "Next look in".
 - **`lib/agent`:**
-  - the step log (everything the agent did and why, practice and real);
-  - proposals and corrections;
-  - coach rules;
+  - the earned steps (`gates.ts`);
+  - the six skills (`skills.ts`);
+  - the learner and the strategy;
+  - the step log (everything the agent did and why, calls and real);
+  - proposals, corrections and coach rules;
   - the verdict cache;
-  - the daily summary;
-  - the learner.
+  - the daily summary.
 - **`lib/live`:**
-  - the Pacifica client;
-  - request signing;
+  - the Pacifica client and request signing;
+  - your Pacifica history;
   - the deposit;
   - keys;
-  - limits;
+  - your limits and the agent's;
   - the real-money loop.
-- **`lib/practice`:** the practice book (fees, funding, liquidation).
-- **`lib/graduation/rules.ts`:** what makes a trade clean. **`lib/path.ts`:** five clean trades to real money.
+- **`lib/practice`:** the book your agent's calls run on (fees, funding and liquidation, on live prices).
 - **Web push:**
   - `web-push`, with VAPID keys made on each server;
   - `public/sw.js`;
-  - notifications when your agent asks, fills or stops, and when the daily stop is reached.
+  - notifications when your agent asks, fills or stops with real money, and when the daily stop is reached. Calls never notify.
 
 ## Tests
 
-`npm test` runs 132 tests in 21 files with `tsx --test`. They cover:
-- practice math;
-- graduation;
+`npm test` runs 137 tests in 22 files with `tsx --test`. They cover:
+- the trade math: fees, funding and liquidation;
+- the habit checks: the stop, the risk at the stop, and leverage;
 - the learner, and the words for the agent's levels (what price did there, never where price is now);
 - the agent's mind;
+- the earned steps;
 - the step log;
-- Ask, and Claude's daily call budget with its shares for Ask, practice and real money;
+- Ask, and Claude's daily budget with its shares for Ask, calls and real money;
 - learning from your answers: skips, corrections and "would you have taken it?";
 - push;
 - the daily summary;
 - Pacifica request signing, and its burst limit: a read waits out a 429, a signed request is never sent twice;
-- the real-money flow, its limits and the declaration;
+- your Pacifica history and the real trades read from it;
+- the real-money flow, your limits, the agent's limits and the declaration;
 - the CoinGecko price check;
 - public agent pages, including that no wallet or transaction leaks unless its owner chooses;
-- the practice hand-off between browsers;
+- that sessions without a wallet are closed: no new ones, and an old one's agent stays still;
 - the market data's last good answer and warm start: an old price is never served as live, and a hung refresh can't freeze a market;
 - the Phoenix lab.
-
-`scripts/walk-practice.ts` walks practice end to end against a local database with a test wallet, with no real money.
 
 ## Run it
 
@@ -174,7 +169,7 @@ npm install
 cp .env.example .env.local   # then fill in the values
 node scripts/vapid-keys.cjs  # push keys, made once per machine
 npm run dev                  # the app on http://localhost:3100
-npm run engine               # marking, agents, notifications
+npm run engine               # marking, agents, history, notifications
 npm test
 ```
 
@@ -205,8 +200,9 @@ The hackathon opened on 1 December 2026, and the repository's first commit is fr
   - the step log and the engine's heartbeat;
   - web push;
   - Since you left.
+- **Real money first** (4 December): your limits, the earned steps (calls, asking first, trading on its own), your Pacifica history read when you connect, and the six skills. Practice without a wallet was closed.
 - **The CoinGecko price check** before real orders, and CoinGecko market context on screen.
-- **Guest practice** without a wallet, and the Nacvik name and design.
-- **Most of the 21 test files.**
+- **The Nacvik name and design.**
+- **Most of the 22 test files.**
 
 MIT licensed.
