@@ -27,7 +27,7 @@ A trade is eight jobs: read, notice, learn, propose, place, manage, close, debri
    - **Six skills:** Markets, Direction, Entries, Size, Exits and Habits. Each is plain arithmetic on your closed trades, so every number traces back to them. Habits are what cost you (revenge trades, chasing, widened stops, too much leverage), and the agent never copies them (`lib/agent/skills.ts`).
    - **Your strategy:** after five of your trades, Claude writes your strategy as plain rules, each with the trades and dollars behind it.
 3. **It earns your trading, step by step.** The server checks each step on every change (`lib/agent/gates.ts`); stepping down is always open.
-   1. **It makes calls.** Once it has your strategy, it makes calls: trades with no money on live Pacifica prices, $25 at 3× at most, with fees, funding and liquidation, closed like real ones. Its calls sit beside your real trades on one chart, so you can compare.
+   1. **It makes calls.** Once it has your strategy, it makes calls: trades with no money on live Pacifica prices, with fees, funding and liquidation, closed like real ones. Each call is the size its real trade would be on your account now: your equity and free USDC, your limits, its own $25 and 3×, and Pacifica's smallest order (`lib/live/callsize.ts`). A setup it couldn't take for real is a step that says why. Its calls sit beside your real trades on one chart, in dollars that compare.
    2. **It asks first.** After five of its calls have closed, it may bring you real trades: side, size, what the stop costs, what the target makes, and a meter for every limit the trade must fit. Nothing is placed until you hold to place it.
       - **Coaching:** Too big, Wait for the trend, or Too much leverage. Each correction resizes the trade and becomes a rule in its Playbook ("From your correction, today").
       - **Your answers teach it:** skip two of its proposals of one market and side in a row and it leaves that trade alone for a day, and says so. Claude reads your recent answers before every yes or no, and two new answers (skips, corrections, "would you have taken it?") make Claude rewrite your strategy.
@@ -142,11 +142,12 @@ The agent's judgement is Claude (`claude-opus-5-5`, through the Anthropic SDK wi
 
 ## Tests
 
-`npm test` runs 136 tests in 21 files with `tsx --test`. They cover:
+`npm test` runs 142 tests in 22 files with `tsx --test`. They cover:
 - the trade math: fees, funding and liquidation;
 - the learner, and the words for the agent's levels (what price did there, never where price is now);
 - the agent's mind;
 - the earned steps;
+- calls sized as the real trade would be on your account: $1,000, $150, $30 and $10, no USDC, and Pacifica not answering;
 - the step log;
 - Ask, and Claude's daily budget with its shares for Ask, calls and real money;
 - learning from your answers: skips, corrections and "would you have taken it?";

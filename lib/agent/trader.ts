@@ -3,8 +3,7 @@ import { getMarket, pricesFor } from '@/lib/markets/universe'
 import { balanceOf, equityOf, lastClosed, openPosition, positionsOf, saveNote, type Position } from '@/lib/practice/book'
 import { lessonsOf } from '@/lib/live/realtrades'
 import { skillsFrom } from './skills'
-import { myLimitsNow, utcDay } from '@/lib/live/limits'
-import { ensure as liveTables } from '@/lib/live/store'
+import { callSize } from '@/lib/live/callsize'
 import type { Side } from '@/lib/practice/math'
 import { learn, noteFor, type Learned } from './learn'
 import { decide } from './decide'
@@ -18,21 +17,11 @@ import { ensureProposals, expirePractice, practiceRecentlyAnswered, practiceWait
 
 /**
  * Your agent's life: it learns from every real trade you close, and as soon as it has a strategy it makes
- * calls: trades with no money on live prices, sized like its real ones (up to $25 at up to 3×, inside your
- * leverage). Its calls are its record beside yours, and they are how it earns the next step
- * (lib/agent/gates.ts): asking you first with real money, then trading on its own.
+ * calls: trades with no money on live prices, each the size its real trade would be on your Pacifica account
+ * (your equity, your limits, its $25 and 3×; lib/live/callsize.ts). Its calls are its record beside yours,
+ * and they are how it earns the next step (lib/agent/gates.ts): asking you first with real money, then
+ * trading on its own.
  */
-
-/** Your own leverage limit (lib/live/limits.ts), which a call never goes above. */
-function yourLeverage(wallet: string): number {
-  liveTables()
-  const r = db().prepare('SELECT mine FROM live_accounts WHERE wallet = ?').get(wallet) as { mine: string | null } | undefined
-  return myLimitsNow(r?.mine ?? null, utcDay(now())).maxLeverage
-}
-
-/** What a call is sized to: its real limits, so a call's result is what the real trade would have made. */
-export const CALL_MAX_MARGIN = 25
-export const CALL_MAX_LEVERAGE = 3
 
 export type AgentStatus = 'learning' | 'ready' | 'trading' | 'asking' | 'paused'
 export type AgentRow = { wallet: string; status: AgentStatus; learned: Learned | null; trained_on: number; version: number; started_at: number | null; updated_at: number }
@@ -103,8 +92,8 @@ export function afterClose(p: Position) {
 }
 
 /**
- * One look at the market for one agent's calls. It opens at most one call per market, sized like its real
- * trades; an older agent left asking you first proposes instead. Your rules are laid over the strategy first, Claude says yes or no
+ * One look at the market for one agent's calls. It opens at most one call per market, each the size its real
+ * trade would be on your account; an older agent left asking you first proposes instead. Your rules are laid over the strategy first, Claude says yes or no
  * to each setup (remembered while the setup lasts), and the last check before a trade or a proposal shares
  * one write transaction with it, so the engine and the web app can't both act on the same market.
  */
@@ -123,7 +112,8 @@ export async function agentTick(wallet: string): Promise<number> {
   const last = lastClosed(wallet, 'agent')
   if (last && last.pnl < 0 && now() - last.closedAt < s.cooldownMin * 60) return 0
   let acted = 0
-  for (const m of s.markets) {
+  // Calls only where its real trades go: Pacifica's markets.
+  for (const m of s.markets.filter(x => x.id.startsWith('pac-'))) {
     if (open.some(p => p.market_id === m.id) || waiting.includes(m.id)) continue
     if (opensToday + waiting.length + acted >= s.maxPerDay) break
     if (asking && practiceRecentlyAnswered(wallet, m.id)) continue
@@ -134,6 +124,16 @@ export async function agentTick(wallet: string): Promise<number> {
     const call = decide(s, read)
     if (!call) continue
     readStep(wallet, 'practice', m.symbol, call.side, call.why)
+    // A call is the real trade it would place on your account now (lib/live/callsize.ts), sized before Claude
+    // is asked. A setup it couldn't take for real says why, once per setup each half hour, and asks Claude
+    // nothing; the key is the one its real trades use, so the same reason is one step.
+    const symbol = m.id.slice(4)
+    const size = await callSize(wallet, { symbol, marginPct: s.marginPct, leverage: s.leverage, stopPct: s.stopPct, maxMarginUsd })
+    if (!size) continue
+    if ('why' in size) {
+      step(wallet, 'practice', 'propose', `I passed on ${m.symbol}: ${size.why}`, { skipped: true, key: `nosize:${symbol}:${call.side}:${Math.floor(now() / 1800)}`, ref: { symbol: m.symbol } })
+      continue
+    }
     // Claude decides whether this is a setup you'd take now, from your strategy, your rules, the read and
     // CoinGecko's context. It only says yes or no and why; size, stop and leverage stay the strategy's.
     const verdict = await verdictFor({
@@ -148,7 +148,7 @@ export async function agentTick(wallet: string): Promise<number> {
       read,
       mark: market.price,
       recentTrades: positionsOf(wallet, 'agent', 'closed', 5).map(p => ({ symbol: p.symbol, side: p.side, pnl: p.pnl, how: p.reason })),
-      money: { balance: balanceOf(wallet, 'agent'), openTrades: open.length },
+      money: { openCalls: open.length, thisCall: { marginUsd: size.marginUsd, leverage: size.leverage, sizedAs: 'its real trade on your Pacifica account now' } },
     })
     if (!verdict) continue
     if (!verdict.take) {
@@ -159,10 +159,8 @@ export async function agentTick(wallet: string): Promise<number> {
     const prices = await pricesFor(open.map(p => p.market_id))
     const { equity } = equityOf(wallet, 'agent', prices)
     const balance = balanceOf(wallet, 'agent')
-    // Sized like its real trades: up to $25 at up to 3×, never above your own leverage limit.
-    const margin = Math.min(balance * 0.98, equity * s.marginPct, maxMarginUsd ?? Infinity, CALL_MAX_MARGIN)
-    if (margin < MIN_PRACTICE_MARGIN) continue
-    const leverage = Math.max(1, Math.min(s.leverage, market.maxLeverage, CALL_MAX_LEVERAGE, yourLeverage(wallet)))
+    const { marginUsd: margin, leverage } = size
+    if (margin < MIN_PRACTICE_MARGIN || margin > balance * 0.98) continue
     const mark = market.price
     const stop = call.side === 'long' ? mark * (1 - s.stopPct) : mark * (1 + s.stopPct)
     const target = call.side === 'long' ? mark * (1 + s.targetPct) : mark * (1 - s.targetPct)

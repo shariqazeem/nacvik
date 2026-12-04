@@ -46,6 +46,8 @@ const positions = new Map<string, Record<string, unknown>[]>()
 const trades = new Map<string, Record<string, unknown>[]>()
 const reads: string[] = []
 const reply = (data: unknown) => new Response(JSON.stringify({ success: true, data, error: null, code: null }), { headers: { 'content-type': 'application/json' } })
+/** Pacifica accounts by wallet, for calls (sized like the real trade on the account: lib/live/callsize.ts). */
+const accounts = new Map<string, Record<string, unknown>>()
 globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
   const url = String(input instanceof Request ? input.url : input)
   if ((init?.method ?? 'GET').toUpperCase() !== 'GET') throw new Error(`blocked write ${url}`)
@@ -59,6 +61,7 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
   if (url.includes('/info/prices')) return reply([{ symbol: 'SOL', mark: String(MARK), mid: String(MARK), oracle: String(MARK), funding: '0.0000125', open_interest: '1', volume_24h: '1', yesterday_price: '70', timestamp: now }])
   if (/\/info(\?|$)/.test(url)) return reply([{ symbol: 'SOL', instrument_type: 'perpetual', max_leverage: 20, min_order_size: '10', tick_size: '0.01', lot_size: '0.01', funding_rate: '0' }])
   if (url.includes('/kline?')) return reply(kline(url.includes('interval=1h') ? h1 : m15))
+  if (url.includes('/account?') && accounts.has(account)) return reply(accounts.get(account))
   throw new Error(`blocked GET ${url}`)
 }) as typeof fetch
 
@@ -273,12 +276,13 @@ test('calls send no notices: no money moves, so nothing reaches your phone; they
   ensureUser(w)
   db().prepare("UPDATE agents SET status = 'ready', learned = ?, updated_at = ? WHERE wallet = ?").run(JSON.stringify({ trades: 5, wins: 3, pnl: 4, best: [], mistakes: [], strategy, needed: 0 }), nowSec(), w)
   push.subscribe(w, browser(70))
+  accounts.set(w, { balance: '500', account_equity: '500', available_to_spend: '500', available_to_withdraw: '500', taker_fee: '0.0004', positions_count: 0 })
 
   trader.setAgentStatus(w, 'trading')
   assert.equal(await trader.agentTick(w), 1)
   const [p] = positionsOf(w, 'agent', 'open')
-  // Its strategy says 5× and 10% of the balance; a call is sized like its real trades: $25 at most, 3× at most.
-  assert.ok(p.margin <= 25, `margin ${p.margin}`)
+  // Its strategy says 5× and 10% of the account; on $500 its real trade would be its own $25 at 3×, and so is the call.
+  assert.equal(p.margin, 25)
   assert.equal(p.leverage, 3)
 
   // The engine marks it below its stop.

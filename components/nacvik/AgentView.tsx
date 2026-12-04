@@ -296,7 +296,7 @@ export function AgentView() {
             Its real trades on your account: <b className="font-semibold" style={{ color: tone(itsReal.pnl) }}>{signed(itsReal.pnl)}</b> in {itsReal.trades}, {itsReal.wins} up.
           </span>
         ) : (
-          'Calls carry no money. They are sized like its real trades, so the two lines compare.'
+          'Calls carry no money. Each is the size its real trade would be on your account, so the two lines compare.'
         )}
       </p>
     </section>
