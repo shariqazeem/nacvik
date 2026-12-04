@@ -40,7 +40,8 @@
   --panel: #F6F6F4;
   --ink: #0B0B0C;
   --ink-2: #3F3F46;
-  --ink-3: #8D8D94;
+  /* The quiet text (labels, times, units): the lightest grey that still reads at 4.5:1 on paper and panel. */
+  --ink-3: #707077;
   --line: #E6E6E3;
   --line-2: #EFEFEC;
   --agent: #D21DBE;
@@ -60,7 +61,7 @@ html[data-night='1'] {
   --panel: #18181C;
   --ink: #F4F4F2;
   --ink-2: #B9B9C0;
-  --ink-3: #7E7E86;
+  --ink-3: #82828A;
   --line: #2A2A30;
   --line-2: #1F1F24;
   --agent: #F05BE3;

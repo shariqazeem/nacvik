@@ -149,11 +149,12 @@ export function Change({ value, className = '', suffix = '' }: { value: number |
   const up = value >= 0
   const abs = `${Math.abs(value * 100).toFixed(2)}%`
   return (
-    <span className={cx('num inline-flex items-center gap-[4px] whitespace-nowrap', className)} aria-label={`${up ? 'up' : 'down'} ${abs}${suffix}`}>
+    <span className={cx('num inline-flex items-center gap-[4px] whitespace-nowrap', className)}>
       <svg width="8" height="8" viewBox="0 0 8 8" aria-hidden className="shrink-0">
         {up ? <path d="M4 1.2 7 6.6H1z" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" /> : <path d="M4 6.8 7.2 1.4H.8z" fill="currentColor" />}
       </svg>
-      <span aria-hidden>
+      <span className="sr-only">{up ? 'up ' : 'down '}</span>
+      <span>
         {abs}
         {suffix}
       </span>

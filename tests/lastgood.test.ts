@@ -163,6 +163,33 @@ test('too old to show: the request waits a moment for the refresh, and serves th
   Date.now = realNow
 })
 
+test('a refresh that hangs is given up after a while, so one stuck request can’t freeze a key', async () => {
+  forgetLastGood()
+  let loads = 0
+  let next: () => Promise<number> = async () => 1
+  const load = () => {
+    loads++
+    return next()
+  }
+  await lastGood('h', 1_000, load)
+  later(2_000)
+  // This refresh never answers.
+  next = () => new Promise<number>(() => {})
+  assert.equal((await lastGood('h', 1_000, load)).value, 1)
+  later(5_000)
+  next = async () => 2
+  // Still running, not yet stuck: no second load.
+  assert.equal((await lastGood('h', 1_000, load)).value, 1)
+  assert.equal(loads, 2)
+  // Long past the hung one: a new refresh, and the next look is fresh.
+  later(30_000)
+  await lastGood('h', 1_000, load)
+  await settle()
+  const now = await lastGood('h', 1_000, load)
+  assert.deepEqual([now.value, now.stale, loads], [2, false, 3])
+  Date.now = realNow
+})
+
 test('the routes: cold and Pacifica down is a 503, never a 502, and a 404 only for a market that doesn’t exist', async () => {
   forgetLastGood()
   pacDown = true

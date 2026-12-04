@@ -68,7 +68,6 @@ export type Mark = { at: number; price: number; who: 'you' | 'agent'; kind: 'in'
 export type AgentLine = { price: number; label: string; at: number[] }
 
 const INK = '#0B0B0C'
-const PENCIL = '#8D8D94'
 const DOWN = '#C8401C'
 const UP = '#12805A'
 const AGENT = '#D21DBE'
@@ -186,14 +185,14 @@ export function Chart({
             <g key={t}>
               <line x1={0} x2={frame.plotW} y1={frame.y(t)} y2={frame.y(t)} stroke="#F0F0ED" />
               {![...(layout ? [...layout.pill.values()] : levels.map(l => frame.clampY(l.price)))].some(yy => Math.abs(yy - frame.y(t)) < 16) && (
-                <text x={frame.plotW + 8} y={frame.y(t)} dominantBaseline="central" fontSize={11} fill={PENCIL} className="num">
+                <text x={frame.plotW + 8} y={frame.y(t)} dominantBaseline="central" fontSize={11} style={{ fill: 'var(--ink-3)' }} className="num">
                   {px(t)}
                 </text>
               )}
             </g>
           ))}
           {frame.times.map((c, i) => (
-            <text key={i} x={(frame.cs.indexOf(c) + 0.5) * frame.sx} y={frame.h - 5} fontSize={11} fill={PENCIL} textAnchor="middle" className="num">
+            <text key={i} x={(frame.cs.indexOf(c) + 0.5) * frame.sx} y={frame.h - 5} fontSize={11} style={{ fill: 'var(--ink-3)' }} textAnchor="middle" className="num">
               {timeLabel(c.ts, tf)}
             </text>
           ))}

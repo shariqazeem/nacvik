@@ -15,7 +15,8 @@ export type LastGood<T> = { value: T; at: number; stale: boolean }
 export type TooOld = { afterMs: number; waitMs: number }
 
 type Entry = { at: number; value: unknown }
-type Shared = { store: Map<string, Entry>; loading: Map<string, Promise<unknown>>; retrying: Map<string, Promise<unknown>> }
+type Running = { p: Promise<unknown>; at: number }
+type Shared = { store: Map<string, Entry>; loading: Map<string, Running>; retrying: Map<string, Promise<unknown>> }
 // One store per process, kept on globalThis: Next compiles the start-up warm-up (instrumentation.ts) apart
 // from the routes, so this module can load more than once in a process, and every copy must share it.
 const g = globalThis as typeof globalThis & { __nacvikLastGood?: Shared }
@@ -26,6 +27,8 @@ const loading = shared.loading
 const retrying = shared.retrying
 /** Keys kept at most; the longest unused go first. */
 const MAX_KEYS = 2_000
+/** A refresh still running after this long is given up for a new one, so one hung request can't freeze a key. */
+const STUCK_MS = 20_000
 
 function keep(key: string, value: unknown) {
   store.delete(key)
@@ -34,17 +37,19 @@ function keep(key: string, value: unknown) {
 }
 
 function refresh<T>(key: string, load: () => Promise<T>, good: (v: T) => boolean): Promise<T> {
-  const running = loading.get(key) as Promise<T> | undefined
-  if (running) return running
-  const p = load()
+  const running = loading.get(key)
+  if (running && Date.now() - running.at < STUCK_MS) return running.p as Promise<T>
+  const p: Promise<T> = load()
     .then(value => {
       const had = store.get(key)
       if (had && !good(value)) return had.value as T
       keep(key, value)
       return value
     })
-    .finally(() => loading.delete(key))
-  loading.set(key, p)
+    .finally(() => {
+      if (loading.get(key)?.p === p) loading.delete(key)
+    })
+  loading.set(key, { p, at: Date.now() })
   return p
 }
 

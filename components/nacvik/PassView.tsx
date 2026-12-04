@@ -310,7 +310,7 @@ function Crossing({ pending, prog, can }: { pending: JobKey[]; prog: number; can
         const up = i % 2 === 0
         const j = JOBS.find(q => q.key === k)!
         return (
-          <span key={k} className="absolute top-1/2" style={{ left: `${x}%`, transition: prog === 0 ? 'left .45s cubic-bezier(.3,.7,.2,1)' : 'none', opacity: can ? 1 : 0.45 }} data-crossing-bead={k}>
+          <span key={k} className="absolute top-1/2" style={{ left: `${x}%`, transition: prog === 0 ? 'left .45s cubic-bezier(.3,.7,.2,1)' : 'none', opacity: can ? 1 : 0.6 }} data-crossing-bead={k}>
             <span className="absolute -translate-x-1/2 -translate-y-1/2">{its ? <Ring size={17} /> : <Dot size={14} />}</span>
             <span className="absolute -translate-x-1/2 whitespace-nowrap text-[12.5px] font-medium" style={{ top: up ? -36 : 18, color: its ? 'var(--agent-ink)' : 'var(--ink)' }}>
               {j.short}
