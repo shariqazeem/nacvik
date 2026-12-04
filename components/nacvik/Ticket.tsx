@@ -178,7 +178,8 @@ export function Ticket() {
   const stopped = v.real.today.mineStopped
   const tooMuch = ready && d.amount > free + 1e-9
   // What stands between this sentence and an order, in the order you'd fix it.
-  const block = !perp
+  // Only once the market has loaded: while it loads, nothing is known to be wrong with it.
+  const block = market && !perp
     ? `${sym} isn’t a perp on Pacifica. Pick a Pacifica market to trade it.`
     : stopped
       ? `Your day stop is reached${v.real.today.stopUsd != null ? ` (−${usd(v.real.today.stopUsd)})` : ''}. Trading opens again at 00:00 UTC.`

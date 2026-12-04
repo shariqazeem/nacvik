@@ -1,6 +1,7 @@
 'use client'
 
 import Link from 'next/link'
+import { useSearchParams } from 'next/navigation'
 import { AnimatePresence, motion } from 'framer-motion'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import toast, { useToasterStore } from 'react-hot-toast'
@@ -11,6 +12,8 @@ import { Sheets } from '@/components/venue/Sheets'
 import { AccountButton } from '@/components/wallet/Wallet'
 import { liquidationPrice, TAKER_FEE } from '@/lib/practice/math'
 import { marginForRisk } from '@/lib/client/real'
+import { useSession } from '@/lib/client/hooks'
+import { rememberLook } from '@/lib/look'
 import { Picture, type Fan } from './Picture'
 import { DayView } from './Moments'
 import { SinceExample, SinceLive } from './Since'
@@ -25,34 +28,31 @@ import { HxProvider, JOBS, SEAT_NAME, useHx, type JobKey, type Who } from './sta
  * readouts (you have, at risk now, today). The wire, eight beads between your dot and your agent's ring,
  * is the way around: your side, the handover, your agent's side.
  */
-export function Shell({ children }: { children: ReactNode }) {
+export function Shell({ children, looked = false }: { children: ReactNode; looked?: boolean }) {
   return (
     <HxProvider>
-      <Frame>{children}</Frame>
+      <Frame looked={looked}>{children}</Frame>
     </HxProvider>
   )
 }
 
 type Said = { id: number; text: string; to: Who }
 
-function Frame({ children }: { children: ReactNode }) {
+function Frame({ children, looked }: { children: ReactNode; looked: boolean }) {
   const h = useHx()
   const { v } = h
   const wide = useWide()
-  // Signed out, the first screen leads until you connect, or choose to look around first (this visit only).
-  const [looking, setLooking] = useState(false)
-  useEffect(() => {
-    try {
-      setLooking(sessionStorage.getItem('nv-look') === '1')
-    } catch {}
-  }, [])
+  // Signed out, the first screen leads until you connect, or choose to look around first (this browser
+  // session only). The server knows both, so the page arrives as the right one, with nothing sliding away.
+  const [looking, setLooking] = useState(looked)
   const look = useCallback(() => {
     setLooking(true)
-    try {
-      sessionStorage.setItem('nv-look', '1')
-    } catch {}
+    rememberLook()
   }, [])
-  const first = !h.demo && !v.loading && !v.signedIn && !v.preview && h.view === 'desk' && !looking
+  const session = useSession()
+  const previewQ = useSearchParams().get('preview')
+  // An old practice session (a guest) trades nothing now, so it meets the first screen like anyone signed out.
+  const first = !h.demo && session.data !== undefined && (!v.signedIn || v.guest) && !previewQ && !v.preview && h.view === 'desk' && !looking
   // One line under the wire: a job that just crossed, or the job of the bead you tapped.
   const [named, setNamed] = useState<Said | null>(null)
   const t = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -78,7 +78,7 @@ function Frame({ children }: { children: ReactNode }) {
       <AnimatePresence>{first && <First key="first" onLook={look} />}</AnimatePresence>
       <AnimatePresence>{h.demo === 'night' && h.view === 'desk' && <DayView key="day" />}</AnimatePresence>
       <AnimatePresence>{h.back && h.demo === 'back' && h.view === 'desk' && <SinceExample key="since-ex" />}</AnimatePresence>
-      {!h.demo && v.signedIn && h.view === 'desk' && <SinceLive />}
+      {!h.demo && v.signedIn && !v.guest && h.view === 'desk' && <SinceLive />}
       <MarketSheet />
       <AccountSheet />
       <Sheets />
@@ -408,7 +408,7 @@ function AccountSheet() {
                 {pct(v.real.mine.now.riskPct, { dp: v.real.mine.now.riskPct < 0.01 ? 1 : 0 })} a trade · {v.real.mine.now.maxLeverage}× · −{pct(v.real.mine.now.dailyPct, { dp: 0 })} a day
               </span>
             </button>
-            {v.signedIn && <TellMe quiet className="mt-4 px-1" />}
+            {v.signedIn && !v.guest && <TellMe quiet className="mt-4 px-1" />}
             <div className="mt-4 flex items-center justify-between gap-3">
               <span className="text-[13.5px]" style={{ color: 'var(--ink-2)' }}>
                 {v.wallet && !v.guest ? 'Signed in with your wallet.' : 'Connect your wallet to trade.'}

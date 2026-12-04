@@ -5,6 +5,8 @@ import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 import type { AddressInfo } from 'node:net'
+import bs58 from 'bs58'
+import nacl from 'tweetnacl'
 
 /**
  * Claude's daily budget, which keeps the founder's credits safe: every call to Claude (Ask, a verdict, a
@@ -68,7 +70,7 @@ after(() => {
 const { NextRequest } = await import('next/server')
 const { db, now } = await import('../lib/db')
 const { ensureUser } = await import('../lib/practice/book')
-const { newGuestToken, COOKIE } = await import('../lib/session')
+const { newGuestToken, newChallenge, verifyChallenge, COOKIE } = await import('../lib/session')
 const { clientIp } = await import('../lib/api')
 const budgetLib = await import('../lib/agent/budget')
 const { spend, budget, budgetLeft, claudeBackAt, budgetNotice, dailyCalls, capFor, DEFAULT_DAILY_CALLS, ASK_SHARE, PRACTICE_SHARE } = budgetLib
@@ -103,6 +105,15 @@ function guest(): { id: string; cookie: string } {
   const { id, token } = newGuestToken()
   ensureUser(id)
   return { id, cookie: `${COOKIE}=${token}` }
+}
+/** A wallet signed in the way the app does it. Ask answers wallets only: an old guest session has no record now. */
+function someone(): { id: string; cookie: string } {
+  const kp = nacl.sign.keyPair()
+  const wallet = bs58.encode(kp.publicKey)
+  const { nonce, message } = newChallenge(wallet, 'nacvik.test')
+  const token = verifyChallenge(wallet, nonce, bs58.encode(nacl.sign.detached(new TextEncoder().encode(message), kp.secretKey)))
+  ensureUser(wallet)
+  return { id: wallet, cookie: `${COOKIE}=${token}` }
 }
 const asking = (who: { cookie: string }, question: string, ip: string) =>
   ask.POST(new NextRequest('http://localhost/api/agent/ask', { method: 'POST', headers: { cookie: who.cookie, 'x-forwarded-for': ip, 'content-type': 'application/json' }, body: JSON.stringify({ question }) }))
@@ -350,7 +361,13 @@ test('past the budget: the summary is the plain sentence and the strategy stays 
 
 test('Ask past its share answers from your record, and says so in one plain sentence', async () => {
   reset()
-  const you = guest()
+  // An old guest session has no record to answer from: it's sent to connect a wallet, and nothing is spent.
+  const old = await asking(guest(), 'How am I doing?', '203.0.113.6')
+  assert.equal(old.status, 401)
+  assert.match(((await old.json()) as { error: string }).error, /Connect your Solana wallet/)
+  assert.equal(budget().used, 0)
+
+  const you = someone()
   const t = now()
   // Your record is your real trades now.
   realTrade(you.id, { pnl: -6, stop: null, at: t - 3_000 })
@@ -372,7 +389,7 @@ test('Ask past its share answers from your record, and says so in one plain sent
   assert.equal(recordAnswer(you.id, 'How am I doing?').split('\n\n')[1].split('. ')[0], 'You’ve closed 3 trades, 1 up, −$7.50 in all')
   assert.equal(recordAnswer(you.id, 'What is my strategy?').split('\n\n')[1], 'I don’t have a strategy yet: I need 2 more closed trades of yours.')
   assert.equal(recordAnswer(you.id, 'How did you do?').split('\n\n')[1], 'I haven’t closed a call yet.')
-  assert.match(recordAnswer(guest().id, 'Anything?'), /You haven’t closed a trade on your Pacifica account yet/)
+  assert.match(recordAnswer(someone().id, 'Anything?'), /You haven’t closed a trade on your Pacifica account yet/)
   delete process.env.CLAUDE_DAILY_CALLS
   reset()
 })
@@ -381,7 +398,7 @@ test('Ask with budget left streams Claude in plain words; its hourly cap and the
   reset()
   delete process.env.CLAUDE_DAILY_CALLS
   reached.length = 0
-  const you = guest()
+  const you = someone()
   const r = await asking(you, 'What works for me?', '198.51.100.4')
   assert.equal(r.status, 200)
   assert.equal(await r.text(), 'From your record: you win with the trend.')
@@ -395,13 +412,13 @@ test('Ask with budget left streams Claude in plain words; its hourly cap and the
   assert.equal(reached.length, 1)
   delete process.env.CLAUDE_ASK_HOURLY
 
-  // One address, many guests: 20 questions an hour, whatever it puts first in X-Forwarded-For.
+  // One address, many wallets: 20 questions an hour, whatever it puts first in X-Forwarded-For.
   process.env.CLAUDE_DAILY_CALLS = String(budget().used)
-  for (let i = 0; i < 20; i++) assert.equal((await asking(guest(), 'How am I doing?', `10.0.0.${i}, 192.0.2.9`)).status, 200)
-  const capped = await asking(guest(), 'How am I doing?', '10.9.9.9, 192.0.2.9')
+  for (let i = 0; i < 20; i++) assert.equal((await asking(someone(), 'How am I doing?', `10.0.0.${i}, 192.0.2.9`)).status, 200)
+  const capped = await asking(someone(), 'How am I doing?', '10.9.9.9, 192.0.2.9')
   assert.equal(capped.status, 429)
   assert.match(((await capped.json()) as { error: string }).error, /from here/)
-  assert.equal((await asking(guest(), 'How am I doing?', '192.0.2.10')).status, 200)
+  assert.equal((await asking(someone(), 'How am I doing?', '192.0.2.10')).status, 200)
   assert.equal(reached.length, 1)
   delete process.env.CLAUDE_DAILY_CALLS
   reset()

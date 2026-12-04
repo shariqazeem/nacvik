@@ -10,8 +10,13 @@ import { VenueProvider } from './venue/store'
 import { WalletProviders } from './wallet/Wallet'
 
 /** The app's providers and frame: one query cache, the wallet, the bars and the toasts. */
-export function Providers({ children, now }: { children: ReactNode; now: number }) {
-  const [qc] = useState(() => new QueryClient({ defaultOptions: { queries: { staleTime: 10_000, refetchOnWindowFocus: false, retry: 1 } } }))
+export function Providers({ children, now, session, looked = false }: { children: ReactNode; now: number; session?: { wallet: string | null; guest: boolean }; looked?: boolean }) {
+  const [qc] = useState(() => {
+    const c = new QueryClient({ defaultOptions: { queries: { staleTime: 10_000, refetchOnWindowFocus: false, retry: 1 } } })
+    // The server read your session already: the first render knows who's here, on the server and in the browser.
+    if (session) c.setQueryData(['session'], session)
+    return c
+  })
   // A public agent page (/r/<name>) is a shared link: it opens on the agent's record, with its own header,
   // never under the venue's bars or the first-visit intro. The plain pages (risks, what Nacvik keeps) too.
   const bare = /^\/(r\/|risks|privacy)/.test(usePathname() ?? '/')
@@ -20,7 +25,7 @@ export function Providers({ children, now }: { children: ReactNode; now: number 
       <QueryClientProvider client={qc}>
         <WalletProviders>
           <VenueProvider>
-            {bare ? children : <Shell>{children}</Shell>}
+            {bare ? children : <Shell looked={looked}>{children}</Shell>}
           </VenueProvider>
           <Toaster
             position="bottom-center"

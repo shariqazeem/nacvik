@@ -1,7 +1,10 @@
 import type { Metadata, Viewport } from 'next'
 import { Archivo } from 'next/font/google'
+import { cookies } from 'next/headers'
 import './globals.css'
 import { Providers } from '@/components/Providers'
+import { LOOK_COOKIE } from '@/lib/look'
+import { COOKIE, isGuest, walletOf } from '@/lib/session'
 
 const site = process.env.NEXT_PUBLIC_SITE_URL ?? 'http://localhost:3100'
 
@@ -28,12 +31,19 @@ export const viewport: Viewport = { themeColor: '#FFFFFF', width: 'device-width'
 
 export const dynamic = 'force-dynamic'
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  // Who's here is known before the first paint: a stranger's first screen arrives rendered, never after the desk.
+  const jar = await cookies()
+  const wallet = walletOf(jar.get(COOKIE)?.value)
+  const session = { wallet, guest: isGuest(wallet) }
+  const looked = jar.get(LOOK_COOKIE)?.value === '1'
   return (
     <html lang="en" className={archivo.variable} suppressHydrationWarning>
       <body className="font-sans antialiased">
         <script dangerouslySetInnerHTML={{ __html: NIGHT }} />
-        <Providers now={Math.floor(Date.now() / 1000)}>{children}</Providers>
+        <Providers now={Math.floor(Date.now() / 1000)} session={session} looked={looked}>
+          {children}
+        </Providers>
       </body>
     </html>
   )

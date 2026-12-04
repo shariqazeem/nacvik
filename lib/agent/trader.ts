@@ -98,7 +98,8 @@ export function afterClose(p: Position) {
   if (p.who === 'agent') step(p.wallet, 'practice', 'close', practiceCloseText(p), { key: `p-close:${p.id}`, at, ref, money: p.pnl })
   const debrief = debriefText(p, note)
   if (debrief) step(p.wallet, 'practice', 'debrief', debrief, { key: `p-note:${p.id}`, at, ref })
-  if (p.who === 'you') relearn(p.wallet)
+  // An old practice session's last open trade can still close at its stop; its agent learns nothing from it.
+  if (p.who === 'you' && !p.wallet.startsWith('guest_')) relearn(p.wallet)
 }
 
 /**
@@ -227,10 +228,12 @@ export async function agentsTick(): Promise<number> {
   expirePractice()
   // Agents from before calls started on their own (ready to start, paused, or asking you first about calls)
   // make calls now. Asking you first is for real money (lib/live/real.ts).
+  // An old practice session (a guest) has no wallet to learn from or trade for, so its agent stays still:
+  // no calls, and none of Claude's day spent on it.
   db()
-    .prepare("UPDATE agents SET status = 'trading', started_at = COALESCE(started_at, ?), updated_at = ? WHERE status IN ('ready', 'paused', 'asking') AND json_extract(learned, '$.strategy') IS NOT NULL")
+    .prepare("UPDATE agents SET status = 'trading', started_at = COALESCE(started_at, ?), updated_at = ? WHERE status IN ('ready', 'paused', 'asking') AND json_extract(learned, '$.strategy') IS NOT NULL AND substr(wallet, 1, 6) != 'guest_'")
     .run(now(), now())
-  const rows = db().prepare("SELECT wallet FROM agents WHERE status IN ('trading', 'asking')").all() as { wallet: string }[]
+  const rows = db().prepare("SELECT wallet FROM agents WHERE status IN ('trading', 'asking') AND substr(wallet, 1, 6) != 'guest_'").all() as { wallet: string }[]
   let n = 0
   for (const r of rows) n += await agentTick(r.wallet).catch(() => 0)
   return n

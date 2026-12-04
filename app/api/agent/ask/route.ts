@@ -4,6 +4,7 @@ import { recordAnswer } from '@/lib/agent/answer'
 import { askStream, ClaudeBudgetError, claudeOn } from '@/lib/agent/claude'
 import { recordOf } from '@/lib/agent/mind'
 import { plainStream } from '@/lib/agent/plain'
+import { isGuest } from '@/lib/session'
 
 export const dynamic = 'force-dynamic'
 
@@ -21,7 +22,8 @@ const TEXT = { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no
  */
 export async function POST(req: NextRequest) {
   const wallet = signedIn(req)
-  if (!wallet) return fail('Make a trade first, then ask your agent about it.', 401)
+  // An old practice session (a guest) has no record to answer from now: it asks with a wallet.
+  if (!wallet || isGuest(wallet)) return fail('Connect your Solana wallet, then ask your agent about your trades.', 401)
   if (!claudeOn()) return fail('Your agent’s AI isn’t switched on yet.', 503)
   if (!perWallet(wallet)) return fail('That’s a lot of questions for one hour. Ask again in a while.', 429)
   if (!perAddress(clientIp(req))) return fail('That’s a lot of questions from here for one hour. Ask again in a while.', 429)

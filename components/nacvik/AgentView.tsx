@@ -481,6 +481,8 @@ const tidy = (t: string) =>
 /** Ask your agent: real Claude, answering from your own record, streamed as it writes. */
 function Ask() {
   const { v } = useHx()
+  // It answers from your record, so it needs your wallet (an old practice session has no record now).
+  const on = v.signedIn && !v.guest
   const [q, setQ] = useState('')
   const [a, setA] = useState('')
   const [asked, setAsked] = useState('')
@@ -547,7 +549,7 @@ function Ask() {
       {!asked && (
         <div className="flex gap-2 flex-wrap mt-4">
           {['What’s my biggest mistake?', 'Is my agent ready to trade for me?'].map(st => (
-            <button key={st} data-starter onClick={() => ask(st)} disabled={!v.signedIn} className="press h-10 px-3.5 rounded-full text-[14px] font-medium disabled:opacity-40" style={{ boxShadow: 'inset 0 0 0 1px var(--line)' }}>
+            <button key={st} data-starter onClick={() => ask(st)} disabled={!on} className="press h-10 px-3.5 rounded-full text-[14px] font-medium disabled:opacity-40" style={{ boxShadow: 'inset 0 0 0 1px var(--line)' }}>
               {st}
             </button>
           ))}
@@ -560,8 +562,8 @@ function Ask() {
           void ask(q)
         }}
       >
-        <input value={q} onChange={e => setQ(e.target.value)} placeholder={v.signedIn ? 'Why do I keep losing after a loss?' : 'Connect your wallet, then ask'} maxLength={400} aria-label="Your question" className="flex-1 min-w-0 h-12 rounded-[14px] px-4 text-[15px] outline-none bg-transparent" style={{ boxShadow: 'inset 0 0 0 1.5px var(--line)', color: 'var(--ink)' }} />
-        <button type="submit" disabled={!q.trim() || busy} className="press h-12 px-5 rounded-[14px] text-[15px] font-semibold disabled:opacity-40" style={{ background: 'var(--ink)', color: 'var(--on-ink)' }}>
+        <input value={q} onChange={e => setQ(e.target.value)} placeholder={on ? 'Why do I keep losing after a loss?' : 'Connect your wallet, then ask'} maxLength={400} aria-label="Your question" className="flex-1 min-w-0 h-12 rounded-[14px] px-4 text-[15px] outline-none bg-transparent" style={{ boxShadow: 'inset 0 0 0 1.5px var(--line)', color: 'var(--ink)' }} />
+        <button type="submit" disabled={!on || !q.trim() || busy} className="press h-12 px-5 rounded-[14px] text-[15px] font-semibold disabled:opacity-40" style={{ background: 'var(--ink)', color: 'var(--on-ink)' }}>
           Ask
         </button>
       </form>

@@ -162,3 +162,21 @@ test('the heartbeat: next look while your agent is on, nothing while it is off o
   steps.beat(t - 400, t - 340)
   assert.deepEqual(steps.lookFor(wallet), { lastLookAt: t - 400, nextLookAt: null }, 'engine down')
 })
+
+test('an old practice session’s agent stays still: it isn’t moved to calls and the engine never looks for it', async () => {
+  const { agentsTick } = await import('../lib/agent/trader')
+  db().prepare("UPDATE agents SET status = 'learning' WHERE wallet = ?").run(wallet)
+  const learned = JSON.stringify({ strategy: { markets: ['SOL'] } })
+  const asking = 'guest_0123456789abcdef'
+  const trading = 'guest_fedcba9876543210'
+  for (const [g, status] of [[asking, 'asking'], [trading, 'trading']]) {
+    ensureUser(g)
+    db().prepare('UPDATE agents SET status = ?, learned = ?, trained_on = 5 WHERE wallet = ?').run(status, learned, g)
+  }
+  assert.equal(await agentsTick(), 0)
+  const statusOf = (w: string) => (db().prepare('SELECT status FROM agents WHERE wallet = ?').get(w) as { status: string }).status
+  assert.equal(statusOf(asking), 'asking', 'not moved to calls')
+  const opened = db().prepare("SELECT COUNT(*) AS n FROM positions WHERE wallet IN (?, ?) AND who = 'agent'").get(asking, trading) as { n: number }
+  const said = db().prepare('SELECT COUNT(*) AS n FROM agent_steps WHERE wallet IN (?, ?)').get(asking, trading) as { n: number }
+  assert.deepEqual([opened.n, said.n], [0, 0])
+})
