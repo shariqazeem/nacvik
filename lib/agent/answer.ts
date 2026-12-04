@@ -1,4 +1,5 @@
 import { positionsOf } from '@/lib/practice/book'
+import { lessonsOf } from '@/lib/live/realtrades'
 import { learn, type Finding } from './learn'
 import { overlay } from './mind'
 import { signed } from './steps'
@@ -18,13 +19,13 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
 
 export function recordAnswer(wallet: string, question: string): string {
   const q = question.toLowerCase()
-  const closed = positionsOf(wallet, 'you', 'closed', 60)
+  const closed = lessonsOf(wallet).slice(0, 60)
   const learned = overlay(learn(closed), wallet)
   const worst = learned.mistakes[0]
   const best = learned.best[0]
   const totals = learned.trades
     ? `You’ve closed ${plural(learned.trades, 'trade')}, ${learned.wins} up, ${signed(learned.pnl)} in all.`
-    : 'You haven’t closed a practice trade yet, so your record has nothing to answer from.'
+    : 'You haven’t closed a trade on your Pacifica account yet, so your record has nothing to answer from.'
 
   let body: string
   if (/strateg|rule|plan|setup/.test(q)) {

@@ -1,7 +1,7 @@
 import { db, now } from '@/lib/db'
 import { pct } from '@/lib/client/format'
 import { REAL_LIMITS } from '@/lib/live/limits'
-import { positionsOf } from '@/lib/practice/book'
+import { lessonsOf } from '@/lib/live/realtrades'
 import { learn, type Strategy } from './learn'
 import { AGENT_LIMITS, MIN_PRACTICE_MARGIN } from './limits'
 import { money, type Account } from './steps'
@@ -98,7 +98,7 @@ export function rulesFor(wallet: string, s: Strategy | null, strategyAt: number)
   const has = new Set(corrections.map(r => r.key))
   const switched = new Map(rows.filter(r => r.source === 'trades').map(r => [r.key, Boolean(r.active)]))
   // The evidence behind each rule comes from your own trades, by the same arithmetic the strategy started from.
-  const lines = learn(positionsOf(wallet, 'you', 'closed', 500)).strategy?.lines ?? []
+  const lines = learn(lessonsOf(wallet)).strategy?.lines ?? []
   const line = (k: string) => lines.find(l => l.key === k)
   const trades = (key: RuleKey, text: string, from: string, extra: Partial<CoachRule> = {}): CoachRule => {
     const l = line(from)

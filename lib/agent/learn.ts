@@ -61,6 +61,8 @@ export type Learned = {
   strategy: Strategy | null
   /** Trades still needed before it has a strategy. */
   needed: number
+  /** The six skills (lib/agent/skills.ts), when computed from your real trades. */
+  skills?: import('./skills').Skill[]
 }
 
 /** The read at entry, plus what was logged with the decision: your reason, what you changed, the advice you kept. */

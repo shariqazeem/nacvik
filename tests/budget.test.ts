@@ -78,6 +78,7 @@ const { summaryFor, plainSentence } = await import('../lib/agent/summary')
 const { refreshMind, mindOf } = await import('../lib/agent/mind')
 const { stepsOf } = await import('../lib/agent/steps')
 const { recordAnswer, NO_CLAUDE } = await import('../lib/agent/answer')
+const { syncState } = await import('../lib/live/history')
 const ask = await import('../app/api/agent/ask/route')
 const me = await import('../app/api/me/route')
 type Strategy = import('../lib/agent/learn').Strategy
@@ -113,6 +114,22 @@ function closedTrade(wallet: string, o: { pnl: number; stop: number | null; at: 
        VALUES (?, ?, 'pac-SOL', 'SOL', 'perp', 'long', 3, 20, 50, 150, 2, 70, 49, ?, NULL, 0.06, 0, ?, 'closed', ?, ?, 69, 0.06, ?, 'manual', 71, 68, NULL)`,
     )
     .run(wallet, o.who ?? 'you', o.stop, o.at - 600, o.at - 600, o.at, o.pnl)
+}
+
+/** A closed real trade of yours, as Pacifica's fills (and its stop, when it had one) would put it in the history. */
+let fillId = 1_000
+function realTrade(wallet: string, o: { pnl: number; stop: number | null; at: number }) {
+  syncState(wallet)
+  const open = ++fillId
+  const close = ++fillId
+  const atMs = o.at * 1000
+  const put = db().prepare('INSERT INTO pac_fills (id, wallet, order_id, symbol, side, amount, price, entry, fee, pnl, cause, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+  put.run(open, wallet, open, 'SOL', 'open_long', 2, 70, 70, 0.06, -0.06, 'normal', atMs - 600_000)
+  put.run(close, wallet, close, 'SOL', 'close_long', 2, 69, 70, 0.06, o.pnl + 0.06, 'normal', atMs)
+  if (o.stop != null)
+    db()
+      .prepare("INSERT INTO pac_orders (order_id, wallet, symbol, side, type, status, price, stop, amount, filled, reduce_only, parent, at, updated_at) VALUES (?, ?, 'SOL', 'ask', 'stop_loss_market', 'cancelled', NULL, ?, 2, 0, 1, NULL, ?, ?)")
+      .run(open + 500_000, wallet, o.stop, atMs - 599_000, atMs)
 }
 
 const strategy: Strategy = { markets: [{ id: 'pac-SOL', symbol: 'SOL', maxLeverage: 20 }], sides: ['long'], withTrendOnly: false, entry: 'trend', maxMove1h: 0.03, leverage: 3, marginPct: 0.1, stopPct: 0.02, targetPct: 0.04, cooldownMin: 30, maxPerDay: 3, rules: ['Trades SOL.'] }
@@ -335,9 +352,10 @@ test('Ask past its share answers from your record, and says so in one plain sent
   reset()
   const you = guest()
   const t = now()
-  closedTrade(you.id, { pnl: -6, stop: null, at: t - 3_000 })
-  closedTrade(you.id, { pnl: -4, stop: null, at: t - 2_000 })
-  closedTrade(you.id, { pnl: 2.5, stop: 68.6, at: t - 1_000 })
+  // Your record is your real trades now.
+  realTrade(you.id, { pnl: -6, stop: null, at: t - 3_000 })
+  realTrade(you.id, { pnl: -4, stop: null, at: t - 2_000 })
+  realTrade(you.id, { pnl: 2.5, stop: 68.6, at: t - 1_000 })
   reached.length = 0
   process.env.CLAUDE_DAILY_CALLS = '10'
   for (let i = 0; i < 8; i++) spend('verdict')
@@ -354,7 +372,7 @@ test('Ask past its share answers from your record, and says so in one plain sent
   assert.equal(recordAnswer(you.id, 'How am I doing?').split('\n\n')[1].split('. ')[0], 'You’ve closed 3 trades, 1 up, −$7.50 in all')
   assert.equal(recordAnswer(you.id, 'What is my strategy?').split('\n\n')[1], 'I don’t have a strategy yet: I need 2 more closed trades of yours.')
   assert.equal(recordAnswer(you.id, 'How did you do?').split('\n\n')[1], 'I haven’t closed a trade yet.')
-  assert.match(recordAnswer(guest().id, 'Anything?'), /You haven’t closed a practice trade yet/)
+  assert.match(recordAnswer(guest().id, 'Anything?'), /You haven’t closed a trade on your Pacifica account yet/)
   delete process.env.CLAUDE_DAILY_CALLS
   reset()
 })

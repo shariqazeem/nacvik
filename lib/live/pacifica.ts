@@ -11,7 +11,7 @@ import { signedRequest } from './sign'
 
 const API = process.env.PACIFICA_API ?? 'https://api.pacifica.fi/api/v1'
 
-type Envelope<T> = { success?: boolean; data?: T; error?: string | null; code?: number | null }
+type Envelope<T> = { success?: boolean; data?: T; error?: string | null; code?: number | null; next_cursor?: string | number | null; has_more?: boolean }
 
 /** Pacifica said no; `reason` is its own words. */
 export class PacificaError extends Error {
@@ -24,6 +24,19 @@ export class PacificaError extends Error {
 }
 
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
+  const body = await envelope<T>(path, init)
+  return (body?.data ?? (body as unknown)) as T
+}
+
+/** One page of a history list, newest first, with Pacifica's cursor for the next, older page. */
+export type Page<T> = { rows: T[]; next: string | null; more: boolean }
+
+async function page<T>(path: string): Promise<Page<T>> {
+  const body = await envelope<T[]>(path)
+  return { rows: body?.data ?? [], next: body?.next_cursor == null ? null : String(body.next_cursor), more: Boolean(body?.has_more) }
+}
+
+async function envelope<T>(path: string, init?: RequestInit): Promise<Envelope<T> | null> {
   const read = (init?.method ?? 'GET').toUpperCase() === 'GET'
   let r: Response
   for (let attempt = 0; ; attempt++) {
@@ -44,7 +57,7 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
     // Some endpoints answer with plain text on errors.
   }
   if (!r.ok || body?.success === false) throw new PacificaError(String(body?.error ?? (text.slice(0, 160) || r.status)), r.status)
-  return (body?.data ?? (body as unknown)) as T
+  return body
 }
 
 export type PacAccount = {
@@ -103,6 +116,12 @@ export async function pacEquityHistory(account: string, startMs: number): Promis
   return (rows ?? []).map(r => ({ equity: Number(r.account_equity), pnl: Number(r.pnl), at: Number(r.timestamp) }))
 }
 
+/** The account's equity over a range, about 100 points: every 1.7 hours over a week, 7 over a month. */
+export async function pacEquityRange(account: string, range: '7d' | '30d' | 'all'): Promise<{ equity: number; at: number }[]> {
+  const rows = await call<{ account_equity: string; timestamp: number }[]>(`/portfolio?account=${encodeURIComponent(account)}&time_range=${range}`)
+  return (rows ?? []).map(r => ({ equity: Number(r.account_equity), at: Number(r.timestamp) }))
+}
+
 /** Deposits, withdrawals and transfers, newest first. Withdrawals are negative. */
 export type PacBalanceEvent = { amount: number; balance: number; event: string; at: number }
 
@@ -141,6 +160,26 @@ export async function pacTrades(account: string, o: { symbol?: string; startMs?:
 }
 
 /** Forwards the user's own signature binding an agent key to their account. */
+/** A fill as Pacifica lists it in an account's trade history. */
+export type PacFillRow = { history_id: number; order_id: number | null; symbol: string; side: string; amount: string; price: string; entry_price: string; fee: string; pnl: string; cause: string; created_at: number }
+
+/** One page of an account's fills, newest first. Public by address: no signature. */
+export function pacFillsPage(account: string, cursor: string | null = null, limit = 100): Promise<Page<PacFillRow>> {
+  const q = new URLSearchParams({ account, limit: String(limit) })
+  if (cursor) q.set('cursor', cursor)
+  return page<PacFillRow>(`/trades/history?${q}`)
+}
+
+/** An order as Pacifica lists it in an account's order history, stops and take profits included. */
+export type PacOrderRow = { order_id: number; symbol: string; side: string; initial_price: string | null; average_filled_price: string | null; amount: string; filled_amount: string; order_status: string; order_type: string; stop_price: string | null; stop_parent_order_id: number | null; reduce_only: boolean; created_at: number; updated_at: number }
+
+/** One page of an account's orders, newest first. Public by address: no signature. */
+export function pacOrdersPage(account: string, cursor: string | null = null, limit = 100): Promise<Page<PacOrderRow>> {
+  const q = new URLSearchParams({ account, limit: String(limit) })
+  if (cursor) q.set('cursor', cursor)
+  return page<PacOrderRow>(`/orders/history?${q}`)
+}
+
 export async function bindAgent(o: { account: string; agentWallet: string; signature: string; timestamp: number; expiryWindow: number }) {
   return call<unknown>('/agent/bind', { method: 'POST', body: JSON.stringify({ account: o.account, signature: o.signature, timestamp: o.timestamp, expiry_window: o.expiryWindow, agent_wallet: o.agentWallet }) })
 }

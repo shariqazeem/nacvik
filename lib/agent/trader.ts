@@ -1,6 +1,8 @@
 import { db, event, now } from '@/lib/db'
 import { getMarket, pricesFor } from '@/lib/markets/universe'
 import { balanceOf, equityOf, lastClosed, openPosition, positionsOf, saveNote, type Position } from '@/lib/practice/book'
+import { lessonsOf } from '@/lib/live/realtrades'
+import { skillsFrom } from './skills'
 import { closeNotice, fillNotice, notify } from '@/lib/push/notify'
 import type { Side } from '@/lib/practice/math'
 import { learn, noteFor, type Learned } from './learn'
@@ -28,11 +30,15 @@ export function agentOf(wallet: string): AgentRow | null {
   return { ...r, learned: r.learned ? (JSON.parse(r.learned) as Learned) : null }
 }
 
-/** Re-reads every trade you've closed and updates what the agent knows and its strategy. */
+/** What it learned, with the six skills drawn from the same trades. */
+const withSkills = (l: Learned, lessons: Position[]): Learned => ({ ...l, skills: skillsFrom(lessons, l) })
+
+/** Re-reads every real trade you've closed (on Nacvik and on Pacifica itself) and updates what the agent knows and its strategy. */
 export function relearn(wallet: string): Learned {
-  const raw = learn(positionsOf(wallet, 'you', 'closed', 500))
+  const lessons = lessonsOf(wallet)
+  const raw = learn(lessons)
   // Claude's strategy, written from your record, when it has one; it rewrites it in the background below.
-  const learned = overlay(raw, wallet)
+  const learned = withSkills(overlay(raw, wallet), lessons)
   const cur = agentOf(wallet)
   const seen = new Set((cur?.learned?.mistakes ?? []).map(f => f.key))
   const on = cur?.status === 'trading' || cur?.status === 'asking'
@@ -50,7 +56,8 @@ export function relearn(wallet: string): Learned {
     for (const f of learned.mistakes) if (!seen.has(f.key)) step(wallet, 'practice', 'notice', `I noticed: ${f.title}. ${signed(f.impact)} so far.`, { key: `n:${f.key}` })
   }
   refreshMind(wallet, raw, () => {
-    const fresh = overlay(learn(positionsOf(wallet, 'you', 'closed', 500)), wallet)
+    const again = lessonsOf(wallet)
+    const fresh = withSkills(overlay(learn(again), wallet), again)
     db().prepare('UPDATE agents SET learned = ?, version = version + 1, updated_at = ? WHERE wallet = ?').run(JSON.stringify(fresh), now(), wallet)
   })
   return learned

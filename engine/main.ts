@@ -4,6 +4,7 @@ import { afterClose, agentsTick } from '@/lib/agent/trader'
 import { beat, LOOK_SEC } from '@/lib/agent/steps'
 import { now } from '@/lib/db'
 import { watchReal } from '@/lib/live/closes'
+import { historyRound } from '@/lib/live/learnreal'
 import { liveTick } from '@/lib/live/live'
 import { pricesFor } from '@/lib/markets/universe'
 import { allOpen, tick } from '@/lib/practice/book'
@@ -90,6 +91,12 @@ async function loop() {
       lastLook = t
       void look()
     }
+    // Your real trades, as your agent reads them: what's new on Pacifica for every wallet, every two minutes.
+    void historyRound()
+      .then(r => {
+        if (r.added) log(`history: ${r.added} new fills across ${r.wallets} wallets`)
+      })
+      .catch(e => log('history failed', e instanceof Error ? e.message : e))
     void drainPush()
       .then(r => {
         if (r.sent || r.dropped) log(`push: ${r.sent} sent${r.dropped ? `, ${r.dropped} not sent` : ''}`)

@@ -1,6 +1,7 @@
 import { db, event, now } from '@/lib/db'
 import { maintenanceRate } from '@/lib/practice/math'
-import { positionsOf, type Position } from '@/lib/practice/book'
+import type { Position } from '@/lib/practice/book'
+import { lessonsOf } from '@/lib/live/realtrades'
 import { learn, MIN_TRADES, type Learned, type Strategy } from './learn'
 import { budgetLeft } from './budget'
 import { ClaudeBudgetError, claudeOn, writeStrategy, type StrategyDraft } from './claude'
@@ -49,7 +50,7 @@ const ctxOf = (p: Position): Ctx | null => {
 }
 
 /** Your record as the agent reads it: compact, numbers rounded, no ids it doesn't need. */
-export function recordOf(wallet: string, closed = positionsOf(wallet, 'you', 'closed', 60), learned: Learned = learn(closed)) {
+export function recordOf(wallet: string, closed = lessonsOf(wallet).slice(0, 60), learned: Learned = learn(closed)) {
   return {
     trades: closed.map(p => {
       const c = ctxOf(p)

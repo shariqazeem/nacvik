@@ -141,6 +141,14 @@ export async function pacCandles(symbol: string, tf: Tf, limit = 200): Promise<C
   return candles
 }
 
+/** A market's candles between two times, oldest first: the chart as it stood when an old trade opened. */
+export async function pacCandlesBetween(symbol: string, tf: Tf, startMs: number, endMs: number): Promise<Candle[]> {
+  const rows = await get<{ t: number; o: string; h: string; l: string; c: string; v: string }[]>(
+    `/kline?symbol=${encodeURIComponent(symbol)}&interval=${TF_PAC[tf]}&start_time=${Math.floor(startMs)}&end_time=${Math.floor(endMs)}`,
+  )
+  return (rows ?? []).map(k => ({ ts: k.t, o: Number(k.o), h: Number(k.h), l: Number(k.l), c: Number(k.c), v: Number(k.v) })).sort((a, b) => a.ts - b.ts)
+}
+
 // What each market is, where it isn't obvious from the symbol. Anything not listed reads as crypto.
 const NAMES: Record<string, [string, Category]> = {
   BTC: ['Bitcoin', 'crypto'],
