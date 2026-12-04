@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import bs58 from 'bs58'
 import nacl from 'tweetnacl'
-import { agentSize, buildOrder, MAX_NOTIONAL_USD, modeOf, pnlToday, REAL_LIMITS, stoppedToday, toStep, toStepUp, type MarketSpec } from '../lib/live/limits'
+import { agentSize, agentSizeWhy, buildOrder, MAX_NOTIONAL_USD, modeOf, pnlToday, REAL_LIMITS, stoppedToday, toStep, toStepUp, type MarketSpec } from '../lib/live/limits'
 import { marketOrderData, withdrawBody } from '../lib/live/pacifica'
 import { messageFor, signedRequest } from '../lib/live/sign'
 
@@ -96,6 +96,22 @@ test('the agent’s size: its share of the account, raised to Pacifica’s minim
   assert.equal(agentSize({ equity: 100, available: 100, marginPct: 0.1, leverage: 3, market: { ...SOL, lot: 100 }, mark: 1 }), null)
   const btc = agentSize({ equity: 40, available: 40, marginPct: 0.05, leverage: 3, market: BTC, mark: 60_000 })
   assert.ok(btc && btc.marginUsd <= 25 && buildOrder(BTC, 60_000, { side: 'short', ...btc, stopPct: 0.02 }).notional >= 10)
+})
+
+test('a setup the agent can’t size says why: your risk limit on a small account, its $25, or too little free USDC', () => {
+  const mine = { riskPct: 0.02, maxLeverage: 5, dailyPct: 0.05 }
+  // $10 at 2% may lose $0.20 a trade; Pacifica's smallest SOL order loses more than that at a 2% stop.
+  const tiny = { equity: 10, available: 10, marginPct: 0.1, leverage: 3, market: SOL, mark: MARK, mine, stopPct: 0.02 }
+  assert.equal(agentSize(tiny), null)
+  assert.match(agentSizeWhy(tiny)!, /^Pacifica’s smallest SOL order could lose \$0\.2\d at my 2% stop, more than your \$0\.20 a trade\. With more USDC, or a higher limit/)
+  // A closer stop fits the same account, so there is nothing to explain.
+  const closer = { ...tiny, stopPct: 0.01 }
+  assert.ok(agentSize(closer))
+  assert.equal(agentSizeWhy(closer), null)
+  // A market whose smallest order needs more than $25 of margin at 3×.
+  assert.match(agentSizeWhy({ equity: 1000, available: 1000, marginPct: 0.1, leverage: 3, market: { ...SOL, lot: 100 }, mark: 1 })!, /needs \$33\.40 at 3×, more than my \$25 a trade/)
+  // Room in the limits, but not in the account.
+  assert.match(agentSizeWhy({ equity: 1000, available: 2, marginPct: 0.01, leverage: 3, market: SOL, mark: MARK })!, /enough free USDC on Pacifica for this one: \$2 free/)
 })
 
 test('today’s PnL leaves deposits and withdrawals out', () => {

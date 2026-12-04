@@ -262,6 +262,29 @@ export function agentSize(o: { equity: number; available: number; marginPct: num
   return { marginUsd, leverage }
 }
 
+/**
+ * Why agentSize found no size, in your agent's words, so a setup it can't take never passes in silence;
+ * null when it found one. On a small account the usual reason is your risk limit: Pacifica's smallest
+ * order would lose more at the strategy's stop than your limit allows one trade to lose.
+ */
+export function agentSizeWhy(o: Parameters<typeof agentSize>[0]): string | null {
+  if (agentSize(o)) return null
+  const m = o.market
+  if (!(o.mark > 0) || !(m.lot > 0)) return null
+  const leverage = Math.max(1, Math.min(Math.floor(o.leverage) || 1, REAL_LIMITS.maxLeverage, o.mine ? o.mine.maxLeverage : Infinity, Math.floor(m.maxLeverage) || 1))
+  const least = leastMargin(m, o.mark, leverage)
+  const stopWord = (f: number) => `${+(f * 100).toFixed(1)}%`
+  if (least > REAL_LIMITS.perTradeUsd) return `Pacifica’s smallest ${m.symbol} order needs ${money(least)} at ${leverage}×, more than my ${money(REAL_LIMITS.perTradeUsd)} a trade.`
+  if (o.mine && ok(o.stopPct) && o.stopPct > 0) {
+    const cap = riskCapUsd(o.equity, o.mine)
+    if (least > marginForRisk({ riskUsd: cap, stopPct: o.stopPct, leverage, fee: o.fee })) {
+      const lose = Math.ceil(least * leverage * (o.stopPct + 2 * (o.fee ?? TAKER_FEE)) * 100) / 100
+      return `Pacifica’s smallest ${m.symbol} order could lose ${money(lose)} at my ${stopWord(o.stopPct)} stop, more than your ${money(cap)} a trade. With more USDC, or a higher limit, I can take trades like this.`
+    }
+  }
+  return `There isn’t enough free USDC on Pacifica for this one: ${money(Math.max(0, Math.floor(o.available * 100) / 100))} free.`
+}
+
 /** The agent's day stop: −$10, or yours when it's tighter. */
 export const stoppedToday = (pnl: number, stopUsd: number = REAL_LIMITS.dailyLossUsd) => pnl <= -stopUsd + 1e-9
 

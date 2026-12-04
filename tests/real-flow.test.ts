@@ -503,6 +503,39 @@ test('the engine: off does nothing; ask writes one proposal and never orders; au
   db().prepare('DELETE FROM agent_verdicts WHERE wallet = ?').run(wallet)
 })
 
+test('a setup your agent can’t size inside your limits is one step that says why, and asks Claude nothing', async () => {
+  process.env.ANTHROPIC_API_KEY = 'test-only-not-a-key'
+  const callTrade = verdictDeps.callTrade
+  let asked = 0
+  verdictDeps.callTrade = async () => {
+    asked++
+    return { take: true, why: 'Never asked.' }
+  }
+  const kept = (db().prepare('SELECT mine FROM live_accounts WHERE wallet = ?').get(wallet) as { mine: string | null }).mine
+  const strategy = { markets: [{ id: 'pac-SOL', symbol: 'SOL', maxLeverage: 20 }], sides: ['long'], withTrendOnly: false, entry: 'trend', maxMove1h: 0.03, leverage: 5, marginPct: 0.1, stopPct: 0.02, targetPct: 0.04, cooldownMin: 30, maxPerDay: 3, rules: [] }
+  db().prepare('UPDATE agents SET learned = ? WHERE wallet = ?').run(JSON.stringify({ strategy }), wallet)
+  db().prepare('DELETE FROM live_proposals WHERE wallet = ?').run(wallet)
+  try {
+    // 0.5% of the $30 account is $0.15 a trade, and Pacifica's smallest SOL order loses more than that at a 2% stop.
+    real.setMyLimits(wallet, { riskPct: 0.005 })
+    real.setAgentMode(wallet, 'ask')
+    aMinuteLater()
+    assert.deepEqual(await real.liveTick(), { placed: 0, proposed: 0 })
+    assert.deepEqual(await real.liveTick(), { placed: 0, proposed: 0 })
+    const said = stepsOf(wallet, { account: 'real' }).filter(x => x.job === 'propose' && x.text.startsWith('I passed on SOL: Pacifica’s smallest SOL order'))
+    assert.equal(said.length, 1, 'once per setup, not every look')
+    assert.match(said[0].text, /could lose \$0\.\d\d at my 2% stop, more than your \$0\.15 a trade\. With more USDC, or a higher limit, I can take trades like this\.$/)
+    assert.equal(said[0].skipped, true)
+    assert.equal(asked, 0)
+    assert.equal((await real.realView(wallet)).proposals.length, 0)
+  } finally {
+    verdictDeps.callTrade = callTrade
+    delete process.env.ANTHROPIC_API_KEY
+    real.setAgentMode(wallet, 'off')
+    db().prepare('UPDATE live_accounts SET mine = ? WHERE wallet = ?').run(kept, wallet)
+  }
+})
+
 test('real money with Claude: a no is a step with its reason; a yes is a proposal you coach, then place', async () => {
   process.env.ANTHROPIC_API_KEY = 'test-only-not-a-key'
   const callTrade = verdictDeps.callTrade

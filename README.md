@@ -142,7 +142,7 @@ The agent's judgement is Claude (`claude-opus-5-5`, through the Anthropic SDK wi
 
 ## Tests
 
-`npm test` runs 134 tests in 21 files with `tsx --test`. They cover:
+`npm test` runs 136 tests in 21 files with `tsx --test`. They cover:
 - the trade math: fees, funding and liquidation;
 - the learner, and the words for the agent's levels (what price did there, never where price is now);
 - the agent's mind;
@@ -154,7 +154,7 @@ The agent's judgement is Claude (`claude-opus-5-5`, through the Anthropic SDK wi
 - the daily summary;
 - Pacifica request signing, and its burst limit: a read waits out a 429, a signed request is never sent twice;
 - your Pacifica history and the real trades read from it;
-- the real-money flow, your limits, the agent's limits and the declaration;
+- the real-money flow, your limits, the agent's limits and the declaration, including a small account where only a closer stop fits;
 - the CoinGecko price check;
 - public agent pages, including that no wallet or transaction leaks unless its owner chooses;
 - that sessions without a wallet are closed: no new ones, and an old one's agent stays still;

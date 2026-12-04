@@ -2,13 +2,13 @@ import { MY_DEFAULTS, REAL_LIMITS, type RealView } from '@/lib/client/real'
 
 /**
  * Dev-only previews of the real-money and return screens, for looking at them without a wallet:
- * ?preview=open|funded|key|proposal|tomorrow.
+ * ?preview=open|funded|small|key|proposal|tomorrow. small is a $10 account, Pacifica's least deposit.
  * Every number here is EXAMPLE data and the screen says so. Production never reads this: the switch is
  * compiled out unless NODE_ENV is development.
  */
 
-export type Preview = 'open' | 'funded' | 'key' | 'proposal' | 'tomorrow'
-const ALL: Preview[] = ['open', 'funded', 'key', 'proposal', 'tomorrow']
+export type Preview = 'open' | 'funded' | 'small' | 'key' | 'proposal' | 'tomorrow'
+const ALL: Preview[] = ['open', 'funded', 'small', 'key', 'proposal', 'tomorrow']
 
 export function readPreview(): Preview | null {
   if (process.env.NODE_ENV !== 'development') return null
@@ -45,6 +45,7 @@ export function exampleReal(p: Preview, sol: number): RealView {
   const deposit = { kind: 'deposit' as const, amount: 25, tx: EXAMPLE_TX, at: t - 5400, status: 'done' as const }
   const day = (equity: number, pnl = 0) => ({ pnl, stopped: false, mineStopped: false, stopUsd: Math.floor(equity * MY_DEFAULTS.dailyPct * 100) / 100, agentStopUsd: Math.min(REAL_LIMITS.dailyLossUsd, Math.floor(equity * MY_DEFAULTS.dailyPct * 100) / 100) })
   if (p === 'funded') return { ...base, account: { balance: 25, equity: 25, available: 25, withdrawable: 25 }, activity: [deposit], today: day(25) }
+  if (p === 'small') return { ...base, account: { balance: 10, equity: 10, available: 10, withdrawable: 10 }, key: { bound: true, boundAt: t - 3000, agentWallet: 'AgNt4kq1V7nYq2mZ8wXc3LrT5uPdE9hB6sJfKoG2RaVx' }, activity: [{ ...deposit, amount: 10 }], today: day(10) }
   const entry = sol * 0.994
   const position = { symbol: 'SOL', side: 'long' as const, amount: 60 / entry, entry, mark: sol, liquidation: entry * (1 - 0.31), upnl: (60 / entry) * (sol - entry), marginUsd: 20, leverage: 3, stop: entry * 0.98, target: entry * 1.04, who: 'you' as const, openedAt: t - 2700 }
   const funded: RealView = {

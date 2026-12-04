@@ -66,6 +66,8 @@ export function Ticket() {
   // The lessons arrive the first time you touch the word they belong to, never as a course.
   const [drilled, setDrilled] = useState<{ stop?: boolean }>({})
   const touched = useRef(false)
+  // Your own stop is never moved for you: a stop chosen or dragged turns the first draft's stop fit off.
+  const stopTouched = useRef(false)
   const peak = useRef(d.lev)
   const dragFrom = useRef<number | undefined>(undefined)
   const words = useRef<Partial<Record<Word, HTMLElement | null>>>({})
@@ -87,15 +89,34 @@ export function Ticket() {
     const cap = equity > 0 ? cents(equity * mine.riskPct) : null
     const most = cap != null ? marginForRisk({ riskUsd: cap, stopPct: d.stopPct, leverage: lev, fee: TAKER_FEE }) : null
     const minOrder = market.minOrder ?? 10
-    return { size, fee, liq, liqDist, stop, target, risk, win, cap, most, minOrder, tooSmall: size < minOrder - 1e-9, over: cap != null && risk > cap + 0.005, stopTooFar: d.stopPct >= liqDist * 0.95 }
+    // The least of yours that makes Pacifica's smallest order at this leverage (a little over, for the lot),
+    // and what that order loses at this stop. When even that is over your limit, no amount fits: only a
+    // closer stop does, or a bigger account.
+    const least = Math.ceil(((minOrder * 1.002) / lev) * 100) / 100
+    const leastRisk = least * lev * (d.stopPct + 2 * TAKER_FEE)
+    const squeezed = cap != null && leastRisk > cap + 0.005
+    return { size, fee, liq, liqDist, stop, target, risk, win, cap, most, minOrder, least, leastRisk, squeezed, tooSmall: size < minOrder - 1e-9, over: cap != null && risk > cap + 0.005, stopTooFar: d.stopPct >= liqDist * 0.95 }
   }, [price, d, lev, market, equity, mine.riskPct])
 
+  // The most of yours your limit allows at a stop, within your free USDC, and never under Pacifica's smallest order.
+  const amountAt = (stopPct: number) => {
+    if (!n || n.cap == null) return d.amount
+    const most = marginForRisk({ riskUsd: n.cap, stopPct, leverage: lev, fee: TAKER_FEE })
+    return Math.max(n.least, Math.floor(cents(Math.min(most, ready ? free : Infinity))))
+  }
+  // When even the smallest order is over your limit, the widest stop where it fits (none on a very small account).
+  const stopFit = n?.squeezed && n.cap != null ? ([0.03, 0.02, 0.01].find(x => x < d.stopPct - 1e-9 && x < n.liqDist * 0.95 && n.least * lev * (x + 2 * TAKER_FEE) <= n.cap! + 0.005) ?? null) : null
   // Once your account answers, the first draft fits your limit and your free USDC, until you choose an amount.
   const fit = n?.most != null ? cents(Math.min(n.most, ready ? free : Infinity)) : null
   useEffect(() => {
-    if (touched.current || fit == null || fit <= 0) return
-    if (d.amount > fit) setD(x => ({ ...x, amount: Math.max(1, Math.floor(fit)) }))
-  }, [fit]) // eslint-disable-line react-hooks/exhaustive-deps
+    if (touched.current || !n) return
+    if (n.squeezed) {
+      if (stopFit != null && !stopTouched.current) setD(x => ({ ...x, stopPct: stopFit, amount: amountAt(stopFit) }))
+      return
+    }
+    if (fit == null || fit <= 0) return
+    if (d.amount > fit) setD(x => ({ ...x, amount: Math.max(n.least, Math.floor(fit)) }))
+  }, [fit, n?.squeezed, stopFit]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const fan: Fan | null = n && price != null ? { who: 'you', side: d.side, from: price, stop: n.stop, stopUsd: n.risk, target: n.target, targetUsd: n.win, liq: n.liq, margin: d.amount, holding: false } : null
 
@@ -140,6 +161,7 @@ export function Ticket() {
     for (const c of changed) notice(c.word, c.from, c.to, next)
     if (changed.some(c => c.word === 'stop')) setDrilled(x => ({ ...x, stop: true }))
     if ('amount' in p) touched.current = true
+    if ('stopPct' in p) stopTouched.current = true
     setD(next)
   }
   // Dragging the stop on the picture: the sentence and the dollars follow the finger; your agent hears once, when you let go.
@@ -148,6 +170,7 @@ export function Ticket() {
     if (dragFrom.current === undefined) dragFrom.current = d.stopPct
     const raw = d.side === 'long' ? (price - p) / price : (p - price) / price
     const stopPct = Math.round(Math.max(0.003, Math.min(n.liqDist * 0.94, raw)) * 1000) / 1000
+    stopTouched.current = true
     if (stopPct !== d.stopPct) setD(x => ({ ...x, stopPct }))
   }
   const dragEnd = () => {
@@ -258,8 +281,12 @@ export function Ticket() {
       ? block
       : n?.stopTooFar
         ? 'That stop is past the liquidation price. Move it closer or lower the leverage.'
-        : n?.tooSmall
-          ? `Pacifica’s smallest order is ${money(n.minOrder)} in size. At ${lev}× that’s ${money(Math.ceil((n.minOrder / lev) * 100) / 100)} of yours.`
+        : n?.squeezed
+          ? stopFit != null
+            ? `At a ${pctText(d.stopPct)} stop, even Pacifica’s smallest order could lose ${usd(n.leastRisk)}, over your ${usd(n.cap ?? 0)} limit.`
+            : `Even Pacifica’s smallest order could lose more than your ${usd(n.cap ?? 0)} limit here. Add USDC, or raise your limit.`
+          : n?.tooSmall
+          ? `Pacifica’s smallest order is ${money(n.minOrder)} in size. At ${lev}× that’s ${money(n.least)} of yours.`
           : n?.over
             ? `This could lose ${usd(n.risk)} at its stop. Your limit is ${usd(n.cap ?? 0)} a trade.`
             : tooMuch
@@ -267,8 +294,20 @@ export function Ticket() {
               : ready
                 ? `Real USDC on Pacifica · stop in the order · fee ${usd(n?.fee ?? 0)}`
                 : `Real USDC on Pacifica, from $10 · a stop on every order`
-  // One tap fixes the size when it's the size that's wrong.
-  const fix = n && !block && !n.stopTooFar && ready && fit != null && fit > 0 && (n.over || tooMuch) ? fit : null
+  // One tap fixes what's wrong: a closer stop when even the smallest order is over your limit, the least
+  // that meets Pacifica's minimum, or the most your limit allows.
+  const repair: { label: string; to: Partial<Draft> } | null =
+    !n || block || sent || n.stopTooFar
+      ? null
+      : n.squeezed
+        ? stopFit != null
+          ? { label: `Use a ${pctText(stopFit)} stop`, to: { stopPct: stopFit, amount: amountAt(stopFit) } }
+          : null
+        : n.tooSmall
+          ? { label: `Make it ${money(n.least)}`, to: { amount: n.least } }
+          : ready && fit != null && fit > 0 && (n.over || tooMuch)
+            ? { label: `Make it ${money(fit)}`, to: { amount: fit } }
+            : null
 
   const cta = !connected ? (
     <button data-cta onClick={v.connect} className="press w-full h-[56px] rounded-[18px] text-[17px] font-semibold flex items-center justify-center gap-2.5" style={{ background: 'var(--ink)', color: 'var(--on-ink)' }}>
@@ -339,17 +378,17 @@ export function Ticket() {
 
       <div data-area="controls" className="min-w-0">
         {cta}
-        <p className="mt-1.5 text-center text-[12.5px] num min-h-[18px]" style={{ color: n?.over || n?.tooSmall || tooMuch ? 'var(--ink-2)' : 'var(--ink-3)' }} data-note>
+        <p className="mt-1.5 text-center text-[12.5px] num min-h-[18px]" style={{ color: n?.over || n?.tooSmall || n?.squeezed || tooMuch ? 'var(--ink-2)' : 'var(--ink-3)' }} data-note>
           {!n && !sent && !block ? (
             <span aria-hidden className="skel inline-block h-[12px] w-[230px] max-w-full align-middle" data-note-waiting />
           ) : (
             <>
               {note}
-              {fix != null && (
+              {repair != null && (
                 <>
                   {' '}
-                  <button type="button" onClick={() => set({ amount: fix })} data-fit className="press underline underline-offset-[3px] font-semibold" style={{ color: 'var(--ink)' }}>
-                    Make it {money(fix)}
+                  <button type="button" onClick={() => set(repair.to)} data-fit className="press underline underline-offset-[3px] font-semibold" style={{ color: 'var(--ink)' }}>
+                    {repair.label}
                   </button>
                 </>
               )}

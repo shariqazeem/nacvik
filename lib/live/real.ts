@@ -37,6 +37,7 @@ import {
 import {
   agentCap,
   agentSize,
+  agentSizeWhy,
   buildOrder,
   changeMyLimits,
   dayStops,
@@ -1050,8 +1051,14 @@ export async function liveTick(): Promise<{ placed: number; proposed: number }> 
         const call = decide(s, read)
         if (!call) continue
         readStep(r.wallet, 'real', symbol, call.side, call.why)
-        const size = agentSize({ equity, available: Number(acct.available_to_spend), marginPct: s.marginPct, leverage: s.leverage, market: info, mark, maxMarginUsd, mine: today.mine, stopPct: s.stopPct, fee })
-        if (!size) continue
+        const sizing = { equity, available: Number(acct.available_to_spend), marginPct: s.marginPct, leverage: s.leverage, market: info, mark, maxMarginUsd, mine: today.mine, stopPct: s.stopPct, fee }
+        const size = agentSize(sizing)
+        if (!size) {
+          // A setup it can't size inside the limits says why, once per setup each half hour, and asks Claude nothing.
+          const why = agentSizeWhy(sizing)
+          if (why) step(r.wallet, 'real', 'propose', `I passed on ${symbol}: ${why}`, { skipped: true, key: `nosize:${symbol}:${call.side}:${Math.floor(now() / 1800)}`, ref: { symbol } })
+          continue
+        }
         const ask: OrderAsk = { side: call.side, marginUsd: size.marginUsd, leverage: size.leverage, stopPct: s.stopPct, targetPct: s.targetPct }
         let o: BuiltOrder
         try {
