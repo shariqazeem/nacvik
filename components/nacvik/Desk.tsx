@@ -26,6 +26,46 @@ import { JOBS, useHx, type JobKey } from './state'
  * The desk: your trade as a sentence, the picture of what it can do in dollars, and your agent's work
  * beside it. Who holds the trade decides which side carries the weight.
  */
+/**
+ * On a desktop the picture takes what the screen has left after the sentence and the button, so a sentence
+ * that wraps (a take profit added) or a chooser that opens shrinks the chart instead of sliding the reasons
+ * under the sticky button. Their heights, and the market's head above the chart, go to CSS (--head-h, --you-h,
+ * --ctl-h; globals.css) as they change.
+ */
+const AREAS = [
+  ['head', '--head-h'],
+  ['you', '--you-h'],
+  ['controls', '--ctl-h'],
+] as const
+function useFitPicture() {
+  const root = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const el = root.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    const measure = () => {
+      for (const [area, name] of AREAS) {
+        const n = el.querySelector<HTMLElement>(`:scope > [data-area="${area}"]`)
+        if (n) el.style.setProperty(name, `${n.offsetHeight}px`)
+      }
+    }
+    const ro = new ResizeObserver(measure)
+    // The sentence and the button change places with an open trade's: watch whichever are there now.
+    const watch = () => {
+      ro.disconnect()
+      el.querySelectorAll(AREAS.map(([area]) => `:scope > [data-area="${area}"]`).join(', ')).forEach(n => ro.observe(n))
+      measure()
+    }
+    watch()
+    const mo = new MutationObserver(watch)
+    mo.observe(el, { childList: true })
+    return () => {
+      ro.disconnect()
+      mo.disconnect()
+    }
+  }, [])
+  return root
+}
+
 export function Desk() {
   const h = useHx()
   const { v } = h
@@ -48,8 +88,9 @@ export function Desk() {
   useEffect(() => {
     if (askedMarket && askedMarket !== marketId) pick(askedMarket)
   }, [askedMarket]) // eslint-disable-line react-hooks/exhaustive-deps
+  const root = useFitPicture()
   return (
-    <div className="hx-desk px-4 lg:px-0" data-asked={asked ? '1' : undefined} data-open={mine ? '1' : undefined}>
+    <div ref={root} className="hx-desk px-4 lg:px-0" data-asked={asked ? '1' : undefined} data-open={mine ? '1' : undefined}>
       {wide && (
         <div data-area="list" className="min-w-0">
           <MarketPane />

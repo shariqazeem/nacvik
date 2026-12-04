@@ -248,9 +248,17 @@ html[data-night='1'] {
   .hx-desk > [data-area='you'], .hx-desk[data-asked] > [data-area='you'] { display: block; padding: 18px 32px 0; }
   .hx-desk > [data-area='controls'] { position: sticky; bottom: 0; padding: 12px 32px 14px; margin: 0; background: var(--paper); z-index: 5; }
   .hx-desk > [data-area='controls'] > * { max-width: 684px; }
-  /* The picture takes what the screen has left, so the header, sentence, reasons and button all sit above the fold. */
-  .hx-pic { height: clamp(360px, calc(100dvh - 446px), 660px); }
-  .hx-desk[data-open] .hx-pic { height: clamp(320px, calc(100dvh - 540px), 660px); }
+  /* The picture takes what the screen has left after the header (64), its own padding (10) and a little air (15),
+     the market's head (--head-h), the sentence with its reasons (--you-h) and the button (--ctl-h), measured as
+     they change (Desk.tsx), so all of them sit above the fold. Below 240 px it stops shrinking and the page scrolls. */
+  .hx-pic { height: clamp(240px, calc(100dvh - 89px - var(--head-h, 76px) - var(--you-h, 174px) - var(--ctl-h, 107px)), 660px); transition: height .2s ease; }
   .hx-desk > [data-area='under'] { display: block; grid-area: under; padding: 28px 32px 40px; }
   .hx-desk > [data-area='agent'] { background: var(--paper); border-left: 1px solid var(--line); padding: 24px 24px 32px; align-self: stretch; position: sticky; top: 64px; min-height: calc(100dvh - 64px); }
+}
+/* A short laptop window (a 1366×768 screen leaves about 657 px): a smaller sentence that keeps to one line more
+   often, a chart that may go down to 200 px, and a slimmer button bar, so the reasons stay above the button. */
+@media (min-width: 1024px) and (max-height: 780px) {
+  .hx-desk [data-sentence] { font-size: 27px; }
+  .hx-pic { min-height: 0; height: clamp(200px, calc(100dvh - 89px - var(--head-h, 76px) - var(--you-h, 174px) - var(--ctl-h, 107px)), 660px); }
+  .hx-desk > [data-area='controls'] { padding-top: 8px; padding-bottom: 8px; }
 }
