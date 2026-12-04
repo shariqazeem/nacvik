@@ -72,7 +72,6 @@ const trader = await import('../lib/agent/trader')
 const { stepsOf } = await import('../lib/agent/steps')
 const { settle, watchReal } = await import('../lib/live/closes')
 const { ensure: ensureLive } = await import('../lib/live/store')
-const { adoptGuest } = await import('../lib/practice/guest')
 const coach = await import('../lib/agent/coach')
 
 verdictDeps.callTrade = async () => ({ take: true, why: 'Trend intact and RSI cool: a trade your plan takes.' })
@@ -379,25 +378,4 @@ test('watchReal: once Pacifica shows the position gone, the trade history says h
   assert.equal(await watchReal(), 0)
   assert.equal((db().prepare('SELECT close_reason FROM live_orders WHERE id = ?').get(ghost) as { close_reason: string }).close_reason, 'unfilled')
   assert.equal(stepsOf(w).filter(s => s.job === 'close').length, 2)
-})
-
-test('a guest who signs in brings the agent’s log, your corrections and the browsers that get notifications', () => {
-  const guest = 'guest_pushtest'
-  const wallet = 'SignedIn11111111111111111111111111111111111'
-  ensureUser(guest)
-  db()
-    .prepare(
-      `INSERT INTO positions (wallet, who, market_id, symbol, kind, side, leverage, max_leverage, margin, size, qty, entry, liq, stop, target, fee_open, funding, funded_at, status, opened_at, closed_at, exit, fee_close, pnl, reason, hi, lo)
-       VALUES (?, 'you', 'pac-SOL', 'SOL', 'perp', 'long', 3, 20, 50, 150, 2, 70, 49, 68.6, 72.8, 0.06, 0, 1, 'closed', 1, 2, 71, 0.06, 1.9, 'target', 71, 70)`,
-    )
-    .run(guest)
-  const b = browser(90)
-  push.subscribe(guest, b)
-  coach.correct(guest, 'size', 12, 'practice')
-  trader.passed(guest, 'practice', 'SOL', 'No.')
-  assert.equal(adoptGuest(guest, wallet), true)
-  assert.equal(push.walletOfEndpoint(b.endpoint), wallet)
-  assert.equal(coach.correctionValues(wallet).size, 12)
-  assert.ok(stepsOf(wallet).some(s => s.text === 'I passed on SOL: No.'))
-  assert.equal(stepsOf(guest).length, 0)
 })

@@ -142,9 +142,8 @@ The agent's judgement is Claude (`claude-opus-5-5`, through the Anthropic SDK wi
 
 ## Tests
 
-`npm test` runs 137 tests in 22 files with `tsx --test`. They cover:
+`npm test` runs 134 tests in 21 files with `tsx --test`. They cover:
 - the trade math: fees, funding and liquidation;
-- the habit checks: the stop, the risk at the stop, and leverage;
 - the learner, and the words for the agent's levels (what price did there, never where price is now);
 - the agent's mind;
 - the earned steps;
@@ -203,6 +202,6 @@ The hackathon opened on 1 December 2026, and the repository's first commit is fr
 - **Real money first** (4 December): your limits, the earned steps (calls, asking first, trading on its own), your Pacifica history read when you connect, and the six skills. Practice without a wallet was closed.
 - **The CoinGecko price check** before real orders, and CoinGecko market context on screen.
 - **The Nacvik name and design.**
-- **Most of the 22 test files.**
+- **Most of the 21 test files.**
 
 MIT licensed.

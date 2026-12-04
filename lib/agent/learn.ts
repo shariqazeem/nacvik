@@ -2,10 +2,12 @@ import type { Position } from '@/lib/practice/book'
 import { maintenanceRate, type Side } from '@/lib/practice/math'
 import type { TradeContext } from './read'
 import { BECAUSE, type Because } from '@/lib/practice/draft'
-import { LIMITS } from '@/lib/graduation/rules'
+
+/** "Bigger" straight after a loss: this much of the last trade's size or more. */
+const BIGGER_THAN = 1.25
 
 /**
- * How the agent learns you. Every closed trade comes with the market read at the moment you took it,
+ * How the agent learns how you trade. Every closed trade comes with the market read at the moment you took it,
  * so the agent can compare: which setups you win with (your best moves), which habits cost you (your
  * mistakes), and from both, a strategy that does more of the first and never the second. Plain
  * arithmetic on your own trades, so every line it shows can be traced back to them.
@@ -548,9 +550,9 @@ export function noteFor(p: Position): Note {
   if (pnl > 0 && bestRun > 2 * Math.max(moved, 0.001) && bestRun > 0.01) good.push(`It ran ${pct(bestRun)} your way at best; you closed at ${pct(moved)}.`)
   if (ctx?.chased) bad.push(`You got in after a move of ${pct(Math.abs(ctx.move1h ?? 0))} in the hour before.`)
   if (ctx?.lastResult === 'loss' && ctx.sinceLastMin != null && ctx.sinceLastMin <= 15) {
-    // Bigger straight after a loss breaks a clean trade; the same size or smaller is only worth noting.
+    // Bigger straight after a loss is a habit that costs you; the same size or smaller is only worth noting.
     const when = ctx.sinceLastMin < 1 ? 'right after a loss' : `${plural(ctx.sinceLastMin, 'minute')} after a loss`
-    bad.push((ctx.sizeVsLast ?? 0) >= LIMITS.biggerThan ? `Opened ${when}, and bigger than that trade.` : `Opened ${when}, but not bigger. I’m noting it.`)
+    bad.push((ctx.sizeVsLast ?? 0) >= BIGGER_THAN ? `Opened ${when}, and bigger than that trade.` : `Opened ${when}, but not bigger. I’m noting it.`)
   }
   if (ctx?.withTrend === false && pnl < 0) bad.push('It went against the 1-hour trend.')
   if (ctx?.withTrend === true && pnl > 0) good.push('With the 1-hour trend.')

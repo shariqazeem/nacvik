@@ -9,9 +9,9 @@ export const dynamic = 'force-dynamic'
 const REASONS = ['leverage', 'no-trend', 'after-loss', 'chased', 'size', 'other'] as const
 
 /**
- * "Would you have taken it?" Your verdict on one of your agent's trades. A no takes that trade out of
- * its graduation curve and is what changes its rules next (two new answers and Claude rewrites your
- * strategy, lib/agent/mind.ts); it never rewrites the trade's result.
+ * "Would you have taken it?" Your verdict on one of your agent's trades. It is kept on the trade, Claude
+ * reads it with your record before every yes or no, and two new answers make Claude rewrite your strategy
+ * (lib/agent/mind.ts). It never rewrites the trade's result.
  */
 export async function POST(req: NextRequest) {
   const wallet = signedIn(req)

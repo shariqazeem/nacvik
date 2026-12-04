@@ -22,12 +22,12 @@ export function wouldYou(wallet: string, b: WouldInput): { account: Account; id:
   const t = now()
   const positionId = b.positionId == null ? null : Number(b.positionId)
   const orderId = b.orderId == null ? null : Number(b.orderId)
-  if ((positionId == null) === (orderId == null)) throw new Error('Say which trade: one of your agent’s practice trades or real orders.')
+  if ((positionId == null) === (orderId == null)) throw new Error('Say which trade: one of your agent’s calls or real orders.')
 
   if (positionId != null) {
     const p = Number.isInteger(positionId) && positionId > 0 ? positionById(positionId) : undefined
     if (!p || p.wallet !== wallet || p.who !== 'agent') throw new Error('That trade isn’t here.')
-    // The same record the graduation rules read (a no counts against the trade there).
+    // Kept on the trade, where Claude reads it with your record.
     mergeContext(p.id, { review: { verdict: would ? 'yes' : 'no', reason: null, at: t } })
     step(wallet, 'practice', 'learn', said(would, p.side, p.symbol), { key: `would:p:${p.id}`, at: t, ref: { positionId: p.id, symbol: p.symbol } })
     return { account: 'practice', id: p.id }

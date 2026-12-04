@@ -74,7 +74,7 @@ html[data-night='1'] {
   color-scheme: dark;
 }
 
-/* A page turned over to ink (graduation): the same tokens, inverted for whatever stands on it. */
+/* A page turned over to ink: the same tokens, inverted for whatever stands on it. */
 .hx-ink {
   --paper: #0B0B0C;
   --raised: #17171B;

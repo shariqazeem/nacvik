@@ -70,68 +70,23 @@ export function walletOf(token: string | undefined | null): string | null {
 export const sessionWallet = (req: NextRequest) => walletOf(req.cookies.get(COOKIE)?.value)
 
 /**
- * Practice without a wallet: a guest session gets the same $1,000 practice USDC and an agent that
- * learns. Signing in with a wallet later moves everything across (lib/practice/guest.ts). Going live
- * needs a real wallet, so guests can't.
+ * Sessions without a wallet, from before Nacvik went real money only, start with this prefix. None are
+ * made now (/api/auth/guest answers 410). An old one still reads as itself: it trades nothing, its agent
+ * stays still, and Ask asks for a wallet.
  */
 export const GUEST_PREFIX = 'guest_'
 export const isGuest = (id: string | null | undefined): boolean => Boolean(id && id.startsWith(GUEST_PREFIX))
 
+/** An old session without a wallet, the way they were made: for the tests that check such sessions stay still. */
 export function newGuestToken(): { id: string; token: string } {
   const id = GUEST_PREFIX + crypto.randomBytes(12).toString('hex')
   return { id, token: sessionTokenFor(id) }
 }
 
-/** A session cookie's value for an account that already exists (a guest carried to another browser). */
+/** A session cookie's value for an account id, good for 30 days. */
 export function sessionTokenFor(id: string): string {
   const body = `${id}.${now() + DAYS * 86_400}`
   return `${body}.${mac(body)}`
-}
-
-// ---- carrying a guest to another browser ----
-
-/** How long a carry pass lasts. */
-export const CARRY_SEC = 600
-
-let carryReady = false
-function carryTable() {
-  if (carryReady) return
-  db().exec('CREATE TABLE IF NOT EXISTS carry_tokens (nonce TEXT PRIMARY KEY, guest TEXT NOT NULL, expires_at INTEGER NOT NULL, used_at INTEGER)')
-  carryReady = true
-}
-
-/**
- * A one-time pass that carries a guest's practice to another browser, such as a wallet's own browser on a
- * phone: a random nonce and when it ends, signed with SESSION_SECRET; the guest it carries stays on the
- * server. Good for 10 minutes and once. Never logged, and it says nothing about the guest itself.
- */
-export function newCarryToken(guest: string): string {
-  if (!isGuest(guest)) throw new Error('Only a practice account without a wallet is carried this way.')
-  carryTable()
-  const t = now()
-  const nonce = crypto.randomBytes(18).toString('base64url')
-  const exp = t + CARRY_SEC
-  const d = db()
-  d.prepare('DELETE FROM carry_tokens WHERE expires_at < ?').run(t - 86_400)
-  d.prepare('INSERT INTO carry_tokens (nonce, guest, expires_at) VALUES (?, ?, ?)').run(nonce, guest, exp)
-  return `${nonce}.${exp}.${mac(`carry:${nonce}.${exp}`)}`
-}
-
-/** Spends a carry pass: the guest it carries, or null when it's forged, expired or already used. */
-export function spendCarryToken(token: string): string | null {
-  const [nonce, exp, sig, extra] = token.split('.')
-  if (!nonce || !exp || !sig || extra != null || !/^\d+$/.test(exp)) return null
-  const want = mac(`carry:${nonce}.${exp}`)
-  if (sig.length !== want.length || !crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(want))) return null
-  const t = now()
-  if (Number(exp) <= t) return null
-  carryTable()
-  const d = db()
-  const row = d.prepare('SELECT guest FROM carry_tokens WHERE nonce = ? AND expires_at = ?').get(nonce, Number(exp)) as { guest: string } | undefined
-  if (!row) return null
-  // Spending is one write: two browsers can't both take it.
-  if (d.prepare('UPDATE carry_tokens SET used_at = ? WHERE nonce = ? AND used_at IS NULL AND expires_at > ?').run(t, nonce, t).changes !== 1) return null
-  return row.guest
 }
 
 export const cookieOptions = { httpOnly: true, sameSite: 'lax' as const, secure: process.env.NODE_ENV === 'production', path: '/', maxAge: DAYS * 86_400 }
