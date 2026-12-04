@@ -29,12 +29,25 @@ export type PacPrice = {
   at: number
 }
 
+/** How long to wait before trying again after a 429: as long as Pacifica says (up to 3 s), or a moment. */
+export function backoffMs(retryAfter: string | null, attempt: number): number {
+  const s = Number(retryAfter)
+  return retryAfter != null && Number.isFinite(s) && s > 0 ? Math.min(s * 1000, 3_000) : 700 * (attempt + 1) + Math.random() * 300
+}
+
 async function get<T>(path: string): Promise<T> {
-  const r = await fetch(`${PACIFICA_API}${path}`, { signal: AbortSignal.timeout(10_000), cache: 'no-store' })
-  if (!r.ok) throw new Error(`Pacifica answered ${r.status}`)
-  const body = (await r.json()) as { success?: boolean; data?: T; error?: string }
-  if (body.success === false || body.data == null) throw new Error(body.error ?? 'Pacifica had no data')
-  return body.data
+  for (let attempt = 0; ; attempt++) {
+    const r = await fetch(`${PACIFICA_API}${path}`, { signal: AbortSignal.timeout(10_000), cache: 'no-store' })
+    // Pacifica limits bursts, as when every cache asks at once after a restart: wait and try again, twice at most.
+    if (r.status === 429 && attempt < 2) {
+      await new Promise(res => setTimeout(res, backoffMs(r.headers.get('retry-after'), attempt)))
+      continue
+    }
+    if (!r.ok) throw new Error(`Pacifica answered ${r.status}`)
+    const body = (await r.json()) as { success?: boolean; data?: T; error?: string }
+    if (body.success === false || body.data == null) throw new Error(body.error ?? 'Pacifica had no data')
+    return body.data
+  }
 }
 
 let marketsCache: { at: number; list: PacMarket[] } | null = null

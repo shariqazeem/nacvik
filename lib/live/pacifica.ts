@@ -1,4 +1,5 @@
 import crypto from 'node:crypto'
+import { backoffMs } from '@/lib/markets/pacifica'
 import { signedRequest } from './sign'
 
 /**
@@ -23,7 +24,18 @@ export class PacificaError extends Error {
 }
 
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
-  const r = await fetch(`${API}${path}`, { ...init, signal: AbortSignal.timeout(12_000), cache: 'no-store', headers: { 'content-type': 'application/json', accept: 'application/json', ...(init?.headers ?? {}) } })
+  const read = (init?.method ?? 'GET').toUpperCase() === 'GET'
+  let r: Response
+  for (let attempt = 0; ; attempt++) {
+    r = await fetch(`${API}${path}`, { ...init, signal: AbortSignal.timeout(12_000), cache: 'no-store', headers: { 'content-type': 'application/json', accept: 'application/json', ...(init?.headers ?? {}) } })
+    // A read that hit Pacifica's burst limit waits and tries again. A signed request (an order, leverage, a
+    // bind or a withdrawal) is never sent twice: it fails, and its caller says so or tries on its next look.
+    if (r.status === 429 && read && attempt < 2) {
+      await new Promise(res => setTimeout(res, backoffMs(r.headers.get('retry-after'), attempt)))
+      continue
+    }
+    break
+  }
   const text = await r.text()
   let body: Envelope<T> | null = null
   try {

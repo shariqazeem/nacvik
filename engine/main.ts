@@ -75,7 +75,9 @@ async function look() {
   }
 }
 
-let lastLook = 0
+// After a deploy both processes start at once and Pacifica limits bursts: the web app warms its caches first.
+const FIRST_LOOK_MS = 15_000
+let lastLook = Date.now() - LOOK_SEC * 1000 + FIRST_LOOK_MS
 async function loop() {
   for (;;) {
     const t = Date.now()
