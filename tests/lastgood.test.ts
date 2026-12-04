@@ -126,6 +126,43 @@ test('one more try: with nothing yet, a failed load is tried once more, shared b
   Date.now = realNow
 })
 
+test('too old to show: the request waits a moment for the refresh, and serves the old answer only when that fails or is late', async () => {
+  forgetLastGood()
+  const old = { afterMs: 10_000, waitMs: 200 }
+  let next: () => Promise<number> = async () => 1
+  const load = () => next()
+  const look = () => lastGood('t', 1_000, load, () => true, old)
+  await look()
+  // A little old: served at once while it refreshes, as before.
+  later(5_000)
+  next = async () => 2
+  const a = await look()
+  assert.deepEqual([a.value, a.stale], [1, true])
+  await settle()
+  // Too old: an hour-old price must not read as live, so the request waits for the fresh one.
+  later(25_000)
+  next = async () => 3
+  const fresh = await look()
+  assert.deepEqual([fresh.value, fresh.stale], [3, false])
+  // Too old and the refresh fails: the old answer, marked stale, and no error.
+  later(45_000)
+  next = async () => {
+    throw new Error('Pacifica answered 500')
+  }
+  const kept = await look()
+  assert.deepEqual([kept.value, kept.stale], [3, true])
+  // Too old and the refresh is slow: the old answer after the wait; the late one is kept for the next look.
+  later(65_000)
+  next = () => new Promise(r => setTimeout(() => r(4), 400))
+  const t0 = realNow()
+  const slow = await look()
+  assert.deepEqual([slow.value, slow.stale], [3, true])
+  assert.ok(realNow() - t0 >= 150)
+  await new Promise(r => setTimeout(r, 350))
+  assert.equal((await look()).value, 4)
+  Date.now = realNow
+})
+
 test('the routes: cold and Pacifica down is a 503, never a 502, and a 404 only for a market that doesn’t exist', async () => {
   forgetLastGood()
   pacDown = true
@@ -188,5 +225,20 @@ test('the routes: once they have an answer, Pacifica down serves it, marked stal
   await get(candles, '/api/candles?id=pac-SOL&tf=1h')
   await settle()
   assert.equal((await get(candles, '/api/candles?id=pac-SOL&tf=1h')).body.stale, false)
+  Date.now = realNow
+})
+
+test('a failed price fetch leans on the last prices only while they’re seconds old, never an old price as live', async () => {
+  const { pacPrices, PRICES_FALLBACK_MS } = await import('../lib/markets/pacifica')
+  pacDown = false
+  // Past every price kept by the tests above.
+  later(20 * 60_000)
+  assert.equal((await pacPrices(2_000)).get('SOL')?.mark, 66.83)
+  pacDown = true
+  later(20 * 60_000 + 5_000)
+  assert.equal((await pacPrices(2_000)).get('SOL')?.mark, 66.83)
+  later(20 * 60_000 + PRICES_FALLBACK_MS + 1_000)
+  await assert.rejects(pacPrices(2_000), /fetch failed/)
+  pacDown = false
   Date.now = realNow
 })

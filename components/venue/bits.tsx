@@ -68,11 +68,12 @@ export function Sheet({ open, onClose, children, title, see = false, tall = fals
             role="dialog"
             aria-modal
             className={cx(
-              'fixed inset-x-0 bottom-0 md:inset-auto md:left-1/2 md:top-1/2 bg-white text-ink rounded-t-[26px] md:rounded-[24px] overflow-y-auto overscroll-contain shadow-[0_-12px_40px_rgba(11,11,12,0.12)] md:shadow-2xl',
-              tall ? 'max-h-[92vh]' : 'max-h-[86vh]',
+              'fixed inset-x-0 bottom-0 md:inset-auto md:left-1/2 md:top-1/2 md:-translate-x-1/2 md:-translate-y-1/2 bg-white text-ink rounded-t-[26px] md:rounded-[24px] overflow-y-auto overscroll-contain shadow-[0_-12px_40px_rgba(11,11,12,0.12)] md:shadow-2xl',
+              tall ? 'max-h-[92vh] md:max-h-[88vh]' : 'max-h-[86vh]',
               wide ? 'md:w-[600px]' : 'md:w-[480px]',
             )}
             style={{ zIndex: z + 1 }}
+            // Centred with the CSS `translate` property, which framer-motion's `transform` (the y slide) leaves alone.
             initial={{ y: 60, opacity: 0, x: 0 }}
             animate={{ y: 0, opacity: 1 }}
             exit={{ y: 60, opacity: 0 }}

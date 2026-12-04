@@ -4,9 +4,15 @@
  * it; a refresh that fails or comes back worse (`good` says no) keeps the last good one. Only with no answer
  * yet does a request wait for Pacifica, and only then can it fail. One refresh per key at a time, shared by
  * every request in this process. Never for orders: they read fresh prices (lib/live/real.ts).
+ *
+ * With `old`, an answer older than `old.afterMs` is too old to show as it is: a price from an hour ago,
+ * served first, reads as live and then jumps. The request waits up to `old.waitMs` for the refresh, and
+ * serves the old answer, marked stale, only when the refresh fails or doesn't come in time.
  */
 
 export type LastGood<T> = { value: T; at: number; stale: boolean }
+/** When a kept answer is too old to serve at once, and how long a request waits for the refresh instead. */
+export type TooOld = { afterMs: number; waitMs: number }
 
 type Entry = { at: number; value: unknown }
 type Shared = { store: Map<string, Entry>; loading: Map<string, Promise<unknown>>; retrying: Map<string, Promise<unknown>> }
@@ -42,9 +48,10 @@ function refresh<T>(key: string, load: () => Promise<T>, good: (v: T) => boolean
   return p
 }
 
-export async function lastGood<T>(key: string, freshMs: number, load: () => Promise<T>, good: (v: T) => boolean = () => true): Promise<LastGood<T>> {
+export async function lastGood<T>(key: string, freshMs: number, load: () => Promise<T>, good: (v: T) => boolean = () => true, old?: TooOld): Promise<LastGood<T>> {
   const hit = store.get(key)
-  if (hit && Date.now() - hit.at < freshMs) {
+  const age = hit ? Date.now() - hit.at : Infinity
+  if (hit && age < freshMs) {
     // Used: it stays among the kept keys.
     store.delete(key)
     store.set(key, hit)
@@ -53,6 +60,13 @@ export async function lastGood<T>(key: string, freshMs: number, load: () => Prom
   const next = refresh(key, load, good)
   if (hit) {
     next.catch(() => {})
+    if (old && age >= old.afterMs) {
+      // Too old to show as it is: wait a moment for the refresh. A refresh that came back worse keeps the
+      // old answer and its time, so it's still marked stale.
+      const value = await within(old.waitMs, next).catch(() => hit.value as T)
+      const at = store.get(key)?.at ?? hit.at
+      return { value, at, stale: Date.now() - at >= freshMs }
+    }
     return { value: hit.value as T, at: hit.at, stale: true }
   }
   const value = await next
@@ -84,9 +98,9 @@ function within<T>(ms: number, p: Promise<T>): Promise<T> {
  * (waiting at most RETRY_MS) before it gives up. Requests failing together share that one try, and an answer
  * that comes after the wait is still kept, for the next request.
  */
-export async function lastGoodOrRetry<T>(key: string, freshMs: number, load: () => Promise<T>, good: (v: T) => boolean = () => true): Promise<LastGood<T>> {
+export async function lastGoodOrRetry<T>(key: string, freshMs: number, load: () => Promise<T>, good: (v: T) => boolean = () => true, old?: TooOld): Promise<LastGood<T>> {
   try {
-    return await lastGood(key, freshMs, load, good)
+    return await lastGood(key, freshMs, load, good, old)
   } catch {
     let late = retrying.get(key) as Promise<T> | undefined
     if (!late) {
@@ -105,7 +119,7 @@ export async function lastGoodOrRetry<T>(key: string, freshMs: number, load: () 
         })
     }
     const wait = late
-    return lastGood(key, freshMs, () => within(RETRY_MS, wait), good)
+    return lastGood(key, freshMs, () => within(RETRY_MS, wait), good, old)
   }
 }
 

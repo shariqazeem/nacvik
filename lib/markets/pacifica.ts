@@ -71,6 +71,8 @@ export async function pacMarkets(): Promise<PacMarket[]> {
 
 let pricesCache: { at: number; map: Map<string, PacPrice> } | null = null
 let pricesLoading: Promise<Map<string, PacPrice>> | null = null
+/** When a fetch fails, the last prices stand in only while they're this young; older, the caller hears the failure. */
+export const PRICES_FALLBACK_MS = 10_000
 
 /** Live mark prices, funding and 24h numbers for every market, at most `maxAgeMs` old. */
 export async function pacPrices(maxAgeMs = 2_000): Promise<Map<string, PacPrice>> {
@@ -100,7 +102,9 @@ export async function pacPrices(maxAgeMs = 2_000): Promise<Map<string, PacPrice>
   try {
     return await pricesLoading
   } catch (e) {
-    if (pricesCache) return pricesCache.map
+    // An old price passed off as live would size a real order and set its stop, or mark a trade, on a price
+    // that's gone. Every caller already handles no price: it skips, or says to try again.
+    if (pricesCache && Date.now() - pricesCache.at < PRICES_FALLBACK_MS) return pricesCache.map
     throw e
   }
 }
