@@ -84,6 +84,24 @@ export const riskCapUsd = (equity: number, mine: MyLimits) => Math.floor(Math.ma
 /** Where the account stops for the day under your limits, from the day's starting equity. */
 export const dayStopUsd = (dayStartEquity: number, mine: MyLimits) => Math.floor(Math.max(0, dayStartEquity) * mine.dailyPct * 100) / 100
 
+/**
+ * The least equity the day can start from. Below it (an empty account, or dust left after taking everything
+ * out) the day starts at the next reading that has it, so a first deposit opens the day instead of being
+ * counted against it.
+ */
+export const MIN_DAY_START = 1
+/** How near a deposit or withdrawal can be to the day's first reading before it's unclear which side it fell on. */
+export const FLOW_SKEW_MS = 30_000
+
+/**
+ * What Pacifica credited after the day's first reading, deposits less withdrawals (its own balance history;
+ * withdrawals are negative). One too close to the reading to tell which side it fell on counts the way that
+ * can't stop trading: a deposit as if the reading already had it, a withdrawal as if it came after.
+ */
+export function flowsAfter(startMs: number, flows: { amount: number; at: number }[]): number {
+  return flows.filter(f => ok(f.amount) && ok(f.at) && (f.amount > 0 ? f.at > startMs + FLOW_SKEW_MS : f.at > startMs - FLOW_SKEW_MS)).reduce((s, f) => s + f.amount, 0)
+}
+
 /** What one order is allowed: whose limits, the leverage, the most it can lose at its stop, the most margin. */
 export type OrderCap = { who: 'you' | 'agent'; maxLeverage: number; riskUsd: number | null; perTradeUsd: number | null; riskPct?: number }
 /** Your agent's own limits, before yours are known (the default for buildOrder). */
@@ -120,9 +138,9 @@ export const WITHDRAW_FEE_USD = 1
 
 export type AgentMode = 'off' | 'ask' | 'auto'
 
-/** The agent's mode from what's stored, old values included: 'on' was auto; 'off' and 'paused' are off. */
+/** The agent's mode from what's stored. Old values read as off ('on' and 'paused'): trading on its own is earned, never carried over. */
 export function modeOf(status: string | null | undefined): AgentMode {
-  if (status === 'auto' || status === 'on') return 'auto'
+  if (status === 'auto') return 'auto'
   if (status === 'ask') return 'ask'
   return 'off'
 }
@@ -290,7 +308,9 @@ export const stoppedToday = (pnl: number, stopUsd: number = REAL_LIMITS.dailyLos
 
 /** Where the day stops, from the day's starting equity: for you (your limit), and for your agent (−$10, or yours when tighter). */
 export function dayStops(dayStartEquity: number | null, mine: MyLimits): { you: number | null; agent: number } {
-  const you = dayStartEquity != null && dayStartEquity > 0 ? dayStopUsd(dayStartEquity, mine) : null
+  const stop = dayStartEquity != null && dayStartEquity > 0 ? dayStopUsd(dayStartEquity, mine) : 0
+  // Under a cent there is no stop to speak of (dust): none, rather than one already crossed at $0.00.
+  const you = stop >= 0.01 ? stop : null
   return { you, agent: you != null ? Math.min(REAL_LIMITS.dailyLossUsd, you) : REAL_LIMITS.dailyLossUsd }
 }
 

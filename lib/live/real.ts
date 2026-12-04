@@ -30,6 +30,7 @@ import {
   PacificaError,
   requestWithdrawal,
   updateLeverage,
+  type PacBalanceEvent,
   type PacOrder,
   type PacPosition,
   type Signer,
@@ -41,12 +42,14 @@ import {
   buildOrder,
   changeMyLimits,
   dayStops,
+  flowsAfter,
   leastMargin,
   myCap,
   myLimitsKept,
   myLimitsNow,
   CLOSE_SLIPPAGE,
   FLOW_EVENTS,
+  MIN_DAY_START,
   modeOf,
   OPEN_SLIPPAGE,
   pnlToday,
@@ -285,21 +288,37 @@ export function setAgentMode(wallet: string, mode: AgentMode) {
   )
 }
 
-// ---- today: the day stops (yours for the account, your agent's −$10) ----
+/** The stored mode, read fresh. */
+const statusOf = (wallet: string) => (db().prepare('SELECT status FROM live_accounts WHERE wallet = ?').get(wallet) as { status: string } | undefined)?.status ?? null
 
-function flowsToday(wallet: string, day: number): number {
-  const rows = db().prepare("SELECT kind, amount FROM live_activity WHERE wallet = ? AND status != 'failed' AND at >= ?").all(wallet, day * 86_400) as { kind: string; amount: number }[]
-  return rows.reduce((s, r) => s + (r.kind === 'withdraw' ? -r.amount : r.amount), 0)
+/**
+ * The mode your agent may act in now: the one you chose, as far as its earned steps reach (lib/agent/gates.ts).
+ * setAgentMode checks the steps when you choose; this checks them again before every action.
+ */
+function allowedMode(wallet: string, mode: AgentMode): AgentMode {
+  if (mode === 'off') return 'off'
+  const g = gatesOf(wallet)
+  if (mode === 'auto' && g.canAuto) return 'auto'
+  return g.canAsk ? 'ask' : 'off'
 }
 
-/** Today's PnL from Pacifica's own numbers: the equity now, its equity history and the day's deposits and withdrawals. */
-async function pacificaPnl(wallet: string, equity: number, day: number, maxAgeMs: number): Promise<number | null> {
+// ---- today: the day stops (yours for the account, your agent's −$10) ----
+
+/** Deposits, withdrawals and transfers, from Pacifica's own balance history. */
+async function flowsOf(wallet: string, maxAgeMs: number): Promise<PacBalanceEvent[]> {
+  return (await cached(`bal:${wallet}`, maxAgeMs, () => pacBalanceHistory(wallet, 30))).filter(h => FLOW_EVENTS.has(h.event))
+}
+
+/**
+ * Today's PnL from Pacifica's own numbers. With its equity history: its own arithmetic (pnlToday). Without it
+ * (a new account has no points for its first minutes): the equity against the day's first reading, less what
+ * Pacifica credited after that reading. Null when Pacifica's balance history didn't answer: no stop is decided
+ * on a guess.
+ */
+async function pacificaPnl(wallet: string, equity: number, day: number, maxAgeMs: number, start: { equity: number; ms: number } | null): Promise<number | null> {
   const dayStartMs = day * 86_400_000
-  const [points, history] = await Promise.all([
-    cached(`eq:${wallet}:${day}`, maxAgeMs, () => pacEquityHistory(wallet, dayStartMs - 2 * 3_600_000)),
-    cached(`bal:${wallet}`, maxAgeMs, () => pacBalanceHistory(wallet, 30)),
-  ])
-  return pnlToday({ equityNow: equity, points, flows: history.filter(h => FLOW_EVENTS.has(h.event)), dayStartMs })
+  const [points, flows] = await Promise.all([cached(`eq:${wallet}:${day}`, maxAgeMs, () => pacEquityHistory(wallet, dayStartMs - 2 * 3_600_000)).catch(() => []), flowsOf(wallet, maxAgeMs)])
+  return pnlToday({ equityNow: equity, points, flows, dayStartMs }) ?? (start ? equity - start.equity - flowsAfter(start.ms, flows) : null)
 }
 
 /**
@@ -317,18 +336,24 @@ export type Today = { pnl: number | null; stopped: boolean; mineStopped: boolean
 async function todayOf(wallet: string, r: AccountRow | undefined, equity: number | null): Promise<Today> {
   const day = utcDay(now())
   const mine = myLimitsNow(r?.mine ?? null, day)
-  if (r && r.day !== day && equity != null && Number.isFinite(equity)) {
-    db().prepare('UPDATE live_accounts SET day = ?, day_start_equity = ? WHERE wallet = ?').run(day, equity, wallet)
-    r.day = day
-    r.day_start_equity = equity
+  const read = equity != null && Number.isFinite(equity)
+  const startOf = (x: AccountRow | undefined) => (x?.day === day && x.day_start_equity != null && x.day_start_equity >= MIN_DAY_START && x.day_start_ms != null ? { equity: x.day_start_equity, ms: x.day_start_ms } : null)
+  // The day starts at its first reading of at least $1, and remembers when: whatever Pacifica credited before
+  // then is inside it, so a first deposit opens the day instead of counting as a loss.
+  if (r && !startOf(r) && read && equity >= MIN_DAY_START) {
+    const ms = now() * 1000
+    db().prepare('UPDATE live_accounts SET day = ?, day_start_equity = ?, day_start_ms = ? WHERE wallet = ?').run(day, equity, ms, wallet)
+    Object.assign(r, { day, day_start_equity: equity, day_start_ms: ms })
   }
-  const stops = dayStops(r?.day === day ? (r.day_start_equity ?? equity) : equity, mine)
+  const start = startOf(r)
+  // The day stop is a share of the money the day had to trade: its first reading, plus what came in or went
+  // out on Pacifica since.
+  const flows = read && start ? await flowsOf(wallet, 5_000).catch(() => null) : null
+  const stops = dayStops(start ? start.equity + (flows ? flowsAfter(start.ms, flows) : 0) : read ? equity : null, mine)
   const was = { agent: r?.stopped_day === day, you: r?.mine_stopped_day === day }
   const held = (pnl: number | null): Today => ({ pnl, stopped: was.agent || was.you, mineStopped: was.you, stops, mine })
-  if (equity == null || !Number.isFinite(equity)) return held(null)
-  // Pacifica's history didn't answer: equity against this morning's, less today's deposits and withdrawals.
-  const fallback = (eq: number) => (r?.day_start_equity != null ? eq - r.day_start_equity - flowsToday(wallet, day) : null)
-  const pnl = (await pacificaPnl(wallet, equity, day, 5_000).catch(() => null)) ?? fallback(equity)
+  if (!read) return held(null)
+  const pnl = await pacificaPnl(wallet, equity, day, 5_000, start).catch(() => null)
   const crosses = (x: number) => ({ agent: !was.agent && stoppedToday(x, stops.agent), you: !was.you && stops.you != null && stoppedToday(x, stops.you) })
   if (pnl == null) return held(null)
   const first = crosses(pnl)
@@ -338,7 +363,7 @@ async function todayOf(wallet: string, r: AccountRow | undefined, equity: number
   forgetReads(wallet)
   const again = await pacAccount(wallet).catch(() => null)
   const eq = again ? Number(again.account_equity) : NaN
-  const sure = Number.isFinite(eq) ? ((await pacificaPnl(wallet, eq, day, 0).catch(() => null)) ?? fallback(eq)) : null
+  const sure = Number.isFinite(eq) ? await pacificaPnl(wallet, eq, day, 0, start).catch(() => null) : null
   // Couldn't read it again: no new orders this time from whoever crossed, but the day isn't stopped on one read.
   if (sure == null) return { pnl, stopped: true, mineStopped: was.you || first.you, stops, mine }
   const now2 = crosses(sure)
@@ -497,7 +522,12 @@ export async function placeOrder(wallet: string, who: 'you' | 'agent', ask: Real
     logCheck(wallet, who, check, o.side, insert('failed', reason))
     throw new Error(reason)
   }
-  const row = claim(wallet, symbol, true, () => insert('sending', null))
+  const row = claim(wallet, symbol, true, () => {
+    // Your agent on its own: its mode and its earned steps are read again in the same write as the order row,
+    // so switching it to ask or off a moment ago stops an order its last look was about to send.
+    if (who === 'agent' && !ask.proposal && allowedMode(wallet, modeOf(statusOf(wallet))) !== 'auto') throw new Error('Your agent isn’t set to trade on its own now, so nothing was sent.')
+    return insert('sending', null)
+  })
   logCheck(wallet, who, check, o.side, row)
   const failed = (error: string) => {
     db().prepare("UPDATE live_orders SET state = 'failed', error = ? WHERE id = ?").run(error.slice(0, 300), row)
@@ -1023,9 +1053,11 @@ export async function liveTick(): Promise<{ placed: number; proposed: number }> 
   let proposed = 0
   for (const r of rows) {
     try {
-      const mode = modeOf(r.status)
       const learnedStrategy = agentOf(r.wallet)?.learned?.strategy
-      if (!learnedStrategy || mode === 'off' || isGuest(r.wallet)) continue
+      if (!learnedStrategy || modeOf(r.status) === 'off' || isGuest(r.wallet)) continue
+      // The steps are earned (lib/agent/gates.ts), and checked on every look, whatever the stored mode says.
+      const mode = allowedMode(r.wallet, modeOf(r.status))
+      if (mode === 'off') continue
       const { strategy: s, maxMarginUsd, rules } = coached(r.wallet, learnedStrategy, 'real')
       const acct = await pacAccount(r.wallet)
       if (!acct) continue
@@ -1100,6 +1132,8 @@ export async function liveTick(): Promise<{ placed: number; proposed: number }> 
         // The check and the insert in one write transaction: one proposal waiting per market, whoever looks.
         const pid = db()
           .transaction(() => {
+            // Switched away from asking first since this look began (to off, or to on its own): no proposal.
+            if (allowedMode(r.wallet, modeOf(statusOf(r.wallet))) !== 'ask') return null
             if (db().prepare("SELECT 1 FROM live_proposals WHERE wallet = ? AND symbol = ? AND status IN ('pending', 'placing') AND expires_at > ? LIMIT 1").get(r.wallet, symbol, now())) return null
             return Number(
               db()

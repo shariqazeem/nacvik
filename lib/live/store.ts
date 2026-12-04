@@ -18,6 +18,8 @@ export type AccountRow = {
   limits: string
   day: number | null
   day_start_equity: number | null
+  /** When the day's starting equity was read (ms), so deposits Pacifica credited before it are never counted again. */
+  day_start_ms: number | null
   /** The day your agent's daily stop was hit (−$10, or yours when tighter): it opens nothing more that day. */
   stopped_day: number | null
   /** Your limits, as kept (lib/live/limits.ts MyLimitsKept); null until you change them. */
@@ -105,7 +107,7 @@ export type ActivityRow = {
 }
 
 /** Bump when the schema below changes: a running process (a dev server's hot reload) then runs it again once. */
-const SCHEMA = 7
+const SCHEMA = 8
 const g = globalThis as unknown as { __liveSchema?: number | boolean }
 
 function addColumn(table: string, column: string, spec: string) {
@@ -224,8 +226,10 @@ export function ensure() {
   // Your limits (JSON MyLimitsKept; null is the defaults), and the day your own daily stop was hit.
   addColumn('live_accounts', 'mine', 'TEXT')
   addColumn('live_accounts', 'mine_stopped_day', 'INTEGER')
-  // The agent's three modes replace on/paused: 'on' traded on its own, 'paused' didn't.
-  db().exec("UPDATE live_accounts SET status = 'auto' WHERE status = 'on'; UPDATE live_accounts SET status = 'off' WHERE status = 'paused';")
+  addColumn('live_accounts', 'day_start_ms', 'INTEGER')
+  // The agent's three modes replace on/paused. Both old ones read as off: trading on its own is earned again,
+  // through the steps (lib/agent/gates.ts), never carried over.
+  db().exec("UPDATE live_accounts SET status = 'off' WHERE status IN ('on', 'paused');")
   g.__liveSchema = SCHEMA
 }
 

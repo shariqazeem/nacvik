@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import bs58 from 'bs58'
 import nacl from 'tweetnacl'
-import { agentSize, agentSizeWhy, buildOrder, MAX_NOTIONAL_USD, modeOf, pnlToday, REAL_LIMITS, stoppedToday, toStep, toStepUp, type MarketSpec } from '../lib/live/limits'
+import { agentSize, agentSizeWhy, buildOrder, dayStops, flowsAfter, FLOW_SKEW_MS, MAX_NOTIONAL_USD, modeOf, pnlToday, REAL_LIMITS, stoppedToday, toStep, toStepUp, type MarketSpec } from '../lib/live/limits'
 import { marketOrderData, withdrawBody } from '../lib/live/pacifica'
 import { messageFor, signedRequest } from '../lib/live/sign'
 
@@ -18,8 +18,8 @@ test('one set of limits: $25 a trade, 3×, a stop on every order, −$10 a day; 
   assert.equal(stoppedToday(-10), true)
 })
 
-test('the old agent statuses map to the three modes', () => {
-  assert.equal(modeOf('on'), 'auto')
+test('the old agent statuses map to the three modes: the old ones are off, since trading on its own is earned', () => {
+  assert.equal(modeOf('on'), 'off')
   assert.equal(modeOf('auto'), 'auto')
   assert.equal(modeOf('ask'), 'ask')
   assert.equal(modeOf('paused'), 'off')
@@ -167,4 +167,29 @@ test('a withdrawal is signed by your own wallet and has no destination: it goes 
 
 test('approving the trading key: the exact text the wallet signs', () => {
   assert.equal(messageFor('bind_agent_wallet', { agent_wallet: 'AGENT' }, 1748970123456, 30_000), '{"data":{"agent_wallet":"AGENT"},"expiry_window":30000,"timestamp":1748970123456,"type":"bind_agent_wallet"}')
+})
+
+test('the day stop: a share of what the day has to trade; under a cent it is no stop rather than one already crossed', () => {
+  const mine = { riskPct: 0.02, maxLeverage: 5, dailyPct: 0.05 }
+  assert.deepEqual(dayStops(20, mine), { you: 1, agent: 1 })
+  assert.deepEqual(dayStops(400, mine), { you: 20, agent: 10 })
+  // Dust after taking everything out: 5% of $0.15 rounds to $0.00.
+  assert.deepEqual(dayStops(0.15, mine), { you: null, agent: 10 })
+  assert.deepEqual(dayStops(0, mine), { you: null, agent: 10 })
+  assert.deepEqual(dayStops(null, mine), { you: null, agent: 10 })
+})
+
+test('what came in or went out after the day’s first reading; too close to tell counts the way that can’t stop trading', () => {
+  const start = 1_000_000
+  const at = (s: number) => start + s * 1000
+  // Clearly after: both count.
+  assert.equal(flowsAfter(start, [{ amount: 25, at: at(600) }, { amount: -12, at: at(900) }]), 13)
+  // Clearly before: inside the first reading already.
+  assert.equal(flowsAfter(start, [{ amount: 25, at: at(-600) }, { amount: -12, at: at(-900) }]), 0)
+  // Within the skew: a deposit is taken as already in the reading (never a false loss), a withdrawal as after it.
+  assert.equal(FLOW_SKEW_MS, 30_000)
+  assert.equal(flowsAfter(start, [{ amount: 20, at: at(10) }]), 0)
+  assert.equal(flowsAfter(start, [{ amount: -20, at: at(-10) }]), -20)
+  // Nonsense is ignored.
+  assert.equal(flowsAfter(start, [{ amount: Number.NaN, at: at(600) }]), 0)
 })

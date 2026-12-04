@@ -37,6 +37,8 @@ let points = [
   { account_equity: '30', pnl: '0', timestamp: dayStart },
 ]
 let history: Record<string, unknown>[] = []
+/** Pacifica's balance history not answering. */
+let balanceDown = false
 /** How Pacifica answers the next withdrawal: takes it, refuses it, or never answers. */
 let withdrawAnswer: 'ok' | 'reject' | 'silent' = 'ok'
 /** CoinGecko's SOL price for the price check, or down; and how many times it was asked. */
@@ -85,7 +87,7 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
   if (url.includes('/info/prices')) return reply([{ symbol: 'SOL', mark: '70.84', mid: '70.84', oracle: '70.84', funding: '0.0000125', open_interest: '1', volume_24h: '1', yesterday_price: '70', timestamp: now }])
   if (/\/info(\?|$)/.test(url)) return reply([{ symbol: 'SOL', instrument_type: 'perpetual', max_leverage: 20, min_order_size: '10', tick_size: '0.01', lot_size: '0.01', funding_rate: '0' }])
   if (url.includes('/account/settings')) return reply({ margin_settings: [{ symbol: 'SOL', isolated: false, leverage: 3 }] })
-  if (url.includes('/account/balance/history')) return reply(history)
+  if (url.includes('/account/balance/history')) return balanceDown ? reply('Internal error', 500) : reply(history)
   if (url.includes('/account?')) {
     const a = accountOnce ?? account
     accountOnce = null
@@ -163,9 +165,9 @@ function cleanTrade(i: number) {
     .run(wallet, t, t, t + 50, JSON.stringify({ riskPct: 0.05, stopPct: 0.02, chased: false, lastResult: null, sinceLastMin: null, sizeVsLast: null }))
 }
 
-test('old rows read the new way: on is auto, paused is off, old orders are your agent’s', async () => {
+test('old rows read the new way: on and paused are off (trading on its own is earned again), old orders are your agent’s', async () => {
   const v = await real.realView('OLD_ON')
-  assert.equal(v.agentMode, 'auto')
+  assert.equal(v.agentMode, 'off')
   assert.equal(v.orders[0].who, 'agent')
   assert.equal((await real.realView('OLD_PAUSED')).agentMode, 'off')
 })
@@ -503,6 +505,56 @@ test('the engine: off does nothing; ask writes one proposal and never orders; au
   db().prepare('DELETE FROM agent_verdicts WHERE wallet = ?').run(wallet)
 })
 
+test('switching your agent while its look is still asking Claude: to ask first, nothing is sent; to off, nothing is proposed', async () => {
+  process.env.ANTHROPIC_API_KEY = 'test-only-not-a-key'
+  const callTrade = verdictDeps.callTrade
+  let switchTo: 'ask' | 'off' | null = null
+  let asked = 0
+  verdictDeps.callTrade = async setup => {
+    asked++
+    if (switchTo) real.setAgentMode(wallet, switchTo)
+    return { take: true, why: (setup as { setup: { found: string } }).setup.found }
+  }
+  const orderRows = () => (db().prepare('SELECT COUNT(*) AS n FROM live_orders WHERE wallet = ?').get(wallet) as { n: number }).n
+  const fresh = () => {
+    db().prepare('DELETE FROM agent_verdicts WHERE wallet = ?').run(wallet)
+    db().prepare('DELETE FROM live_proposals WHERE wallet = ?').run(wallet)
+    aMinuteLater()
+  }
+  try {
+    positions = []
+    const before = { writes: writes(), rows: orderRows(), asks: notices('ask').length }
+    // On its own, switched to ask first while Claude was answering: the order that look was about to send isn't sent.
+    fresh()
+    real.setAgentMode(wallet, 'auto')
+    switchTo = 'ask'
+    assert.deepEqual(await real.liveTick(), { placed: 0, proposed: 0 })
+    assert.equal(asked, 1, 'the look got as far as Claude')
+    assert.deepEqual([writes(), orderRows()], [before.writes, before.rows], 'nothing reached Pacifica, and no order row')
+    // Asking first, switched off while Claude was answering: no proposal, and nothing sent to your phone.
+    fresh()
+    switchTo = 'off'
+    real.setAgentMode(wallet, 'ask')
+    assert.deepEqual(await real.liveTick(), { placed: 0, proposed: 0 })
+    assert.equal(asked, 2, 'the look got as far as Claude')
+    assert.equal((await real.realView(wallet)).proposals.length, 0)
+    assert.equal(notices('ask').length, before.asks)
+    // A stored mode its earned steps don't reach (an old row): it acts only as far as the steps go, here not at all.
+    fresh()
+    switchTo = null
+    db().prepare("UPDATE positions SET wallet = ? WHERE wallet = ? AND who = 'agent' AND status = 'closed'").run(`${wallet}-hidden`, wallet)
+    db().prepare("UPDATE live_accounts SET status = 'auto' WHERE wallet = ?").run(wallet)
+    assert.deepEqual(await real.liveTick(), { placed: 0, proposed: 0 })
+    assert.deepEqual([writes(), orderRows()], [before.writes, before.rows])
+  } finally {
+    db().prepare('UPDATE positions SET wallet = ? WHERE wallet = ?').run(wallet, `${wallet}-hidden`)
+    db().prepare("UPDATE live_accounts SET status = 'off' WHERE wallet = ?").run(wallet)
+    db().prepare('DELETE FROM agent_verdicts WHERE wallet = ?').run(wallet)
+    verdictDeps.callTrade = callTrade
+    delete process.env.ANTHROPIC_API_KEY
+  }
+})
+
 test('a setup your agent can’t size inside your limits is one step that says why, and asks Claude nothing', async () => {
   process.env.ANTHROPIC_API_KEY = 'test-only-not-a-key'
   const callTrade = verdictDeps.callTrade
@@ -690,6 +742,8 @@ test('the declaration: kept the first time per wallet; a deposit carries it and 
 })
 
 test('the day stop, yours (5% of the account by default): deposits and withdrawals don’t count, losses do, and it holds until tomorrow', async () => {
+  // The day's first reading ($30) came before today's withdrawal ($12 out) and deposit ($25 in).
+  db().prepare('UPDATE live_accounts SET day_start_ms = ? WHERE wallet = ?').run(Date.now() - 600_000, wallet)
   // A deposit Pacifica's history shows before the account does is not a loss: the stop is confirmed on a second read.
   accountOnce = { ...account!, account_equity: '18', balance: '18' }
   real.forgetReads(wallet)
@@ -697,9 +751,10 @@ test('the day stop, yours (5% of the account by default): deposits and withdrawa
   assert.equal(v.today.stopped, false)
   assert.equal(v.today.pnl, 0)
   assert.equal((db().prepare('SELECT stopped_day FROM live_accounts WHERE wallet = ?').get(wallet) as { stopped_day: number | null }).stopped_day, null)
-  // The day started at $30: your day stop is 5% of it, $1.50, and your agent's is the tighter of yours and its −$10.
-  assert.equal(v.today.stopUsd, 1.5)
-  assert.equal(v.today.agentStopUsd, 1.5)
+  // The day had $30, then $12 went out and $25 came in: your day stop is 5% of the $43 it has to trade, $2.15,
+  // and your agent's is the tighter of yours and its −$10.
+  assert.equal(v.today.stopUsd, 2.15)
+  assert.equal(v.today.agentStopUsd, 2.15)
   // A point taken after the withdrawal and the deposit: down $1 on trading.
   points = [...points, { account_equity: '39', pnl: '-1', timestamp: Date.now() + 1 }]
   account = { ...account!, account_equity: '39', balance: '39' }
@@ -707,15 +762,15 @@ test('the day stop, yours (5% of the account by default): deposits and withdrawa
   v = await real.realView(wallet)
   assert.equal(v.today.pnl, -1)
   assert.equal(v.today.stopped, false)
-  // Down $1.60.
-  account = { ...account, account_equity: '38.4', balance: '38.4' }
+  // Down $2.20.
+  account = { ...account, account_equity: '37.8', balance: '37.8' }
   real.forgetReads(wallet)
   v = await real.realView(wallet)
-  assert.equal(+(v.today.pnl ?? 0).toFixed(2), -1.6)
+  assert.equal(+(v.today.pnl ?? 0).toFixed(2), -2.2)
   assert.equal(v.today.mineStopped, true)
   assert.equal(v.today.stopped, true)
   assert.ok(db().prepare("SELECT 1 FROM events WHERE wallet = ? AND kind = 'live_stopped'").get(wallet))
-  assert.deepEqual(notices('stop').map(n => [n.title, n.body]), [['Real trading stopped for today', 'Down $1.60, past the −$1.50 daily stop. It opens again at 00:00 UTC.']])
+  assert.deepEqual(notices('stop').map(n => [n.title, n.body]), [['Real trading stopped for today', 'Down $2.20, past the −$2.15 daily stop. It opens again at 00:00 UTC.']])
   aMinuteLater()
   await assert.rejects(real.placeOrder(wallet, 'you', { symbol: 'SOL', side: 'long', marginUsd: 20, leverage: 3, stopPct: 0.02 }), /stopped for today/)
   // A bounce back doesn't reopen it today.
@@ -726,6 +781,66 @@ test('the day stop, yours (5% of the account by default): deposits and withdrawa
   positions = [{ symbol: 'SOL', side: 'bid', amount: '0.14', entry_price: '70', margin: '0', funding: '0', isolated: false, liquidation_price: null, created_at: Date.now() }]
   await real.closePosition(wallet, 'SOL')
   assert.equal(sent.at(-1)!.body.reduce_only, true)
+})
+
+test('a new account’s first deposit is never a loss, before Pacifica has any equity history for it; dust is no day stop', async () => {
+  const fresh = bs58.encode(nacl.sign.keyPair().publicKey)
+  real.prepareBind(fresh, { declared: true })
+  const kept = { points, account, history }
+  const view = async () => {
+    real.forgetReads(fresh)
+    return (await real.realView(fresh)).today
+  }
+  try {
+    // Pacifica has no equity points in an account's first minutes.
+    points = []
+    // Dust left after taking everything out: no day start, and no stop at $0.00 already crossed.
+    account = { ...kept.account!, balance: '0.15', account_equity: '0.15', available_to_spend: '0.15', available_to_withdraw: '0.15' }
+    history = []
+    let t = await view()
+    assert.deepEqual([t.stopped, t.mineStopped, t.stopUsd], [false, false, null])
+    // $20 arrives: the day starts here, so the deposit is inside its first reading, not a loss.
+    history = [{ amount: '20', balance: '20.15', pending_balance: '0', event_type: 'deposit', created_at: Date.now() - 5_000 }]
+    account = { ...account, balance: '20.15', account_equity: '20.15', available_to_spend: '20.15', available_to_withdraw: '20.15' }
+    t = await view()
+    assert.deepEqual([t.pnl, t.stopped, t.mineStopped, t.stopUsd], [0, false, false, 1])
+    // Another $10 later in the day: still not a loss, and the day stop grows with the money to trade.
+    history = [{ amount: '10', balance: '30.15', pending_balance: '0', event_type: 'deposit', created_at: Date.now() + 120_000 }, ...history]
+    account = { ...account, balance: '30.15', account_equity: '30.15', available_to_spend: '30.15', available_to_withdraw: '30.15' }
+    t = await view()
+    assert.deepEqual([t.pnl, t.stopped, t.stopUsd], [0, false, 1.5])
+    // Down $1.60 on trading: past 5% of $30.15, confirmed on a second read, and it holds.
+    account = { ...account, account_equity: '28.55' }
+    t = await view()
+    assert.deepEqual([+(t.pnl ?? 0).toFixed(2), t.mineStopped, t.stopped], [-1.6, true, true])
+  } finally {
+    points = kept.points
+    account = kept.account
+    history = kept.history
+  }
+})
+
+test('when Pacifica’s balance history doesn’t answer, no day stop is decided on a guess', async () => {
+  const fresh = bs58.encode(nacl.sign.keyPair().publicKey)
+  real.prepareBind(fresh, { declared: true })
+  const kept = { points, account, history }
+  try {
+    points = []
+    history = []
+    account = { ...kept.account!, balance: '20', account_equity: '20', available_to_spend: '20', available_to_withdraw: '20' }
+    real.forgetReads(fresh)
+    await real.realView(fresh)
+    balanceDown = true
+    account = { ...account, account_equity: '5' }
+    real.forgetReads(fresh)
+    const t = (await real.realView(fresh)).today
+    assert.deepEqual([t.stopped, t.mineStopped], [false, false])
+  } finally {
+    balanceDown = false
+    points = kept.points
+    account = kept.account
+    history = kept.history
+  }
 })
 
 test('take the key back: our only copy is deleted, the agent is off, a new approval makes a new key', async () => {
