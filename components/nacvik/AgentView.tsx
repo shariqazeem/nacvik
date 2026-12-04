@@ -591,14 +591,17 @@ const EX_SKILLS: Skill[] = [
   { key: 'habits', name: 'Habits', state: 'learned', line: 'It never copies the 2 habits that cost you $13.50.', n: 14, need: 0, bars: [{ label: 'A bigger trade after a loss', pnl: -9.6, n: 4, wins: 0 }, { label: 'Chasing a run', pnl: -3.9, n: 2, wins: 0 }] },
 ]
 const SKILL_KEYS = ['markets', 'direction', 'entries', 'size', 'exits', 'habits'] as const
-const SKILL_WAIT: Record<(typeof SKILL_KEYS)[number], string> = {
-  markets: 'It reads every market you trade.',
-  direction: 'It watches which side you win on.',
-  entries: 'It reads the chart at every entry: at a level, chasing a run, or neither.',
-  size: 'It measures each trade against your account at the time.',
-  exits: 'It watches how each of your trades ends.',
-  habits: 'It looks for revenge trades, chases, widened stops and too much leverage.',
+/** Before any of your trades: the question each skill answers from them, and what your agent does with the answer. */
+const SKILL_ASK: Record<(typeof SKILL_KEYS)[number], { q: string; does: string }> = {
+  markets: { q: 'Which markets pay you?', does: 'It trades those and leaves the rest alone.' },
+  direction: { q: 'Do you win long or short, with the trend or against it?', does: 'It takes the side that works for you.' },
+  entries: { q: 'Do you win at a level, or chasing a run?', does: 'It enters the way your winners did.' },
+  size: { q: 'How much do you risk at the stop, and at what leverage?', does: 'It sizes like your best trades, inside its limits.' },
+  exits: { q: 'How do your trades end: at the stop, the take profit, or by hand?', does: 'It sets the stop and take profit that fit you.' },
+  habits: { q: 'What costs you: revenge trades, chasing, widened stops, too much leverage?', does: 'It never copies those.' },
 }
+/** The trades each skill needs before it's learned (lib/agent/skills.ts). */
+const SKILL_NEED: Record<(typeof SKILL_KEYS)[number], number> = { markets: 3, direction: 4, entries: 4, size: 3, exits: 3, habits: 3 }
 const monthOf = (sec: number) => new Date(sec * 1000).toLocaleDateString('en-GB', { month: 'short', year: 'numeric' })
 
 /**
@@ -618,18 +621,20 @@ function Skills() {
         key: k,
         name: k[0].toUpperCase() + k.slice(1),
         state: 'learning',
-        line: `${SKILL_WAIT[k]} It starts with your first closed trade.`,
+        line: '',
         n: 0,
-        need: 3,
+        need: SKILL_NEED[k],
         bars: [],
       },
   )
   const learnedN = list.filter(x => x.state === 'learned').length
+  // Signed out, nothing is learned yet: the cards say what each skill will find out.
+  const stranger = !h.example && !v.preview && (!v.signedIn || v.guest)
   const hist = h.example ? null : (v.me?.history ?? null)
   const reading = hist != null && (hist.importing || hist.running)
   const status = h.example
     ? 'Read 14 of your trades in 3 markets.'
-    : !v.signedIn || v.guest
+    : stranger
       ? 'Connect your wallet and it reads your Pacifica history first.'
       : reading
         ? `Reading your Pacifica history${hist.trades ? `: ${hist.trades} ${hist.trades === 1 ? 'trade' : 'trades'} so far` : ''}.`
@@ -640,10 +645,10 @@ function Skills() {
     <section data-skills>
       <div className="flex items-baseline justify-between gap-3 flex-wrap">
         <h2 className="sent text-[22px] lg:text-[24px] leading-none flex items-center gap-3">
-          What it has learned {h.example && <Ex />}
+          {stranger ? 'What it learns' : 'What it has learned'} {h.example && <Ex />}
         </h2>
         <span className="text-[13.5px] font-medium num" style={{ color: 'var(--agent-ink)' }}>
-          {learnedN} of 6 skills
+          {stranger ? '6 skills, from your trades' : `${learnedN} of 6 skills`}
         </span>
       </div>
       <p className="text-[14px] mt-2 flex items-center gap-2 num" style={{ color: 'var(--ink-2)' }} data-history-line>
@@ -661,12 +666,18 @@ function Skills() {
                   <span className="strong text-[16.5px]">{sk.name}</span>
                   <span className="flex items-center gap-1.5 text-[12.5px] font-medium num" style={{ color: on ? 'var(--agent-ink)' : 'var(--ink-3)' }}>
                     <Ring size={10} color={on ? undefined : 'var(--ink-3)'} />
-                    {on ? 'learned' : sk.need > 0 ? `${sk.need} more ${sk.need === 1 ? 'trade' : 'trades'}` : 'waiting for a strategy'}
+                    {on ? 'learned' : sk.need > 0 ? `${stranger ? 'after' : ''} ${sk.need}${stranger ? '' : ' more'} ${sk.need === 1 ? 'trade' : 'trades'}`.trim() : 'waiting for a strategy'}
                   </span>
                 </span>
-                <span className="block text-[14.5px] leading-snug mt-1.5" style={{ color: on ? 'var(--ink)' : 'var(--ink-2)' }}>
-                  {sk.line}
-                </span>
+                {sk.line ? (
+                  <span className="block text-[14.5px] leading-snug mt-1.5" style={{ color: on ? 'var(--ink)' : 'var(--ink-2)' }}>
+                    {sk.line}
+                  </span>
+                ) : (
+                  <span className="block text-[14.5px] leading-snug mt-1.5" data-skill-ask>
+                    <span style={{ color: 'var(--ink)' }}>{SKILL_ASK[sk.key].q}</span> <span style={{ color: 'var(--ink-2)' }}>{SKILL_ASK[sk.key].does}</span>
+                  </span>
+                )}
                 {sk.bars.length > 0 && !isOpen && (
                   <span className="block text-[12.5px] font-medium mt-2" style={{ color: 'var(--ink-3)' }}>
                     From {sk.n} of your trades · see them
