@@ -7,7 +7,7 @@ import { PublicKey, type Connection } from '@solana/web3.js'
 import bs58 from 'bs58'
 import { useSession } from './hooks'
 import { MIN_DEPOSIT, depositTransaction, usdcAccountOf } from '@/lib/live/deposit'
-import { MY_BOUNDS, MY_DEFAULTS, REAL_LIMITS, WITHDRAW_FEE_USD, marginForRisk, type MyLimits } from '@/lib/live/limits'
+import { MY_BOUNDS, MY_DEFAULTS, REAL_LIMITS, WITHDRAW_FEE_USD, leastMargin, lossAtStop, marginForRisk, stopOnTick, toStep, type MyLimits } from '@/lib/live/limits'
 
 /**
  * Real money, for the screens: one query (useReal) and the actions. The money sits in the user's own
@@ -82,7 +82,8 @@ export type RealView = {
   state: 'signed-out' | 'guest' | 'open'
   wallet: string | null
   /** Read live from Pacifica; null before the first deposit or when Pacifica didn't answer. */
-  account: { balance: number; equity: number; available: number; withdrawable: number } | null
+  /** `takerFee`: Pacifica's taker fee for this account, as a fraction (0.0004 = 0.04%). */
+  account: { balance: number; equity: number; available: number; withdrawable: number; takerFee?: number } | null
   key: { bound: boolean; boundAt: number | null; agentWallet: string | null }
   /** When you first said you're 18 or older and don't live where Pacifica isn't available (Unix seconds); null before. */
   declaredAt: number | null
@@ -103,7 +104,7 @@ export type RealView = {
   activity: RealActivity[]
 }
 
-export { MIN_DEPOSIT, MY_BOUNDS, MY_DEFAULTS, REAL_LIMITS, WITHDRAW_FEE_USD, marginForRisk }
+export { MIN_DEPOSIT, MY_BOUNDS, MY_DEFAULTS, REAL_LIMITS, WITHDRAW_FEE_USD, leastMargin, lossAtStop, marginForRisk, stopOnTick, toStep }
 export type { MyLimits }
 
 const clients = new Set<QueryClient>()

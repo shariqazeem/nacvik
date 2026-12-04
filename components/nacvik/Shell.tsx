@@ -11,7 +11,7 @@ import { useWide, venueName } from '@/components/venue/lib'
 import { Sheets } from '@/components/venue/Sheets'
 import { AccountButton } from '@/components/wallet/Wallet'
 import { liquidationPrice, TAKER_FEE } from '@/lib/practice/math'
-import { marginForRisk } from '@/lib/client/real'
+import { lossAtStop, marginForRisk } from '@/lib/client/real'
 import { useSession } from '@/lib/client/hooks'
 import { rememberLook } from '@/lib/look'
 import { Picture, type Fan } from './Picture'
@@ -548,7 +548,8 @@ function Drill() {
   const cap = 2
   const size = amount * lev
   const liq = price != null ? liquidationPrice(price, 'long', lev, v.market?.maxLeverage ?? 20) : null
-  const risk = Math.min(amount, size * stopPct + size * TAKER_FEE * 2)
+  // What it loses at the stop, the way every real order is checked: a fill that slipped, and the fee both ways.
+  const risk = Math.min(amount, lossAtStop(size, stopPct, TAKER_FEE))
   const fitted = marginForRisk({ riskUsd: cap, stopPct, leverage: lev, fee: TAKER_FEE })
   const fan: Fan | null = price != null ? { who: 'you', side: 'long', from: price, stop: price * (1 - stopPct), stopUsd: risk, target: null, targetUsd: null, liq, margin: amount, holding: false } : null
   const drag = (p: number) => {

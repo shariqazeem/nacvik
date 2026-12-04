@@ -147,6 +147,9 @@ export function ProposalCard({ p, c, actions = true, className = '' }: { p: Prop
       <div className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2.5" data-meters>
         {p.meters.map(m => {
           const k = Math.max(0, Math.min(1, m.used / (m.max || 1)))
+          // Past its limit (a size rule under Pacifica's smallest order, or a day that moved since it asked): said as over.
+          const over = m.used > m.max + (m.unit === 'x' ? 1e-9 : 0.005)
+          const [usedText, maxText] = meterText(m).split(' of ')
           return (
             <div key={m.label} className="min-w-0">
               <div className="text-[12px] font-medium" style={{ color: 'var(--ink-2)' }}>
@@ -156,8 +159,8 @@ export function ProposalCard({ p, c, actions = true, className = '' }: { p: Prop
                 <div className="flex-1 h-[6px] rounded-full overflow-hidden" style={{ background: 'var(--agent-line)' }}>
                   <motion.div className="h-full rounded-full" style={{ background: 'var(--ink)' }} initial={false} animate={{ width: `${k * 100}%` }} transition={SPRING} />
                 </div>
-                <span className="num text-[12px] whitespace-nowrap" style={{ color: k > 0.96 ? 'var(--ink)' : 'var(--ink-3)', fontWeight: k > 0.96 ? 600 : 400 }}>
-                  {k > 0.96 ? `${meterText(m).split(' of ')[0]}, at the limit` : meterText(m)}
+                <span className="num text-[12px] whitespace-nowrap" style={{ color: k > 0.96 ? 'var(--ink)' : 'var(--ink-3)', fontWeight: k > 0.96 ? 600 : 400 }} data-over={over ? '1' : undefined}>
+                  {over ? `${usedText}, over ${maxText}` : k > 0.96 ? `${usedText}, at the limit` : meterText(m)}
                 </span>
               </div>
             </div>

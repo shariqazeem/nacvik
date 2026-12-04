@@ -91,6 +91,8 @@ function perpMarket(m: PacMarket, p: PacPrice | undefined): Market {
     volume24h: p?.volume24h ?? null,
     funding: p?.funding ?? m.funding,
     minOrder: m.minOrder,
+    tick: m.tick,
+    lot: m.lot,
   }
 }
 

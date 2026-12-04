@@ -4,7 +4,7 @@ import { AnimatePresence, motion } from 'framer-motion'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { liquidationPrice, TAKER_FEE, type Side } from '@/lib/practice/math'
 import { BECAUSE, type Because } from '@/lib/practice/draft'
-import { marginForRisk } from '@/lib/client/real'
+import { leastMargin, lossAtStop, marginForRisk, stopOnTick, toStep } from '@/lib/client/real'
 import { pct, px, usd } from '@/lib/client/format'
 import type { PositionView } from '@/lib/views'
 import { tell } from '@/components/venue/bits'
@@ -73,41 +73,57 @@ export function Ticket() {
   const words = useRef<Partial<Record<Word, HTMLElement | null>>>({})
   const sym = market?.symbol ?? 'SOL'
   const lev = Math.min(d.lev, maxLev)
+  // Pacifica's taker fee for your account (the usual one until it answers), as the order checks use it.
+  const takerFee = v.real.account?.takerFee ?? TAKER_FEE
+  const tick = market?.tick ?? 0
+  const lot = market?.lot ?? 0
+  // A stop's distance once it's on the tick, as Pacifica gets it: rounded away from the price, never closer.
+  const stopDistAt = (stopPct: number) => {
+    if (price == null) return stopPct
+    const stop = Number(stopOnTick(d.side, price * (d.side === 'long' ? 1 - stopPct : 1 + stopPct), tick))
+    return stop > 0 ? Math.abs(price - stop) / price : stopPct
+  }
+  // Your free USDC, less the opening fee that comes out of it at this leverage.
+  const room = ready ? Math.floor((free / (1 + lev * takerFee)) * 100) / 100 : Infinity
 
   const n = useMemo(() => {
     if (price == null || !market) return null
-    const size = d.amount * lev
-    const fee = size * TAKER_FEE
+    // The order as Pacifica gets it: the amount on the lot, the stop on the tick. The same arithmetic as the
+    // order checks, so what this shows is what they allow.
+    const size = lot > 0 ? Number(toStep((d.amount * lev) / price, lot)) * price : d.amount * lev
+    const fee = size * takerFee
     const liq = liquidationPrice(price, d.side, lev, market.maxLeverage)
     const liqDist = Math.abs(price - liq) / price
     const dir = d.side === 'long' ? 1 : -1
-    const stop = price * (1 - dir * d.stopPct)
+    const stopDist = stopDistAt(d.stopPct)
+    const stop = price * (1 - dir * stopDist)
     const target = d.targetPct != null ? price * (1 + dir * d.targetPct) : null
-    const risk = Math.min(d.amount, size * d.stopPct + fee * 2)
+    // What it loses at the stop: from a fill as far off the price as Pacifica may give it, with the fee both ways.
+    const risk = Math.min(d.amount, lossAtStop(size, stopDist, takerFee))
     const win = d.targetPct != null ? size * d.targetPct - fee * 2 : null
     // Your limit: what one trade may lose at its stop, and the most you can put in at this stop and leverage.
     const cap = equity > 0 ? cents(equity * mine.riskPct) : null
-    const most = cap != null ? marginForRisk({ riskUsd: cap, stopPct: d.stopPct, leverage: lev, fee: TAKER_FEE }) : null
+    const most = cap != null ? marginForRisk({ riskUsd: cap, stopPct: stopDist, leverage: lev, fee: takerFee }) : null
     const minOrder = market.minOrder ?? 10
-    // The least of yours that makes Pacifica's smallest order at this leverage (a little over, for the lot),
+    // The least of yours that makes Pacifica's smallest order at this leverage once the amount is on the lot,
     // and what that order loses at this stop. When even that is over your limit, no amount fits: only a
     // closer stop does, or a bigger account.
-    const least = Math.ceil(((minOrder * 1.002) / lev) * 100) / 100
-    const leastRisk = least * lev * (d.stopPct + 2 * TAKER_FEE)
+    const least = lot > 0 ? leastMargin({ symbol: market.symbol, maxLeverage: market.maxLeverage, minOrder, tick, lot }, price, lev) : Math.ceil(((minOrder * 1.002) / lev) * 100) / 100
+    const leastRisk = lossAtStop(least * lev, stopDist, takerFee)
     const squeezed = cap != null && leastRisk > cap + 0.005
-    return { size, fee, liq, liqDist, stop, target, risk, win, cap, most, minOrder, least, leastRisk, squeezed, tooSmall: size < minOrder - 1e-9, over: cap != null && risk > cap + 0.005, stopTooFar: d.stopPct >= liqDist * 0.95 }
-  }, [price, d, lev, market, equity, mine.riskPct])
+    return { size, fee, liq, liqDist, stop, target, risk, win, cap, most, minOrder, least, leastRisk, squeezed, tooSmall: size < minOrder - 1e-9, over: cap != null && risk > cap + 0.005, stopTooFar: stopDist >= liqDist * 0.95 }
+  }, [price, d, lev, market, equity, mine.riskPct, takerFee, tick, lot]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // The most of yours your limit allows at a stop, within your free USDC, and never under Pacifica's smallest order.
   const amountAt = (stopPct: number) => {
     if (!n || n.cap == null) return d.amount
-    const most = marginForRisk({ riskUsd: n.cap, stopPct, leverage: lev, fee: TAKER_FEE })
-    return Math.max(n.least, Math.floor(cents(Math.min(most, ready ? free : Infinity))))
+    const most = marginForRisk({ riskUsd: n.cap, stopPct: stopDistAt(stopPct), leverage: lev, fee: takerFee })
+    return Math.max(n.least, Math.floor(cents(Math.min(most, room))))
   }
   // When even the smallest order is over your limit, the widest stop where it fits (none on a very small account).
-  const stopFit = n?.squeezed && n.cap != null ? ([0.03, 0.02, 0.01].find(x => x < d.stopPct - 1e-9 && x < n.liqDist * 0.95 && n.least * lev * (x + 2 * TAKER_FEE) <= n.cap! + 0.005) ?? null) : null
+  const stopFit = n?.squeezed && n.cap != null ? ([0.03, 0.02, 0.01].find(x => x < d.stopPct - 1e-9 && stopDistAt(x) < n.liqDist * 0.95 && lossAtStop(n.least * lev, stopDistAt(x), takerFee) <= n.cap! + 0.005) ?? null) : null
   // Once your account answers, the first draft fits your limit and your free USDC, until you choose an amount.
-  const fit = n?.most != null ? cents(Math.min(n.most, ready ? free : Infinity)) : null
+  const fit = n?.most != null ? cents(Math.min(n.most, room)) : null
   useEffect(() => {
     if (touched.current || !n) return
     if (n.squeezed) {
@@ -134,7 +150,7 @@ export function Ticket() {
       else v.note(`${to}×. Liquidation moves out to ${px(liq)}, ${pct(dist, { dp: 1 })} away.`, el)
     }
     if (word === 'stop' && typeof to === 'number') {
-      const loss = Math.min(next.amount, next.amount * next.lev * to + next.amount * next.lev * TAKER_FEE * 2)
+      const loss = Math.min(next.amount, lossAtStop(next.amount * next.lev, stopDistAt(to), takerFee))
       const cap = equity > 0 ? cents(equity * mine.riskPct) : null
       if (cap != null && loss > cap + 0.005) v.note(`At ${pctText(to)}, ${money(next.amount)} could lose ${usd(loss)}: more than your ${usd(cap)} a trade. Smaller, or a closer stop.`, el)
       else if (typeof from === 'number' && to > from) v.note(`Stop moved out to ${pctText(to)}: about ${usd(loss)} at risk now. I note how far you give trades.`, el)
@@ -199,7 +215,8 @@ export function Ticket() {
   const record = useMemo(() => fromRecord(v.me?.you.closed ?? [], sym, d.side, because), [v.me, sym, d.side, because])
   const busy = opening
   const stopped = v.real.today.mineStopped
-  const tooMuch = ready && d.amount > free + 1e-9
+  // The order's margin and its opening fee both come out of your free USDC.
+  const tooMuch = ready && d.amount + (n?.fee ?? 0) > free + 1e-9
   // What stands between this sentence and an order, in the order you'd fix it.
   // Only once the market has loaded: while it loads, nothing is known to be wrong with it.
   const block = market && !perp
@@ -268,7 +285,7 @@ export function Ticket() {
     if (w === 'target') return n.target != null ? <>At {px(n.target)} it closes for you, with about <B>{usd(n.win ?? 0, { sign: true })}</B>.</> : <>No take profit: you close it yourself.</>
     return (
       <>
-        You lose about <B>{usd(n.risk)}</B> at the stop{share(n.risk) ? <>, {share(n.risk)} of your account</> : <>, not your {money(d.amount)}</>}.
+        You lose up to <B>{usd(n.risk)}</B> at the stop{share(n.risk) ? <>, {share(n.risk)} of your account</> : <>, not your {money(d.amount)}</>}, fees in.
         {n.cap != null ? <> Your limit is {usd(n.cap)}.</> : null}
         {drilled.stop && n.cap == null && <> Ten stops in a row like this cost <B>{money(Math.round(10 * n.risk * 100) / 100)}</B>.</>}
       </>
@@ -290,7 +307,7 @@ export function Ticket() {
           : n?.over
             ? `This could lose ${usd(n.risk)} at its stop. Your limit is ${usd(n.cap ?? 0)} a trade.`
             : tooMuch
-              ? `That’s more than your ${usd(free)} free.`
+              ? `That’s more than your ${usd(free)} free${d.amount <= free + 1e-9 ? ', with Pacifica’s fee' : ''}.`
               : ready
                 ? `Real USDC on Pacifica · stop in the order · fee ${usd(n?.fee ?? 0)}`
                 : `Real USDC on Pacifica, from $10 · a stop on every order`

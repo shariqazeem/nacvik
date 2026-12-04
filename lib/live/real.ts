@@ -20,6 +20,7 @@ import { checkPrice, checkStep, passes, refusal, type PriceCheck } from './price
 import { messageFor, PACIFICA_EXPIRY_MS } from './sign'
 import {
   bindAgent,
+  cancelStopOrder,
   marketOrder,
   pacAccount,
   pacBalanceHistory,
@@ -52,6 +53,8 @@ import {
   MIN_DAY_START,
   modeOf,
   OPEN_SLIPPAGE,
+  openRisk,
+  pastDayStop,
   pnlToday,
   PROPOSAL_TTL_SEC,
   REAL_LIMITS,
@@ -61,6 +64,7 @@ import {
   type AgentMode,
   type BuiltOrder,
   type MyLimits,
+  type OpenRisk,
   type OrderAsk,
 } from './limits'
 import { accountRow, ensure, isBound, type AccountRow, type ActivityRow, type OrderRow, type ProposalRow } from './store'
@@ -87,6 +91,27 @@ function pacReason(e: unknown): string {
   if (e instanceof PacificaError) return e.reason.trim().replace(/[.\s]+$/, '') || `error ${e.status}`
   return 'it didn’t answer'
 }
+
+/**
+ * Why a trade can't open under the day stop, in a sentence: `you` for your own order, `its` for your agent's
+ * proposal you placed, `agent` for your agent's own step ("I passed on SOL: …").
+ */
+function dayStopWords(end: number, stopUsd: number, open: OpenRisk, voice: 'you' | 'its' | 'agent'): string {
+  const others = open.usd > 0
+  const down = `the day would be down ${usd(-end)}`
+  const head =
+    voice === 'agent'
+      ? `${others ? 'if it and the open trades all hit their stops' : 'if it hit its stop'}, ${down}, past my day stop of −${usd(stopUsd)}.`
+      : voice === 'its'
+        ? `If this trade${others ? ' and the open ones all hit their stops' : ' hits its stop'}, ${down}, past your agent’s day stop of −${usd(stopUsd)}. Skip this one, or close a trade first.`
+        : `If this trade${others ? ' and your open ones all hit their stops' : ' hits its stop'}, ${down}, past your day stop of −${usd(stopUsd)}. Make it smaller or move the stop closer.`
+  const n = open.noStop.length
+  if (!n) return head
+  const list = n === 1 ? open.noStop[0] : `${open.noStop.slice(0, -1).join(', ')} and ${open.noStop[n - 1]}`
+  return `${head} Your ${list} position${n === 1 ? ' has' : 's have'} no stop on Pacifica, so ${n === 1 ? 'it counts' : 'they count'} all the way to liquidation.`
+}
+
+const lowerFirst = (t: string) => t.charAt(0).toLowerCase() + t.slice(1)
 const timedOut = (e: unknown) => !(e instanceof PacificaError)
 
 // ---- reads, shared briefly so a screen refreshing and an order checking don't double Pacifica's load ----
@@ -416,23 +441,25 @@ async function marketAndMark(symbol: string): Promise<{ spec: PacMarket; mark: n
 }
 
 /**
- * An order on this market is on its way. For a new position, also one that went out so recently that
- * Pacifica may not show it yet; a close never waits for that.
+ * Why a new order on this market must wait, or null. An order is on its way; for a new position, one went out
+ * so recently that Pacifica may not show it yet, or one timed out in the last two minutes and may still fill
+ * (so a second tap can't double it). A close never waits for those.
  */
-function inFlight(wallet: string, symbol: string, opening: boolean): boolean {
+function inFlight(wallet: string, symbol: string, opening: boolean): string | null {
   const t = now()
-  return Boolean(
-    db()
-      .prepare("SELECT 1 FROM live_orders WHERE wallet = ? AND symbol = ? AND ((state = 'sending' AND at > ?) OR (? AND state = 'sent' AND at > ?)) LIMIT 1")
-      .get(wallet, symbol, t - 30, opening ? 1 : 0, t - 8),
-  )
+  const r = db()
+    .prepare("SELECT state FROM live_orders WHERE wallet = ? AND symbol = ? AND ((state = 'sending' AND at > ?) OR (? AND state = 'sent' AND at > ?) OR (? AND state = 'unknown' AND at > ?)) ORDER BY id DESC LIMIT 1")
+    .get(wallet, symbol, t - 30, opening ? 1 : 0, t - 8, opening ? 1 : 0, t - 120) as { state: string } | undefined
+  if (!r) return null
+  return r.state === 'unknown' ? `Your last ${symbol} order may still be going through on Pacifica. Check your positions; you can try again in two minutes.` : `An order on ${symbol} is already on its way.`
 }
 
 /** Checks and records in one step (across the web app and the engine), so two taps never send two orders. */
 function claim(wallet: string, symbol: string, opening: boolean, insert: () => number): number {
   return db()
     .transaction(() => {
-      if (inFlight(wallet, symbol, opening)) throw new Error(`An order on ${symbol} is already on its way.`)
+      const wait = inFlight(wallet, symbol, opening)
+      if (wait) throw new Error(wait)
       return insert()
     })
     .immediate()
@@ -456,6 +483,20 @@ async function fillOf(wallet: string, symbol: string): Promise<number | null> {
   return null
 }
 
+/**
+ * Pacifica shows no stop loss for the position just opened on this market: two reads of its open orders,
+ * 1.5 seconds apart. A read that fails proves nothing.
+ */
+async function stopMissing(wallet: string, symbol: string, openSide: 'bid' | 'ask'): Promise<boolean> {
+  for (let i = 0; i < 2; i++) {
+    if (i) await sleep(1_500)
+    const orders = await pacOpenOrders(wallet).catch(() => null)
+    if (!orders) return false
+    if (orders.some(x => x.symbol === symbol && x.reduce_only && x.side !== openSide && x.stop_price != null && (x.order_type.startsWith('stop_loss') || x.order_type === 'stop_market'))) return false
+  }
+  return true
+}
+
 /** Who opened a position from Nacvik: one of our orders on its market went out within two minutes of it. */
 function holderOf(wallet: string, p: PacPosition): 'you' | 'agent' | null {
   const openedAt = p.created_at ? Math.floor(p.created_at / 1000) : null
@@ -477,9 +518,10 @@ export async function placeOrder(wallet: string, who: 'you' | 'agent', ask: Real
   if (!isBound(r)) throw new Error('Approve trading first: one signature in your wallet.')
   if (!isSymbol(ask.symbol)) throw new Error('Pick a Pacifica market.')
   const symbol = ask.symbol
-  if (inFlight(wallet, symbol, true)) throw new Error(`An order on ${symbol} is already on its way.`)
+  const wait = inFlight(wallet, symbol, true)
+  if (wait) throw new Error(wait)
 
-  const [{ spec, mark }, account, positions] = await Promise.all([marketAndMark(symbol), pacAccount(wallet), pacPositions(wallet)])
+  const [{ spec, mark }, account, positions, orders] = await Promise.all([marketAndMark(symbol), pacAccount(wallet), pacPositions(wallet), pacOpenOrders(wallet)])
   if (!account) throw new Error('Add USDC to your Pacifica account first.')
   const equity = Number(account.account_equity)
   const today = await todayOf(wallet, r, equity)
@@ -498,11 +540,24 @@ export async function placeOrder(wallet: string, who: 'you' | 'agent', ask: Real
     )
   }
 
+  // Stops and take profits are their own orders on Pacifica. One left on this market by a position that's gone
+  // would act on the new one (an old take profit closing it early), so they're cancelled before it opens.
+  const leftover = orders.filter(x => x.symbol === symbol && x.reduce_only && x.stop_price != null)
+
   const fee = Number(account.taker_fee) > 0 ? Number(account.taker_fee) : TAKER_FEE
   const cap = who === 'you' ? myCap(equity, today.mine) : agentCap(equity, today.mine)
   const o = buildOrder(spec, mark, ask, fee, cap)
   if (ask.proposal && o.worstUsd > ask.proposal.worstUsd * 1.25 + 0.05) {
     throw new Error('The price moved since your agent asked, so this trade could now lose more than it said. Skip this one; it asks again if the setup comes back.')
+  }
+  // No trade takes the day past its stop: today so far, what the open positions could still lose at their
+  // stops, and this trade's worst case, together. Yours for your orders; your agent's (−$10, or yours) for its.
+  const stopUsd = who === 'agent' ? today.stops.agent : today.stops.you
+  if (stopUsd != null) {
+    const prices = await pacPrices(2_000).catch(() => null)
+    const open = openRisk(positions, orders, x => prices?.get(x)?.mark, fee)
+    const end = pastDayStop({ pnl: today.pnl, open, worstUsd: o.worstUsd, stopUsd })
+    if (end != null) throw new Error(dayStopWords(end, stopUsd, open, who === 'you' ? 'you' : ask.proposal ? 'its' : 'agent'))
   }
   const free = Number(account.available_to_spend)
   if (!(free >= o.notional / o.leverage + o.notional * fee)) throw new Error(`Not enough free USDC on Pacifica: ${usd(Number.isFinite(free) ? free : 0)} free.`)
@@ -529,14 +584,21 @@ export async function placeOrder(wallet: string, who: 'you' | 'agent', ask: Real
     return insert('sending', null)
   })
   logCheck(wallet, who, check, o.side, row)
-  const failed = (error: string) => {
-    db().prepare("UPDATE live_orders SET state = 'failed', error = ? WHERE id = ?").run(error.slice(0, 300), row)
+  const failed = (error: string, state: 'failed' | 'unknown' = 'failed') => {
+    db().prepare('UPDATE live_orders SET state = ?, error = ? WHERE id = ?').run(state, error.slice(0, 300), row)
     return new Error(error)
   }
 
   let orderId: number | null = null
   try {
     orderId = await withSigner(wallet, r.agent_wallet, async s => {
+      for (const x of leftover) {
+        try {
+          await cancelStopOrder(s, symbol, x.order_id)
+        } catch (e) {
+          throw failed(`An old ${x.order_type.startsWith('take_profit') ? 'take profit' : 'stop'} on ${symbol} is still open on Pacifica and didn’t cancel: ${pacReason(e)}. Cancel it on Pacifica, then try again.`)
+        }
+      }
       try {
         await updateLeverage(s, symbol, o.leverage)
       } catch (e) {
@@ -546,11 +608,8 @@ export async function placeOrder(wallet: string, who: 'you' | 'agent', ask: Real
         const res = await marketOrder(s, { symbol, side: o.pacSide, amount: o.amount, slippagePct: OPEN_SLIPPAGE, stopLoss: o.stop, takeProfit: o.target })
         return res?.order_id ?? null
       } catch (e) {
-        throw failed(
-          timedOut(e)
-            ? 'Pacifica didn’t answer in time, so the order may or may not have gone through. Check your positions before trying again.'
-            : `Pacifica didn’t take the order: ${pacReason(e)}.`,
-        )
+        // No answer isn't a no: Pacifica may still fill it, so the market waits two minutes (inFlight).
+        throw timedOut(e) ? failed('Pacifica didn’t answer in time, so the order may or may not have gone through. Check your positions before trying again.', 'unknown') : failed(`Pacifica didn’t take the order: ${pacReason(e)}.`)
       }
     })
   } catch (e) {
@@ -566,6 +625,24 @@ export async function placeOrder(wallet: string, who: 'you' | 'agent', ask: Real
   forgetReads(wallet)
   const fill = opts.waitFill ? await fillOf(wallet, symbol) : null
   if (fill != null) db().prepare('UPDATE live_orders SET fill = ? WHERE id = ?').run(fill, row)
+  // Every trade your agent makes has a stop. If Pacifica shows none once it's filled, it closes the trade at
+  // once rather than hold it without one; you hear about it either way.
+  if (who === 'agent' && fill != null && (await stopMissing(wallet, symbol, o.pacSide))) {
+    let closed = false
+    try {
+      await closePosition(wallet, symbol, 'agent')
+      closed = true
+    } catch {
+      // Told below: the trade is still open, with no stop.
+    }
+    const text = closed
+      ? `Pacifica showed no stop on my ${symbol} ${o.side}, so I closed it at once. Every trade I make has a stop.`
+      : `Pacifica shows no stop on my ${symbol} ${o.side}, and my close didn’t go through. Close it on Pacifica now, or set a stop there.`
+    const id = event(wallet, 'live_close', text)
+    step(wallet, 'real', 'close', text, { key: `e:${id}`, ref: { orderId: row, symbol } })
+    notify(wallet, { kind: 'close', key: `nostop:${row}`, title: closed ? `Your agent closed its ${symbol} trade` : `Your agent’s ${symbol} trade has no stop`, body: text, url: '/' })
+    return { orderId, fill, row, check }
+  }
   // Your agent traded on its own: you hear about it. One you placed from its proposal, you already know.
   if (who === 'agent' && !ask.proposal) notify(wallet, fillNotice({ account: 'real', id: row, symbol, side: o.side, marginUsd: o.marginUsd, leverage: o.leverage, fill, stop: Number(o.stop) }))
   return { orderId, fill, row, check }
@@ -579,12 +656,13 @@ function logCheck(wallet: string, who: 'you' | 'agent', c: PriceCheck, side: str
 }
 
 /** Closes a whole position with a reduce-only market order. Always allowed while a key exists: no limits on closing. */
-export async function closePosition(wallet: string, symbolIn: string): Promise<{ orderId: number | null }> {
+export async function closePosition(wallet: string, symbolIn: string, by: 'you' | 'agent' = 'you'): Promise<{ orderId: number | null }> {
   const symbol = typeof symbolIn === 'string' ? symbolIn.replace(/^pac-/, '') : ''
   if (!isSymbol(symbol)) throw new Error('Pick a position to close.')
   const r = accountRow(wallet)
   if (!isBound(r)) throw new Error('Approve trading again to close it here, or close it on Pacifica. Its stop loss stays on Pacifica.')
-  if (inFlight(wallet, symbol, false)) throw new Error(`An order on ${symbol} is already on its way.`)
+  const wait = inFlight(wallet, symbol, false)
+  if (wait) throw new Error(wait)
   const [positions, prices, leverages] = await Promise.all([pacPositions(wallet), pacPrices(3_000).catch(() => new Map()), pacLeverages(wallet).catch(() => new Map())])
   const p = positions.find(x => x.symbol === symbol)
   if (!p) throw new Error(`There’s no open ${symbol} position on Pacifica.`)
@@ -594,8 +672,8 @@ export async function closePosition(wallet: string, symbolIn: string): Promise<{
   const row = claim(wallet, symbol, false, () =>
     Number(
       db()
-        .prepare("INSERT INTO live_orders (wallet, who, symbol, side, amount, notional, leverage, why, reduce_only, state, at) VALUES (?, 'you', ?, ?, ?, ?, ?, ?, 1, 'sending', ?)")
-        .run(wallet, symbol, side, p.amount, Number(p.amount) * mark, leverage, 'Closed the whole position.', now()).lastInsertRowid,
+        .prepare("INSERT INTO live_orders (wallet, who, symbol, side, amount, notional, leverage, why, reduce_only, state, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, 'sending', ?)")
+        .run(wallet, by, symbol, side, p.amount, Number(p.amount) * mark, leverage, by === 'agent' ? 'Closed at once: Pacifica showed no stop on it.' : 'Closed the whole position.', now()).lastInsertRowid,
     ),
   )
   let orderId: number | null = null
@@ -615,7 +693,7 @@ export async function closePosition(wallet: string, symbolIn: string): Promise<{
     throw new Error(msg)
   }
   db().prepare("UPDATE live_orders SET state = 'sent', order_id = ? WHERE id = ?").run(orderId, row)
-  event(wallet, 'live_close', `You closed your ${symbol} ${side} on Pacifica${orderId ? `. Order ${orderId}.` : '.'}`)
+  if (by === 'you') event(wallet, 'live_close', `You closed your ${symbol} ${side} on Pacifica${orderId ? `. Order ${orderId}.` : '.'}`)
   forgetReads(wallet)
   return { orderId }
 }
@@ -896,7 +974,7 @@ export async function realView(id: string | null): Promise<RealView> {
   ])
   const acct = settled(account)
   if (acct) {
-    view.account = { balance: Number(acct.balance), equity: Number(acct.account_equity), available: Number(acct.available_to_spend), withdrawable: Number(acct.available_to_withdraw) }
+    view.account = { balance: Number(acct.balance), equity: Number(acct.account_equity), available: Number(acct.available_to_spend), withdrawable: Number(acct.available_to_withdraw), ...(Number(acct.taker_fee) > 0 ? { takerFee: Number(acct.taker_fee) } : {}) }
   }
   const markOf = (s: string) => settled(prices)?.get(s)?.mark ?? null
   const levs = settled(leverages)
@@ -943,13 +1021,15 @@ export function realMeters(
   todayPnl: number | null,
   rules: { size: number | null; leverage: number | null },
   cap: { dayStopUsd: number; riskUsd: number | null; maxLeverage: number } = { dayStopUsd: REAL_LIMITS.dailyLossUsd, riskUsd: null, maxLeverage: REAL_LIMITS.maxLeverage },
+  openUsd = 0,
 ): Meter[] {
-  const lossSoFar = Math.max(0, -(todayPnl ?? 0))
+  // How much of today's stop it would use: the day so far, what the open positions could still lose, and this one.
+  const today = Math.max(0, -(todayPnl ?? 0) + openUsd + o.worstUsd)
   return [
     { label: 'Per trade', used: cents(o.marginUsd), max: Math.min(REAL_LIMITS.perTradeUsd, rules.size ?? Infinity), unit: 'usd' },
     { label: 'Leverage', used: o.leverage, max: Math.min(cap.maxLeverage, rules.leverage ?? Infinity), unit: 'x' },
     ...(cap.riskUsd != null ? [{ label: 'At the stop', used: cents(o.worstUsd), max: cap.riskUsd, unit: 'usd' as const }] : []),
-    { label: 'Today', used: cents(lossSoFar + o.worstUsd), max: cap.dayStopUsd, unit: 'usd' },
+    { label: 'Today', used: cents(today), max: cap.dayStopUsd, unit: 'usd' },
     { label: 'Stop vs liquidation', used: cents((Math.abs(o.mark - Number(o.stop)) / o.mark) * 100), max: cents((Math.abs(o.mark - o.liquidation) / o.mark) * 100), unit: 'pct' },
   ]
 }
@@ -1024,10 +1104,11 @@ export async function correctRealProposal(wallet: string, id: number, kind: 'sma
   const mine = myLimitsOf(wallet).now
   const o = buildOrder(spec, mark, { side: p.side, marginUsd, leverage, stopPrice: p.stop, targetPrice: p.target }, fee, Number.isFinite(equity) ? agentCap(equity, mine) : undefined)
   const today = account ? await todayOf(wallet, accountRow(wallet), equity).catch(() => null) : null
+  const open = account ? await Promise.all([pacPositions(wallet), pacOpenOrders(wallet), pacPrices(2_000)]).then(([ps, os, pr]) => openRisk(ps, os, x => pr.get(x)?.mark, fee)).catch(() => null) : null
   const values = correctionValues(wallet)
   const rules = { size: kind === 'smaller' ? o.marginUsd : values.size, leverage: kind === 'less-leverage' ? o.leverage : values.leverage }
   const was = { marginUsd: p.margin_usd, leverage: p.leverage }
-  const meters = realMeters(o, today?.pnl ?? null, rules, { dayStopUsd: today?.stops.agent ?? REAL_LIMITS.dailyLossUsd, riskUsd: Number.isFinite(equity) ? agentCap(equity, mine).riskUsd : null, maxLeverage: Math.min(REAL_LIMITS.maxLeverage, mine.maxLeverage) })
+  const meters = realMeters(o, today?.pnl ?? null, rules, { dayStopUsd: today?.stops.agent ?? REAL_LIMITS.dailyLossUsd, riskUsd: Number.isFinite(equity) ? agentCap(equity, mine).riskUsd : null, maxLeverage: Math.min(REAL_LIMITS.maxLeverage, mine.maxLeverage) }, open?.usd ?? 0)
   const changed = db()
     .prepare("UPDATE live_proposals SET margin_usd = ?, leverage = ?, stop = ?, target = ?, worst_usd = ?, best_usd = ?, meters = ?, was = ? WHERE id = ? AND status = 'pending'")
     .run(o.marginUsd, o.leverage, Number(o.stop), o.target == null ? null : Number(o.target), o.worstUsd, bestOf(o, fee), JSON.stringify(meters), JSON.stringify(was), id).changes
@@ -1070,6 +1151,10 @@ export async function liveTick(): Promise<{ placed: number; proposed: number }> 
       const waiting = (db().prepare("SELECT symbol FROM live_proposals WHERE wallet = ? AND status IN ('pending', 'placing')").all(r.wallet) as { symbol: string }[]).map(x => x.symbol)
       let room = Math.max(0, s.maxPerDay - usedToday - waiting.length)
       const fee = Number(acct.taker_fee) > 0 ? Number(acct.taker_fee) : TAKER_FEE
+      // What the open positions could still lose at their stops: read once, the first time a setup needs it.
+      let risk: OpenRisk | null = null
+      const openNow = async () => (risk ??= openRisk(open, await pacOpenOrders(r.wallet), x => prices.get(x)?.mark, fee))
+      const halfHour = Math.floor(now() / 1800)
       for (const m of s.markets.filter(x => x.id.startsWith('pac-'))) {
         if (room <= 0) break
         const symbol = m.id.slice(4)
@@ -1095,7 +1180,16 @@ export async function liveTick(): Promise<{ placed: number; proposed: number }> 
         let o: BuiltOrder
         try {
           o = buildOrder(info, mark, ask, fee, agentCap(equity, today.mine))
-        } catch {
+        } catch (e) {
+          // An order the checks refuse is a step that says why, once per setup each half hour, and Claude is asked nothing.
+          if (e instanceof Error) step(r.wallet, 'real', 'propose', `I passed on ${symbol}: ${lowerFirst(e.message)}`, { skipped: true, key: `nobuild:${symbol}:${call.side}:${halfHour}`, ref: { symbol } })
+          continue
+        }
+        // Room under the day stop for this one, with what the open positions could still lose.
+        const openRiskNow = await openNow()
+        const end = pastDayStop({ pnl: today.pnl, open: openRiskNow, worstUsd: o.worstUsd, stopUsd: today.stops.agent })
+        if (end != null) {
+          step(r.wallet, 'real', 'propose', `I passed on ${symbol}: ${dayStopWords(end, today.stops.agent, openRiskNow, 'agent')}`, { skipped: true, key: `daystop:${symbol}:${call.side}:${halfHour}`, ref: { symbol } })
           continue
         }
         // Claude's yes or no, with real money's limits and today's result in front of it.
@@ -1111,7 +1205,7 @@ export async function liveTick(): Promise<{ placed: number; proposed: number }> 
           read,
           mark,
           recentTrades: (db().prepare("SELECT symbol, side, notional, leverage, why, error, at FROM live_orders WHERE wallet = ? AND who = 'agent' AND reduce_only = 0 ORDER BY id DESC LIMIT 5").all(r.wallet) as unknown[]),
-          money: { equity, available: Number(acct.available_to_spend), openPositions: open.length, todayPnl: today.pnl, limits: { perTradeUsd: REAL_LIMITS.perTradeUsd, maxLeverage: Math.min(REAL_LIMITS.maxLeverage, today.mine.maxLeverage), dailyStopUsd: today.stops.agent }, thisTrade: { marginUsd: o.marginUsd, leverage: o.leverage, worstUsd: o.worstUsd } },
+          money: { equity, available: Number(acct.available_to_spend), openPositions: open.length, openRiskUsd: openRiskNow.usd, todayPnl: today.pnl, limits: { perTradeUsd: REAL_LIMITS.perTradeUsd, maxLeverage: Math.min(REAL_LIMITS.maxLeverage, today.mine.maxLeverage), dailyStopUsd: today.stops.agent }, thisTrade: { marginUsd: o.marginUsd, leverage: o.leverage, worstUsd: o.worstUsd } },
         })
         if (!verdict) continue
         if (!verdict.take) {
@@ -1123,12 +1217,14 @@ export async function liveTick(): Promise<{ placed: number; proposed: number }> 
             await placeOrder(r.wallet, 'agent', { ...ask, symbol, why: verdict.why, by: verdict.by }, { waitFill: true })
             placed++
             room--
-          } catch {
-            // Recorded on the order row when it got that far; it waits 15 minutes before trying this market again.
+          } catch (e) {
+            // Recorded on the order row when it got that far, and it waits 15 minutes before trying this market
+            // again. Refused before then: a step that says why, once per setup each half hour.
+            if (e instanceof Error && !recentlyFailed(r.wallet, symbol, now())) step(r.wallet, 'real', 'propose', `I passed on ${symbol}: ${lowerFirst(e.message)}`, { skipped: true, key: `nogo:${symbol}:${call.side}:${halfHour}`, ref: { symbol } })
           }
           continue
         }
-        const meters = realMeters(o, today.pnl, correctionValues(r.wallet), { dayStopUsd: today.stops.agent, riskUsd: agentCap(equity, today.mine).riskUsd, maxLeverage: Math.min(REAL_LIMITS.maxLeverage, today.mine.maxLeverage) })
+        const meters = realMeters(o, today.pnl, correctionValues(r.wallet), { dayStopUsd: today.stops.agent, riskUsd: agentCap(equity, today.mine).riskUsd, maxLeverage: Math.min(REAL_LIMITS.maxLeverage, today.mine.maxLeverage) }, openRiskNow.usd)
         // The check and the insert in one write transaction: one proposal waiting per market, whoever looks.
         const pid = db()
           .transaction(() => {

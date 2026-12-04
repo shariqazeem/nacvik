@@ -112,13 +112,16 @@ export const myCap = (equity: number, mine: MyLimits): OrderCap => ({ who: 'you'
 export const agentCap = (equity: number, mine: MyLimits): OrderCap => ({ who: 'agent', maxLeverage: Math.min(REAL_LIMITS.maxLeverage, mine.maxLeverage), riskUsd: riskCapUsd(equity, mine), perTradeUsd: REAL_LIMITS.perTradeUsd, riskPct: mine.riskPct })
 
 /**
- * The margin that loses `riskUsd` if a stop `stopPct` away fills (taker fee on both sides), at a leverage.
- * The ticket sizes your trade from what you're willing to lose; the server checks the same arithmetic.
+ * The most margin that loses no more than `riskUsd` at a stop `stopPct` away (lossAtStop: a fill that slipped,
+ * and the taker fee both ways), at a leverage. The ticket sizes your trade from what you're willing to lose,
+ * and your agent sizes its own; the order checks run the same arithmetic. Pass the stop's distance after it's
+ * rounded to the tick (or the asked distance plus one tick): rounding moves it away from the price.
  */
 export function marginForRisk(o: { riskUsd: number; stopPct: number; leverage: number; fee?: number }): number {
   const fee = o.fee ?? TAKER_FEE
   if (!(o.riskUsd > 0) || !(o.stopPct > 0) || !(o.leverage >= 1)) return 0
-  const notional = o.riskUsd / (o.stopPct + 2 * fee)
+  // A cent inside the limit: the order check rounds the loss up to the cent.
+  const notional = Math.max(0, o.riskUsd - 0.01) / (o.stopPct + OPEN_SLIP + 2 * fee)
   return Math.floor((notional / o.leverage) * 100) / 100
 }
 
@@ -133,6 +136,18 @@ export const PROPOSAL_TTL_SEC = 600
 /** Slippage allowed on a market order, in percent: opening, and closing (wider, so a close fills). */
 export const OPEN_SLIPPAGE = '0.5'
 export const CLOSE_SLIPPAGE = '1'
+/** The furthest an opening fill can land from the price, as a fraction. Every worst case includes it. */
+export const OPEN_SLIP = Number(OPEN_SLIPPAGE) / 100
+
+/**
+ * What a trade loses at its stop, rounded up to the cent: the move to the stop from a fill that slipped as far
+ * as allowed (OPEN_SLIPPAGE), and the taker fee both ways. One formula for the ticket, your agent's sizes, the
+ * proposal card and the order checks.
+ */
+export function lossAtStop(notional: number, stopDist: number, fee: number = TAKER_FEE): number {
+  if (!(notional > 0) || !(stopDist >= 0)) return 0
+  return Math.ceil(notional * (stopDist + OPEN_SLIP + 2 * fee) * 100 - 1e-6) / 100
+}
 /** Pacifica's withdrawal fee, taken from the amount. */
 export const WITHDRAW_FEE_USD = 1
 
@@ -163,6 +178,9 @@ export function toStepUp(value: number, step: number): string {
   return n.toFixed(decimalsOf(step))
 }
 
+/** A stop on the market's tick, rounded away from the price: never tighter than asked. */
+export const stopOnTick = (side: Side, stopRaw: number, tick: number): string => (side === 'long' ? toStep(stopRaw, tick) : toStepUp(stopRaw, tick))
+
 /** What the order checks need to know about a Pacifica market. */
 export type MarketSpec = { symbol: string; maxLeverage: number; minOrder: number; tick: number; lot: number }
 
@@ -192,7 +210,7 @@ export type BuiltOrder = {
   target: string | null
   /** Where this trade alone would be liquidated (an estimate; Pacifica's own number shows once it fills). */
   liquidation: number
-  /** The loss if the stop fills at its price, with the taker fee on both sides. */
+  /** The loss if the stop fills at its price, from an opening fill that slipped as far as allowed, with the taker fee both ways. */
   worstUsd: number
 }
 
@@ -229,7 +247,7 @@ export function buildOrder(m: MarketSpec, mark: number, o: OrderAsk, takerFee = 
   }
 
   // Stops round away from the price (never tighter than asked); take profits round toward it.
-  const stop = long ? toStep(stopRaw, m.tick) : toStepUp(stopRaw, m.tick)
+  const stop = stopOnTick(o.side, stopRaw, m.tick)
   const target = targetRaw == null ? null : long ? toStep(targetRaw, m.tick) : toStepUp(targetRaw, m.tick)
   const stopN = Number(stop)
   const liquidation = liquidationPrice(mark, o.side, o.leverage, m.maxLeverage)
@@ -240,7 +258,7 @@ export function buildOrder(m: MarketSpec, mark: number, o: OrderAsk, takerFee = 
   const liqDist = Math.abs(mark - liquidation) / mark
   if (stopDist >= liqDist * 0.95) throw new Error('That stop is past where this trade would be liquidated, so it would never trigger first.')
 
-  const worstUsd = Math.ceil((notional * stopDist + notional * takerFee * 2) * 100) / 100
+  const worstUsd = lossAtStop(notional, stopDist, takerFee)
   if (cap.riskUsd != null && worstUsd > cap.riskUsd + 0.005) {
     const share = cap.riskPct != null ? ` (${pctWord(cap.riskPct)} of your account)` : ''
     throw new Error(
@@ -251,6 +269,9 @@ export function buildOrder(m: MarketSpec, mark: number, o: OrderAsk, takerFee = 
   }
   return { symbol: m.symbol, side: o.side, pacSide: long ? 'bid' : 'ask', amount, mark, notional, marginUsd: o.marginUsd, leverage: o.leverage, stop, target, liquidation, worstUsd }
 }
+
+/** One tick as a share of the price: the most rounding can move a stop away from where it was asked. */
+export const tickPct = (m: Pick<MarketSpec, 'tick'>, mark: number) => (m.tick > 0 && mark > 0 ? m.tick / mark : 0)
 
 /** The smallest margin whose amount, rounded down to the lot, still meets Pacifica's minimum at this leverage. */
 export function leastMargin(m: MarketSpec, mark: number, leverage: number): number {
@@ -271,7 +292,7 @@ export function agentSize(o: { equity: number; available: number; marginPct: num
   const least = leastMargin(m, o.mark, leverage)
   const want = ok(o.equity) && ok(o.marginPct) ? Math.floor(o.equity * o.marginPct * 100) / 100 : 0
   // Your risk per trade, at the stop it will use.
-  const byRisk = o.mine && ok(o.stopPct) && o.stopPct > 0 ? marginForRisk({ riskUsd: riskCapUsd(o.equity, o.mine), stopPct: o.stopPct, leverage, fee: o.fee }) : Infinity
+  const byRisk = o.mine && ok(o.stopPct) && o.stopPct > 0 ? marginForRisk({ riskUsd: riskCapUsd(o.equity, o.mine), stopPct: o.stopPct + tickPct(m, o.mark), leverage, fee: o.fee }) : Infinity
   // Its limit and yours are hard; a size rule below Pacifica's minimum still gets the minimum.
   if (least > REAL_LIMITS.perTradeUsd || least > byRisk) return null
   const cap = Math.min(REAL_LIMITS.perTradeUsd, ok(o.maxMarginUsd) && o.maxMarginUsd > 0 ? o.maxMarginUsd : Infinity, byRisk)
@@ -295,8 +316,8 @@ export function agentSizeWhy(o: Parameters<typeof agentSize>[0]): string | null 
   if (least > REAL_LIMITS.perTradeUsd) return `Pacifica’s smallest ${m.symbol} order needs ${money(least)} at ${leverage}×, more than my ${money(REAL_LIMITS.perTradeUsd)} a trade.`
   if (o.mine && ok(o.stopPct) && o.stopPct > 0) {
     const cap = riskCapUsd(o.equity, o.mine)
-    if (least > marginForRisk({ riskUsd: cap, stopPct: o.stopPct, leverage, fee: o.fee })) {
-      const lose = Math.ceil(least * leverage * (o.stopPct + 2 * (o.fee ?? TAKER_FEE)) * 100) / 100
+    if (least > marginForRisk({ riskUsd: cap, stopPct: o.stopPct + tickPct(m, o.mark), leverage, fee: o.fee })) {
+      const lose = lossAtStop(least * leverage, o.stopPct, o.fee ?? TAKER_FEE)
       return `Pacifica’s smallest ${m.symbol} order could lose ${money(lose)} at my ${stopWord(o.stopPct)} stop, more than your ${money(cap)} a trade. With more USDC, or a higher limit, I can take trades like this.`
     }
   }
@@ -312,6 +333,61 @@ export function dayStops(dayStartEquity: number | null, mine: MyLimits): { you: 
   // Under a cent there is no stop to speak of (dust): none, rather than one already crossed at $0.00.
   const you = stop >= 0.01 ? stop : null
   return { you, agent: you != null ? Math.min(REAL_LIMITS.dailyLossUsd, you) : REAL_LIMITS.dailyLossUsd }
+}
+
+/** What the account's open positions could still lose from here, and which of them have no stop on Pacifica. */
+export type OpenRisk = { usd: number; noStop: string[] }
+
+/**
+ * What the open positions could still lose from the price now: each to its furthest stop on Pacifica, with
+ * the closing fee; one with no stop, to its liquidation price (its margin when Pacifica gives none). Today's
+ * P&L already holds what they have made or lost so far, so this is only the rest. Yours, your agent's and
+ * any opened on Pacifica directly all count: it is one account, with one day stop.
+ */
+export function openRisk(
+  positions: { symbol: string; side: 'bid' | 'ask'; amount: string; entry_price: string; margin: string; liquidation_price: string | null }[],
+  orders: { symbol: string; side: 'bid' | 'ask'; stop_price: string | null; order_type: string; reduce_only: boolean }[],
+  markOf: (symbol: string) => number | undefined,
+  fee: number = TAKER_FEE,
+): OpenRisk {
+  let usd = 0
+  const noStop: string[] = []
+  for (const p of positions) {
+    const amount = Math.abs(Number(p.amount))
+    if (!(amount > 0)) continue
+    const long = p.side === 'bid'
+    const markNow = markOf(p.symbol)
+    const mark = markNow != null && markNow > 0 ? markNow : Number(p.entry_price)
+    const margin = Number(p.margin) > 0 ? Number(p.margin) : 0
+    if (!(mark > 0)) {
+      usd += margin
+      continue
+    }
+    // Its stops: reduce-only trigger orders on the closing side, under the price for a long, over it for a short.
+    const stops = orders
+      .filter(x => x.symbol === p.symbol && x.reduce_only && x.side !== p.side && x.stop_price != null && !String(x.order_type).startsWith('take_profit'))
+      .map(x => Number(x.stop_price))
+      .filter(x => x > 0 && (long ? x < mark : x > mark))
+    if (stops.length) {
+      const stop = long ? Math.min(...stops) : Math.max(...stops)
+      usd += amount * Math.abs(mark - stop) + amount * stop * fee
+      continue
+    }
+    noStop.push(p.symbol)
+    const liq = Number(p.liquidation_price)
+    usd += liq > 0 && (long ? liq < mark : liq > mark) ? amount * Math.abs(mark - liq) : margin > 0 ? margin : amount * mark
+  }
+  return { usd: usd > 0 ? Math.ceil(usd * 100 - 1e-6) / 100 : 0, noStop }
+}
+
+/**
+ * Where the day would end if this trade and every open position all reached their stops, when that is past
+ * the day stop; null when it fits (or there is no stop). A good day leaves more room; a bad one, less.
+ */
+export function pastDayStop(o: { pnl: number | null; open: OpenRisk; worstUsd: number; stopUsd: number | null }): number | null {
+  if (o.stopUsd == null || !ok(o.worstUsd)) return null
+  const end = (ok(o.pnl) ? o.pnl : 0) - o.open.usd - o.worstUsd
+  return end < -o.stopUsd - 0.005 ? Math.floor(end * 100 + 1e-6) / 100 : null
 }
 
 /**

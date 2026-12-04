@@ -33,6 +33,9 @@ export type Market = {
   funding?: number | null
   /** Smallest live order in USD, for perps. */
   minOrder?: number | null
+  /** Pacifica's price step and amount step, for perps: real orders round to them. */
+  tick?: number | null
+  lot?: number | null
 }
 
 export const isPerpId = (id: string) => id.startsWith('pac-')

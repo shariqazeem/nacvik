@@ -20,7 +20,7 @@ A trade is eight jobs: read, notice, learn, propose, place, manage, close, debri
 
 1. **You trade, with real USDC.**
    - **From $10:** connect a Solana wallet, deposit USDC into Pacifica, approve trading, and trade. Every order carries its stop.
-   - **The sentence:** a trade is one sentence ("Long SOL with $20 at 3×, stop 2%"). Before you open it, the chart draws its future in dollars: the stop as "−$1.25, not your $20", the take profit, and liquidation.
+   - **The sentence:** a trade is one sentence ("Long SOL with $20 at 3×, stop 2%"). Before you open it, the chart draws its future in dollars: the stop as "−$1.54, not your $20" (the fees and the most an order's fill may slip, in), the take profit, and liquidation.
    - **Your limits:** by default 2% of your balance at risk at the stop, 5× at most, and no more trading that day after −5%. You can set 0.5–5%, 1–10× and 2–10%. A tighter limit applies at once; a looser one waits for 00:00 UTC, so a limit is never loosened in the middle of a bad day.
 2. **Your agent learns how you trade.**
    - **Your history first:** when you connect, it reads your Pacifica history by your wallet's public address (up to 2,000 fills) and the chart at your last 60 entries. After that it reads what's new every two minutes, trades you make on Pacifica outside Nacvik included (`lib/live/learnreal.ts`).
@@ -104,6 +104,9 @@ The agent's judgement is Claude (`claude-opus-5-5`, through the Anthropic SDK wi
 - **Bolder strategies:** your strategy can be bolder than the limits, but a real order is held to them ("Your strategy says $60 at 5×. Real money is held to $25 and 3×, so that is what I place.").
 - **Coach rules:** they are clamped by the server.
 - **The stop:** the rule that every order has a stop can't be switched off.
+- **The worst case:** what a trade can lose at its stop counts a fill as far off the price as the order allows (0.5%) and the taker fee both ways, with the stop on Pacifica's tick. The ticket, your agent's sizes and the server use the same formula, so the most the ticket offers always passes.
+- **The day stop, with trades open:** a new order, yours or your agent's, is refused when today's result, what the open positions could still lose at their stops (all the way to liquidation for one with no stop) and its own worst case would pass the day stop. Your agent checks this before Claude is asked, and says why it passed.
+- **Orders that may still fill:** one Pacifica doesn't answer blocks that market for two minutes, so a second tap can't double it. A stop or take profit left on a market by a closed position is cancelled before a new one opens there. If Pacifica shows no stop on a trade your agent opened, it closes it at once and tells you.
 - **The price check:** every real order first passes the CoinGecko price check above.
 
 **Who can use it:** Nacvik is real money only. Its first step asks for one declaration: "I'm 18 or older, and I don't live in the US or anywhere else Pacifica isn't available." The server keeps when it was given, and Approve trading won't proceed without it. Pacifica's own terms bar some countries, and Nacvik places orders from its server, so it must not become a way around that.
@@ -142,7 +145,7 @@ The agent's judgement is Claude (`claude-opus-5-5`, through the Anthropic SDK wi
 
 ## Tests
 
-`npm test` runs 147 tests in 22 files with `tsx --test`. They cover:
+`npm test` runs 155 tests in 22 files with `tsx --test`. They cover:
 - the trade math: fees, funding and liquidation;
 - the learner, and the words for the agent's levels (what price did there, never where price is now);
 - the agent's mind;
@@ -157,6 +160,9 @@ The agent's judgement is Claude (`claude-opus-5-5`, through the Anthropic SDK wi
 - your Pacifica history and the real trades read from it;
 - the real-money flow, your limits, the agent's limits and the declaration, including a small account where only a closer stop fits;
 - the day stop: a first deposit before Pacifica has any equity history is never a loss, dust is no stop, and the stop grows with deposits;
+- the day stop with trades open: what they could still lose at their stops counts against a new order, yours and your agent's, and your agent's check comes before Claude is asked;
+- the worst case and sizing: the most a trade can be at your limit passes the order checks across three markets, four stops, three leverages and both sides;
+- an order Pacifica never answers, a stop left behind by a closed position, and your agent's trade showing no stop;
 - switching your agent while its look is still asking Claude: to ask first nothing is sent, to off nothing is proposed, and a stored mode its earned steps don't reach does nothing;
 - the CoinGecko price check;
 - public agent pages, including that no wallet or transaction leaks unless its owner chooses;

@@ -227,4 +227,13 @@ export async function marketOrder(s: Signer, o: MarketOrder) {
   return call<{ order_id: number }>('/orders/create_market', { method: 'POST', body: JSON.stringify(body) })
 }
 
+/**
+ * Cancels one stop order (a stop loss or a take profit) by its order id. Used only on a market with no
+ * position, for one left behind by a position that's gone, before a new position opens there.
+ */
+export async function cancelStopOrder(s: Signer, symbol: string, orderId: number) {
+  const body = signedRequest({ type: 'cancel_stop_order', data: { symbol, order_id: orderId }, account: s.account, agentWallet: s.agentWallet, secretKey: s.secretKey })
+  return call<unknown>('/orders/stop/cancel', { method: 'POST', body: JSON.stringify(body) })
+}
+
 export { toStep } from './limits'
