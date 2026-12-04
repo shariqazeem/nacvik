@@ -24,8 +24,8 @@ export type Seat = 'you' | 'together' | 'agent'
 export type JobKey = 'read' | 'notice' | 'learn' | 'propose' | 'place' | 'manage' | 'close' | 'debrief'
 export type Who = 'you' | 'agent'
 export type View = 'desk' | 'agent' | 'pass' | 'markets' | 'replays'
-export type Demo = 'beside' | 'ask' | 'auto' | 'back' | 'night' | 'idle'
-const DEMOS: Demo[] = ['beside', 'ask', 'auto', 'back', 'night']
+export type Demo = 'beside' | 'ask' | 'auto' | 'back' | 'night' | 'closed' | 'idle'
+const DEMOS: Demo[] = ['beside', 'ask', 'auto', 'back', 'night', 'closed']
 
 export const JOBS: { key: JobKey; short: string; verb: string; noun: string; yours: string; agents: string }[] = [
   { key: 'read', short: 'Reading the chart', verb: 'Reads', noun: 'Read the chart', yours: 'You read the chart', agents: 'It reads the chart' },

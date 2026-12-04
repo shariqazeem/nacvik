@@ -23,6 +23,7 @@ import { TellMe } from './Push'
 import { cx, Dot, Ex, Ring, signed, Skel, SOFT, SPRING, tone, Wire } from './bits'
 import { HxProvider, JOBS, useHx, type JobKey, type StepN, type Who } from './state'
 import { AgentSheet, Tabs } from './Frame'
+import { ReplayOverlay } from './Replay'
 
 /**
  * The frame every screen shares. On top: the mark, the two places (Trade, Replays) and three readouts (you
@@ -69,6 +70,7 @@ function Frame({ children, looked }: { children: ReactNode; looked: boolean }) {
       <MarketSheet />
       <AccountSheet />
       <AgentSheet />
+      <ReplayOverlay />
       <Sheets />
       <OneToast />
     </div>

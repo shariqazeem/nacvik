@@ -19,6 +19,7 @@ import { clock, cx, Dot, Ex, HoldButton, priceChecks, Ring, signed, SPRING, tone
 import { JOBS, useHx, type JobKey } from './state'
 import { Relation, Tabs } from './Frame'
 import { Six } from './AgentView'
+import { useLessons } from './Replay'
 
 /**
  * The desk: your trade as a sentence, the picture of what it can do in dollars, and your agent's work
@@ -89,6 +90,7 @@ export function Desk() {
   }, [askedMarket]) // eslint-disable-line react-hooks/exhaustive-deps
   const root = useFitPicture()
   const debrief = !ex && !holding && v.closed ? v.closed : null
+  const [exDone, setExDone] = useState(false)
   return (
     <div ref={root} className="hx-desk px-4 lg:px-0" data-asked={asked ? '1' : undefined} data-open={holding ? '1' : undefined}>
       {wide && (
@@ -102,7 +104,7 @@ export function Desk() {
           <Relation />
         </div>
       )}
-      {asked ? <Asked p={pr} c={c} wide={wide} onOwn={() => setOwn(prKey)} /> : ex ? <RealYou /> : holding ? <Position key={holding.key} p={holding} /> : debrief ? <Debrief key={`${debrief.symbol}-${debrief.at}`} c={debrief} /> : <Ticket />}
+      {asked ? <Asked p={pr} c={c} wide={wide} onOwn={() => setOwn(prKey)} /> : h.demo === 'closed' && !exDone ? <ExampleDebrief onNext={() => setExDone(true)} /> : ex ? <RealYou /> : holding ? <Position key={holding.key} p={holding} /> : debrief ? <Debrief key={`${debrief.symbol}-${debrief.at}`} c={debrief} /> : <Ticket />}
       <AgentSide wide={wide} said={pr ? null : c.reply} card={pr ? <ProposalCard key={prKey} p={pr} c={c} actions={wide || !asked} /> : null} />
       {wide && (
         <div data-area="under" className="min-w-0">
@@ -297,72 +299,145 @@ function Position({ p }: { p: Pos }) {
   )
 }
 
+/** Each closed trade plays back by itself once, in this browser. */
+const PLAYED = 'nv-played'
+const playedBefore = (id: number) => {
+  try {
+    return (JSON.parse(window.localStorage.getItem(PLAYED) ?? '[]') as number[]).includes(id)
+  } catch {
+    return false
+  }
+}
+const markPlayed = (id: number) => {
+  try {
+    const ids = (JSON.parse(window.localStorage.getItem(PLAYED) ?? '[]') as number[]).filter(x => x !== id)
+    window.localStorage.setItem(PLAYED, JSON.stringify([...ids.slice(-49), id]))
+  } catch {}
+}
+
+type DebriefShown = {
+  /** "Your stop filled after 30m". */
+  how: string
+  pnl: number
+  /** The fill is read: the result is final, fees in. */
+  final: boolean
+  /** "Long SOL at 3× · $70.54 to $69.13 · fees $0.05". */
+  line: string
+  agent: 'reading' | 'watch' | 'learned'
+  lines: string[]
+  read: number
+  onWatch: () => void
+}
+
+/** The result, how it ended, and your agent: reading the fill, then "Watch it back with me.", then what it learned. */
+function DebriefBody({ s }: { s: DebriefShown }) {
+  return (
+    <div data-area="you" className="min-w-0" data-debrief>
+      <div className="text-[13px] font-medium flex items-center gap-2" style={{ color: 'var(--ink-3)' }}>
+        <Dot size={8} /> {s.how}
+      </div>
+      <motion.div initial={{ scale: 1.12 }} animate={{ scale: 1 }} transition={SPRING} className="wide num text-[52px] lg:text-[64px] leading-[1.02] mt-1 origin-left" style={{ color: tone(s.pnl) }} data-result>
+        {s.final ? '' : '≈ '}
+        {signed(s.pnl)}
+      </motion.div>
+      <div className="text-[15.5px] font-medium mt-1.5 num">{s.line}</div>
+      <div className="mt-4 rounded-[18px] px-4 py-3.5" style={{ background: 'var(--panel)' }} data-took>
+        <div className="text-[13px] font-semibold flex items-center gap-2" style={{ color: 'var(--agent-ink)' }}>
+          <Ring size={11} live={s.agent === 'reading'} /> {s.agent === 'learned' ? 'Your agent learned' : 'Your agent'}
+        </div>
+        {s.agent === 'reading' ? (
+          <div className="mt-2 grid gap-2">
+            <Voice size={17}>Closed. I’m reading the fill.</Voice>
+            <span className="skel block h-[3px] w-[96px]" />
+          </div>
+        ) : s.agent === 'watch' ? (
+          <div className="mt-2">
+            <Voice size={17}>Closed. Watch it back with me.</Voice>
+            <button type="button" onClick={s.onWatch} className="press mt-3 h-[44px] px-4 rounded-full text-[15px] font-semibold flex items-center gap-2.5" style={{ boxShadow: 'inset 0 0 0 1.5px var(--ink)' }} data-watch>
+              <svg width="11" height="12" viewBox="0 0 11 12" aria-hidden>
+                <path d="M1 1.2v9.6L10 6z" fill="var(--ink)" />
+              </svg>
+              Watch the replay
+            </button>
+          </div>
+        ) : (
+          <div className="mt-2 grid gap-1.5">
+            {s.lines.length ? (
+              s.lines.map((l, i) => (
+                <Voice key={i} size={16.5}>
+                  {plain(l)}
+                </Voice>
+              ))
+            ) : (
+              <Voice size={16.5}>A clean one: a stop set with the trade, and nothing I’d change.</Voice>
+            )}
+            <div className="mt-1 flex items-center justify-between gap-3">
+              <p className="text-[13px] num" style={{ color: 'var(--ink-3)' }}>
+                {s.read > 0 ? `It has read ${s.read} of your trades.` : ''}
+              </p>
+              <button type="button" onClick={s.onWatch} className="press h-9 -mr-1 px-1 text-[13.5px] font-semibold flex items-center gap-1.5 shrink-0" data-watch-again>
+                <svg width="9" height="10" viewBox="0 0 11 12" aria-hidden>
+                  <path d="M1 1.2v9.6L10 6z" fill="var(--ink)" />
+                </svg>
+                Watch again
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
+/** A new lesson plays by itself once: a beat on the result, then the lights go down. Only while you're here to see it. */
+function useAutoplay(id: string | null, play: () => void, done: () => boolean) {
+  const h = useHx()
+  useEffect(() => {
+    if (id == null || done()) return
+    const t = setTimeout(() => {
+      if (document.visibilityState !== 'visible' || h.view !== 'desk' || h.sheet || h.replay) return
+      play()
+    }, 1700)
+    return () => clearTimeout(t)
+  }, [id]) // eslint-disable-line react-hooks/exhaustive-deps
+}
+
 /**
- * The debrief, after one of your trades closes: the result, how it ended, and what your agent took from it.
- * The result is the last one Pacifica showed until the fill is read (a few seconds); then it is the fill's,
- * fees in, with your agent's note on the trade.
+ * The debrief, after one of your trades closes: the result, how it ended, then your agent: "Closed. Watch
+ * it back with me." Once the fill is read (a few seconds), the trade plays back by itself, once, on its real
+ * candles; after that its note stays here, and the replay is one tap away.
  */
 function Debrief({ c }: { c: Closed }) {
   const h = useHx()
   const { v } = h
   const lesson = v.lessonOf(c)
-  const pnl = lesson?.pnl ?? c.pnl
-  const how = lesson ? (lesson.reason === 'stop' ? 'Your stop filled' : lesson.reason === 'target' ? 'Your take profit filled' : lesson.reason === 'liquidated' ? 'Liquidated' : 'You closed it') : c.how === 'you' ? 'You closed it' : 'It closed'
-  const lines = lesson?.note ? [...lesson.note.bad, ...lesson.note.good].slice(0, 3) : []
   const offer = useAskOffer()
-  const read = h.learned?.trades ?? v.me?.you.stats.trades ?? 0
+  const id = lesson?.id ?? null
+  const [watched, setWatched] = useState(() => id != null && playedBefore(id))
+  useEffect(() => {
+    if (id != null && playedBefore(id)) setWatched(true)
+  }, [id])
+  const watch = (fresh: boolean) => {
+    if (id == null) return
+    markPlayed(id)
+    setWatched(true)
+    h.setReplay({ kind: 'trade', id, fresh })
+  }
+  useAutoplay(id == null ? null : String(id), () => watch(true), () => id == null || playedBefore(id))
+  const how = lesson ? (lesson.reason === 'stop' ? 'Your stop filled' : lesson.reason === 'target' ? 'Your take profit filled' : lesson.reason === 'liquidated' ? 'Liquidated' : 'You closed it') : c.how === 'you' ? 'You closed it' : 'It closed'
+  const s: DebriefShown = {
+    how: lesson ? `${how} after ${held(Math.max(0, (lesson.closed_at ?? lesson.opened_at) - lesson.opened_at))}` : how,
+    pnl: lesson?.pnl ?? c.pnl,
+    final: Boolean(lesson),
+    line: `${c.side === 'long' ? 'Long' : 'Short'} ${c.symbol} at ${lesson?.leverage ?? c.lev}× · ${lesson ? `${px(lesson.entry)} to ${lesson.exit != null ? px(lesson.exit) : px(c.entry)} · fees ${usd((lesson.fee_open ?? 0) + (lesson.fee_close ?? 0))}` : `in at ${px(c.entry)} · reading the fill`}`,
+    agent: !lesson ? 'reading' : watched ? 'learned' : 'watch',
+    lines: lesson?.note ? [...lesson.note.bad, ...lesson.note.good].slice(0, 2) : [],
+    read: h.learned?.trades ?? v.me?.you.stats.trades ?? 0,
+    onWatch: () => watch(!watched),
+  }
   return (
     <>
-      <div data-area="you" className="min-w-0" data-debrief>
-        <div className="text-[13px] font-medium flex items-center gap-2" style={{ color: 'var(--ink-3)' }}>
-          <Dot size={8} /> {how}
-          {lesson ? ` after ${held(Math.max(0, (lesson.closed_at ?? lesson.opened_at) - lesson.opened_at))}` : ''}
-        </div>
-        <motion.div initial={{ scale: 1.12 }} animate={{ scale: 1 }} transition={SPRING} className="wide num text-[52px] lg:text-[64px] leading-[1.02] mt-1 origin-left" style={{ color: tone(pnl) }} data-result>
-          {lesson ? '' : '≈ '}
-          {signed(pnl)}
-        </motion.div>
-        <div className="text-[15.5px] font-medium mt-1.5 num">
-          {c.side === 'long' ? 'Long' : 'Short'} {c.symbol} at {lesson?.leverage ?? c.lev}× ·{' '}
-          {lesson ? (
-            <>
-              {px(lesson.entry)} to {lesson.exit != null ? px(lesson.exit) : px(c.entry)} · fees {usd((lesson.fee_open ?? 0) + (lesson.fee_close ?? 0))}
-            </>
-          ) : (
-            <>in at {px(c.entry)} · reading the fill</>
-          )}
-        </div>
-        <div className="mt-4 rounded-[18px] px-4 py-3.5" style={{ background: 'var(--panel)' }} data-took>
-          <div className="text-[13px] font-semibold flex items-center gap-2" style={{ color: 'var(--agent-ink)' }}>
-            <Ring size={11} live={!lesson} /> What your agent took from this trade
-          </div>
-          {lesson ? (
-            <div className="mt-2 grid gap-1.5">
-              {lines.length ? (
-                lines.map((l, i) => (
-                  <Voice key={i} size={16.5}>
-                    {plain(l)}
-                  </Voice>
-                ))
-              ) : (
-                <Voice size={16.5}>A clean one: a stop set with the trade, and nothing I’d change.</Voice>
-              )}
-              <p className="text-[13px] mt-1 num" style={{ color: 'var(--ink-3)' }}>
-                {lesson.note?.numbers ? `${lesson.note.numbers} ` : ''}
-                {read > 0 ? `It has read ${read} of your trades.` : ''}
-              </p>
-            </div>
-          ) : (
-            <div className="mt-2.5 grid gap-2">
-              <span className="skel block h-[13px] w-[86%]" />
-              <span className="skel block h-[13px] w-[54%]" />
-              <p className="text-[13px] num" style={{ color: 'var(--ink-3)' }}>
-                It reads the fill, then adds the trade to what it knows about how you trade.
-              </p>
-            </div>
-          )}
-        </div>
-      </div>
+      <DebriefBody s={s} />
       <PictureArea fan={null} />
       <div data-area="controls" className="min-w-0">
         {offer ? (
@@ -373,15 +448,54 @@ function Debrief({ c }: { c: Closed }) {
             </button>
           </div>
         ) : (
-          <>
-            <button data-next onClick={() => v.setClosed(null)} className="press w-full h-[56px] rounded-[18px] text-[17px] font-semibold" style={{ background: 'var(--ink)', color: 'var(--on-ink)' }}>
-              Write the next trade
-            </button>
-            <button onClick={() => h.go('agent')} className="press mt-1.5 w-full h-9 text-[13.5px] font-medium" style={{ color: 'var(--agent-ink)' }}>
-              See what it has learned
-            </button>
-          </>
+          <button data-next onClick={() => v.setClosed(null)} className="press w-full h-[56px] rounded-[18px] text-[17px] font-semibold" style={{ background: 'var(--ink)', color: 'var(--on-ink)' }}>
+            Write the next trade
+          </button>
         )}
+      </div>
+    </>
+  )
+}
+
+/**
+ * The same moment as an example (?demo=closed): a long on real SOL candles that hit its stop, labelled
+ * Example, with no money. "Watch it back with me." plays the lesson on its real chart.
+ */
+function ExampleDebrief({ onNext }: { onNext: () => void }) {
+  const h = useHx()
+  const { lessons } = useLessons(true)
+  const t = lessons.find(l => l.key === 'ex-stop') ?? lessons.find(l => l.reason === 'stop') ?? null
+  const [watched, setWatched] = useState(false)
+  const watch = () => {
+    if (!t) return
+    setWatched(true)
+    h.setReplay({ kind: 'lesson', key: t.key })
+  }
+  useAutoplay(t?.key ?? null, watch, () => watched)
+  if (!t)
+    return (
+      <div data-area="you" className="min-w-0">
+        <span className="skel block h-[52px] w-[60%]" />
+      </div>
+    )
+  const s: DebriefShown = {
+    how: `Your stop filled after ${held(Math.max(0, t.closedAt - t.openedAt))}`,
+    pnl: t.pnl,
+    final: true,
+    line: `Long ${t.symbol} at ${t.leverage}× · ${px(t.entry)} to ${px(t.exit ?? t.entry)} · fees ${usd(t.fees)}`,
+    agent: watched ? 'learned' : 'watch',
+    lines: ['Your stop held the loss to the amount you chose.'],
+    read: 0,
+    onWatch: watch,
+  }
+  return (
+    <>
+      <DebriefBody s={s} />
+      <PictureArea fan={null} />
+      <div data-area="controls" className="min-w-0">
+        <button data-next onClick={onNext} className="press w-full h-[56px] rounded-[18px] text-[17px] font-semibold" style={{ background: 'var(--ink)', color: 'var(--on-ink)' }}>
+          Write the next trade
+        </button>
       </div>
     </>
   )

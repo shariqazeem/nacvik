@@ -100,6 +100,10 @@ export function indexAt(candles: Candle[], ms: number, tf: Tf): number {
 
 const dir = (t: ReplayTrade) => (t.side === 'long' ? 1 : -1)
 const WORDS = ['No', 'One', 'Two', 'Three', 'Four', 'Five']
+/** "$20" for whole dollars, "$20.50" otherwise. */
+export const money = (n: number) => (Math.abs(n - Math.round(n)) < 0.005 ? `$${Math.round(n)}` : usd(n))
+/** "2%", "2.2%": one decimal at most, none when it's whole. */
+const pc = (f: number) => `${(f * 100).toFixed(1).replace(/\.0$/, '')}%`
 const cap = (s: string) => s[0].toUpperCase() + s.slice(1)
 
 /** What the trade could lose at its stop when it was placed: the same worst case the ticket showed. */
@@ -127,15 +131,15 @@ export function movesOf(t: ReplayTrade, candles: Candle[], tf: Tf): Move[] {
   // Entry: when you got in.
   moves.push(
     t.chased
-      ? { key: 'entry', name: 'Entry', line: `In at ${px(t.entry)}, after a ${pct(Math.abs(t.move1h ?? 0))} ${t.side === 'long' ? 'run' : 'drop'} in the hour before.`, verdict: lost ? 'cost' : 'note', cost: lost && t.withTrend !== false ? -t.pnl : undefined, ms: open }
-      : { key: 'entry', name: 'Entry', line: `In at ${px(t.entry)}, ${usd(t.margin)} at ${t.leverage}×, without chasing.`, verdict: 'right', ms: open },
+      ? { key: 'entry', name: 'Entry', line: `In at ${px(t.entry)}, after a ${pc(Math.abs(t.move1h ?? 0))} ${t.side === 'long' ? 'run' : 'drop'} in the hour before.`, verdict: lost ? 'cost' : 'note', cost: lost && t.withTrend !== false ? -t.pnl : undefined, ms: open }
+      : { key: 'entry', name: 'Entry', line: `In at ${px(t.entry)}, ${money(t.margin)} at ${t.leverage}×, without chasing.`, verdict: 'right', ms: open },
   )
 
   // Stop: the loss chosen before the trade.
   const worst = worstAtStop(t)
   moves.push(
     t.stop != null && worst != null
-      ? { key: 'stop', name: 'Stop', line: `Stop ${px(t.stop)}, ${pct(Math.abs(t.entry - t.stop) / t.entry)} away. Worst case ${usd(worst)}.`, verdict: 'right', ms: open }
+      ? { key: 'stop', name: 'Stop', line: `Stop ${px(t.stop)}, ${pc(Math.abs(t.entry - t.stop) / t.entry)} away. Worst case ${usd(worst)}.`, verdict: 'right', ms: open }
       : { key: 'stop', name: 'Stop', line: 'No stop on the order.', verdict: 'cost', ms: open },
   )
 
@@ -202,9 +206,11 @@ export function lessonOf(t: ReplayTrade, moves: Move[], held: ReturnType<typeof 
       : t.stop == null && lost
         ? 'A stop would have ended this at a loss you chose.'
         : t.chased && lost
-          ? t.side === 'long'
-            ? 'Buying after a fast run is chasing.'
-            : 'Selling after a fast drop is chasing.'
+          ? t.reason === 'stop'
+            ? 'Chasing a run. The stop held it.'
+            : t.side === 'long'
+              ? 'Buying after a fast run cost this one.'
+              : 'Selling after a fast drop cost this one.'
           : wait
             ? 'A take profit keeps a run you already had.'
             : t.withTrend === false && lost
@@ -224,8 +230,20 @@ export function lessonOf(t: ReplayTrade, moves: Move[], held: ReturnType<typeof 
   const want = t.chased ? ['chase', 'run', 'entry', 'entries', 'level'] : wait ? ['target', 'exits', 'take'] : t.withTrend === false ? ['trend', 'direction'] : t.atLevel ? ['level', 'entries'] : ['stop', 'exits']
   const rule = strategy?.find(l => want.some(w => l.key.toLowerCase().includes(w))) ?? null
   const noted = t.note ? (lost ? (t.note.bad[0] ?? t.note.good[0]) : (t.note.good[0] ?? t.note.bad[0])) : null
-  const agent = rule ? cap(rule.text) : noted ? noted : t.example ? 'Your agent would learn this from your own trade.' : 'It noted the trade.'
-  const agentSub = rule ? 'A rule in its strategy, from your trades.' : progress
+  // With no rule and no note: the rule this trade teaches, the way your agent writes them.
+  const taught = t.chased
+    ? `Skip a market that just ${t.side === 'long' ? 'ran' : 'dropped'} ${pc(Math.max(0.02, Math.abs(t.move1h ?? 0.02)))} in an hour.`
+    : wait
+      ? 'Put a take profit on the order.'
+      : t.atLevel
+        ? 'Wait for a level that has held twice.'
+        : t.withTrend === false && lost
+          ? 'Trade with the 1-hour trend.'
+          : t.stop == null
+            ? 'Set a stop with every trade.'
+            : 'Set the stop with the trade, and leave it.'
+  const agent = rule ? cap(rule.text) : noted ? noted : taught
+  const agentSub = rule ? (t.example ? 'Already a rule in its strategy, from your trades.' : 'A rule in its strategy, from your trades.') : t.example ? 'From your own trades, it writes rules like this into your strategy.' : progress
   const worst = worstAtStop(t)
   const price = lost
     ? worst != null
@@ -284,12 +302,19 @@ function exTrade(key: string, title: string, symbol: string, marketId: string, c
  * before price kept falling; a long bought after a fast run that stopped out; a long at a level that held,
  * to its take profit. Each is a long with $20 at 3×. When a kind isn't in the candles, it's left out.
  */
-export function realChartLessons(symbol: string, marketId: string, cs: Candle[]): ReplayTrade[] {
+export function realChartLessons(symbol: string, marketId: string, cs: Candle[], perKind = 1): ReplayTrade[] {
   const out: ReplayTrade[] = []
   if (cs.length < 80) return out
   const last = cs.length - 1
+  // Each kind takes its newest examples first, at least 30 candles apart, so no two show the same move.
+  const taken: Record<string, number[]> = {}
+  const free = (kind: string, i: number) => (taken[kind] ?? []).every(t => Math.abs(t - i) >= 30)
+  const take = (kind: string, i: number) => (taken[kind] = [...(taken[kind] ?? []), i]).length
+  const keyOf = (kind: string, n: number) => (n === 1 ? kind : `${kind}-${n}`)
+  const count = (kind: string) => (taken[kind] ?? []).length
   // 1. The stop.
-  for (let i = last - 16; i > 40 && out.length < 1; i--) {
+  for (let i = last - 16; i > 40 && count('ex-stop') < perKind; i--) {
+    if (!free('ex-stop', i)) continue
     const entry = cs[i].c
     const stop = entry * 0.98
     let j = -1
@@ -300,10 +325,14 @@ export function realChartLessons(symbol: string, marketId: string, cs: Candle[])
     if (j < 0 || j + 6 > last) continue
     const after = Math.min(...cs.slice(j + 1, Math.min(last, j + 12) + 1).map(c => c.c))
     if (after > stop * 0.985) continue
-    out.push(exTrade('ex-stop', 'The stop', symbol, marketId, cs, i, j, stop, 'stop', { stop }, null))
+    if (cs[Math.min(last, j + 13)].c > stop * 0.985) continue
+    const target = entry * 1.04
+    if (cs.slice(i + 1, j + 1).some(c => c.h >= target)) continue
+    out.push(exTrade(keyOf('ex-stop', take('ex-stop', i)), 'The stop', symbol, marketId, cs, i, j, stop, 'stop', { stop, target }, null))
   }
   // 2. Chasing a run.
-  for (let i = last - 14; i > 40; i--) {
+  for (let i = last - 14; i > 40 && count('ex-chase') < perKind; i--) {
+    if (!free('ex-chase', i)) continue
     const move = cs[i].c / cs[i - 1].c - 1
     if (move < 0.022) continue
     const entry = cs[i].c
@@ -313,12 +342,14 @@ export function realChartLessons(symbol: string, marketId: string, cs: Candle[])
       j = k
       break
     }
-    if (j < 0) continue
-    out.push(exTrade('ex-chase', 'Chasing a run', symbol, marketId, cs, i, j, stop, 'stop', { stop, chased: true, move1h: move }, null))
-    break
+    if (j < 0 || cs[Math.min(last, j + 13)].c >= stop) continue
+    const target = entry * 1.04
+    if (cs.slice(i + 1, j + 1).some(c => c.h >= target)) continue
+    out.push(exTrade(keyOf('ex-chase', take('ex-chase', i)), 'Chasing a run', symbol, marketId, cs, i, j, stop, 'stop', { stop, target, chased: true, move1h: move }, null))
   }
   // 3. Waiting for the level.
-  for (let i = last - 26; i > 60; i--) {
+  for (let i = last - 26; i > 60 && count('ex-level') < perKind; i--) {
+    if (!free('ex-level', i)) continue
     const win = cs.slice(Math.max(0, i - 120), i + 1)
     const lv = levels(win).filter(l => l.touches >= 2 && l.price < cs[i].c)
     const sup = lv.sort((a, b) => b.price - a.price)[0]
@@ -340,8 +371,7 @@ export function realChartLessons(symbol: string, marketId: string, cs: Candle[])
       }
     }
     if (hitStop || j < 0) continue
-    out.push(exTrade('ex-level', 'Waiting for the level', symbol, marketId, cs, i, j, target, 'target', { stop, target, atLevel: true, withTrend: null }, sup.price))
-    break
+    out.push(exTrade(keyOf('ex-level', take('ex-level', i)), 'Waiting for the level', symbol, marketId, cs, i, j, target, 'target', { stop, target, atLevel: true, withTrend: null }, sup.price))
   }
   return out
 }

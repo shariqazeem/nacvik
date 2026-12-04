@@ -62,7 +62,7 @@ test('a chase that lost is a cost, and a trade with no stop says it had none', (
   const t = trade({ chased: true, atLevel: false, move1h: 0.031, withTrend: true })
   const m = movesOf(t, series(Array(24).fill(100)), '1h')
   assert.equal(m.find(x => x.key === 'entry')!.verdict, 'cost')
-  assert.equal(lessonOf(t, m, null, null, null).you, 'Buying after a fast run is chasing.')
+  assert.equal(lessonOf(t, m, null, null, null).you, 'Chasing a run. The stop held it.')
   const bare = trade({ stop: null, reason: 'manual', pnl: -1.2, exit: 93.4 })
   const mb = movesOf(bare, series(Array(24).fill(100)), '1h')
   assert.equal(mb.find(x => x.key === 'stop')!.line, 'No stop on the order.')

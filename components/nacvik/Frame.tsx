@@ -16,7 +16,8 @@ import { AgentPanel } from './AgentView'
 /** The two places: where you trade, and where every trade plays back. */
 export function Tabs({ big = false, className = '' }: { big?: boolean; className?: string }) {
   const h = useHx()
-  const n = h.example ? 7 : (h.v.me?.you.closed.length ?? 0)
+  // A count of your own closed trades only: an example has none, and nothing here counts toward a goal.
+  const n = h.example ? 0 : (h.v.me?.you.closed.length ?? 0)
   const items = [
     { k: 'desk' as const, label: 'Trade', on: h.view !== 'replays' },
     { k: 'replays' as const, label: 'Replays', on: h.view === 'replays', n },
