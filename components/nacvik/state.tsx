@@ -142,8 +142,11 @@ type Hx = {
   replay: ReplayRef | null
   setReplay: (r: ReplayRef | null) => void
 }
-/** Which trade the replay plays: one of your closed real trades (by id), or a lesson on a real past chart. */
-export type ReplayRef = { kind: 'trade'; id: number; fresh?: boolean } | { kind: 'lesson'; key: string }
+/**
+ * Which trade the replay plays: a closed trade by id (yours, its real ones, or one of its calls), or a lesson on a
+ * real past chart. A lesson marked call is shown as one of its calls, in an example.
+ */
+export type ReplayRef = { kind: 'trade'; id: number; fresh?: boolean } | { kind: 'lesson'; key: string; call?: boolean }
 
 const Ctx = createContext<Hx | null>(null)
 export const useHx = () => {

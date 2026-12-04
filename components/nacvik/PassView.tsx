@@ -1,34 +1,51 @@
 'use client'
 
 import Link from 'next/link'
-import { AnimatePresence, LayoutGroup, motion } from 'framer-motion'
-import { useEffect, useRef, useState } from 'react'
+import { AnimatePresence, motion } from 'framer-motion'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { usd } from '@/lib/client/format'
+import { fromView, lessonOf, type ReplayTrade } from '@/lib/client/replay'
 import { shortAddr, useWide } from '@/components/venue/lib'
 import { useSignIn } from '@/components/wallet/Wallet'
-import { Earned, Limits } from './Desk'
+import { Limits } from './Desk'
 import { Money } from './Money'
 import { TellMe } from './Push'
-import { cx, Dot, Ex, Ring, signed, SOFT, SPRING, tone, Voice } from './bits'
-import { JOBS, useHx, type JobKey, type Record2, type Seat, type Who } from './state'
+import { StepsLine } from './Frame'
+import { ReplayChart, useLessons, useReplayData } from './Replay'
+import { cx, Dot, Ex, Ring, signed, SPRING, tone, Voice } from './bits'
+import { useHx, type Record2, type Seat } from './state'
 
 /**
- * The handover. Not a setting: a thing you do. Press and hold, and the dot travels into the ring while
- * the jobs cross the page one at a time; let go early and they all come back. Taking it back is one tap,
- * because giving work away should take longer than getting it back. Each step is earned, and the evidence
- * is drawn right beside it: its calls next to your trades, then its real trades on your account.
+ * The step up: your agent earns each step with evidence, and you hand it over with a hold. Its calls lead:
+ * trades with no money on live prices, each one replayable on its real candles, with its discipline first
+ * (a stop on every call, the most any one could have lost) and "no money" beside every result. Then you
+ * and it side by side, then the question and the hold. Taking it back is one tap, because giving work away
+ * should take longer than getting it back. Your account (wallet, USDC, approval, limits) follows.
  */
 
 const NEXT: Record<Seat, Seat | null> = { you: 'together', together: 'agent', agent: null }
-const TITLE: Record<Seat, string> = { you: 'You trade.', together: 'It asks you first.', agent: 'Your agent trades.' }
-const SUB: Record<Seat, string> = {
-  you: 'Your agent reads the chart with you, notices what you do and debriefs every trade. The trading is yours.',
-  together: 'Your agent finds the trade and manages it. Nothing is placed until you say yes.',
-  agent: 'Your agent does the whole trade, inside the limits. One tap switches it off. Withdrawals go to your own wallet.',
-}
 // Where the dot and the ring sit for each seat, on a 320 × 132 stage: [dot x, dot size, ring x, ring size].
 const GEO: Record<Seat, [number, number, number, number]> = { you: [74, 84, 246, 54], together: [160, 44, 160, 116], agent: [58, 28, 196, 116] }
-const lerp = (a: number, b: number, t: number) => a + (b - a) * t
+
+/** Its calls as replays: the newest closed ones, or in an example, trades on real SOL candles it would take. */
+function useCalls(): { calls: ReplayTrade[]; loading: boolean } {
+  const h = useHx()
+  const { v } = h
+  const L = useLessons(h.example)
+  return useMemo(() => {
+    if (h.example)
+      return {
+        // An example's calls: the disciplined lessons only (a stop, at a level or cut short), never the chase.
+        calls: L.lessons
+          .filter(l => !l.key.startsWith('ex-chase'))
+          .slice(0, 5)
+          .map(l => ({ ...l, who: 'agent' as const, call: true })),
+        loading: L.loading,
+      }
+    const closed = (v.me?.agent.closed ?? []).map(fromView).filter((t): t is ReplayTrade => t != null)
+    return { calls: closed.slice(0, 5).map(t => ({ ...t, call: true })), loading: false }
+  }, [h.example, L.lessons, L.loading, v.me])
+}
 
 export function PassView() {
   const h = useHx()
@@ -43,8 +60,7 @@ export function PassView() {
   // Each step is earned on the server too (lib/agent/gates.ts): a strategy, then 5 calls, then 3 real trades you said yes to.
   const why = h.locked
   const can = next != null && why == null
-  const pending: JobKey[] = h.seat === 'you' ? ['propose', 'manage', 'close'] : h.seat === 'together' ? ['place'] : []
-  const ms = h.seat === 'you' ? 2100 : 1500
+  const ms = h.seat === 'you' ? 1800 : 1500
 
   const stop = () => {
     cancelAnimationFrame(raf.current)
@@ -56,7 +72,7 @@ export function PassView() {
     setHolding(true)
     t0.current = performance.now()
     const tick = (t: number) => {
-      // True speed: the clock decides how far the work has crossed, never the frame rate.
+      // True speed: the clock decides how far the hold is, never the frame rate.
       const p = Math.min(1, (t - t0.current) / ms)
       setProg(p)
       if (p < 1) raf.current = requestAnimationFrame(tick)
@@ -77,163 +93,189 @@ export function PassView() {
   }, [moment])
   const back = () => (h.setSeat('you'), setMoment('you'))
 
-  // While you hold, the jobs cross one at a time.
-  const n = pending.length
-  const crossedN = Math.min(n, Math.floor(workDone(prog) * n + 0.02))
-  const jobs = { ...h.jobs } as Record<JobKey, Who>
-  pending.slice(0, crossedN).forEach(j => (jobs[j] = 'agent'))
-  const yours = JOBS.filter(j => jobs[j.key] === 'you')
-  const its = JOBS.filter(j => jobs[j.key] === 'agent')
-  const reserve = JOBS.filter(j => h.jobs[j.key] === 'agent').length + n
+  const g = h.gates
+  const { calls, loading } = useCalls()
+  const n = calls.length
+  const stops = calls.filter(c => c.stop != null).length
+  const worst = Math.max(0, ...calls.map(c => -c.pnl))
+  const up = calls.filter(c => c.pnl > 0).length
+  const sum = calls.reduce((s, c) => s + c.pnl, 0)
+  const toAsk = g ? Math.max(0, g.callsToAsk - g.calls) : 5
+  const toAuto = g ? Math.max(0, g.approvedToAuto - g.approved) : 3
+  const need = Math.max(1, g?.need ?? h.learned?.needed ?? 5)
+  const callsN = h.example ? n : (g?.calls ?? n)
+  const stranger = !h.example && !v.preview && (!v.signedIn || v.guest)
+  // The headline already says how far its steps are; the reasons line is for the rest (wallet, USDC, approval, the day).
+  const earnedNext = g != null && g.strategy && g.calls >= g.callsToAsk && (next !== 'agent' || g.approved >= g.approvedToAuto)
+  const showWhy = why != null && !stranger && earnedNext
+
+  const title =
+    h.step === 3 ? 'Your agent trades.' : h.step === 2 ? 'It asks you first now.' : h.step === 1 ? (h.example && loading ? 'Its calls. No money. Live prices.' : `${callsN} ${callsN === 1 ? 'call' : 'calls'}. No money. Live prices.`) : 'Your agent watches.'
+  const sub =
+    h.step === 3
+      ? 'It does the whole trade inside your limits and its own. One tap takes it back, and trades it has open keep their stops.'
+      : h.step === 2
+        ? toAuto > 0
+          ? `Its next trade comes to you as a question. After ${toAuto} more real ${toAuto === 1 ? 'trade' : 'trades'} you say yes to, it can trade on its own, inside the same limits.`
+          : 'It has earned trading on its own, inside the same limits. One tap takes it back.'
+        : h.step === 1
+          ? toAsk > 0
+            ? `A call is a trade with no money, on live prices, sized like its real ones. ${toAsk} more, then it can ask you before each real trade.`
+            : 'Trades with no money, on live prices, sized like its real ones.'
+          : stranger
+            ? 'Connect your wallet and it reads your trading history first. Then it writes your strategy and makes calls: trades with no money, on live prices.'
+            : `It writes your strategy after ${need} more of your ${need === 1 ? 'trade' : 'trades'}. Then it makes calls: trades with no money, on live prices.`
+  const question = next === 'together' && can ? 'Let it ask you before each real trade?' : next === 'agent' && can ? 'Let it trade on its own?' : null
+  const questionSub =
+    next === 'together'
+      ? 'Each ask shows the worst case in dollars. You say yes or no. At most $25 a trade, 3×, −$10 a day, or your limits where they’re tighter.'
+      : 'It places, manages and closes its trades inside the same limits. You see each one, and one tap takes it back.'
 
   const head = (
-    <div>
+    <div data-pass-head>
       <div className="flex items-center justify-between gap-3">
-        <span className="text-[13px] font-medium flex items-center gap-2" style={{ color: 'var(--ink-3)' }}>
-          The handover · real USDC {h.example && <Ex />}
+        <span className="text-[14px] font-semibold flex items-center gap-2" style={{ color: 'var(--agent-ink)' }}>
+          <Ring size={11} /> Your agent
+          <span className="font-medium" style={{ color: 'var(--ink-3)' }}>
+            · the evidence
+          </span>
         </span>
-        <span className="flex items-center gap-1.5" aria-hidden>
-          {(['you', 'together', 'agent'] as Seat[]).map(s => (
-            <span key={s} className="block h-[5px] rounded-full transition-all duration-300" style={{ width: s === h.seat ? 26 : 12, background: s === h.seat ? (s === 'you' ? 'var(--ink)' : 'var(--agent)') : 'var(--line)' }} />
-          ))}
-        </span>
+        {h.example && <Ex />}
       </div>
+      <StepsLine className="mt-4" />
       <AnimatePresence mode="wait" initial={false}>
-        <motion.div key={h.seat} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }}>
-          <h1 className="wide text-[34px] lg:text-[54px] leading-[1.02] mt-2" data-seat-title>
-            {TITLE[h.seat]}
+        <motion.div key={`${h.step}-${callsN}`} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }}>
+          <h1 className="wide text-[34px] lg:text-[46px] leading-[1.02] mt-5 [text-wrap:balance]" data-seat-title>
+            {title}
           </h1>
-          <p className="text-[15.5px] lg:text-[17px] leading-snug mt-2 max-w-[520px]" style={{ color: 'var(--ink-2)' }}>
-            {SUB[h.seat]}
+          <p className="text-[15.5px] lg:text-[17px] leading-snug mt-2 max-w-[540px]" style={{ color: 'var(--ink-2)' }}>
+            {sub}
           </p>
         </motion.div>
       </AnimatePresence>
     </div>
   )
 
-  // ---- the hero: its calls beside your trades, then its real trades on your account ------------------
-  const r = h.record
-  const has = r != null && (r.you.trades > 0 || r.agent.trades > 0)
-  const itsReal = h.example ? { trades: 3, wins: 2, pnl: 1.42 } : (v.me?.agent.real ?? null)
-  const hero = (
-    <section data-evidence="record" className="min-w-0">
-      <h2 className="text-[13px] font-medium flex items-center gap-2" style={{ color: 'var(--ink-3)' }}>
-        The evidence: your trades beside its calls {h.example && <Ex />}
-      </h2>
-      {has ? (
+  // ---- the evidence: its calls, discipline first, each one replayable; then you and it side by side ----
+  const evidence = (
+    <section data-evidence="calls" className="min-w-0">
+      {n > 0 ? (
         <>
-          <div className="mt-2">
-            <Beside r={r} height={wide ? 190 : 132} />
-          </div>
-          <p className="text-[14.5px] lg:text-[15.5px] leading-snug mt-2 num" style={{ color: 'var(--ink-2)' }} data-verdict>
-            {r.agent.trades > 0 ? (
-              <>
-                Same markets, same days. You: <b className="font-semibold" style={{ color: tone(r.you.pnl) }}>{signed(r.you.pnl)}</b> in {r.you.trades} {r.you.trades === 1 ? 'trade' : 'trades'}. Its calls, with no money on them: <b className="font-semibold" style={{ color: tone(r.agent.pnl) }}>{signed(r.agent.pnl)}</b> in {r.agent.trades}.
-              </>
-            ) : (
-              <>Your line is drawn. Your agent’s line starts with its first call: a trade with no money, on live prices.</>
-            )}
+          <p className="sent text-[19px] lg:text-[21px] leading-snug" data-discipline>
+            {stops === n ? `It set a stop on ${n === 1 ? 'its call' : `all ${n}`}, so no call lost more than ${usd(worst)}.` : `It set a stop on ${stops} of ${n} calls.`}
           </p>
-          {itsReal != null && itsReal.trades > 0 && (
-            <p className="text-[14px] leading-snug mt-1.5 num flex items-center gap-2" style={{ color: 'var(--ink-2)' }} data-its-real>
-              <Ring size={11} /> Its real trades on your account: <b className="font-semibold" style={{ color: tone(itsReal.pnl) }}>{signed(itsReal.pnl)}</b> in {itsReal.trades}, {itsReal.wins} up.
-            </p>
-          )}
-        </>
-      ) : (
-        <div className="mt-3 rounded-[20px] px-4 py-5 grid gap-3" style={{ boxShadow: 'inset 0 0 0 1px var(--line)' }}>
-          <div className="flex items-center gap-3 text-[15px]" style={{ color: 'var(--ink-2)' }}>
-            <Dot size={10} /> Your line starts with your first closed trade.
+          <p className="text-[14px] mt-1 num flex items-center gap-1.5 flex-wrap" style={{ color: 'var(--ink-2)' }} data-calls-sum>
+            {n} {n === 1 ? 'call' : 'calls'} · {up} up ·{' '}
+            <b className="font-semibold" style={{ color: tone(sum) }}>
+              {signed(sum)}
+            </b>{' '}
+            no money
+          </p>
+          <div className="mt-3">
+            {calls.map((t, i) => (
+              <CallRow key={t.key} t={t} n={(h.example ? n : callsN) - i} />
+            ))}
           </div>
+        </>
+      ) : loading ? (
+        <div className="grid gap-3">
+          <span className="skel block h-[20px] w-[80%]" />
+          <span className="skel block h-[60px] w-full rounded-[12px]" />
+          <span className="skel block h-[60px] w-full rounded-[12px]" />
+        </div>
+      ) : (
+        <div className="rounded-[20px] px-4 py-5 grid gap-3" style={{ boxShadow: 'inset 0 0 0 1px var(--line)' }}>
           <div className="flex items-center gap-3 text-[15px]" style={{ color: 'var(--ink-2)' }}>
-            <Ring size={12} /> Your agent’s line starts with its first call: a trade with no money, on live prices.
+            <Ring size={12} /> {h.step === 0 ? 'Its calls start once it has your strategy.' : 'Its first call is coming: a trade with no money, on live prices.'}
           </div>
           <p className="text-[13px]" style={{ color: 'var(--ink-3)' }}>
-            It asks you first after 5 calls, and trades on its own after 3 real trades you said yes to.
+            Each call plays back here on its real candles, like your trades do in Replays.
           </p>
         </div>
       )}
+      {h.record && !(h.example && loading) && (h.record.you.trades > 0 || h.record.agent.trades > 0) && <SideBySide r={h.record} it={h.example ? { trades: n, pnl: sum } : undefined} />}
     </section>
-  )
-
-  // ---- the job sheet: what is in whose hands ------------------------------------------------------
-  const sheet = (
-    <LayoutGroup>
-      <div className="grid grid-cols-2 gap-4 lg:gap-10 [--job:36px] lg:[--job:42px]" data-jobs>
-        <div>
-          <div className="text-[13px] font-medium pb-2 flex items-center justify-between" style={{ borderBottom: '2px solid var(--ink)' }}>
-            <span>In your hands</span>
-            <span className="num">{yours.length}</span>
-          </div>
-          {yours.map(j => (
-            <Job key={j.key} j={j} who="you" />
-          ))}
-          <div className="mt-1.5 pt-2 grid gap-0.5" style={{ borderTop: yours.length ? '1px solid var(--line)' : undefined }}>
-            {['The limits', 'Switching it off', 'Withdrawals to your wallet'].map(x => (
-              <div key={x} className="flex items-center gap-2.5 min-h-[26px] text-[13.5px] font-medium leading-tight" style={{ color: 'var(--ink-2)' }}>
-                <span className="block w-[11px] h-[11px] rounded-[3px] shrink-0" style={{ background: 'var(--ink)' }} /> {x}
-              </div>
-            ))}
-          </div>
-        </div>
-        <div>
-          <div className="text-[13px] font-medium pb-2 flex items-center justify-between" style={{ borderBottom: '2px solid var(--agent)', color: 'var(--agent-ink)' }}>
-            <span>In your agent’s</span>
-            <span className="num">{its.length}</span>
-          </div>
-          {/* Room for every job this hold brings, so the sheet keeps its height while you hold and the button
-              stays under your finger. */}
-          <div style={{ minHeight: `calc(var(--job) * ${reserve})` }}>
-            {its.map(j => (
-              <Job key={j.key} j={j} who="agent" />
-            ))}
-          </div>
-        </div>
-      </div>
-    </LayoutGroup>
   )
 
   const hold = (
     <div className="grid gap-3" data-hold-panel>
-      {next && !can && <Earned />}
-      {next && <Crossing pending={pending} prog={prog} can={can} />}
-      {next && (
-        <button
-          data-hold
-          disabled={!can}
-          onPointerDown={e => {
-            e.currentTarget.setPointerCapture?.(e.pointerId)
-            start()
-          }}
-          onPointerUp={stop}
-          onPointerCancel={stop}
-          onKeyDown={e => (e.key === 'Enter' || e.key === ' ') && !e.repeat && start()}
-          onKeyUp={e => (e.key === 'Enter' || e.key === ' ') && stop()}
-          onContextMenu={e => e.preventDefault()}
-          className="relative w-full min-h-[60px] rounded-[20px] overflow-hidden text-[16px] lg:text-[17px] font-semibold select-none touch-none"
-          style={{ background: can ? 'var(--ink)' : 'transparent', color: can ? 'var(--on-ink)' : 'var(--ink-2)', boxShadow: can ? undefined : 'inset 0 0 0 1.5px var(--line)', WebkitTouchCallout: 'none' }}
-        >
-          <span aria-hidden className="absolute inset-y-0 left-0" style={{ width: `${prog * 100}%`, background: 'var(--on-ink)', opacity: 0.24 }} />
-          <span className="relative flex items-center justify-center gap-3 px-4 py-3">
-            {can && <span className="block rounded-full shrink-0" style={{ width: 10, height: 10, background: 'var(--on-ink)' }} />}
-            <span className="leading-tight">{can ? (holding ? 'Keep holding' : next === 'together' ? 'Hold to hand over: it asks you first' : 'Hold again: your agent trades') : why}</span>
-          </span>
-        </button>
+      {question && (
+        <div>
+          <h2 className="sent text-[22px] lg:text-[26px] leading-tight">{question}</h2>
+          <p className="text-[14.5px] leading-snug mt-1.5" style={{ color: 'var(--ink-2)' }}>
+            {questionSub}
+          </p>
+        </div>
+      )}
+      {next && !can && showWhy && (
+        <p className="text-[14.5px] leading-snug flex items-start gap-2.5" style={{ color: 'var(--ink-2)' }} data-why>
+          <Ring size={11} className="mt-[5px] shrink-0" /> {why}
+        </p>
       )}
       {next && can && (
-        <p className="text-[12.5px] text-center -mt-1" style={{ color: 'var(--ink-3)' }}>
+        <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-2.5">
+          <button type="button" onClick={() => h.go('desk')} className="press h-[60px] px-5 rounded-[20px] text-[16px] font-semibold" style={{ boxShadow: 'inset 0 0 0 1.5px var(--line)' }} data-not-yet>
+            Not yet
+          </button>
+          <button
+            data-hold
+            onPointerDown={e => {
+              e.currentTarget.setPointerCapture?.(e.pointerId)
+              start()
+            }}
+            onPointerUp={stop}
+            onPointerCancel={stop}
+            onKeyDown={e => (e.key === 'Enter' || e.key === ' ') && !e.repeat && start()}
+            onKeyUp={e => (e.key === 'Enter' || e.key === ' ') && stop()}
+            onContextMenu={e => e.preventDefault()}
+            className="relative w-full min-h-[60px] rounded-[20px] overflow-hidden text-[16px] lg:text-[17px] font-semibold select-none touch-none"
+            style={{ background: 'var(--ink)', color: 'var(--on-ink)', WebkitTouchCallout: 'none' }}
+          >
+            <span aria-hidden className="absolute inset-y-0 left-0" style={{ width: `${prog * 100}%`, background: 'var(--on-ink)', opacity: 0.24 }} />
+            <span className="relative flex items-center justify-center gap-3 px-4 py-3">
+              <span className="block rounded-full shrink-0" style={{ width: 10, height: 10, background: 'var(--on-ink)' }} />
+              <span className="leading-tight">{holding ? 'Keep holding' : next === 'together' ? 'Hold to let it ask' : 'Hold to let it trade'}</span>
+            </span>
+          </button>
+        </div>
+      )}
+      {next && can && (
+        <p className="text-[12.5px] text-center" style={{ color: 'var(--ink-3)' }}>
           Let go early and nothing changes. Real USDC: only what you put in is at risk, and you can lose it.
         </p>
       )}
       {h.seat !== 'you' && (
-        <button data-takeback onClick={back} className="press w-full h-[54px] rounded-[18px] text-[16px] font-semibold flex items-center justify-center gap-2.5" style={{ boxShadow: 'inset 0 0 0 1.5px var(--ink)', background: 'var(--paper)' }}>
-          <Dot size={11} /> Take it back
-        </button>
+        <div className={cx('grid gap-2.5', next && can ? 'grid-cols-1' : 'grid-cols-2')}>
+          <button data-takeback onClick={back} className="press h-[56px] px-5 rounded-[18px] text-[16px] font-semibold flex items-center justify-center gap-2.5" style={{ boxShadow: 'inset 0 0 0 1.5px var(--ink)', background: 'var(--paper)' }}>
+            <Dot size={10} /> Take it back
+          </button>
+          {!(next && can) && (
+            <button type="button" onClick={() => h.go('desk')} className="press h-[56px] rounded-[18px] text-[16px] font-semibold" style={{ background: 'var(--ink)', color: 'var(--on-ink)' }} data-back-chart>
+              Back to the chart
+            </button>
+          )}
+        </div>
       )}
       {h.seat !== 'you' && (
-        <p className="text-[12.5px] text-center -mt-1" style={{ color: 'var(--ink-3)' }}>
+        <p className="text-[12.5px] text-center" style={{ color: 'var(--ink-3)' }}>
           One tap switches your agent off. Trades it has open keep their stops.
         </p>
+      )}
+      {h.seat === 'you' && !(next && can) && stranger && (
+        <div>
+          <button type="button" onClick={v.connect} className="press w-full h-[58px] rounded-[20px] text-[17px] font-semibold flex items-center justify-center gap-2.5" style={{ background: 'var(--ink)', color: 'var(--on-ink)' }} data-pass-connect>
+            <span className="inline-block w-2.5 h-2.5 rounded-full" style={{ background: 'var(--on-ink)' }} />
+            Connect your Solana wallet
+          </button>
+          <p className="text-[13px] mt-2 text-center font-medium" style={{ color: 'var(--ink-3)' }}>
+            Real USDC. You can lose what you put in. The first lessons cost cents.
+          </p>
+        </div>
+      )}
+      {h.seat === 'you' && !(next && can) && !stranger && (
+        <button type="button" onClick={() => h.go('desk')} className="press h-[56px] rounded-[18px] text-[16px] font-semibold" style={{ boxShadow: 'inset 0 0 0 1.5px var(--line)' }} data-back-chart>
+          Back to the chart
+        </button>
       )}
       {(h.seat === 'together' || (next === 'together' && can)) && <TellMe />}
     </div>
@@ -259,24 +301,20 @@ export function PassView() {
   return (
     <div className="px-4 lg:px-0 pb-6" data-pass>
       {wide ? (
-        <>
-          <div className="grid grid-cols-[minmax(0,5fr)_minmax(0,7fr)] gap-x-16 items-end">
+        <div className="grid grid-cols-[minmax(0,5fr)_minmax(0,6fr)] gap-x-16 items-start">
+          <div className="grid gap-8 sticky top-[100px]">
             {head}
-            {hero}
+            {hold}
           </div>
-          <div className="grid grid-cols-[minmax(0,7fr)_minmax(0,5fr)] gap-x-16 mt-12 items-start">
-            {sheet}
-            <div className="grid gap-7">
-              {hold}
-              {limits}
-            </div>
+          <div className="grid gap-10">
+            {evidence}
+            {limits}
           </div>
-        </>
+        </div>
       ) : (
         <div className="grid grid-cols-[minmax(0,1fr)] gap-7">
           {head}
-          {hero}
-          {sheet}
+          {evidence}
           {hold}
           {limits}
         </div>
@@ -290,52 +328,76 @@ export function PassView() {
   )
 }
 
-/**
- * How much of the work has crossed, from how far the hold is. The work is all across by four fifths of the
- * hold, so the last job is seen landing in your agent's list before the moment takes the screen.
- */
-function workDone(prog: number) {
-  return Math.min(1, prog / 0.8)
+/** One of its calls: the picture, what it did in a line, and the result with "no money" beside it. Tap to replay. */
+function CallRow({ t, n }: { t: ReplayTrade; n: number }) {
+  const h = useHx()
+  const wide = useWide()
+  const d = useReplayData(t)
+  // Each row says how that call ended, in its own prices and hours, so five rows never read the same.
+  const line = d.ready ? (d.moves.find(m => m.key === 'exit')?.line ?? lessonOf(d.t, d.moves, d.held, null, null).you) : `${t.side === 'long' ? 'Long' : 'Short'} ${t.symbol}.`
+  const stopPct = t.stop != null ? `${((Math.abs(t.entry - t.stop) / t.entry) * 100).toFixed(1).replace(/\.0$/, '')}%` : null
+  return (
+    <button type="button" onClick={() => h.setReplay(t.example ? { kind: 'lesson', key: t.key, call: true } : { kind: 'trade', id: Number(t.key.slice(1)) })} className="press w-full flex items-center gap-4 py-3 text-left" style={{ borderTop: '1px solid var(--line)' }} data-call-row>
+      <span className="shrink-0 w-[96px] lg:w-[132px] h-[56px] lg:h-[64px] rounded-[12px] overflow-hidden" style={{ background: 'var(--panel)' }}>
+        {d.ready ? <ReplayChart d={d} height={wide ? 64 : 56} variant="thumb" /> : <span className="skel block w-full h-full" />}
+      </span>
+      <span className="flex-1 min-w-0">
+        <span className="block text-[13px] num truncate" style={{ color: 'var(--ink-3)' }}>
+          Call {n} · {t.symbol} {t.side}
+          {stopPct ? ` · stop ${stopPct}` : ' · no stop'}
+        </span>
+        <span className="block text-[15.5px] font-semibold leading-snug mt-0.5 [text-wrap:pretty]">{line}</span>
+      </span>
+      <span className="shrink-0 text-right">
+        <span className="block wide num text-[17px]" style={{ color: tone(t.pnl) }}>
+          {signed(t.pnl)}
+        </span>
+        <span className="block text-[11.5px] font-medium mt-0.5" style={{ color: 'var(--ink-3)' }}>
+          no money
+        </span>
+      </span>
+    </button>
+  )
 }
 
-/**
- * The crossing, drawn. Your dot on the left, your agent's ring on the right, and between them the jobs
- * this hold moves. Each bead travels in its own part of the hold, with its name above or below the line
- * so no two names touch. Let go and they slide home.
- */
-function Crossing({ pending, prog, can }: { pending: JobKey[]; prog: number; can: boolean }) {
-  const n = pending.length
-  const ease = (t: number) => t * t * (3 - 2 * t)
-  const w = workDone(prog)
-  return (
-    <div className="relative h-[92px]" aria-hidden data-crossing>
-      <span className="absolute left-[30px] right-[34px] top-1/2 h-[2px] -translate-y-1/2 rounded-full" style={{ background: 'var(--line)' }} />
-      <span className="absolute left-0 top-1/2 -translate-y-1/2">
-        <Dot size={22} />
-      </span>
-      <span className="absolute right-0 top-1/2 -translate-y-1/2">
-        <Ring size={26} live={prog > 0} />
-      </span>
-      {pending.map((k, i) => {
-        // Each job crosses in its own share of the hold. The first to cross waits nearest the agent and lands
-        // farthest in, so a crossing bead never passes another, and labels never stack in flight.
-        const t = ease(Math.max(0, Math.min(1, w * n - i)))
-        const from = 14 + (n - 1 - i) * 13
-        const to = 86 - i * 13
-        const x = from + (to - from) * t
-        const its = t > 0.5
-        const up = i % 2 === 0
-        const j = JOBS.find(q => q.key === k)!
-        return (
-          <span key={k} className="absolute top-1/2" style={{ left: `${x}%`, transition: prog === 0 ? 'left .45s cubic-bezier(.3,.7,.2,1)' : 'none', opacity: can ? 1 : 0.6 }} data-crossing-bead={k}>
-            <span className="absolute -translate-x-1/2 -translate-y-1/2">{its ? <Ring size={17} /> : <Dot size={14} />}</span>
-            <span className="absolute -translate-x-1/2 whitespace-nowrap text-[12.5px] font-medium" style={{ top: up ? -36 : 18, color: its ? 'var(--agent-ink)' : 'var(--ink)' }}>
-              {j.short}
-            </span>
-            <span className="absolute -translate-x-1/2 w-px" style={{ top: up ? -18 : 8, height: 10, background: its ? 'var(--agent-line)' : 'var(--line)' }} />
+/** You and your agent over the same days: your real trades in ink, its calls with no money beside them. */
+function SideBySide({ r: r0, it }: { r: Record2; it?: { trades: number; pnl: number } }) {
+  const r = it ? { ...r0, agent: { ...r0.agent, ...it } } : r0
+  const rows: { you: ReactNode; k: string; it: ReactNode }[] = [
+    { you: `${r.you.trades} ${r.you.trades === 1 ? 'trade' : 'trades'}`, k: 'so far', it: `${r.agent.trades} ${r.agent.trades === 1 ? 'call' : 'calls'}` },
+    {
+      you: <span style={{ color: tone(r.you.pnl) }}>{signed(r.you.pnl)}</span>,
+      k: 'result',
+      it: (
+        <>
+          <span className="text-[13px] font-medium mr-1.5" style={{ color: 'var(--ink-3)' }}>
+            no money
           </span>
-        )
-      })}
+          <span style={{ color: tone(r.agent.pnl) }}>{signed(r.agent.pnl)}</span>
+        </>
+      ),
+    },
+  ]
+  return (
+    <div className="mt-7" data-side-by-side>
+      <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center pb-2 text-[14px] font-semibold" style={{ borderBottom: '1px solid var(--line)' }}>
+        <span className="flex items-center gap-2">
+          <Dot size={9} /> You
+        </span>
+        <span />
+        <span className="flex items-center gap-2 justify-end" style={{ color: 'var(--agent-ink)' }}>
+          Your agent <Ring size={11} />
+        </span>
+      </div>
+      {rows.map(x => (
+        <div key={x.k} className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center py-3 num" style={{ borderBottom: '1px solid var(--line)' }}>
+          <span className="text-[19px] font-semibold">{x.you}</span>
+          <span className="text-[13px] px-3" style={{ color: 'var(--ink-3)' }}>
+            {x.k}
+          </span>
+          <span className="text-[19px] font-semibold text-right">{x.it}</span>
+        </div>
+      ))}
     </div>
   )
 }
@@ -413,7 +475,7 @@ function Moment({ seat }: { seat: Seat }) {
   const from = seat === 'together' ? GEO.you : seat === 'agent' ? GEO.together : GEO.agent
   const k = 1.9
   const line = { you: 'It’s back in your hands.', together: 'It asks you first.', agent: 'Your agent trades.' }[seat]
-  const says = { you: 'Understood. I’ll keep reading and noticing.', together: 'I’ll bring you each trade with my reason. You place it, skip it or correct it.', agent: 'I’ll trade your way, inside the limits. One tap switches me off.' }[seat]
+  const says = { you: 'Understood. I’ll keep learning how you trade.', together: 'I’ll bring you each trade with my reason and its worst case. You say yes or no.', agent: 'I’ll trade your way, inside the limits. One tap takes it back.' }[seat]
   return (
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.25 }} className="fixed inset-0 z-[80] flex flex-col items-center justify-center px-6" style={{ background: 'var(--paper)' }} data-moment={seat}>
       <div className="relative" style={{ width: 320 * k, height: 132 * k, maxWidth: '100vw' }}>
@@ -486,23 +548,5 @@ export function Beside({ r, height = 120, names = ['You', 'Calls'], units = ['tr
         )}
       </g>
     </svg>
-  )
-}
-
-/**
- * One job in the handover's two lists. Declared here, not inside the page: made during render it was a new
- * type every frame of the hold, so all eight rows remounted sixty times a second. A job that crosses still
- * animates between the lists by its layoutId.
- */
-function Job({ j, who }: { j: (typeof JOBS)[number]; who: Who }) {
-  return (
-    // Opaque, only as wide as its words, and the arriving row on top: a job crossing to your agent passes
-    // over the row sliding into its old place, instead of their words running through each other.
-    <motion.div layoutId={`job-${j.key}`} transition={SOFT} className="relative flex w-fit pr-2 items-center gap-2.5 h-[var(--job)]" style={{ background: 'var(--paper)', zIndex: who === 'agent' ? 2 : 1 }} data-job={j.key} data-who={who}>
-      {who === 'you' ? <Dot size={11} /> : <Ring size={13} />}
-      <span className="strong text-[15.5px] lg:text-[18px]" style={{ color: who === 'agent' ? 'var(--agent-ink)' : 'var(--ink)' }}>
-        {j.short}
-      </span>
-    </motion.div>
   )
 }

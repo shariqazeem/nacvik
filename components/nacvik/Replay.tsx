@@ -396,9 +396,16 @@ export function ReplayOverlay() {
   const lessons = useLessons(ref?.kind === 'lesson')
   const t: ReplayTrade | null = useMemo(() => {
     if (!ref) return null
-    if (ref.kind === 'lesson') return lessons.lessons.find(l => l.key === ref.key) ?? null
+    if (ref.kind === 'lesson') {
+      const l = lessons.lessons.find(x => x.key === ref.key) ?? null
+      return l && ref.call ? { ...l, who: 'agent', call: true } : l
+    }
+    // Ids are unique across trades and calls: your closed trades (its real ones among them), then its calls.
     const p = (v.me?.you.closed ?? []).find(x => x.id === ref.id)
-    return p ? fromView(p) : null
+    if (p) return fromView(p)
+    const c = (v.me?.agent.closed ?? []).find(x => x.id === ref.id)
+    const tc = c ? fromView(c) : null
+    return tc ? { ...tc, who: 'agent', call: true } : null
   }, [ref, lessons.lessons, v.me])
   const d = useReplayData(t)
   const close = () => h.setReplay(null)
@@ -472,7 +479,7 @@ function Player({ d, onClose, fresh }: { d: Ready; onClose: () => void; fresh: b
   const atMove = (m: Move) => (m.key === 'setup' ? p.pre + 150 : m.key === 'entry' ? p.set : m.key === 'stop' ? p.stop : m.key === 'wait' ? Math.max(p.run, Math.min(p.out - 500, waitAt)) : p.out)
   const current = [...d.moves].reverse().find(m => ms >= atMove(m)) ?? null
   const thirdAct = d.held && ms >= p.tailAt + p.tail * 0.6
-  const [head, tail] = t.example ? [t.example.title, 'on a real chart'] : [t.who === 'agent' ? 'Its trade' : 'Your trade', 'replay']
+  const [head, tail] = t.call ? ['Its call', 'no money'] : t.example ? [t.example.title, 'on a real chart'] : [t.who === 'agent' ? 'Its trade' : 'Your trade', 'replay']
   const sentence = `${t.side === 'long' ? 'Long' : 'Short'} ${t.symbol} with ${money(t.margin)} at ${t.leverage}×${t.stop != null ? `, stop ${((Math.abs(t.entry - t.stop) / t.entry) * 100).toFixed(1).replace(/\.0$/, '')}%` : ''}.`
   return (
     <div className="absolute inset-0">
@@ -501,8 +508,13 @@ function Player({ d, onClose, fresh }: { d: Ready; onClose: () => void; fresh: b
             <p className="sent text-[23px] lg:text-[30px] leading-[1.2] mt-3 [text-wrap:balance]" data-replay-sentence>
               {sentence}
             </p>
-            <div className="wide num text-[46px] lg:text-[60px] leading-[1.05] mt-1.5 h-[50px] lg:h-[64px]" style={{ color: tone(riding), opacity: riding == null ? 0 : 1, transition: 'opacity .2s ease' }} data-replay-result>
-              {signed(riding ?? 0)}
+            <div className="wide num text-[46px] lg:text-[60px] leading-[1.05] mt-1.5 h-[50px] lg:h-[64px] flex items-baseline gap-3" style={{ opacity: riding == null ? 0 : 1, transition: 'opacity .2s ease' }} data-replay-result>
+              <span style={{ color: tone(riding) }}>{signed(riding ?? 0)}</span>
+              {t.call && (
+                <span className="text-[15px] font-semibold tracking-normal" style={{ color: 'var(--ink-3)' }}>
+                  no money
+                </span>
+              )}
             </div>
             <div className="mt-2">
               <ReplayChart d={d} until={until} height={wide ? 460 : 350} variant="play" stage={{ entered, exited }} live={live} />
@@ -518,7 +530,13 @@ function Player({ d, onClose, fresh }: { d: Ready; onClose: () => void; fresh: b
                       {signed(d.held.pnl)} now
                     </p>
                     <p className="text-[15px] mt-1" style={{ color: 'var(--ink-2)' }}>
-                      {d.held.worse ? `${t.symbol} kept going. The stop took ${usd(-t.pnl)}.` : `${t.symbol} came back. The stop still capped what this trade could cost.`}
+                      {t.call
+                        ? d.held.worse
+                          ? `${t.symbol} kept going. Its stop kept the call to ${usd(-t.pnl)}.`
+                          : `${t.symbol} came back. Its stop still capped the worst case.`
+                        : d.held.worse
+                          ? `${t.symbol} kept going. The stop took ${usd(-t.pnl)}.`
+                          : `${t.symbol} came back. The stop still capped what this trade could cost.`}
                     </p>
                   </motion.div>
                 ) : current ? (
@@ -573,15 +591,20 @@ export function LessonCard({ d, fresh, onAgain, onClose }: { d: Ready; fresh: bo
   const progress = t.example ? null : !h.learned?.strategy && need > 0 ? `${need} more of your trades, then it writes your strategy.` : read > 0 ? `It has read ${read} of your trades.` : null
   const l = lessonOf(t, d.moves, d.held, strategy, progress)
   const stranger = !h.example && !v.preview && (!v.signedIn || v.guest)
-  const its = t.who === 'agent' && !t.example
+  // Its trades and its calls speak in its voice; an example shown as a call too.
+  const its = t.who === 'agent' && (!t.example || Boolean(t.call))
   return (
     <div className="mx-auto max-w-[680px] min-h-full px-5 lg:px-8 pt-[max(14px,env(safe-area-inset-top))] flex flex-col" data-lesson>
       <div className="flex items-center justify-between gap-3 h-11">
         <span className="text-[14px] font-semibold flex items-center gap-2 min-w-0">
           <span className="truncate">
-            {t.example ? t.example.title : 'Lesson'}{' '}
+            {t.call ? 'Its call' : t.example ? t.example.title : 'Lesson'}{' '}
             <span className="font-medium" style={{ color: 'var(--ink-3)' }}>
-              {t.example ? (
+              {t.call ? (
+                <>
+                  · <b style={{ color: tone(t.pnl) }}>{signed(t.pnl)}</b> no money
+                </>
+              ) : t.example ? (
                 `· real ${t.symbol} candles`
               ) : (
                 <>
@@ -602,7 +625,7 @@ export function LessonCard({ d, fresh, onAgain, onClose }: { d: Ready; fresh: bo
       {d.held && (
         <div className="mt-4 grid gap-2" data-held-bars>
           {[
-            { n: t.pnl, k: 'the stop you chose', soft: false },
+            { n: t.pnl, k: its ? 'the stop it chose' : 'the stop you chose', soft: false },
             { n: d.held.pnl, k: 'held without a stop, now', soft: true },
           ].map((b, _, all) => {
             const max = Math.max(...all.map(x => Math.abs(x.n)), 0.01)
@@ -624,21 +647,24 @@ export function LessonCard({ d, fresh, onAgain, onClose }: { d: Ready; fresh: bo
       )}
       <div className="mt-6" data-you-learned>
         <div className="text-[14px] font-semibold flex items-center gap-2">
-          {its ? <Ring size={10} /> : <Dot size={8} />} {its ? 'From its trade' : 'You learned'}
+          {its ? <Ring size={10} /> : <Dot size={8} />} {its ? (t.call ? 'From its call' : 'From its trade') : 'You learned'}
         </div>
         <p className="wide text-[30px] lg:text-[38px] leading-[1.04] mt-2 [text-wrap:balance]">{l.you}</p>
       </div>
-      <div className="mt-6 pt-5" style={{ borderTop: '1px solid var(--line)' }} data-agent-learned>
-        <div className="text-[14px] font-semibold flex items-center gap-2" style={{ color: 'var(--agent-ink)' }}>
-          <Ring size={10} /> {t.example || stranger ? 'Your agent would learn' : 'Your agent learned'}
+      {/* On its own call there is nothing new for it to learn: it shows the rule in its strategy, when one matches. */}
+      {(!t.call || l.rule) && (
+        <div className="mt-6 pt-5" style={{ borderTop: '1px solid var(--line)' }} data-agent-learned>
+          <div className="text-[14px] font-semibold flex items-center gap-2" style={{ color: 'var(--agent-ink)' }}>
+            <Ring size={10} /> {t.call ? 'The rule in its strategy' : t.example || stranger ? 'Your agent would learn' : 'Your agent learned'}
+          </div>
+          <p className="sent text-[21px] lg:text-[24px] leading-[1.22] mt-2 [text-wrap:pretty]">{l.agent}</p>
+          {(t.call ? 'Written from your trades.' : l.agentSub) && (
+            <p className="text-[14px] mt-1.5" style={{ color: 'var(--ink-3)' }}>
+              {t.call ? 'Written from your trades.' : l.agentSub}
+            </p>
+          )}
         </div>
-        <p className="sent text-[21px] lg:text-[24px] leading-[1.22] mt-2 [text-wrap:pretty]">{l.agent}</p>
-        {l.agentSub && (
-          <p className="text-[14px] mt-1.5" style={{ color: 'var(--ink-3)' }}>
-            {l.agentSub}
-          </p>
-        )}
-      </div>
+      )}
       <div className="mt-6" data-moves>
         {d.moves.map((m, i) => (
           <div key={m.key} className="flex items-start gap-3 py-2.5 text-[14.5px] leading-snug" style={{ borderTop: '1px solid var(--line)' }}>
@@ -662,7 +688,7 @@ export function LessonCard({ d, fresh, onAgain, onClose }: { d: Ready; fresh: bo
       </div>
       {t.example && (
         <p className="text-[12.5px] mt-5" style={{ color: 'var(--ink-3)' }}>
-          An example on real {t.symbol} candles: a {t.side} with {money(t.margin)} at {t.leverage}×. No money, nobody’s trade.
+          {t.call ? `An example of a call, on real ${t.symbol} candles` : `An example on real ${t.symbol} candles`}: a {t.side} with {money(t.margin)} at {t.leverage}×. No money, nobody’s trade.
         </p>
       )}
       <div className="flex-1" />

@@ -41,6 +41,8 @@ export type ReplayTrade = {
   note: { good: string[]; bad: string[]; numbers: string } | null
   /** A lesson on a real past chart: no money, nobody's trade. */
   example?: { title: string; candles: Candle[]; tf: Tf; level: number | null }
+  /** Your agent's call: its trade with no money, on live prices, sized like its real ones. */
+  call?: boolean
 }
 
 export function fromView(p: PositionView): ReplayTrade | null {
@@ -121,6 +123,9 @@ export function movesOf(t: ReplayTrade, candles: Candle[], tf: Tf): Move[] {
   const close = t.closedAt * 1000
   const lost = t.pnl < 0
   const moves: Move[] = []
+  // Whose trade it is decides the voice: your stop, or its stop.
+  const its = t.who === 'agent'
+  const yours = its ? 'its' : 'your'
 
   // Setup: what the chart offered.
   if (t.atLevel) moves.push({ key: 'setup', name: 'Setup', line: t.side === 'long' ? `Back at a level ${sym} had held.` : `Under a level that had turned ${sym} down.`, verdict: 'right', ms: open })
@@ -154,19 +159,19 @@ export function movesOf(t: ReplayTrade, candles: Candle[], tf: Tf): Move[] {
     return k
   })()
   const bestMs = candles[iBest]?.ts ?? open
-  if (t.reason === 'target') moves.push({ key: 'wait', name: 'The wait', line: `It reached your take profit at ${px(t.target ?? t.exit ?? best)}.`, verdict: 'right', ms: close })
+  if (t.reason === 'target') moves.push({ key: 'wait', name: 'The wait', line: `It reached ${yours} take profit at ${px(t.target ?? t.exit ?? best)}.`, verdict: 'right', ms: close })
   else if (ranUsd >= Math.max(0.05, 0.25 * (worst ?? Math.abs(t.pnl))) && t.target == null && t.pnl < ranUsd - 0.05)
     moves.push({ key: 'wait', name: 'The wait', line: `Up ${usd(ranUsd)} at ${px(best)}. No take profit on the order.`, verdict: 'cost', cost: Math.round((ranUsd - t.pnl) * 100) / 100, ms: bestMs })
-  else if (t.target != null) moves.push({ key: 'wait', name: 'The wait', line: `Up ${usd(ranUsd)} at best. Your take profit at ${px(t.target)} wasn’t reached.`, verdict: 'note', ms: bestMs })
-  else moves.push({ key: 'wait', name: 'The wait', line: ranUsd < 0.01 ? 'It never went your way.' : `It never ran far your way: ${usd(ranUsd)} at best.`, verdict: 'note', ms: bestMs })
+  else if (t.target != null) moves.push({ key: 'wait', name: 'The wait', line: `Up ${usd(ranUsd)} at best. ${its ? 'Its' : 'Your'} take profit at ${px(t.target)} wasn’t reached.`, verdict: 'note', ms: bestMs })
+  else moves.push({ key: 'wait', name: 'The wait', line: ranUsd < 0.01 ? (its ? 'It never went the trade’s way.' : 'It never went your way.') : `It never ran far ${its ? 'the trade’s' : 'your'} way: ${usd(ranUsd)} at best.`, verdict: 'note', ms: bestMs })
 
   // Exit: how it ended.
   const after = heldFor(Math.max(0, t.closedAt - t.openedAt))
   const ex = px(t.exit ?? t.entry)
-  if (t.reason === 'stop') moves.push({ key: 'exit', name: 'Exit', line: `The stop filled at ${ex}, ${after} in. The loss you chose.`, verdict: 'right', ms: close })
+  if (t.reason === 'stop') moves.push({ key: 'exit', name: 'Exit', line: `The stop filled at ${ex}, ${after} in. The loss ${its ? 'it' : 'you'} chose.`, verdict: 'right', ms: close })
   else if (t.reason === 'target') moves.push({ key: 'exit', name: 'Exit', line: `Take profit filled at ${ex}, ${after} in.`, verdict: 'right', ms: close })
   else if (t.reason === 'liquidated') moves.push({ key: 'exit', name: 'Exit', line: `Liquidated at ${ex}, ${after} in.`, verdict: 'cost', ms: close })
-  else moves.push({ key: 'exit', name: 'Exit', line: t.pnl >= 0 ? `You closed at ${ex} for ${usd(t.pnl, { sign: true })}, ${after} in.` : `You closed at ${ex}, ${after} in, before the stop.`, verdict: t.pnl >= 0 ? 'right' : 'note', ms: close })
+  else moves.push({ key: 'exit', name: 'Exit', line: t.pnl >= 0 ? (t.call ? `It closed at ${ex}, ${after} in, up.` : `${its ? 'It' : 'You'} closed at ${ex} for ${usd(t.pnl, { sign: true })}, ${after} in.`) : `${its ? 'It' : 'You'} closed at ${ex}, ${after} in, before the stop.`, verdict: t.pnl >= 0 ? 'right' : 'note', ms: close })
   return moves
 }
 
@@ -192,7 +197,7 @@ export function heldWithoutStop(t: ReplayTrade, candles: Candle[], tf: Tf): { pn
   return { pnl: Math.round(pnl * 100) / 100, ms: last.ts + TF_MS[tf], worse: pnl < t.pnl }
 }
 
-export type Lesson = { you: string; agent: string; agentSub: string | null; price: string }
+export type Lesson = { you: string; agent: string; agentSub: string | null; price: string; rule: boolean }
 
 type StrategyLine = { key: string; text: string }
 
@@ -200,11 +205,13 @@ type StrategyLine = { key: string; text: string }
 export function lessonOf(t: ReplayTrade, moves: Move[], held: ReturnType<typeof heldWithoutStop>, strategy: StrategyLine[] | null, progress: string | null): Lesson {
   const lost = t.pnl < 0
   const wait = moves.find(m => m.key === 'wait' && m.verdict === 'cost')
+  // Its trades and calls in its voice: "Its stop", never "Your stop".
+  const its = t.who === 'agent'
   const you =
     t.reason === 'liquidated'
       ? `At ${t.leverage}×, liquidation came before anything else.`
       : t.stop == null && lost
-        ? 'A stop would have ended this at a loss you chose.'
+        ? `A stop would have ended this at a loss ${its ? 'it' : 'you'} chose.`
         : t.chased && lost
           ? t.reason === 'stop'
             ? 'Chasing a run. The stop held it.'
@@ -212,19 +219,25 @@ export function lessonOf(t: ReplayTrade, moves: Move[], held: ReturnType<typeof 
               ? 'Buying after a fast run cost this one.'
               : 'Selling after a fast drop cost this one.'
           : wait
-            ? 'A take profit keeps a run you already had.'
+            ? `A take profit keeps a run ${its ? 'it' : 'you'} already had.`
             : t.withTrend === false && lost
               ? 'Against the 1-hour trend, this one lost.'
               : t.reason === 'stop'
                 ? held?.worse
-                  ? `Your stop held the loss to ${usd(-t.pnl)}.`
-                  : 'Your stop ended it at a loss you chose.'
+                  ? `${its ? 'Its' : 'Your'} stop held the loss to ${usd(-t.pnl)}.`
+                  : its
+                    ? 'Its stop ended it at a loss it chose.'
+                    : 'Your stop ended it at a loss you chose.'
                 : t.reason === 'target'
                   ? t.atLevel
-                    ? 'Waiting for the level paid.'
-                    : 'Your take profit filled, as planned.'
+                    ? t.call
+                      ? 'Waiting for the level worked.'
+                      : 'Waiting for the level paid.'
+                    : `${its ? 'Its' : 'Your'} take profit filled, as planned.`
                   : t.pnl >= 0
-                    ? `You took ${usd(t.pnl, { sign: true })} before a stop or a target.`
+                    ? t.call
+                      ? 'Closed early, before the stop or the target.'
+                      : `${its ? 'It' : 'You'} took ${usd(t.pnl, { sign: true })} before a stop or a target.`
                     : 'A clean one: a stop in the order, nothing to fix.'
   // Its rule for the move that taught most, when its strategy has one.
   const want = t.chased ? ['chase', 'run', 'entry', 'entries', 'level'] : wait ? ['target', 'exits', 'take'] : t.withTrend === false ? ['trend', 'direction'] : t.atLevel ? ['level', 'entries'] : ['stop', 'exits']
@@ -245,14 +258,23 @@ export function lessonOf(t: ReplayTrade, moves: Move[], held: ReturnType<typeof 
   const agent = rule ? cap(rule.text) : noted ? noted : taught
   const agentSub = rule ? (t.example ? 'Already a rule in its strategy, from your trades.' : 'A rule in its strategy, from your trades.') : t.example ? 'From your own trades, it writes rules like this into your strategy.' : progress
   const worst = worstAtStop(t)
-  const price = lost
-    ? worst != null
-      ? `This lesson cost ${usd(-t.pnl)}. You’d chosen up to ${usd(worst)}.`
-      : `This lesson cost ${usd(-t.pnl)}, with no stop to cap it.`
-    : worst != null
-      ? `This one paid ${usd(t.pnl)}. You’d risked up to ${usd(worst)}.`
-      : `This one paid ${usd(t.pnl)}.`
-  return { you, agent, agentSub, price }
+  // A call had no money on it: its price is its discipline, never what it "would have made".
+  const price = t.call
+    ? lost
+      ? worst != null
+        ? `No money on this call. Its stop kept it to ${usd(-t.pnl)}, inside the ${usd(worst)} it risked.`
+        : 'No money on this call.'
+      : worst != null
+        ? `No money on this call. It risked up to ${usd(worst)}.`
+        : 'No money on this call.'
+    : lost
+      ? worst != null
+        ? `This ${its ? 'trade' : 'lesson'} cost ${usd(-t.pnl)}. ${its ? 'It had' : 'You’d'} chosen up to ${usd(worst)}.`
+        : `This ${its ? 'trade' : 'lesson'} cost ${usd(-t.pnl)}, with no stop to cap it.`
+      : worst != null
+        ? `This one paid ${usd(t.pnl)}. ${its ? 'It had' : 'You’d'} risked up to ${usd(worst)}.`
+        : `This one paid ${usd(t.pnl)}.`
+  return { you, agent, agentSub, price, rule: rule != null }
 }
 
 // ---- lessons on real past charts -------------------------------------------------------------------
