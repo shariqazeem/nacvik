@@ -292,6 +292,36 @@ export async function walletUsdc(owner: string): Promise<number | null> {
   }
 }
 
+/**
+ * The least SOL a deposit asks for: Solana's network fee is paid in SOL, a fraction of a cent (5,000
+ * lamports, plus whatever priority fee the wallet adds), but a wallet with none can't send anything.
+ */
+export const FEE_SOL = 0.00002
+
+/** The SOL a wallet holds for network fees, or null when Solana didn't answer. */
+export async function walletSol(owner: string): Promise<number | null> {
+  try {
+    new PublicKey(owner)
+  } catch {
+    return null
+  }
+  try {
+    const r = await fetch('/api/solana', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'getBalance', params: [owner, { commitment: 'confirmed' }] }),
+    })
+    const j = (await r.json()) as { result?: { value?: number }; error?: unknown }
+    const v = Number(j.result?.value)
+    return j.error || !Number.isFinite(v) ? null : v / 1e9
+  } catch {
+    return null
+  }
+}
+
+/** What to say when a wallet can't pay Solana's network fee. */
+export const NO_FEE_SOL = 'Your wallet needs a little SOL for Solana’s network fee, a fraction of a cent. Add some SOL (0.01 is plenty), then add USDC.'
+
 async function confirmed(connection: Connection, signature: string, lastValidBlockHeight: number) {
   const late = 'Solana didn’t confirm the deposit in time. Check your wallet’s activity before trying again.'
   for (let i = 0; i < 80; i++) {
@@ -333,6 +363,8 @@ export async function depositUsdc(
   if (view.wallet !== owner.toBase58()) throw new Error(`Switch your wallet to ${short(view.wallet)}, the one you signed in with. A deposit goes to the Pacifica account of the wallet that sends it.`)
   const have = await walletUsdc(view.wallet)
   if (have != null && have + 1e-9 < amount) throw new Error(`Your wallet has ${money(have)} USDC.`)
+  const sol = await walletSol(view.wallet)
+  if (sol != null && sol < FEE_SOL) throw new Error(NO_FEE_SOL)
 
   onStep?.('approve')
   let latest: { blockhash: string; lastValidBlockHeight: number }

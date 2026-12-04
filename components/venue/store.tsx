@@ -64,6 +64,8 @@ export type Money = {
   /** True when these actions run on EXAMPLE data (a development preview): nothing is signed or sent. */
   example: boolean
   walletUsdc: () => Promise<number | null>
+  /** The SOL your wallet holds for Solana's network fee, or null when Solana didn't answer. */
+  walletSol: () => Promise<number | null>
   deposit: (amount: number, onStep: (s: 'approve' | 'confirming' | 'done') => void) => Promise<{ tx: string }>
   withdraw: (amount: number) => Promise<void>
   approve: () => Promise<void>
@@ -376,6 +378,7 @@ export function VenueProvider({ children }: { children: ReactNode }) {
       return {
         example: true,
         walletUsdc: async () => EXAMPLE_WALLET_USDC,
+        walletSol: async () => 0.05,
         deposit: async (amount, onStep) => {
           onStep('approve')
           await wait(1300)
@@ -466,6 +469,7 @@ export function VenueProvider({ children }: { children: ReactNode }) {
     return {
       example: false,
       walletUsdc: async () => (real.wallet ? realApi.walletUsdc(real.wallet) : null),
+      walletSol: async () => (real.wallet ? realApi.walletSol(real.wallet) : null),
       deposit: async (amount, onStep) => {
         needWallet()
         // The declaration travels with the deposit record (the server keeps the first time).

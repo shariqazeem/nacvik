@@ -3,7 +3,7 @@
 import { AnimatePresence, motion } from 'framer-motion'
 import { useEffect, useState, type ReactNode } from 'react'
 import { pct, usd } from '@/lib/client/format'
-import { REAL_LIMITS, type MyLimits } from '@/lib/client/real'
+import { FEE_SOL, NO_FEE_SOL, REAL_LIMITS, type MyLimits } from '@/lib/client/real'
 import { cx } from '@/components/ui'
 import { Dot, Ring } from '@/components/nacvik/bits'
 import { Btn, Example, IcCheck, IcWallet, Sheet, tell } from './bits'
@@ -359,6 +359,7 @@ function AddUsdc() {
   const [tx, setTx] = useState<string | null>(null)
   const [sent, setSent] = useState(false)
   const [bal, setBal] = useState<number | null>(null)
+  const [sol, setSol] = useState<number | null>(null)
   useEffect(() => {
     if (!open) return
     setStep(null)
@@ -369,8 +370,17 @@ function AddUsdc() {
     let on = true
     v.money
       .walletUsdc()
-      .then(b => on && setBal(b))
+      .then(b => {
+        if (!on) return
+        setBal(b)
+        // A wallet with less than $25 starts at Pacifica's smallest deposit.
+        if (b != null && b >= 10 && b < 25) setAmount(10)
+      })
       .catch(() => on && setBal(null))
+    v.money
+      .walletSol()
+      .then(x => on && setSol(x))
+      .catch(() => on && setSol(null))
     return () => {
       on = false
     }
@@ -379,6 +389,8 @@ function AddUsdc() {
   const value = custom != null ? Number(custom) || 0 : amount
   const tooSmall = value < 10
   const tooMuch = bal != null && value > bal + 1e-9
+  // Solana's network fee is paid in SOL; a wallet with none can't send the deposit.
+  const noSol = sol != null && sol < FEE_SOL
   const go = async () => {
     try {
       setStep('approve')
@@ -411,7 +423,7 @@ function AddUsdc() {
             Your agent can trade from everything in your Pacifica account, inside your limits and its own. Add only what you’d let it trade.
           </p>
           <div className="mt-4 flex gap-2">
-            {[25, 50, 100].map(x => (
+            {[10, 25, 50, 100].map(x => (
               <button key={x} onClick={() => (setAmount(x), setCustom(null))} aria-pressed={custom == null && amount === x} className={cx('flex-1 h-12 rounded-[14px] text-[16px] font-semibold num press', custom == null && amount === x ? 'bg-ink text-white' : 'bg-paper-2')}>
                 ${x}
               </button>
@@ -427,10 +439,10 @@ function AddUsdc() {
             </label>
           )}
           <p className="text-[13px] text-ink-2 mt-3 leading-snug">
-            {tooSmall ? 'Pacifica’s smallest deposit is $10.' : tooMuch ? `Your wallet holds ${usd(bal)} USDC.` : `It arrives in your own Pacifica account. Every order has a stop, and with your limits one trade can lose at most ${usd(Math.floor(value * v.real.mine.now.riskPct * 100) / 100)} at its stop.`}
+            {tooSmall ? 'Pacifica’s smallest deposit is $10.' : tooMuch ? `Your wallet holds ${usd(bal)} USDC.` : noSol ? NO_FEE_SOL : `It arrives in your own Pacifica account. Every order has a stop, and with your limits one trade can lose at most ${usd(Math.floor(value * v.real.mine.now.riskPct * 100) / 100)} at its stop.`}
           </p>
           <Declaration d={dec} />
-          <Btn className="w-full mt-3" onClick={go} disabled={tooSmall || tooMuch || !dec.ok}>
+          <Btn className="w-full mt-3" onClick={go} disabled={tooSmall || tooMuch || noSol || !dec.ok}>
             <span className="num" data-deposit-go>
               Add {usd(value).replace('.00', '')} USDC
             </span>
@@ -516,7 +528,7 @@ function Withdraw() {
       {state === 'done' ? (
         <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} className="mt-4">
           <div className="h-[54px] rounded-[16px] bg-ink text-white flex items-center justify-center gap-2.5 text-[15.5px] font-semibold num">
-            <IcCheck size={17} /> Requested {usd(n)} · goes to your wallet
+            <IcCheck size={17} /> Requested {usd(n)} · {usd(Math.max(0, n - 1))} to your wallet
           </div>
           <Btn tone="line" className="w-full mt-2.5" onClick={v.close}>
             Done
@@ -531,7 +543,9 @@ function Withdraw() {
               All
             </button>
           </label>
-          <p className="text-[13px] text-ink-2 mt-3 leading-snug">Your wallet signs the withdrawal request itself. Withdrawals go to your own wallet. Pacifica’s fee is $1.</p>
+          <p className="text-[13px] text-ink-2 mt-3 leading-snug num">
+            Your wallet signs the withdrawal request itself. Withdrawals go to your own wallet. Pacifica’s fee is $1{n > 1 ? <>, so <span className="font-semibold text-ink">{usd(n - 1)}</span> arrives</> : null}.
+          </p>
           <Btn className="w-full mt-4" onClick={go} disabled={bad || state != null}>
             {state === 'signing' ? (
               <>
