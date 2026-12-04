@@ -389,7 +389,7 @@ test('Ask past its share answers from your record, and says so in one plain sent
   assert.equal(recordAnswer(you.id, 'How am I doing?').split('\n\n')[1].split('. ')[0], 'You’ve closed 3 trades, 1 up, −$7.50 in all')
   assert.equal(recordAnswer(you.id, 'What is my strategy?').split('\n\n')[1], 'I don’t have a strategy yet: I need 2 more closed trades of yours.')
   assert.equal(recordAnswer(you.id, 'How did you do?').split('\n\n')[1], 'I haven’t closed a call yet.')
-  assert.match(recordAnswer(someone().id, 'Anything?'), /You haven’t closed a trade on your Pacifica account yet/)
+  assert.match(recordAnswer(someone().id, 'Anything?'), /You haven’t closed a trade yet/)
   delete process.env.CLAUDE_DAILY_CALLS
   reset()
 })

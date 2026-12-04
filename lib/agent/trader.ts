@@ -148,7 +148,7 @@ export async function agentTick(wallet: string): Promise<number> {
       read,
       mark: market.price,
       recentTrades: positionsOf(wallet, 'agent', 'closed', 5).map(p => ({ symbol: p.symbol, side: p.side, pnl: p.pnl, how: p.reason })),
-      money: { openCalls: open.length, thisCall: { marginUsd: size.marginUsd, leverage: size.leverage, sizedAs: 'its real trade on your Pacifica account now' } },
+      money: { openCalls: open.length, thisCall: { marginUsd: size.marginUsd, leverage: size.leverage, sizedAs: 'its real trade on your account now' } },
     })
     if (!verdict) continue
     if (!verdict.take) {

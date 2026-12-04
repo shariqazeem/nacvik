@@ -90,7 +90,7 @@ function SignInProvider({ children }: { children: ReactNode }) {
         await qc.invalidateQueries({ queryKey: ['session'] })
         await qc.invalidateQueries({ queryKey: ['me'] })
         setSheet(false)
-        toast.success('Wallet connected. Your agent is reading your Pacifica history.')
+        toast.success('Wallet connected. Your agent is reading your trading history.')
       } catch (e) {
         const m = e instanceof Error ? e.message : String(e)
         toast.error(/reject|cancel|denied|declined/i.test(m) ? 'Sign-in cancelled in the wallet.' : m.slice(0, 140))
@@ -141,7 +141,7 @@ function SignInProvider({ children }: { children: ReactNode }) {
     <Ctx.Provider value={value}>
       {children}
       <Sheet open={sheet} onClose={() => setSheet(false)} title="Connect a wallet">
-        <p className="text-[14px] text-ink-2 leading-snug -mt-1">You sign one message: no transaction, no fee. Then your agent reads your trading history on Pacifica, by your address.</p>
+        <p className="text-[14px] text-ink-2 leading-snug -mt-1">You sign one message: no transaction, no fee. Then your agent reads your trading history, by your address.</p>
         {installed.length ? (
           <div className="mt-4 grid gap-2">
             {installed.map(w => (

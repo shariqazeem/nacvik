@@ -224,7 +224,7 @@ const ok =(n: unknown): n is number => typeof n === 'number' && Number.isFinite(
  * a take profit on the other side, Pacifica's $10 minimum after rounding to the lot.
  */
 export function buildOrder(m: MarketSpec, mark: number, o: OrderAsk, takerFee = TAKER_FEE, cap: OrderCap = AGENT_CAP): BuiltOrder {
-  if (!(mark > 0)) throw new Error(`No live price for ${m.symbol} on Pacifica right now. Try again in a moment.`)
+  if (!(mark > 0)) throw new Error(`No live price for ${m.symbol} right now. Try again in a moment.`)
   if (o.side !== 'long' && o.side !== 'short') throw new Error('Pick long or short.')
   if (!ok(o.marginUsd) || o.marginUsd <= 0) throw new Error('Pick an amount for the trade.')
   const agent = cap.who === 'agent'
@@ -232,7 +232,7 @@ export function buildOrder(m: MarketSpec, mark: number, o: OrderAsk, takerFee = 
   const capLev = Math.max(1, Math.floor(cap.maxLeverage) || 1)
   const maxLev = Math.max(1, Math.min(capLev, Math.floor(m.maxLeverage) || 1))
   if (!ok(o.leverage) || !Number.isInteger(o.leverage) || o.leverage < 1) throw new Error(`Pick a whole leverage from 1× to ${maxLev}×.`)
-  if (o.leverage > maxLev) throw new Error(maxLev < capLev ? `${m.symbol} goes up to ${maxLev}× on Pacifica.` : agent ? `Your agent trades up to ${maxLev}×.` : `Your limit is ${maxLev}×. You can change it in your limits.`)
+  if (o.leverage > maxLev) throw new Error(maxLev < capLev ? `${m.symbol} goes up to ${maxLev}×.` : agent ? `Your agent trades up to ${maxLev}×.` : `Your limit is ${maxLev}×. You can change it in your limits.`)
 
   const long = o.side === 'long'
   const stopRaw = ok(o.stopPrice) ? o.stopPrice : ok(o.stopPct) && o.stopPct > 0 ? (long ? mark * (1 - o.stopPct) : mark * (1 + o.stopPct)) : null
@@ -243,7 +243,7 @@ export function buildOrder(m: MarketSpec, mark: number, o: OrderAsk, takerFee = 
   const notional = Number(amount) * mark
   const minimum = Math.max(MIN_NOTIONAL_USD, ok(m.minOrder) ? m.minOrder : 0)
   if (!(Number(amount) > 0) || notional < minimum - 1e-9) {
-    throw new Error(`Pacifica’s smallest order is ${money(minimum)}. ${money(o.marginUsd)} at ${o.leverage}× comes to ${money(notional)}.`)
+    throw new Error(`The smallest ${m.symbol} order is ${money(minimum)}. ${money(o.marginUsd)} at ${o.leverage}× comes to ${money(notional)}.`)
   }
 
   // Stops round away from the price (never tighter than asked); take profits round toward it.
@@ -313,15 +313,15 @@ export function agentSizeWhy(o: Parameters<typeof agentSize>[0]): string | null 
   const leverage = Math.max(1, Math.min(Math.floor(o.leverage) || 1, REAL_LIMITS.maxLeverage, o.mine ? o.mine.maxLeverage : Infinity, Math.floor(m.maxLeverage) || 1))
   const least = leastMargin(m, o.mark, leverage)
   const stopWord = (f: number) => `${+(f * 100).toFixed(1)}%`
-  if (least > REAL_LIMITS.perTradeUsd) return `Pacifica’s smallest ${m.symbol} order needs ${money(least)} at ${leverage}×, more than my ${money(REAL_LIMITS.perTradeUsd)} a trade.`
+  if (least > REAL_LIMITS.perTradeUsd) return `The smallest ${m.symbol} order needs ${money(least)} at ${leverage}×, more than my ${money(REAL_LIMITS.perTradeUsd)} a trade.`
   if (o.mine && ok(o.stopPct) && o.stopPct > 0) {
     const cap = riskCapUsd(o.equity, o.mine)
     if (least > marginForRisk({ riskUsd: cap, stopPct: o.stopPct + tickPct(m, o.mark), leverage, fee: o.fee })) {
       const lose = lossAtStop(least * leverage, o.stopPct, o.fee ?? TAKER_FEE)
-      return `Pacifica’s smallest ${m.symbol} order could lose ${money(lose)} at my ${stopWord(o.stopPct)} stop, more than your ${money(cap)} a trade. With more USDC, or a higher limit, I can take trades like this.`
+      return `The smallest ${m.symbol} order could lose ${money(lose)} at my ${stopWord(o.stopPct)} stop, more than your ${money(cap)} a trade. With more USDC, or a higher limit, I can take trades like this.`
     }
   }
-  return `There isn’t enough free USDC on Pacifica for this one: ${money(Math.max(0, Math.floor(o.available * 100) / 100))} free.`
+  return `There isn’t enough free USDC in your account for this one: ${money(Math.max(0, Math.floor(o.available * 100) / 100))} free.`
 }
 
 /** The agent's day stop: −$10, or yours when it's tighter. */

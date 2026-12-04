@@ -152,7 +152,7 @@ function MarketHead({ wide }: { wide: boolean }) {
           <button onClick={() => v.open('market')} data-market className="press mt-1.5 text-[13.5px] num flex items-center gap-1.5" style={{ color: 'var(--ink-3)' }}>
             {m ? (
               <>
-                {m.kind === 'perp' ? 'Pacifica · Solana mainnet' : 'Solana token · not on Pacifica'} · Vol {compact(m.volume24h)} {m.kind === 'perp' ? `· Funding ${fundingText(funding)}/h` : ''} {m.minOrder != null ? `· Min $${m.minOrder}` : ''}
+                {m.kind === 'perp' ? 'Perp · Solana mainnet' : 'Solana token · no perp to trade'} · Vol {compact(m.volume24h)} {m.kind === 'perp' ? `· Funding ${fundingText(funding)}/h` : ''} {m.minOrder != null ? `· Min $${m.minOrder}` : ''}
               </>
             ) : (
               <span aria-hidden className="skel inline-block h-[13px] w-[300px] max-w-full" />
@@ -189,7 +189,7 @@ function Asked({ p, c, wide, onOwn }: { p: Proposal; c: Coaching; wide: boolean;
           A correction resizes this trade in front of you, and your agent keeps it as a rule in its Playbook.
         </p>
         <p className="text-[15.5px] leading-snug mt-2" style={{ color: 'var(--ink-2)' }}>
-          Real USDC from your Pacifica account. Only what you put in is at risk, and you can lose it.
+          Real USDC from your account. Only what you put in is at risk, and you can lose it.
         </p>
         <button type="button" data-own onClick={onOwn} className="press mt-4 h-11 px-4 rounded-full text-[14.5px] font-medium" style={{ boxShadow: 'inset 0 0 0 1px var(--line)' }}>
           Write my own trade instead
@@ -231,7 +231,7 @@ function Position({ p }: { p: Pos }) {
     setClosing(true)
     try {
       await v.money.close(p.symbol)
-      tell(`Closed on Pacifica: about ${signed(pnl)}.`, 'ok')
+      tell(`Closed: about ${signed(pnl)}.`, 'ok')
     } catch (e) {
       tell(e instanceof Error ? e.message : 'Couldn’t close the trade.', 'error')
     } finally {
@@ -252,7 +252,7 @@ function Position({ p }: { p: Pos }) {
         </div>
         <p className="text-[15.5px] leading-snug num mt-2" style={{ color: 'var(--ink-2)' }} data-worst>
           Worst case from here <b className="font-semibold" style={{ color: 'var(--down)' }}>{signed(worst)}</b>
-          {p.stop != null ? <>, if the stop at {px(p.stop)} fills.</> : <>: Pacifica shows no stop on it, so only liquidation closes it.</>}
+          {p.stop != null ? <>, if the stop at {px(p.stop)} fills.</> : <>: it has no stop, so only liquidation closes it.</>}
           {best != null && (
             <>
               {' '}
@@ -267,7 +267,7 @@ function Position({ p }: { p: Pos }) {
         )}
         {checked && (
           <p className="text-[13px] leading-snug num mt-1.5" style={{ color: 'var(--ink-3)' }} data-price-check>
-            Checked before the order: {p.symbol} {px(checked.pacifica)} on Pacifica{checked.coingecko != null ? `, ${px(checked.coingecko)} on CoinGecko` : ''}.
+            Checked before the order: {p.symbol} {px(checked.pacifica)} on Nacvik{checked.coingecko != null ? `, ${px(checked.coingecko)} on CoinGecko` : ''}.
           </p>
         )}
       </div>
@@ -277,7 +277,7 @@ function Position({ p }: { p: Pos }) {
           {closing ? 'Closing…' : `${its ? 'Close its trade' : 'Close trade'} · ${signed(pnl)}`}
         </button>
         <p className="mt-1.5 text-center text-[12.5px] num" style={{ color: 'var(--ink-3)' }}>
-          A market order on Pacifica for the whole position.
+          A market order for the whole position.
         </p>
       </div>
     </>
@@ -294,7 +294,7 @@ function Debrief({ c }: { c: Closed }) {
   const { v } = h
   const lesson = v.lessonOf(c)
   const pnl = lesson?.pnl ?? c.pnl
-  const how = lesson ? (lesson.reason === 'stop' ? 'Your stop filled' : lesson.reason === 'target' ? 'Your take profit filled' : lesson.reason === 'liquidated' ? 'Liquidated' : 'You closed it') : c.how === 'you' ? 'You closed it' : 'It closed on Pacifica'
+  const how = lesson ? (lesson.reason === 'stop' ? 'Your stop filled' : lesson.reason === 'target' ? 'Your take profit filled' : lesson.reason === 'liquidated' ? 'Liquidated' : 'You closed it') : c.how === 'you' ? 'You closed it' : 'It closed'
   const lines = lesson?.note ? [...lesson.note.bad, ...lesson.note.good].slice(0, 3) : []
   const offer = useAskOffer()
   const read = h.learned?.trades ?? v.me?.you.stats.trades ?? 0
@@ -316,7 +316,7 @@ function Debrief({ c }: { c: Closed }) {
               {px(lesson.entry)} to {lesson.exit != null ? px(lesson.exit) : px(c.entry)} · fees {usd((lesson.fee_open ?? 0) + (lesson.fee_close ?? 0))}
             </>
           ) : (
-            <>in at {px(c.entry)} · reading the fill from Pacifica</>
+            <>in at {px(c.entry)} · reading the fill</>
           )}
         </div>
         <div className="mt-4 rounded-[18px] px-4 py-3.5" style={{ background: 'var(--panel)' }} data-took>
@@ -344,7 +344,7 @@ function Debrief({ c }: { c: Closed }) {
               <span className="skel block h-[13px] w-[86%]" />
               <span className="skel block h-[13px] w-[54%]" />
               <p className="text-[13px] num" style={{ color: 'var(--ink-3)' }}>
-                It reads the fill from Pacifica, then adds the trade to what it knows about how you trade.
+                It reads the fill, then adds the trade to what it knows about how you trade.
               </p>
             </div>
           )}
@@ -520,7 +520,7 @@ export function Limits({ today, edit = true }: { today?: number; edit?: boolean 
         ))}
       </div>
       <p className="text-[12.5px] mt-2.5 leading-snug" style={{ color: 'var(--ink-2)' }}>
-        A stop on every order, yours and your agent’s. The server checks each one before it reaches Pacifica.
+        A stop on every order, yours and your agent’s. The server checks each one before it’s placed.
       </p>
       {looser.length > 0 && next && (
         <p className="text-[12.5px] mt-1.5 leading-snug num" style={{ color: 'var(--ink-3)' }} data-looser>
@@ -608,12 +608,12 @@ export function useAgentNow(scope: 'market' | 'all' = 'market', said: string | n
         : deb
           ? lesson
             ? (lesson.note?.bad[0] ?? lesson.note?.good[0] ?? 'Debriefed. I’ve added it to what I know about how you trade.')
-            : 'Reading the fill from Pacifica. Then it goes into what I know about how you trade.'
+            : 'Reading the fill. Then it goes into what I know about how you trade.'
           : (note ??
             (its
               ? `I’m ${its.side} ${its.symbol} from ${px(its.entry)} with your USDC, ${signed(itsPnl)} so far. Worst case from here ${signed(itsWorst)}.`
               : mine
-                ? `I’m watching with you.${mine.stop == null ? ' Pacifica shows no stop on this one.' : v.price != null ? ` Your stop is ${pct(Math.abs(v.price - mine.stop) / v.price, { dp: 1 })} away.` : ''}`
+                ? `I’m watching with you.${mine.stop == null ? ' There’s no stop on this one.' : v.price != null ? ` Your stop is ${pct(Math.abs(v.price - mine.stop) / v.price, { dp: 1 })} away.` : ''}`
                 : call
                   ? `My call: ${call.side} ${call.symbol} from ${px(call.entry)}, ${signed(callPnl)} so far. No money on it.`
                   : (fresh?.text ?? h.readText))))

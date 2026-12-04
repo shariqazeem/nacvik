@@ -41,7 +41,7 @@ export async function answer(wallet: string, account: Account, id: number, ans: 
   if (ans === 'place') {
     const res = await answerProposal(wallet, id, 'place')
     const fill = res?.fill != null ? `, filled at ${px(res.fill)}` : ''
-    return { proposal: null, rule: null, reply: `Placed my ${p.symbol} ${p.side} on Pacifica: ${money(p.margin_usd)} at ${p.leverage}×${fill}, stop ${px(p.stop)}.`, placed: res ? { orderId: res.row } : null }
+    return { proposal: null, rule: null, reply: `Placed my ${p.symbol} ${p.side}: ${money(p.margin_usd)} at ${p.leverage}×${fill}, stop ${px(p.stop)}.`, placed: res ? { orderId: res.row } : null }
   }
   if (ans === 'skip' || ans === 'wait-trend') {
     await answerProposal(wallet, id, 'skip')

@@ -38,14 +38,14 @@ export function gapText(gap: number): string {
 
 /** Why it wasn't placed, said where the order was asked for. */
 export function refusal(c: PriceCheck): string {
-  if (c.result === 'apart' && c.gap != null) return `Pacifica’s price and CoinGecko’s disagree by ${gapText(c.gap)} right now, so this isn’t placed. Try again in a minute.`
-  if (c.result === 'none') return `CoinGecko has no price for ${c.symbol}, and your agent places real orders only when Pacifica’s price matches CoinGecko’s.`
-  return 'CoinGecko didn’t answer, and your agent places real orders only when Pacifica’s price matches CoinGecko’s. Try again in a minute.'
+  if (c.result === 'apart' && c.gap != null) return `Nacvik’s price and CoinGecko’s disagree by ${gapText(c.gap)} right now, so this isn’t placed. Try again in a minute.`
+  if (c.result === 'none') return `CoinGecko has no price for ${c.symbol}, and your agent places real orders only when Nacvik’s price matches CoinGecko’s.`
+  return 'CoinGecko didn’t answer, and your agent places real orders only when Nacvik’s price matches CoinGecko’s. Try again in a minute.'
 }
 
 /** The check's line in the log. Your agent's refusals are its place step for that order. */
 export function checkStep(c: PriceCheck, who: 'you' | 'agent', side: string): { text: string; skipped: boolean } {
-  const pac = `${c.symbol} ${px(c.pacifica)} on Pacifica`
+  const pac = `${c.symbol} ${px(c.pacifica)} on Nacvik`
   const cg = c.coingecko == null ? '' : `${px(c.coingecko)} on CoinGecko`
   if (c.result === 'ok') return { text: `${pac}, ${cg}.`, skipped: false }
   if (c.result === 'apart' && c.gap != null) {

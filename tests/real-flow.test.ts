@@ -218,7 +218,7 @@ let agentWallet = ''
 test('approve trading: your wallet signs the exact message, checked here before Pacifica sees it', async () => {
   // Without your declaration (18 or older, not where Pacifica isn't available): refused before your wallet
   // is asked to sign, with no key made.
-  const declareFirst = /Tick that you’re 18 or older and don’t live where Pacifica isn’t available\.$/
+  const declareFirst = /Tick that you’re 18 or older and don’t live in a restricted country\.$/
   assert.throws(() => real.prepareBind(wallet), declareFirst)
   assert.equal(db().prepare('SELECT 1 FROM live_accounts WHERE wallet = ?').get(wallet), undefined)
   const p = real.prepareBind(wallet, { declared: true })
@@ -260,10 +260,10 @@ test('every limit is checked on the server, and nothing is sent when one fails',
   await no({ symbol: 'SOL', side: 'long', marginUsd: 20, leverage: 3 }, /needs a stop loss/)
   await no({ symbol: 'SOL', side: 'long', marginUsd: 20, leverage: 3, stopPrice: 75 }, /stop loss goes below/)
   await no({ symbol: 'SOL', side: 'long', marginUsd: 20, leverage: 3, stopPct: 0.32 }, /liquidat/)
-  await no({ symbol: 'SOL', side: 'long', marginUsd: 3, leverage: 3, stopPct: 0.02 }, /smallest order is \$10/)
-  await no({ symbol: 'NOPE', side: 'long', marginUsd: 20, leverage: 3, stopPct: 0.02 }, /isn’t a market on Pacifica/)
+  await no({ symbol: 'SOL', side: 'long', marginUsd: 3, leverage: 3, stopPct: 0.02 }, /smallest SOL order is \$10/)
+  await no({ symbol: 'NOPE', side: 'long', marginUsd: 20, leverage: 3, stopPct: 0.02 }, /isn’t a market here/)
   account = { ...account, available_to_spend: '5' }
-  await no({ symbol: 'SOL', side: 'long', marginUsd: 19, leverage: 3, stopPct: 0.02 }, /Not enough free USDC on Pacifica: \$5.00 free/)
+  await no({ symbol: 'SOL', side: 'long', marginUsd: 19, leverage: 3, stopPct: 0.02 }, /Not enough free USDC: \$5.00 free/)
   account = { ...account, available_to_spend: '30' }
   assert.equal(writes(), before)
 })
@@ -338,7 +338,7 @@ test('an order Pacifica never answers may still fill: that market waits two minu
   const row = db().prepare('SELECT state, error FROM live_orders WHERE wallet = ? ORDER BY id DESC LIMIT 1').get(wallet) as { state: string; error: string }
   assert.equal(row.state, 'unknown')
   const before = writes()
-  await assert.rejects(real.placeOrder(wallet, 'you', order), /may still be going through on Pacifica\. Check your positions; you can try again in two minutes\./)
+  await assert.rejects(real.placeOrder(wallet, 'you', order), /may still be going through\. Check your positions; you can try again in two minutes\./)
   assert.equal(writes(), before, 'nothing sent while it may still fill')
   // Two minutes on, with no position on Pacifica: the market is open again.
   db().prepare('UPDATE live_orders SET at = at - 121 WHERE wallet = ?').run(wallet)
@@ -362,7 +362,7 @@ test('a stop or take profit left on a market by a position that’s gone is canc
     aMinuteLater()
     cancelRefused = true
     const n = sent.length
-    await assert.rejects(real.placeOrder(wallet, 'you', order), /^Error: An old stop on SOL is still open on Pacifica and didn’t cancel: .+\. Cancel it on Pacifica, then try again\.$/)
+    await assert.rejects(real.placeOrder(wallet, 'you', order), /^Error: An old stop on SOL is still open and didn’t cancel: .+\. Try again in a moment\. If it’s still there, cancel it on pacifica\.fi with this wallet\.$/)
     assert.equal(sent.slice(n).filter(x => x.url.endsWith('/orders/create_market')).length, 0)
     cancelRefused = false
     // It cancels both, signed by the trading key, before the new position opens; only the new stop and take profit remain.
@@ -467,12 +467,12 @@ test('the price check: Pacifica against CoinGecko before every real order; apart
   let before = writes()
   await assert.rejects(
     real.placeOrder(wallet, 'you', { symbol: 'SOL', side: 'long', marginUsd: 19, leverage: 3, stopPct: 0.02 }),
-    (e: Error) => e.message === 'Pacifica’s price and CoinGecko’s disagree by 1.4% right now, so this isn’t placed. Try again in a minute.',
+    (e: Error) => e.message === 'Nacvik’s price and CoinGecko’s disagree by 1.4% right now, so this isn’t placed. Try again in a minute.',
   )
   assert.equal(writes(), before)
   let o = lastOrder()
-  assert.deepEqual([o.who, o.state, o.order_id, o.error], ['you', 'failed', null, 'Pacifica’s price and CoinGecko’s disagree by 1.4% right now, so this isn’t placed. Try again in a minute.'])
-  assert.deepEqual(logged(o.id), [{ job: 'read', text: 'SOL $70.84 on Pacifica, $69.85 on CoinGecko: 1.4% apart, so your order wasn’t placed.', skipped: 1 }])
+  assert.deepEqual([o.who, o.state, o.order_id, o.error], ['you', 'failed', null, 'Nacvik’s price and CoinGecko’s disagree by 1.4% right now, so this isn’t placed. Try again in a minute.'])
+  assert.deepEqual(logged(o.id), [{ job: 'read', text: 'SOL $70.84 on Nacvik, $69.85 on CoinGecko: 1.4% apart, so your order wasn’t placed.', skipped: 1 }])
 
   // CoinGecko asked once a minute at most: the same price again, no new request.
   const asked = cgAsked
@@ -485,14 +485,14 @@ test('the price check: Pacifica against CoinGecko before every real order; apart
   const mine = await real.placeOrder(wallet, 'you', { symbol: 'SOL', side: 'long', marginUsd: 19, leverage: 3, stopPct: 0.02 })
   assert.deepEqual(mine.check, { symbol: 'SOL', pacifica: 70.84, coingecko: null, gap: null, result: 'down' })
   assert.equal(sent.at(-1)!.body.side, 'bid')
-  assert.deepEqual(logged(mine.row), [{ job: 'read', text: 'SOL $70.84 on Pacifica. CoinGecko didn’t answer, so your order went without the check.', skipped: 0 }])
+  assert.deepEqual(logged(mine.row), [{ job: 'read', text: 'SOL $70.84 on Nacvik. CoinGecko didn’t answer, so your order went without the check.', skipped: 0 }])
   await real.closePosition(wallet, 'SOL')
 
   // Your agent's order needs the check to pass: with CoinGecko down it waits, and the proposal stays yours to place.
   const p = propose()
   aMinuteLater()
   before = writes()
-  await assert.rejects(real.answerProposal(wallet, p, 'place'), (e: Error) => e.message === 'CoinGecko didn’t answer, and your agent places real orders only when Pacifica’s price matches CoinGecko’s. Try again in a minute.')
+  await assert.rejects(real.answerProposal(wallet, p, 'place'), (e: Error) => e.message === 'CoinGecko didn’t answer, and your agent places real orders only when Nacvik’s price matches CoinGecko’s. Try again in a minute.')
   assert.equal(writes(), before)
   o = lastOrder()
   assert.deepEqual([o.who, o.state, o.error?.startsWith('CoinGecko didn’t answer')], ['agent', 'failed', true])
@@ -504,8 +504,8 @@ test('the price check: Pacifica against CoinGecko before every real order; apart
   // Apart by more than 1%: refused the same way.
   forgetSpotPrices()
   cg = { usd: 71.9, down: false }
-  await assert.rejects(real.answerProposal(wallet, p, 'place'), /^Error: Pacifica’s price and CoinGecko’s disagree by 1\.5% right now/)
-  assert.deepEqual(logged(lastOrder().id), [{ job: 'place', text: 'I didn’t place my SOL long: SOL $70.84 on Pacifica, $71.90 on CoinGecko, 1.5% apart.', skipped: 1 }])
+  await assert.rejects(real.answerProposal(wallet, p, 'place'), /^Error: Nacvik’s price and CoinGecko’s disagree by 1\.5% right now/)
+  assert.deepEqual(logged(lastOrder().id), [{ job: 'place', text: 'I didn’t place my SOL long: SOL $70.84 on Nacvik, $71.90 on CoinGecko, 1.5% apart.', skipped: 1 }])
 
   // Within 1%: placed, and the check is in the log beside the order.
   forgetSpotPrices()
@@ -513,7 +513,7 @@ test('the price check: Pacifica against CoinGecko before every real order; apart
   aMinuteLater()
   const res = await real.answerProposal(wallet, p, 'place')
   assert.ok(res?.orderId)
-  assert.deepEqual(logged(res!.row).find(x => x.job === 'read'), { job: 'read', text: 'SOL $70.84 on Pacifica, $70.80 on CoinGecko.', skipped: 0 })
+  assert.deepEqual(logged(res!.row).find(x => x.job === 'read'), { job: 'read', text: 'SOL $70.84 on Nacvik, $70.80 on CoinGecko.', skipped: 0 })
   await real.closePosition(wallet, 'SOL')
   // The refusals made your agent wait on SOL, and its order counts against its day: the next tests start as they were.
   db().prepare('DELETE FROM live_orders WHERE id > ?').run(firstRow)
@@ -586,7 +586,7 @@ test('the engine: off does nothing; ask writes one proposal and never orders; au
   assert.equal(v.orders[0].who, 'agent')
   assert.match(v.orders[0].why ?? '', /trend is up/)
   // On its own: you hear about it, with the fill.
-  assert.deepEqual(notices('fill'), [{ key: `fill:real:${v.orders[0].id}`, title: 'Your agent went long SOL', body: 'Real money: $3.55 at 3× on Pacifica, filled at $70.90, stop $69.42.' }])
+  assert.deepEqual(notices('fill'), [{ key: `fill:real:${v.orders[0].id}`, title: 'Your agent went long SOL', body: 'Real money: $3.55 at 3×, filled at $70.90, stop $69.42.' }])
   // One position per market: the next look leaves SOL alone.
   assert.deepEqual(await real.liveTick(), { placed: 0, proposed: 0 })
   await real.closePosition(wallet, 'SOL')
@@ -657,7 +657,7 @@ test('your agent’s trade with no stop on Pacifica is closed at once, and you h
     await real.placeOrder(wallet, 'agent', ask, { waitFill: true })
     assert.equal(sent.at(-1)!.body.reduce_only, true, 'closed with a reduce-only order')
     assert.equal(positions.length, 0)
-    assert.ok(stepsOf(wallet).some(x => x.text === 'Pacifica showed no stop on my SOL long, so I closed it at once. Every trade I make has a stop.'))
+    assert.ok(stepsOf(wallet).some(x => x.text === 'My SOL long had no stop after it filled, so I closed it at once. Every trade I make has a stop.'))
     assert.equal(notices('close').at(-1)?.title, 'Your agent closed its SOL trade')
     const closeRow = db().prepare("SELECT who FROM live_orders WHERE wallet = ? AND reduce_only = 1 ORDER BY id DESC LIMIT 1").get(wallet) as { who: string }
     assert.equal(closeRow.who, 'agent')
@@ -698,7 +698,7 @@ test('a setup your agent can’t size inside your limits is one step that says w
     aMinuteLater()
     assert.deepEqual(await real.liveTick(), { placed: 0, proposed: 0 })
     assert.deepEqual(await real.liveTick(), { placed: 0, proposed: 0 })
-    const said = stepsOf(wallet, { account: 'real' }).filter(x => x.job === 'propose' && x.text.startsWith('I passed on SOL: Pacifica’s smallest SOL order'))
+    const said = stepsOf(wallet, { account: 'real' }).filter(x => x.job === 'propose' && x.text.startsWith('I passed on SOL: The smallest SOL order'))
     assert.equal(said.length, 1, 'once per setup, not every look')
     assert.match(said[0].text, /could lose \$0\.\d\d at my 2% stop, more than your \$0\.15 a trade\. With more USDC, or a higher limit, I can take trades like this\.$/)
     assert.equal(said[0].skipped, true)
@@ -758,7 +758,7 @@ test('no trade takes the day past its stop: what the open positions could still 
     const n = writes()
     await assert.rejects(
       real.placeOrder(wallet, 'you', { symbol: 'SOL', side: 'long', marginUsd: 15, leverage: 3, stopPct: 0.02 }),
-      /^Error: If this trade and your open ones all hit their stops, the day would be down \$5\.16, past your day stop of −\$1\.50\. Make it smaller or move the stop closer\. Your BTC position has no stop on Pacifica, so it counts all the way to liquidation\.$/,
+      /^Error: If this trade and your open ones all hit their stops, the day would be down \$5\.16, past your day stop of −\$1\.50\. Make it smaller or move the stop closer\. Your BTC position has no stop, so it counts all the way to liquidation\.$/,
     )
     assert.equal(writes(), n)
 
@@ -767,7 +767,7 @@ test('no trade takes the day past its stop: what the open positions could still 
     assert.deepEqual(await real.liveTick(), { placed: 0, proposed: 0 })
     assert.equal(asked, 0, 'Claude is asked nothing')
     const pass = stepsOf(wallet, { account: 'real' }).find(x => x.job === 'propose' && x.skipped && x.text.startsWith('I passed on SOL: if it'))
-    assert.equal(pass?.text, 'I passed on SOL: if it and the open trades all hit their stops, the day would be down $5.16, past my day stop of −$1.50. Your BTC position has no stop on Pacifica, so it counts all the way to liquidation.')
+    assert.equal(pass?.text, 'I passed on SOL: if it and the open trades all hit their stops, the day would be down $5.16, past my day stop of −$1.50. Your BTC position has no stop, so it counts all the way to liquidation.')
     // With the BTC stop back, there's room: Claude says yes, and the card's Today meter counts the BTC trade.
     openOrders = [btcStop]
     real.forgetReads(wallet)
@@ -819,7 +819,7 @@ test('real money with Claude: a no is a step with its reason; a yes is a proposa
   assert.deepEqual(await real.liveTick(), { placed: 0, proposed: 0 })
   assert.equal(calls, 1)
   const setup = seen[0] as { setup: { account: string }; account: { limits: unknown; thisTrade: { marginUsd: number } } }
-  assert.equal(setup.setup.account, 'real USDC on Pacifica')
+  assert.equal(setup.setup.account, 'real USDC')
   // Its day stop is its −$10, or yours when tighter: 5% of the $30 the day started with.
   assert.deepEqual(setup.account.limits, { perTradeUsd: 25, maxLeverage: 3, dailyStopUsd: 1.5 })
   // 70% of $30 is $21, but at its 2% stop that could lose more than your $1.50 a trade: $19.14, the most that fits.
@@ -867,7 +867,7 @@ test('real money with Claude: a no is a step with its reason; a yes is a proposa
   assert.equal((order.body.stop_loss as { stop_price: string }).stop_price, '69.42')
   const row = db().prepare('SELECT id, who, by, why FROM live_orders WHERE wallet = ? ORDER BY id DESC LIMIT 1').get(wallet) as { id: number; who: string; by: string; why: string }
   assert.deepEqual(row, { id: placed.placed!.orderId!, who: 'agent', by: 'claude', why: answerWith.why })
-  assert.match(placed.reply, /^Placed my SOL long on Pacifica: \$11\.48 at 2×, filled at \$70\.90, stop \$69\.42\.$/)
+  assert.match(placed.reply, /^Placed my SOL long: \$11\.48 at 2×, filled at \$70\.90, stop \$69\.42\.$/)
   const placeStep = stepsOf(wallet, { account: 'real' }).find(x => x.job === 'place' && x.ref?.orderId === row.id)!
   assert.deepEqual([placeStep.by, placeStep.ref?.proposalId], ['claude', p.id])
 
@@ -880,8 +880,8 @@ test('real money with Claude: a no is a step with its reason; a yes is a proposa
   assert.deepEqual(await real.liveTick(), { placed: 0, proposed: 1 })
   const [small] = inbox.proposalsFor(wallet).filter(x => x.account === 'real')
   assert.equal(small.marginUsd, 3.55)
-  await assert.rejects(inbox.answer(wallet, 'real', small.id, 'smaller'), /already the smallest trade Pacifica takes on SOL at 3×/)
-  await assert.rejects(inbox.answer(wallet, 'real', small.id, 'less-leverage'), /Pacifica’s smallest order is \$10\. \$3\.55 at 2× comes to \$7\.0\d\./)
+  await assert.rejects(inbox.answer(wallet, 'real', small.id, 'smaller'), /already the smallest SOL trade at 3×/)
+  await assert.rejects(inbox.answer(wallet, 'real', small.id, 'less-leverage'), /The smallest SOL order is \$10\. \$3\.55 at 2× comes to \$7\.0\d\./)
   assert.deepEqual(inbox.proposalsFor(wallet).filter(x => x.account === 'real').map(x => [x.marginUsd, x.leverage]), [[3.55, 3]], 'still waiting, unchanged')
   real.setAgentMode(wallet, 'off')
   db().prepare('DELETE FROM coach_rules WHERE wallet = ?').run(wallet)
@@ -1105,7 +1105,7 @@ test('a withdrawal Pacifica refuses leaves nothing behind; one it never answers 
   history = []
   withdrawAnswer = 'reject'
   let p = await real.prepareWithdraw(w3, 5)
-  await assert.rejects(real.withdraw(w3, { amount: '5.00', timestamp: p.timestamp, expiryWindow: p.expiryWindow, signature: sign(p.message, other.secretKey) }), /Pacifica didn’t take the withdrawal: Insufficient balance\./)
+  await assert.rejects(real.withdraw(w3, { amount: '5.00', timestamp: p.timestamp, expiryWindow: p.expiryWindow, signature: sign(p.message, other.secretKey) }), /The withdrawal didn’t go through: Insufficient balance\./)
   assert.deepEqual((await real.realView(w3)).activity, [])
   withdrawAnswer = 'silent'
   await new Promise(r => setTimeout(r, 5))

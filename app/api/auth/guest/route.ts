@@ -11,5 +11,5 @@ export const dynamic = 'force-dynamic'
 export async function POST(req: NextRequest) {
   const cur = sessionWallet(req)
   if (cur) return json({ wallet: cur, guest: isGuest(cur) })
-  return fail('Connect your Solana wallet to start. Your agent learns from your trades on Pacifica.', 410)
+  return fail('Connect your Solana wallet to start. Your agent learns from your real trades.', 410)
 }

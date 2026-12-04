@@ -4,6 +4,7 @@ import { isGuest } from '@/lib/session'
 import type { Side } from '@/lib/practice/math'
 import type { AgentMode } from '@/lib/live/limits'
 import { PacificaError } from '@/lib/live/pacifica'
+import { MarketDataError } from '@/lib/markets/pacifica'
 import { answerProposal, closePosition, completeBind, placeOrder, prepareBind, prepareWithdraw, realView, recordDeposit, setAgentMode, setMyLimits, takeKeyBack, withdraw } from '@/lib/live/real'
 
 export const dynamic = 'force-dynamic'
@@ -39,7 +40,7 @@ export async function POST(req: NextRequest) {
         return json({ ok: true })
       case 'order': {
         const market = typeof b.market === 'string' ? b.market : ''
-        if (!market.startsWith('pac-')) return fail('Real orders are for Pacifica markets.')
+        if (!market.startsWith('pac-')) return fail('Real orders are for perp markets.')
         const res = await placeOrder(
           wallet,
           'you',
@@ -81,8 +82,9 @@ export async function POST(req: NextRequest) {
   } catch (e) {
     // Our own errors are sentences for the screen; anything else stays in the server log.
     if (e instanceof Error && e.constructor === Error) return fail(e.message)
-    if (e instanceof PacificaError) return fail(`Pacifica had a problem: ${e.reason.replace(/[.\s]+$/, '')}. Try again in a moment.`, 502)
-    if (e instanceof Error && (e.name === 'TimeoutError' || e.name === 'AbortError' || /fetch failed/i.test(e.message))) return fail('Pacifica didn’t answer. Try again in a moment.', 504)
+    if (e instanceof PacificaError) return fail(`The exchange had a problem: ${e.reason.replace(/[.\s]+$/, '')}. Try again in a moment.`, 502)
+    if (e instanceof MarketDataError) return fail('The exchange didn’t answer. Try again in a moment.', 503)
+    if (e instanceof Error && (e.name === 'TimeoutError' || e.name === 'AbortError' || /fetch failed/i.test(e.message))) return fail('The exchange didn’t answer. Try again in a moment.', 504)
     console.error('real action failed:', b.action, e instanceof Error ? e.message : e)
     return fail('Something went wrong on our side. Try again.', 500)
   }

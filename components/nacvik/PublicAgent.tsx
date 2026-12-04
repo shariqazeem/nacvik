@@ -101,7 +101,7 @@ function Order({ o }: { o: PublicOrder }) {
       )}
       <div className="text-[12.5px] num mt-1" style={{ color: 'var(--ink-3)' }}>
         {o.who === 'agent' ? 'Placed by the agent' : 'Placed by the trader'} · {when(o.at)}
-        {o.closedAt ? ` to ${when(o.closedAt)}` : ''} · Pacifica, real USDC
+        {o.closedAt ? ` to ${when(o.closedAt)}` : ''} · real USDC
       </div>
     </div>
   )
@@ -212,13 +212,13 @@ function Body({ a }: { a: PublicAgent }) {
               <Side who="trader" label="Its trader, real USDC" s={py} />
             </div>
             <p className="text-[13px] leading-snug mt-4" style={{ color: 'var(--ink-3)' }}>
-              A call is a trade with no money on live Pacifica prices, $25 at 3× at most, closed like a real one. The agent earns real trades with them.
+              A call is a trade with no money on live prices, $25 at 3× at most, closed like a real one. The agent earns real trades with them.
             </p>
           </Panel>
 
           <Panel data-public-record="real">
             <div className="flex items-baseline justify-between gap-3">
-              <H2>Real USDC on Pacifica</H2>
+              <H2>Real USDC</H2>
               <span className="text-[13px] font-medium" style={{ color: 'var(--ink-3)' }}>
                 Solana mainnet
               </span>

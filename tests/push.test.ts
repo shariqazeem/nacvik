@@ -157,7 +157,7 @@ test('notices wait in the outbox once each, and nothing is written for a wallet 
 
   // The words of the others.
   const fill = push.fillNotice({ account: 'real', id: 3, symbol: 'SOL', side: 'long', marginUsd: 3.55, leverage: 3, fill: 70.9, stop: 69.42 })
-  assert.deepEqual([fill.title, fill.body], ['Your agent went long SOL', 'Real money: $3.55 at 3× on Pacifica, filled at $70.90, stop $69.42.'])
+  assert.deepEqual([fill.title, fill.body], ['Your agent went long SOL', 'Real money: $3.55 at 3×, filled at $70.90, stop $69.42.'])
   const close = push.closeNotice({ account: 'practice', id: 4, symbol: 'ETH', side: 'short', reason: 'target', exit: 3012.5, pnl: 2.4 })
   assert.deepEqual([close.title, close.body], ['Your agent’s ETH short hit its take profit', 'A call, no money: closed at $3,012.5, +$2.40 after fees.'])
   const stop = push.stopNotice({ day: Math.floor(nowSec() / 86_400), lossUsd: 10.5, limitUsd: 10 })

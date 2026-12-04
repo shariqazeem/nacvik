@@ -71,7 +71,7 @@ export default function OpenGraphImage() {
 
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 30, paddingTop: 20, borderTop: `1px solid ${LINE}` }}>
           <div style={{ display: 'flex', fontSize: 22, fontWeight: 800, letterSpacing: -0.4 }}>parallaxpay.xyz</div>
-          <div style={{ display: 'flex', fontSize: 19, fontWeight: 500, color: INK_3 }}>Live on Solana · Pacifica · Claude · CoinGecko</div>
+          <div style={{ display: 'flex', fontSize: 19, fontWeight: 500, color: INK_3 }}>Live on Solana · Claude · CoinGecko</div>
         </div>
       </div>
     ),

@@ -73,19 +73,19 @@ test('the check: more than 1% apart refuses every order; without a CoinGecko pri
   const ok = await checkPrice('SOL', 66.83)
   assert.equal(ok.result, 'ok')
   assert.ok(passes(ok, 'you') && passes(ok, 'agent'))
-  assert.deepEqual(checkStep(ok, 'agent', 'long'), { text: 'SOL $66.83 on Pacifica, $66.79 on CoinGecko.', skipped: false })
+  assert.deepEqual(checkStep(ok, 'agent', 'long'), { text: 'SOL $66.83 on Nacvik, $66.79 on CoinGecko.', skipped: false })
 
   const apart = { symbol: 'SOL', pacifica: 66.83, coingecko: 65.9, gap: Math.abs(66.83 - 65.9) / 65.9, result: 'apart' as const }
   assert.ok(!passes(apart, 'you') && !passes(apart, 'agent'))
-  assert.equal(refusal(apart), 'Pacifica’s price and CoinGecko’s disagree by 1.4% right now, so this isn’t placed. Try again in a minute.')
-  assert.equal(checkStep(apart, 'agent', 'long').text, 'I didn’t place my SOL long: SOL $66.83 on Pacifica, $65.90 on CoinGecko, 1.4% apart.')
+  assert.equal(refusal(apart), 'Nacvik’s price and CoinGecko’s disagree by 1.4% right now, so this isn’t placed. Try again in a minute.')
+  assert.equal(checkStep(apart, 'agent', 'long').text, 'I didn’t place my SOL long: SOL $66.83 on Nacvik, $65.90 on CoinGecko, 1.4% apart.')
 
   const down = { symbol: 'SOL', pacifica: 66.83, coingecko: null, gap: null, result: 'down' as const }
   assert.ok(passes(down, 'you') && !passes(down, 'agent'))
-  assert.deepEqual(checkStep(down, 'you', 'long'), { text: 'SOL $66.83 on Pacifica. CoinGecko didn’t answer, so your order went without the check.', skipped: false })
+  assert.deepEqual(checkStep(down, 'you', 'long'), { text: 'SOL $66.83 on Nacvik. CoinGecko didn’t answer, so your order went without the check.', skipped: false })
   const none = { ...down, symbol: 'NVDA', pacifica: 180, result: 'none' as const }
   assert.ok(passes(none, 'you') && !passes(none, 'agent'))
-  assert.equal(refusal(none), 'CoinGecko has no price for NVDA, and your agent places real orders only when Pacifica’s price matches CoinGecko’s.')
+  assert.equal(refusal(none), 'CoinGecko has no price for NVDA, and your agent places real orders only when Nacvik’s price matches CoinGecko’s.')
 
   // Just over the line reads as over it, never "1.0%".
   assert.equal(gapText(0.0104), '1.04%')

@@ -319,7 +319,7 @@ export function HxProvider({ children }: { children: ReactNode }) {
       const rule = (key: string, text: string): CoachRule => ({ key, text, why: 'From your correction, today.', source: 'correction', at: nowS(), active: true })
       const add = (r: CoachRule) => setExRules(x => [r, ...x.filter(y => y.key !== r.key)])
       if (a === 'smaller') {
-        if (p.marginUsd <= 12) throw new Error('That’s already the smallest trade Pacifica takes.')
+        if (p.marginUsd <= 12) throw new Error('That’s already the smallest SOL trade.')
         setExFix(x => ({ ...x, marginUsd: 12, was: { marginUsd: p.marginUsd, leverage: p.leverage } }))
         const r = rule('size', '$12 a trade.')
         add(r)
@@ -339,7 +339,7 @@ export function HxProvider({ children }: { children: ReactNode }) {
         return { proposal: null, rule: r, reply: 'I’ll wait for the trend. I let this one go, and from now on I only trade with the 1-hour trend.', placed: null }
       }
       setAnswered(a)
-      return { proposal: null, rule: null, reply: a === 'place' ? `Placed on Pacifica: $${p.marginUsd} at ${p.leverage}×, with the stop in the order.` : 'Skipped. I won’t ask about SOL again for an hour.', placed: a === 'place' ? { orderId: 7 } : null }
+      return { proposal: null, rule: null, reply: a === 'place' ? `Placed: $${p.marginUsd} at ${p.leverage}×, with the stop in the order.` : 'Skipped. I won’t ask about SOL again for an hour.', placed: a === 'place' ? { orderId: 7 } : null }
     },
     [demo, ansAsync],
   )
@@ -382,7 +382,7 @@ export function HxProvider({ children }: { children: ReactNode }) {
       return answered === 'place'
         ? [
             { at: t, job: 'manage', text: `Holding. My stop is at ${px(sup * 0.994)}, just under the level.` },
-            { at: t, job: 'place', text: `You said yes. Placed on Pacifica: $${exFix.marginUsd} at ${exFix.leverage}×, with the stop in the order.` },
+            { at: t, job: 'place', text: `You said yes. Placed: $${exFix.marginUsd} at ${exFix.leverage}×, with the stop in the order.` },
             { at: t - 40, job: 'propose', text: `Long SOL near ${px(sup)}. It matches your strategy.` },
             { at: t - 60, job: 'read', text: `SOL came back to ${lvl}.` },
           ]
@@ -394,7 +394,7 @@ export function HxProvider({ children }: { children: ReactNode }) {
     if (mode === 'auto')
       return [
         { at: t - 600, job: 'manage', text: `Holding. Stop ${px(agentPos?.stop ?? 0)}, take profit ${px(agentPos?.target ?? 0)}.` },
-        { at: t - 2520, job: 'place', text: 'Placed on Pacifica: $20 at 3×, with the stop in the order. Inside your limits.' },
+        { at: t - 2520, job: 'place', text: 'Placed: $20 at 3×, with the stop in the order. Inside your limits.' },
         { at: t - 2540, job: 'propose', text: `Long SOL near ${px(sup)}. It fits your strategy.` },
         { at: t - 2600, job: 'read', text: `SOL came back to ${lvl}.` },
         { at: t - 9000, job: 'propose', text: 'Skipped a long 6 minutes after a loss. That habit is yours, not mine.', skipped: true },

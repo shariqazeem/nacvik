@@ -351,8 +351,8 @@ function Checklist() {
   const funded = ex || v.funded
   const approved = ex || v.real.key.bound
   const rows: { k: string; ok: boolean; title: string; note: string; cta: string; go: () => void; ready: boolean }[] = [
-    { k: 'wallet', ok: wallet, title: 'Connect wallet', note: wallet ? (v.wallet && !ex ? `${shortAddr(v.wallet, 4, 4)} · Solana` : 'Connected.') : 'A Solana wallet. Your agent reads your Pacifica history by your address.', cta: signIn.busy ? 'Check your wallet…' : 'Connect', go: v.connect, ready: true },
-    { k: 'usdc', ok: funded, title: 'Add USDC', note: funded ? (ex ? 'In your Pacifica account.' : `${usd(v.real.account?.equity ?? 0)} in your Pacifica account.`) : 'From your wallet to your own Pacifica account, from $10. Withdrawals go to your own wallet.', cta: 'Add USDC', go: () => v.open('deposit'), ready: wallet },
+    { k: 'wallet', ok: wallet, title: 'Connect wallet', note: wallet ? (v.wallet && !ex ? `${shortAddr(v.wallet, 4, 4)} · Solana` : 'Connected.') : 'A Solana wallet. Your agent reads your trading history by your address.', cta: signIn.busy ? 'Check your wallet…' : 'Connect', go: v.connect, ready: true },
+    { k: 'usdc', ok: funded, title: 'Add USDC', note: funded ? (ex ? 'In your account.' : `${usd(v.real.account?.equity ?? 0)} in your account.`) : 'From your wallet to your own trading account, from $10. Withdrawals go to your own wallet.', cta: 'Add USDC', go: () => v.open('deposit'), ready: wallet },
     { k: 'approve', ok: approved, title: 'Approve trading', note: approved ? 'A trading key places orders inside your limits.' : 'You approve a trading key in your wallet. It places orders inside your limits.', cta: 'Approve', go: () => v.open('approve'), ready: wallet && funded },
   ]
   const done = rows.filter(x => x.ok).length
@@ -390,7 +390,7 @@ function Checklist() {
                 </span>
                 {x.k === 'usdc' && (
                   <span className="block text-[13.5px] leading-snug mt-1.5" style={{ color: 'var(--ink-2)' }} data-everything>
-                    Your agent can trade from everything in your Pacifica account, inside your limits and its own. Add only what you’d let it trade.
+                    Your agent can trade from everything in your account, inside your limits and its own. Add only what you’d let it trade.
                   </span>
                 )}
               </span>

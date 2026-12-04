@@ -92,7 +92,7 @@ export async function verdictFor(o: VerdictAsk): Promise<Verdict | null> {
   const v = await verdictDeps.callTrade({
     strategy: { headline: s.headline, rules: s.lines?.map(l => l.text) ?? s.rules, sides: s.sides, entry: s.entry, withTrendOnly: s.withTrendOnly, leverage: s.leverage, stopPct: s.stopPct, targetPct: s.targetPct },
     yourCorrections: o.rules,
-    setup: { market: o.symbol, side: o.side, found: o.found, account: o.account === 'real' ? 'real USDC on Pacifica' : 'a call: no money, live prices' },
+    setup: { market: o.symbol, side: o.side, found: o.found, account: o.account === 'real' ? 'real USDC' : 'a call: no money, live prices' },
     read: o.read,
     coingecko: await marketContext(o.symbol).catch(() => null),
     yourRecentTrades: o.recentTrades,

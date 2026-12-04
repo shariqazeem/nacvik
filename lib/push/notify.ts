@@ -209,8 +209,7 @@ export function askNotice(o: { account: Account; id: number; symbol: string; sid
 
 /** Your agent opened a trade on its own. */
 export function fillNotice(o: { account: Account; id: number; symbol: string; side: string; marginUsd: number; leverage: number; fill: number | null; stop: number | null }): Notice {
-  const on = o.account === 'real' ? ' on Pacifica' : ''
-  const parts = [`${where(o.account)}: ${money(o.marginUsd)} at ${lev(o.leverage)}${on}`, o.fill != null ? `filled at ${px(o.fill)}` : null, o.stop != null ? `stop ${px(o.stop)}` : null].filter(Boolean)
+  const parts = [`${where(o.account)}: ${money(o.marginUsd)} at ${lev(o.leverage)}`, o.fill != null ? `filled at ${px(o.fill)}` : null, o.stop != null ? `stop ${px(o.stop)}` : null].filter(Boolean)
   return {
     kind: 'fill',
     key: `fill:${o.account}:${o.id}`,

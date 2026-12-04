@@ -53,7 +53,7 @@ export function MarketsScreen() {
       <div className="flex flex-col lg:flex-row lg:items-end lg:justify-between lg:gap-8">
         <div>
           <h1 className="wide leading-[1] text-[30px] lg:text-[44px]">Markets</h1>
-          <p className="text-[14px] text-ink-2 mt-2">Perps on Pacifica, a perps exchange on Solana. You trade them with real USDC, from $10.</p>
+          <p className="text-[14px] text-ink-2 mt-2">Perps on Solana. You trade them with real USDC, from $10.</p>
         </div>
         <div className="grid grid-cols-3 gap-2 mt-4 lg:mt-0 lg:w-[520px]">
           <Tile label="Perps" value={v.perps.length ? String(v.perps.length) : '…'} />
@@ -229,7 +229,7 @@ export function MarketPane() {
         </div>
       </div>
       <div className="grid grid-cols-[minmax(0,1fr)_auto] px-4 pb-1.5 text-[12px] font-semibold text-ink-3 border-b border-line">
-        <span>{debounced.trim() ? 'Results' : rows.length ? `${rows.length} perps on Pacifica` : 'Perps on Pacifica'}</span>
+        <span>{debounced.trim() ? 'Results' : rows.length ? `${rows.length} perps` : 'Perps'}</span>
         <span>Price · 24h</span>
       </div>
       <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain">

@@ -78,10 +78,10 @@ test('every limit says no in a sentence', () => {
   no({ side: 'long', marginUsd: 20, leverage: 3, stopPct: 0.295 }, /liquidat/)
   no({ side: 'long', marginUsd: 20, leverage: 3, stopPct: 0.001 }, /at least 0.2%/)
   no({ side: 'long', marginUsd: 20, leverage: 3, stopPct: 0.02, targetPrice: 70 }, /take profit goes above/)
-  no({ side: 'long', marginUsd: 3, leverage: 3, stopPct: 0.02 }, /smallest order is \$10\. \$3 at 3× comes to \$8\.50/)
+  no({ side: 'long', marginUsd: 3, leverage: 3, stopPct: 0.02 }, /smallest SOL order is \$10\. \$3 at 3× comes to \$8\.50/)
   // $3.34 at 3× is $10.02, but SOL's lot is 0.01: 0.14 SOL is $9.92.
   no({ side: 'long', marginUsd: 3.34, leverage: 3, stopPct: 0.02 }, /comes to \$9\.92/)
-  no({ side: 'long', marginUsd: 20, leverage: 3, stopPct: 0.02 }, /goes up to 2× on Pacifica/, { ...SOL, symbol: 'XYZ', maxLeverage: 2 })
+  no({ side: 'long', marginUsd: 20, leverage: 3, stopPct: 0.02 }, /goes up to 2×\./, { ...SOL, symbol: 'XYZ', maxLeverage: 2 })
   no({ side: 'long', marginUsd: 20, leverage: 3, stopPct: 0.02 }, /No live price/, SOL, 0)
   no({ side: 'up' as never, marginUsd: 20, leverage: 3, stopPct: 0.02 }, /long or short/)
   no({ side: 'long', marginUsd: Number.NaN, leverage: 3, stopPct: 0.02 }, /Pick an amount/)
@@ -104,7 +104,7 @@ test('a setup the agent can’t size says why: your risk limit on a small accoun
   // $10 at 2% may lose $0.20 a trade; Pacifica's smallest SOL order loses more than that at a 2% stop.
   const tiny = { equity: 10, available: 10, marginPct: 0.1, leverage: 3, market: SOL, mark: MARK, mine, stopPct: 0.02 }
   assert.equal(agentSize(tiny), null)
-  assert.match(agentSizeWhy(tiny)!, /^Pacifica’s smallest SOL order could lose \$0\.2\d at my 2% stop, more than your \$0\.20 a trade\. With more USDC, or a higher limit/)
+  assert.match(agentSizeWhy(tiny)!, /^The smallest SOL order could lose \$0\.2\d at my 2% stop, more than your \$0\.20 a trade\. With more USDC, or a higher limit/)
   // A closer stop fits the same account, so there is nothing to explain.
   const closer = { ...tiny, stopPct: 0.01 }
   assert.ok(agentSize(closer))
@@ -112,7 +112,7 @@ test('a setup the agent can’t size says why: your risk limit on a small accoun
   // A market whose smallest order needs more than $25 of margin at 3×.
   assert.match(agentSizeWhy({ equity: 1000, available: 1000, marginPct: 0.1, leverage: 3, market: { ...SOL, lot: 100 }, mark: 1 })!, /needs \$33\.40 at 3×, more than my \$25 a trade/)
   // Room in the limits, but not in the account.
-  assert.match(agentSizeWhy({ equity: 1000, available: 2, marginPct: 0.01, leverage: 3, market: SOL, mark: MARK })!, /enough free USDC on Pacifica for this one: \$2 free/)
+  assert.match(agentSizeWhy({ equity: 1000, available: 2, marginPct: 0.01, leverage: 3, market: SOL, mark: MARK })!, /enough free USDC in your account for this one: \$2 free/)
 })
 
 test('today’s PnL leaves deposits and withdrawals out', () => {

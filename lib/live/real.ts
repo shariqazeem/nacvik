@@ -108,7 +108,7 @@ function dayStopWords(end: number, stopUsd: number, open: OpenRisk, voice: 'you'
   const n = open.noStop.length
   if (!n) return head
   const list = n === 1 ? open.noStop[0] : `${open.noStop.slice(0, -1).join(', ')} and ${open.noStop[n - 1]}`
-  return `${head} Your ${list} position${n === 1 ? ' has' : 's have'} no stop on Pacifica, so ${n === 1 ? 'it counts' : 'they count'} all the way to liquidation.`
+  return `${head} Your ${list} position${n === 1 ? ' has' : 's have'} no stop, so ${n === 1 ? 'it counts' : 'they count'} all the way to liquidation.`
 }
 
 const lowerFirst = (t: string) => t.charAt(0).toLowerCase() + t.slice(1)
@@ -171,7 +171,7 @@ export function setMyLimits(wallet: string, want: Partial<MyLimits>): { now: MyL
  * Pacifica bars people who live in the US, Cuba, Crimea, Iran, Afghanistan, Syria and North Korea, and
  * blocks its own site by IP. Orders here go from the server's IP, so the bind asks you to say both first.
  */
-export const DECLARE_FIRST = 'Tick that you’re 18 or older and don’t live where Pacifica isn’t available.'
+export const DECLARE_FIRST = 'Tick that you’re 18 or older and don’t live in a restricted country.'
 
 /**
  * Keeps the first time you declared, per wallet. Deposits carry it too, and can come before any trading
@@ -232,7 +232,7 @@ function checkWalletSignature(wallet: string, message: string, signature: string
 
 function checkWindow(timestamp: number, expiryWindow: number) {
   if (!Number.isFinite(timestamp) || !Number.isFinite(expiryWindow) || expiryWindow <= 0 || expiryWindow > 120_000) throw new Error('Something was missing from the request. Try again.')
-  if (Date.now() > timestamp + expiryWindow || timestamp > Date.now() + 10_000) throw new Error('That request expired before it reached Pacifica. Try again, and approve in your wallet within 30 seconds.')
+  if (Date.now() > timestamp + expiryWindow || timestamp > Date.now() + 10_000) throw new Error('That request expired before it went through. Try again, and approve in your wallet within 30 seconds.')
 }
 
 /**
@@ -248,12 +248,12 @@ export async function completeBind(wallet: string, signature: string, timestamp:
   try {
     await bindAgent({ account: wallet, agentWallet: r.agent_wallet, signature, timestamp, expiryWindow })
   } catch (e) {
-    throw new Error(`Pacifica didn’t approve the trading key: ${pacReason(e)}.`)
+    throw new Error(`The trading key wasn’t approved: ${pacReason(e)}.`)
   }
   const t = now()
   db().prepare('UPDATE live_accounts SET bound_at = ?, taken_back_at = NULL, updated_at = ? WHERE wallet = ?').run(t, t, wallet)
   db().prepare('INSERT INTO live_key_log (wallet, agent_wallet, action, at) VALUES (?, ?, ?, ?)').run(wallet, r.agent_wallet, 'approved', t)
-  event(wallet, 'live_bound', 'You approved trading on Pacifica. Your agent only places orders.')
+  event(wallet, 'live_bound', 'You approved trading. Your agent only places orders.')
   forgetReads(wallet)
 }
 
@@ -431,12 +431,12 @@ function logOf(log: unknown): { text: string | null; because: string | null } {
 
 async function marketAndMark(symbol: string): Promise<{ spec: PacMarket; mark: number }> {
   const [markets, prices] = await Promise.all([pacMarkets(), pacPrices(2_000)]).catch(() => {
-    throw new Error('Pacifica didn’t answer. Try again in a moment.')
+    throw new Error('The exchange didn’t answer. Try again in a moment.')
   })
   const spec = markets.find(m => m.symbol === symbol)
-  if (!spec) throw new Error(`${symbol} isn’t a market on Pacifica.`)
+  if (!spec) throw new Error(`${symbol} isn’t a market here.`)
   const mark = prices.get(symbol)?.mark
-  if (!mark || !(mark > 0)) throw new Error(`No live price for ${symbol} on Pacifica right now. Try again in a moment.`)
+  if (!mark || !(mark > 0)) throw new Error(`No live price for ${symbol} right now. Try again in a moment.`)
   return { spec, mark }
 }
 
@@ -451,7 +451,7 @@ function inFlight(wallet: string, symbol: string, opening: boolean): string | nu
     .prepare("SELECT state FROM live_orders WHERE wallet = ? AND symbol = ? AND ((state = 'sending' AND at > ?) OR (? AND state = 'sent' AND at > ?) OR (? AND state = 'unknown' AND at > ?)) ORDER BY id DESC LIMIT 1")
     .get(wallet, symbol, t - 30, opening ? 1 : 0, t - 8, opening ? 1 : 0, t - 120) as { state: string } | undefined
   if (!r) return null
-  return r.state === 'unknown' ? `Your last ${symbol} order may still be going through on Pacifica. Check your positions; you can try again in two minutes.` : `An order on ${symbol} is already on its way.`
+  return r.state === 'unknown' ? `Your last ${symbol} order may still be going through. Check your positions; you can try again in two minutes.` : `An order on ${symbol} is already on its way.`
 }
 
 /** Checks and records in one step (across the web app and the engine), so two taps never send two orders. */
@@ -516,13 +516,13 @@ export async function placeOrder(wallet: string, who: 'you' | 'agent', ask: Real
   if (isGuest(wallet)) throw new Error('Connect your Solana wallet to trade.')
   const r = accountRow(wallet)
   if (!isBound(r)) throw new Error('Approve trading first: one signature in your wallet.')
-  if (!isSymbol(ask.symbol)) throw new Error('Pick a Pacifica market.')
+  if (!isSymbol(ask.symbol)) throw new Error('Pick a market.')
   const symbol = ask.symbol
   const wait = inFlight(wallet, symbol, true)
   if (wait) throw new Error(wait)
 
   const [{ spec, mark }, account, positions, orders] = await Promise.all([marketAndMark(symbol), pacAccount(wallet), pacPositions(wallet), pacOpenOrders(wallet)])
-  if (!account) throw new Error('Add USDC to your Pacifica account first.')
+  if (!account) throw new Error('Add USDC to your account first.')
   const equity = Number(account.account_equity)
   const today = await todayOf(wallet, r, equity)
   if (today.mineStopped) throw new Error(`Trading has stopped for today: the account reached your day stop${today.stops.you != null ? ` of −${usd(today.stops.you)}` : ''}. It opens again at 00:00 UTC.`)
@@ -560,7 +560,7 @@ export async function placeOrder(wallet: string, who: 'you' | 'agent', ask: Real
     if (end != null) throw new Error(dayStopWords(end, stopUsd, open, who === 'you' ? 'you' : ask.proposal ? 'its' : 'agent'))
   }
   const free = Number(account.available_to_spend)
-  if (!(free >= o.notional / o.leverage + o.notional * fee)) throw new Error(`Not enough free USDC on Pacifica: ${usd(Number.isFinite(free) ? free : 0)} free.`)
+  if (!(free >= o.notional / o.leverage + o.notional * fee)) throw new Error(`Not enough free USDC: ${usd(Number.isFinite(free) ? free : 0)} free.`)
 
   const log = who === 'you' ? logOf(ask.log) : { text: null, because: null }
   const why = (who === 'agent' ? ask.why : log.because ?? (typeof ask.why === 'string' ? ask.why : null))?.slice(0, 300) ?? null
@@ -596,20 +596,20 @@ export async function placeOrder(wallet: string, who: 'you' | 'agent', ask: Real
         try {
           await cancelStopOrder(s, symbol, x.order_id)
         } catch (e) {
-          throw failed(`An old ${x.order_type.startsWith('take_profit') ? 'take profit' : 'stop'} on ${symbol} is still open on Pacifica and didn’t cancel: ${pacReason(e)}. Cancel it on Pacifica, then try again.`)
+          throw failed(`An old ${x.order_type.startsWith('take_profit') ? 'take profit' : 'stop'} on ${symbol} is still open and didn’t cancel: ${pacReason(e)}. Try again in a moment. If it’s still there, cancel it on pacifica.fi with this wallet.`)
         }
       }
       try {
         await updateLeverage(s, symbol, o.leverage)
       } catch (e) {
-        throw failed(`Pacifica didn’t set ${o.leverage}× on ${symbol}: ${pacReason(e)}.`)
+        throw failed(`Couldn’t set ${o.leverage}× on ${symbol}: ${pacReason(e)}.`)
       }
       try {
         const res = await marketOrder(s, { symbol, side: o.pacSide, amount: o.amount, slippagePct: OPEN_SLIPPAGE, stopLoss: o.stop, takeProfit: o.target })
         return res?.order_id ?? null
       } catch (e) {
         // No answer isn't a no: Pacifica may still fill it, so the market waits two minutes (inFlight).
-        throw timedOut(e) ? failed('Pacifica didn’t answer in time, so the order may or may not have gone through. Check your positions before trying again.', 'unknown') : failed(`Pacifica didn’t take the order: ${pacReason(e)}.`)
+        throw timedOut(e) ? failed('The exchange didn’t answer in time, so the order may or may not have gone through. Check your positions before trying again.', 'unknown') : failed(`The order didn’t go through: ${pacReason(e)}.`)
       }
     })
   } catch (e) {
@@ -636,8 +636,8 @@ export async function placeOrder(wallet: string, who: 'you' | 'agent', ask: Real
       // Told below: the trade is still open, with no stop.
     }
     const text = closed
-      ? `Pacifica showed no stop on my ${symbol} ${o.side}, so I closed it at once. Every trade I make has a stop.`
-      : `Pacifica shows no stop on my ${symbol} ${o.side}, and my close didn’t go through. Close it on Pacifica now, or set a stop there.`
+      ? `My ${symbol} ${o.side} had no stop after it filled, so I closed it at once. Every trade I make has a stop.`
+      : `My ${symbol} ${o.side} has no stop, and my close didn’t go through. Close it on your desk now.`
     const id = event(wallet, 'live_close', text)
     step(wallet, 'real', 'close', text, { key: `e:${id}`, ref: { orderId: row, symbol } })
     notify(wallet, { kind: 'close', key: `nostop:${row}`, title: closed ? `Your agent closed its ${symbol} trade` : `Your agent’s ${symbol} trade has no stop`, body: text, url: '/' })
@@ -660,12 +660,12 @@ export async function closePosition(wallet: string, symbolIn: string, by: 'you' 
   const symbol = typeof symbolIn === 'string' ? symbolIn.replace(/^pac-/, '') : ''
   if (!isSymbol(symbol)) throw new Error('Pick a position to close.')
   const r = accountRow(wallet)
-  if (!isBound(r)) throw new Error('Approve trading again to close it here, or close it on Pacifica. Its stop loss stays on Pacifica.')
+  if (!isBound(r)) throw new Error('Approve trading again to close it here. Its stop is still in place.')
   const wait = inFlight(wallet, symbol, false)
   if (wait) throw new Error(wait)
   const [positions, prices, leverages] = await Promise.all([pacPositions(wallet), pacPrices(3_000).catch(() => new Map()), pacLeverages(wallet).catch(() => new Map())])
   const p = positions.find(x => x.symbol === symbol)
-  if (!p) throw new Error(`There’s no open ${symbol} position on Pacifica.`)
+  if (!p) throw new Error(`There’s no open ${symbol} position.`)
   const side = p.side === 'bid' ? 'long' : 'short'
   const mark = (prices.get(symbol) as { mark?: number } | undefined)?.mark ?? Number(p.entry_price)
   const leverage = (leverages.get(symbol) as { leverage?: number } | undefined)?.leverage ?? 0
@@ -673,7 +673,7 @@ export async function closePosition(wallet: string, symbolIn: string, by: 'you' 
     Number(
       db()
         .prepare("INSERT INTO live_orders (wallet, who, symbol, side, amount, notional, leverage, why, reduce_only, state, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, 'sending', ?)")
-        .run(wallet, by, symbol, side, p.amount, Number(p.amount) * mark, leverage, by === 'agent' ? 'Closed at once: Pacifica showed no stop on it.' : 'Closed the whole position.', now()).lastInsertRowid,
+        .run(wallet, by, symbol, side, p.amount, Number(p.amount) * mark, leverage, by === 'agent' ? 'Closed at once: it had no stop.' : 'Closed the whole position.', now()).lastInsertRowid,
     ),
   )
   let orderId: number | null = null
@@ -685,15 +685,15 @@ export async function closePosition(wallet: string, symbolIn: string, by: 'you' 
   } catch (e) {
     const msg =
       e instanceof PacificaError
-        ? `Pacifica didn’t close it: ${pacReason(e)}.`
+        ? `It didn’t close: ${pacReason(e)}.`
         : e instanceof Error && /taken back/.test(e.message)
           ? e.message
-          : 'Pacifica didn’t answer in time, so it may or may not be closed. Check your positions before trying again.'
+          : 'The exchange didn’t answer in time, so it may or may not be closed. Check your positions before trying again.'
     db().prepare("UPDATE live_orders SET state = 'failed', error = ? WHERE id = ?").run(msg.slice(0, 300), row)
     throw new Error(msg)
   }
   db().prepare("UPDATE live_orders SET state = 'sent', order_id = ? WHERE id = ?").run(orderId, row)
-  if (by === 'you') event(wallet, 'live_close', `You closed your ${symbol} ${side} on Pacifica${orderId ? `. Order ${orderId}.` : '.'}`)
+  if (by === 'you') event(wallet, 'live_close', `You closed your ${symbol} ${side}${orderId ? `. Order ${orderId}.` : '.'}`)
   forgetReads(wallet)
   return { orderId }
 }
@@ -764,7 +764,7 @@ export function recordDeposit(wallet: string, tx: string, amount: number, o: { d
   if (!Number.isFinite(amount) || amount <= 0 || amount > 10_000_000) throw new Error('Say how much you deposited.')
   const t = now()
   const res = db().prepare("INSERT OR IGNORE INTO live_activity (wallet, kind, amount, tx, status, at, updated_at) VALUES (?, 'deposit', ?, ?, 'pending', ?, ?)").run(wallet, amount, tx, t, t)
-  if (res.changes) event(wallet, 'live_deposit', `You sent ${usd(amount)} USDC from your wallet to your Pacifica account.`)
+  if (res.changes) event(wallet, 'live_deposit', `You sent ${usd(amount)} USDC from your wallet to your trading account.`)
   if (o.declared === true) recordDeclared(wallet, t)
   forgetReads(wallet)
 }
@@ -774,9 +774,9 @@ export async function prepareWithdraw(wallet: string, amountIn: number): Promise
   const amount = Math.floor(Number(amountIn) * 100) / 100
   if (!Number.isFinite(amount) || amount <= WITHDRAW_FEE_USD) throw new Error(`Withdrawals have a $${WITHDRAW_FEE_USD} fee, so withdraw more than $${WITHDRAW_FEE_USD}.`)
   const account = await pacAccount(wallet).catch(() => {
-    throw new Error('Pacifica didn’t answer. Try again in a moment.')
+    throw new Error('The exchange didn’t answer. Try again in a moment.')
   })
-  if (!account) throw new Error('There’s no USDC in your Pacifica account yet.')
+  if (!account) throw new Error('There’s no USDC in your account yet.')
   const free = Number(account.available_to_withdraw)
   if (!(amount <= free + 1e-9)) throw new Error(`You can withdraw up to ${usd(Number.isFinite(free) ? Math.max(0, free) : 0)} right now${Number(account.account_equity) > free + 0.01 ? ': the rest is holding open positions' : ''}.`)
   const timestamp = Date.now()
@@ -807,15 +807,15 @@ export async function withdraw(wallet: string, o: { amount: string; timestamp: n
   } catch (e) {
     forgetReads(wallet)
     // No answer: it may have gone through, so it stays pending until Pacifica's history shows it.
-    if (timedOut(e)) throw new Error('Pacifica didn’t answer. Check your activity in a few minutes before you try again.')
+    if (timedOut(e)) throw new Error('The exchange didn’t answer. Check your activity in a few minutes before you try again.')
     db().prepare('DELETE FROM live_activity WHERE id = ?').run(row)
     const why = pacReason(e)
-    throw new Error(`Pacifica didn’t take the withdrawal: ${why}.${/two.?factor|2fa/i.test(why) ? ' Your Pacifica account uses two-factor, so withdraw on pacifica.fi.' : ''}`)
+    throw new Error(`The withdrawal didn’t go through: ${why}.${/two.?factor|2fa/i.test(why) ? ' Your account uses two-factor on pacifica.fi, so withdraw there.' : ''}`)
   }
   db().prepare('UPDATE live_activity SET ref = ?, updated_at = ? WHERE id = ?').run(res?.batch_nonce != null ? String(res.batch_nonce) : null, now(), row)
   forgetReads(wallet)
   const fee = Number(res?.fee_amount ?? WITHDRAW_FEE_USD)
-  event(wallet, 'live_withdraw', `You asked Pacifica to withdraw ${usd(Number(o.amount))} to your wallet. Pacifica’s fee is ${usd(Number.isFinite(fee) ? fee : WITHDRAW_FEE_USD)}.`)
+  event(wallet, 'live_withdraw', `You asked to withdraw ${usd(Number(o.amount))} to your wallet. The fee is ${usd(Number.isFinite(fee) ? fee : WITHDRAW_FEE_USD)}.`)
   return { requested: o.amount, fee: Number.isFinite(fee) ? fee : WITHDRAW_FEE_USD }
 }
 
@@ -866,7 +866,7 @@ async function reconcile(wallet: string) {
     }
     // A withdrawal Pacifica never answered and its history never showed, a day on.
     if (a.kind === 'withdraw' && a.ref == null && t - a.at > 86_400) {
-      db().prepare("UPDATE live_activity SET status = 'failed', error = ?, updated_at = ? WHERE id = ?").run('Pacifica’s history doesn’t show it.', t, a.id)
+      db().prepare("UPDATE live_activity SET status = 'failed', error = ?, updated_at = ? WHERE id = ?").run('Your account’s history doesn’t show it.', t, a.id)
       continue
     }
     if (a.kind === 'deposit' && a.tx && t - a.at > 90) {
@@ -1095,7 +1095,7 @@ export async function correctRealProposal(wallet: string, id: number, kind: 'sma
   if (kind === 'smaller') {
     const least = leastMargin(spec, mark, leverage)
     marginUsd = Math.max(least, Math.floor(p.margin_usd * 0.6 * 100) / 100)
-    if (marginUsd >= p.margin_usd - 0.005) throw new Error(`It’s already the smallest trade Pacifica takes on ${p.symbol} at ${leverage}×.`)
+    if (marginUsd >= p.margin_usd - 0.005) throw new Error(`It’s already the smallest ${p.symbol} trade at ${leverage}×.`)
   } else {
     if (leverage <= 1) throw new Error('It’s already at 1×.')
     leverage -= 1

@@ -69,7 +69,7 @@ export function MarketSheet() {
           <TokenIcon src={m.icon} symbol={m.symbol} size={30} />
           <div>
             <div className="strong text-[20px] leading-none">{venueName(m)}</div>
-            <div className="text-[12px] text-ink-3 mt-1">{perp ? `${m.name} · Pacifica · Solana mainnet` : `${m.name} · Solana token`}</div>
+            <div className="text-[12px] text-ink-3 mt-1">{perp ? `${m.name} perp · Solana mainnet` : `${m.name} · Solana token`}</div>
           </div>
         </div>
       }
@@ -115,7 +115,7 @@ export function MarketSheet() {
               </div>
               {gap != null && c.price != null && (
                 <p className="mt-3 rounded-[14px] bg-paper-2 px-3.5 py-3 text-[13.5px] text-ink-2 leading-snug num">
-                  <span className="font-semibold text-ink">Price check.</span> CoinGecko has {m.symbol} at {px(c.price)}; Pacifica’s mark is {pct(Math.abs(gap), { dp: 2 })} {gap >= 0 ? 'above' : 'below'} it.
+                  <span className="font-semibold text-ink">Price check.</span> CoinGecko has {m.symbol} at {px(c.price)}; Nacvik’s price is {pct(Math.abs(gap), { dp: 2 })} {gap >= 0 ? 'above' : 'below'} it.
                 </p>
               )}
             </>

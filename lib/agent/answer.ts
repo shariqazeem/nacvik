@@ -25,7 +25,7 @@ export function recordAnswer(wallet: string, question: string): string {
   const best = learned.best[0]
   const totals = learned.trades
     ? `You’ve closed ${plural(learned.trades, 'trade')}, ${learned.wins} up, ${signed(learned.pnl)} in all.`
-    : 'You haven’t closed a trade on your Pacifica account yet, so your record has nothing to answer from.'
+    : 'You haven’t closed a trade yet, so your record has nothing to answer from.'
 
   let body: string
   if (/strateg|rule|plan|setup/.test(q)) {

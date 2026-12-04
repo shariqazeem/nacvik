@@ -220,7 +220,7 @@ export function Ticket() {
   // What stands between this sentence and an order, in the order you'd fix it.
   // Only once the market has loaded: while it loads, nothing is known to be wrong with it.
   const block = market && !perp
-    ? `${sym} isn’t a perp on Pacifica. Pick a Pacifica market to trade it.`
+    ? `${sym} has no perp here. Pick a perp market to trade.`
     : stopped
       ? `Your day stop is reached${v.real.today.stopUsd != null ? ` (−${usd(v.real.today.stopUsd)})` : ''}. Trading opens again at 00:00 UTC.`
       : null
@@ -280,7 +280,7 @@ export function Ticket() {
   const consequence = (w: Word | null): ReactNode => {
     if (!n) return null
     if (w === 'side') return d.side === 'long' ? <>Long: you make money if {sym} goes up.</> : <>Short: you make money if {sym} goes down.</>
-    if (w === 'amount') return n.cap != null ? <>Real USDC from your Pacifica account. Your limit lets one trade lose up to <B>{usd(n.cap)}</B> at its stop, {pctText(mine.riskPct)} of your account.</> : <>Real USDC from your own Pacifica account. It’s the most this trade can lose.</>
+    if (w === 'amount') return n.cap != null ? <>Real USDC from your account. Your limit lets one trade lose up to <B>{usd(n.cap)}</B> at its stop, {pctText(mine.riskPct)} of your account.</> : <>Real USDC from your own account. It’s the most this trade can lose.</>
     if (w === 'lev') return <>At {lev}×, your {money(d.amount)} trades like <B>{money(n.size)}</B>. A <B>{pct(n.liqDist, { dp: 1 })}</B> {d.side === 'long' ? 'drop' : 'rise'} takes all of it.</>
     if (w === 'target') return n.target != null ? <>At {px(n.target)} it closes for you, with about <B>{usd(n.win ?? 0, { sign: true })}</B>.</> : <>No take profit: you close it yourself.</>
     return (
@@ -293,24 +293,24 @@ export function Ticket() {
   }
   const shown: Word = active ?? 'stop'
   const note = sent
-    ? `Placed on Pacifica${sent.fill != null ? ` at ${px(sent.fill)}` : ''}, with its stop.`
+    ? `Placed${sent.fill != null ? ` at ${px(sent.fill)}` : ''}, with its stop.`
     : block
       ? block
       : n?.stopTooFar
         ? 'That stop is past the liquidation price. Move it closer or lower the leverage.'
         : n?.squeezed
           ? stopFit != null
-            ? `At a ${pctText(d.stopPct)} stop, even Pacifica’s smallest order could lose ${usd(n.leastRisk)}, over your ${usd(n.cap ?? 0)} limit.`
-            : `Even Pacifica’s smallest order could lose more than your ${usd(n.cap ?? 0)} limit here. Add USDC, or raise your limit.`
+            ? `At a ${pctText(d.stopPct)} stop, even the smallest order could lose ${usd(n.leastRisk)}, over your ${usd(n.cap ?? 0)} limit.`
+            : `Even the smallest order could lose more than your ${usd(n.cap ?? 0)} limit here. Add USDC, or raise your limit.`
           : n?.tooSmall
-          ? `Pacifica’s smallest order is ${money(n.minOrder)} in size. At ${lev}× that’s ${money(n.least)} of yours.`
+          ? `The smallest order is ${money(n.minOrder)} in size. At ${lev}× that’s ${money(n.least)} of yours.`
           : n?.over
             ? `This could lose ${usd(n.risk)} at its stop. Your limit is ${usd(n.cap ?? 0)} a trade.`
             : tooMuch
-              ? `That’s more than your ${usd(free)} free${d.amount <= free + 1e-9 ? ', with Pacifica’s fee' : ''}.`
+              ? `That’s more than your ${usd(free)} free${d.amount <= free + 1e-9 ? ', with the fee' : ''}.`
               : ready
-                ? `Real USDC on Pacifica · stop in the order · fee ${usd(n?.fee ?? 0)}`
-                : `Real USDC on Pacifica, from $10 · a stop on every order`
+                ? `Real USDC · stop in the order · fee ${usd(n?.fee ?? 0)}`
+                : `Real USDC, from $10 · a stop on every order`
   // One tap fixes what's wrong: a closer stop when even the smallest order is over your limit, the least
   // that meets Pacifica's minimum, or the most your limit allows.
   const repair: { label: string; to: Partial<Draft> } | null =
@@ -339,7 +339,7 @@ export function Ticket() {
       Approve trading
     </button>
   ) : (
-    <HoldButton data-cta="open" onDone={open} busy={busy} disabled={!n || Boolean(block) || n.over || n.tooSmall || n.stopTooFar || tooMuch} hint="Hold to place" label={busy ? 'Placing on Pacifica…' : n ? `Place ${d.side} · risk ${usd(n.risk)}` : <span className="flex items-center gap-2" data-cta-waiting>Place {d.side} · risk <span aria-hidden className="inline-block h-[15px] w-[58px] rounded-[5px]" style={{ background: 'var(--on-ink)', opacity: 0.28 }} /></span>} />
+    <HoldButton data-cta="open" onDone={open} busy={busy} disabled={!n || Boolean(block) || n.over || n.tooSmall || n.stopTooFar || tooMuch} hint="Hold to place" label={busy ? 'Placing…' : n ? `Place ${d.side} · risk ${usd(n.risk)}` : <span className="flex items-center gap-2" data-cta-waiting>Place {d.side} · risk <span aria-hidden className="inline-block h-[15px] w-[58px] rounded-[5px]" style={{ background: 'var(--on-ink)', opacity: 0.28 }} /></span>} />
   )
 
   return (

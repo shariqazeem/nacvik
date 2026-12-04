@@ -269,7 +269,7 @@ export function fillSteps(wallet: string, force = false) {
 
 export function realPlaceText(o: { symbol: string; side: string; notional: number; leverage: number; stop: string | null; why: string | null }) {
   const margin = o.leverage > 0 ? o.notional / o.leverage : o.notional
-  return `I placed my ${o.symbol} ${o.side} on Pacifica: ${money(margin)} at ${lev(o.leverage)}${o.stop ? `, stop $${o.stop}` : ''}.${o.why ? ` ${o.why}` : ''}`
+  return `I placed my ${o.symbol} ${o.side}: ${money(margin)} at ${lev(o.leverage)}${o.stop ? `, stop $${o.stop}` : ''}.${o.why ? ` ${o.why}` : ''}`
 }
 
 /** How your agent's real trade ended, from Pacifica's trade history (fees included). */
@@ -277,12 +277,13 @@ export function realCloseText(c: { symbol: string; side: string; reason: string;
   const whose = mine(c.side, c.symbol)
   const at = c.exit != null ? ` at ${px(c.exit)}` : ''
   const pnl = `${signed(c.pnl ?? 0)} after fees`
+  const Whose = `${whose[0].toUpperCase()}${whose.slice(1)}`
   if (c.reason === 'target') return `Took profit on ${whose}${at}: ${pnl}.`
   if (c.reason === 'stop') return `The stop on ${whose} filled${at}: ${pnl}.`
-  if (c.reason === 'liquidated') return `Pacifica liquidated ${whose}${at}: ${pnl}.`
-  if (c.reason === 'settled') return `Pacifica closed ${whose}${at} (auto-deleveraging): ${pnl}.`
+  if (c.reason === 'liquidated') return `${Whose} was liquidated${at}: ${pnl}.`
+  if (c.reason === 'settled') return `${Whose} was closed by auto-deleveraging${at}: ${pnl}.`
   if (c.reason === 'you') return `You closed ${whose}${at}: ${pnl}.`
-  return `${whose[0].toUpperCase()}${whose.slice(1)} closed on Pacifica${at}: ${pnl}.`
+  return `${Whose} closed${at}: ${pnl}.`
 }
 
 export function proposeText(side: string, symbol: string, marginUsd: number, leverage: number, worstUsd: number, real: boolean) {

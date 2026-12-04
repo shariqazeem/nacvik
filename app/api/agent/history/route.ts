@@ -19,7 +19,7 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   const wallet = signedIn(req)
   if (!wallet) return fail('Connect your Solana wallet first.', 401)
-  if (wallet.startsWith('guest_')) return fail('Connect your Solana wallet: your agent reads the Pacifica history of that address.', 400)
+  if (wallet.startsWith('guest_')) return fail('Connect your Solana wallet: your agent reads the trading history of that address.', 400)
   void importHistory(wallet)
   return json({ ...historyState(wallet), importing: true })
 }

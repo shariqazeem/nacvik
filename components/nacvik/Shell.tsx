@@ -386,7 +386,7 @@ function AccountSheet() {
             <div className="mt-3 rounded-[18px] px-4 py-3.5" style={{ boxShadow: 'inset 0 0 0 1px var(--line)', background: 'var(--raised)' }} data-acct-real>
               <div className="flex items-baseline justify-between gap-3">
                 <span className="text-[13px] font-medium" style={{ color: 'var(--ink-3)' }}>
-                  On Pacifica, Solana mainnet {v.money.example && <Ex />}
+                  Real USDC · Solana mainnet {v.money.example && <Ex />}
                 </span>
                 <span className="num text-[12.5px]" style={{ color: 'var(--ink-3)' }}>
                   {usd(a?.available ?? 0)} free
@@ -520,7 +520,7 @@ function First({ onLook }: { onLook: () => void }) {
         </div>
         <div className="lg:max-w-[620px]">
           <p className="text-[13px] mt-1 lg:mt-2.5 text-center lg:text-left font-medium" style={{ color: 'var(--ink-3)' }}>
-            Your agent reads your Pacifica history first. Then you trade real USDC from $10, with a stop on every order.
+            Your agent reads your trading history first. Then you trade real USDC from $10, with a stop on every order.
           </p>
           <div className="mt-3 text-center lg:text-left">
             <SeeReal />

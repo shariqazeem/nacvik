@@ -48,7 +48,7 @@ function ConnectFirst() {
   return (
     <div className="pt-2" data-onboard="account">
       <h2 className="font-heading font-black tight text-[28px] leading-[1.05]">Connect your wallet</h2>
-      <p className="text-[15px] text-ink-2 mt-2 leading-snug">Your agent reads your trading history on Pacifica by your address. Then it learns from every trade you make here, with real USDC.</p>
+      <p className="text-[15px] text-ink-2 mt-2 leading-snug">Your agent reads your trading history by your address. Then it learns from every trade you make here, with real USDC.</p>
       <Btn
         onClick={() => {
           v.close()
@@ -85,13 +85,13 @@ function MeetAgent() {
   const n = h?.trades ?? 0
   const line = reading
     ? n > 0
-      ? `Reading your Pacifica history. ${n} ${n === 1 ? 'trade' : 'trades'} so far.`
-      : 'Reading your Pacifica history.'
+      ? `Reading your trading history. ${n} ${n === 1 ? 'trade' : 'trades'} so far.`
+      : 'Reading your trading history.'
     : n > 0
       ? `I read ${n} of your ${n === 1 ? 'trade' : 'trades'} in ${h?.markets ?? 0} ${(h?.markets ?? 0) === 1 ? 'market' : 'markets'}${h?.first ? `, back to ${month(h.first)}` : ''}.`
       : h?.error
-        ? 'Pacifica didn’t answer just now. I try again in a few minutes, and I learn from every trade you make here.'
-        : 'You have no closed trades on Pacifica yet. I learn from your first one here.'
+        ? 'Your history didn’t load just now. I try again in a few minutes, and I learn from every trade you make here.'
+        : 'You have no closed trades yet. I learn from your first one here.'
   const next = learned?.strategy ? 'I have a strategy from your trades. I start making calls now: trades with no money, on live prices.' : `${Math.max(1, learned?.needed ?? 5)} more of your trades and I write your strategy.`
   const finish = (to: 'deposit' | 'ticket' | null) => {
     if (to === 'deposit') return v.open('deposit')
@@ -120,7 +120,7 @@ function MeetAgent() {
         Meet your agent
       </motion.h2>
       <motion.p initial={{ opacity: 0, y: 8 }} animate={t >= 2 ? { opacity: 1, y: 0 } : {}} transition={{ delay: 0.1 }} className="text-[15px] text-ink-2 leading-snug text-center mt-2 [text-wrap:balance]">
-        It learns how you trade from your real trades: your Pacifica history first, then every trade you make here.
+        It learns how you trade from your real trades: your trading history first, then every trade you make here.
       </motion.p>
 
       <motion.div initial={{ opacity: 0, y: 8 }} animate={t >= 3 ? { opacity: 1, y: 0 } : {}} className="mt-4 rounded-[20px] bg-paper-2 p-4" data-history>
@@ -312,9 +312,9 @@ function Declaration({ d }: { d: Dec }) {
           {d.ok && <IcCheck size={14} />}
         </span>
         <span className="text-[15px] font-semibold leading-snug">
-          I’m 18 or older, and I don’t live in the US or anywhere else{' '}
+          I’m 18 or older, and I don’t live in the US or another{' '}
           <a href="https://pacifica.gitbook.io/docs/trading-on-pacifica/overview" target="_blank" rel="noreferrer" className="underline underline-offset-[3px]" onClick={e => e.stopPropagation()}>
-            Pacifica isn’t available
+            restricted country
           </a>
           .
         </span>
@@ -334,7 +334,7 @@ function Declaration({ d }: { d: Dec }) {
 const STEPS = [
   ['approve', 'Approve in your wallet'],
   ['confirming', 'Confirming on Solana'],
-  ['done', 'In your Pacifica account'],
+  ['done', 'In your account'],
 ] as const
 
 function Rows({ children }: { children: ReactNode }) {
@@ -420,7 +420,7 @@ function AddUsdc() {
       {step == null ? (
         <>
           <p className="text-[13.5px] text-ink-2 mt-3 leading-snug" data-everything>
-            Your agent can trade from everything in your Pacifica account, inside your limits and its own. Add only what you’d let it trade.
+            Your agent can trade from everything in your account, inside your limits and its own. Add only what you’d let it trade.
           </p>
           <div className="mt-4 flex gap-2">
             {[10, 25, 50, 100].map(x => (
@@ -439,7 +439,7 @@ function AddUsdc() {
             </label>
           )}
           <p className="text-[13px] text-ink-2 mt-3 leading-snug">
-            {tooSmall ? 'Pacifica’s smallest deposit is $10.' : tooMuch ? `Your wallet holds ${usd(bal)} USDC.` : noSol ? NO_FEE_SOL : `It arrives in your own Pacifica account. Every order has a stop, and with your limits one trade can lose at most ${usd(Math.floor(value * v.real.mine.now.riskPct * 100) / 100)} at its stop.`}
+            {tooSmall ? 'The smallest deposit is $10.' : tooMuch ? `Your wallet holds ${usd(bal)} USDC.` : noSol ? NO_FEE_SOL : `It arrives in your own trading account. Every order has a stop, and with your limits one trade can lose at most ${usd(Math.floor(value * v.real.mine.now.riskPct * 100) / 100)} at its stop.`}
           </p>
           <Declaration d={dec} />
           <Btn className="w-full mt-3" onClick={go} disabled={tooSmall || tooMuch || noSol || !dec.ok}>
@@ -466,7 +466,7 @@ function AddUsdc() {
           </ol>
           {(step === 'done' || sent) && (
             <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }}>
-              {step !== 'done' && <p className="mt-1 text-[13px] text-ink-2 leading-snug">Sent. Pacifica hasn’t shown it yet; it reads as pending in Account until it does.</p>}
+              {step !== 'done' && <p className="mt-1 text-[13px] text-ink-2 leading-snug">Sent. It hasn’t landed yet; it reads as pending in Account until it does.</p>}
               {tx && (
                 <a href={solscanTx(tx)} target="_blank" rel="noreferrer" className="mt-2 block text-[13px] text-ink-2 num underline underline-offset-[3px] decoration-line">
                   tx {shortAddr(tx, 6, 6)} on Solscan
@@ -514,7 +514,7 @@ function Withdraw() {
   return (
     <Sheet open={open} onClose={v.close} z={80} title={<Title example={v.money.example}>Withdraw USDC</Title>}>
       <Rows>
-        <Row a="From" b="Your account on Pacifica" c={`${usd(max)} free`} />
+        <Row a="From" b="Your trading account" c={`${usd(max)} free`} />
         <Row
           a="To"
           b={
@@ -544,7 +544,7 @@ function Withdraw() {
             </button>
           </label>
           <p className="text-[13px] text-ink-2 mt-3 leading-snug num">
-            Your wallet signs the withdrawal request itself. Withdrawals go to your own wallet. Pacifica’s fee is $1{n > 1 ? <>, so <span className="font-semibold text-ink">{usd(n - 1)}</span> arrives</> : null}.
+            Your wallet signs the withdrawal request itself. Withdrawals go to your own wallet. The fee is $1{n > 1 ? <>, so <span className="font-semibold text-ink">{usd(n - 1)}</span> arrives</> : null}.
           </p>
           <Btn className="w-full mt-4" onClick={go} disabled={bad || state != null}>
             {state === 'signing' ? (
@@ -586,7 +586,7 @@ function ApproveTrading() {
   }
   return (
     <Sheet open={v.sheet === 'approve'} onClose={v.close} z={80} title={<Title example={v.money.example}>Approve trading</Title>}>
-      <p className="text-[15px] text-ink-2 leading-snug">Nacvik gets a trading key for your Pacifica account. It only places orders: yours when you hold Place, and your agent’s only when you let it. Always inside your limits.</p>
+      <p className="text-[15px] text-ink-2 leading-snug">Nacvik gets a trading key for your account. It only places orders: yours when you hold Place, and your agent’s only when you let it. Always inside your limits.</p>
       <ul className="mt-4 grid gap-2 text-[14px] leading-snug">
         {[
           `Your trades: at most ${pct(v.real.mine.now.riskPct, { dp: v.real.mine.now.riskPct < 0.01 ? 1 : 0 })} of the account at the stop, ${v.real.mine.now.maxLeverage}× at most`,
@@ -633,7 +633,7 @@ function TakeKeyBack() {
   }
   return (
     <Sheet open={v.sheet === 'key'} onClose={v.close} z={80} title={<Title example={v.money.example}>Take the key back</Title>}>
-      <p className="text-[15px] text-ink-2 leading-snug">We delete the trading key. Nacvik can’t place orders on your Pacifica account until you approve a new one. Positions stay open, with their stops on Pacifica.</p>
+      <p className="text-[15px] text-ink-2 leading-snug">We delete the trading key. Nacvik can’t place orders on your account until you approve a new one. Positions stay open, with their stops.</p>
       <Btn className="w-full mt-5" onClick={go} disabled={busy}>
         <span data-key-go>{busy ? 'Deleting the key…' : 'Take it back'}</span>
       </Btn>

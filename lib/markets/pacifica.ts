@@ -35,6 +35,14 @@ export function backoffMs(retryAfter: string | null, attempt: number): number {
   return retryAfter != null && Number.isFinite(s) && s > 0 ? Math.min(s * 1000, 3_000) : 700 * (attempt + 1) + Math.random() * 300
 }
 
+/** A market read that failed. It says so in the server log; screens get a plain sentence instead. */
+export class MarketDataError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'MarketDataError'
+  }
+}
+
 async function get<T>(path: string): Promise<T> {
   for (let attempt = 0; ; attempt++) {
     const r = await fetch(`${PACIFICA_API}${path}`, { signal: AbortSignal.timeout(10_000), cache: 'no-store' })
@@ -43,9 +51,9 @@ async function get<T>(path: string): Promise<T> {
       await new Promise(res => setTimeout(res, backoffMs(r.headers.get('retry-after'), attempt)))
       continue
     }
-    if (!r.ok) throw new Error(`Pacifica answered ${r.status}`)
+    if (!r.ok) throw new MarketDataError(`Pacifica answered ${r.status}`)
     const body = (await r.json()) as { success?: boolean; data?: T; error?: string }
-    if (body.success === false || body.data == null) throw new Error(body.error ?? 'Pacifica had no data')
+    if (body.success === false || body.data == null) throw new MarketDataError(body.error ?? 'Pacifica had no data')
     return body.data
   }
 }

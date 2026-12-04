@@ -111,7 +111,7 @@ test('on $10 at a 2% stop, Pacifica’s smallest order could lose more than your
   assert.equal(asked, before, 'no Claude for a trade it could not size')
   const steps = passes(w)
   assert.equal(steps.length, 1, 'once per setup each half hour')
-  assert.match(steps[0].text, /^I passed on SOL: Pacifica’s smallest SOL order could lose \$0\.2\d at my 2% stop, more than your \$0\.20 a trade\./)
+  assert.match(steps[0].text, /^I passed on SOL: The smallest SOL order could lose \$0\.2\d at my 2% stop, more than your \$0\.20 a trade\./)
 })
 
 test('with no USDC on Pacifica there are no calls, and its step says when they start again', async () => {

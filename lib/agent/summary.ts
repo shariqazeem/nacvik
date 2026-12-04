@@ -42,7 +42,7 @@ const HOW: Record<string, string> = {
   liquidated: 'was liquidated',
   manual: 'was closed by you',
   you: 'was closed by you',
-  settled: 'was closed by Pacifica',
+  settled: 'was closed by auto-deleveraging',
   closed: 'closed',
 }
 

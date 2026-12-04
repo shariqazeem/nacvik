@@ -28,7 +28,7 @@ const num = (x: unknown) => (typeof x === 'number' && Number.isFinite(x) ? x : n
 /** The old practice orders (open, close, move the stops): closed to new use, kept only for tests (NACVIK_PRACTICE=1). */
 export async function POST(req: NextRequest) {
   // Practice money is gone: you trade real USDC on Pacifica (/api/real). Older practice trades stay as they were.
-  if (process.env.NACVIK_PRACTICE !== '1') return fail('Nacvik trades real USDC on Pacifica now. Connect your Solana wallet, add USDC and trade from the desk.', 410)
+  if (process.env.NACVIK_PRACTICE !== '1') return fail('Nacvik trades real USDC now. Connect your Solana wallet, add USDC and trade from the desk.', 410)
   const wallet = signedIn(req)
   if (!wallet) return fail('Sign in first.', 401)
   const b = (await req.json().catch(() => ({}))) as Body

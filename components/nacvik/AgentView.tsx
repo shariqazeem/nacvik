@@ -123,7 +123,7 @@ export function AgentView() {
           </p>
         )}
         <p className="text-[12.5px] mt-2.5" style={{ color: 'var(--ink-3)' }}>
-          1-hour candles, live from Pacifica. Wider market:{' '}
+          Live 1-hour candles. Wider market:{' '}
           <a href="https://www.coingecko.com/en/api?utm_source=nacvik&utm_medium=referral" target="_blank" rel="noreferrer" className="underline underline-offset-[3px]" data-cg-credit>
             data provided by CoinGecko
           </a>
@@ -574,7 +574,7 @@ function Ask() {
       )}
       <p className="text-[12.5px] mt-2" style={{ color: 'var(--ink-3)' }}>
         Your agent runs on Claude. It answers from your record: {v.me?.you.stats.trades ?? 0} closed {(v.me?.you.stats.trades ?? 0) === 1 ? 'trade' : 'trades'}
-        {(v.real.account?.equity ?? 0) > 0 ? `, ${usd(v.real.account?.equity ?? 0)} on Pacifica` : ''}.
+        {(v.real.account?.equity ?? 0) > 0 ? `, ${usd(v.real.account?.equity ?? 0)} in your account` : ''}.
       </p>
     </section>
   )
@@ -635,12 +635,12 @@ function Skills() {
   const status = h.example
     ? 'Read 14 of your trades in 3 markets.'
     : stranger
-      ? 'Connect your wallet and it reads your Pacifica history first.'
+      ? 'Connect your wallet and it reads your trading history first.'
       : reading
-        ? `Reading your Pacifica history${hist.trades ? `: ${hist.trades} ${hist.trades === 1 ? 'trade' : 'trades'} so far` : ''}.`
+        ? `Reading your trading history${hist.trades ? `: ${hist.trades} ${hist.trades === 1 ? 'trade' : 'trades'} so far` : ''}.`
         : hist && hist.trades > 0
-          ? `Read ${hist.trades} of your ${hist.trades === 1 ? 'trade' : 'trades'} in ${hist.markets} ${hist.markets === 1 ? 'market' : 'markets'}${hist.first ? `, back to ${monthOf(hist.first)}` : ''}.${hist.elsewhere ? ` ${hist.elsewhere} made on Pacifica’s own app.` : ''}`
-          : 'It learns from your first closed trade, here or on Pacifica’s own app.'
+          ? `Read ${hist.trades} of your ${hist.trades === 1 ? 'trade' : 'trades'} in ${hist.markets} ${hist.markets === 1 ? 'market' : 'markets'}${hist.first ? `, back to ${monthOf(hist.first)}` : ''}.${hist.elsewhere ? ` ${hist.elsewhere} made outside Nacvik.` : ''}`
+          : 'It learns from your first closed trade.'
   return (
     <section data-skills>
       <div className="flex items-baseline justify-between gap-3 flex-wrap">

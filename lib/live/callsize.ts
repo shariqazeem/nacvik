@@ -19,7 +19,7 @@ function accountOf(wallet: string): Promise<PacAccount | null> {
   return p
 }
 
-export const NO_USDC_FOR_CALLS = 'Your Pacifica account has no USDC right now. My calls are the size my real trades would be there, so they start again when you add some.'
+export const NO_USDC_FOR_CALLS = 'Your account has no USDC right now. My calls are the size my real trades would be, so they start again when you add some.'
 
 /**
  * The size of one of your agent's calls: the real trade it would place on your Pacifica account right now.

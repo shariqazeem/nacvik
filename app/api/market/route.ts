@@ -17,6 +17,6 @@ export async function GET(req: NextRequest) {
     if (!r.value) return fail('No such market.', 404)
     return json({ market: r.value, stale: r.stale, asOf: Math.floor(r.at / 1000) })
   } catch {
-    return fail('Pacifica is slow to answer right now. Try again in a moment.', 503)
+    return fail('Market data is slow to answer right now. Try again in a moment.', 503)
   }
 }

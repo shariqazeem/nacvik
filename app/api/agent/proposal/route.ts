@@ -4,6 +4,7 @@ import { answer } from '@/lib/agent/inbox'
 import { relearn } from '@/lib/agent/trader'
 import type { Account, Answer } from '@/lib/client/agent'
 import { PacificaError } from '@/lib/live/pacifica'
+import { MarketDataError } from '@/lib/markets/pacifica'
 import { TradeError } from '@/lib/practice/book'
 
 export const dynamic = 'force-dynamic'
@@ -19,7 +20,8 @@ export async function POST(req: NextRequest) {
     if (b.answer !== 'place') relearn(wallet)
     return json(out)
   } catch (e) {
-    if (e instanceof PacificaError) return fail(`Pacifica had a problem: ${e.reason}`, 502)
+    if (e instanceof PacificaError) return fail(`The exchange had a problem: ${e.reason}`, 502)
+    if (e instanceof MarketDataError) return fail('The exchange didn’t answer. Try again in a moment.', 503)
     if (e instanceof TradeError || (e instanceof Error && e.constructor === Error)) return fail(e.message)
     console.error('proposal answer', e instanceof Error ? e.message : e)
     return fail('Something went wrong on our side.', 500)

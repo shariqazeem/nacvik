@@ -194,7 +194,7 @@ test('the routes: cold and Pacifica down is a 503, never a 502, and a 404 only f
   forgetLastGood()
   pacDown = true
   assert.deepEqual(await get(candles, '/api/candles?id=pac-SOL&tf=1h'), { status: 503, body: { error: 'No candles right now. Try again in a moment.' } })
-  assert.deepEqual(await get(market, '/api/market?id=pac-SOL'), { status: 503, body: { error: 'Pacifica is slow to answer right now. Try again in a moment.' } })
+  assert.deepEqual(await get(market, '/api/market?id=pac-SOL'), { status: 503, body: { error: 'Market data is slow to answer right now. Try again in a moment.' } })
   assert.deepEqual(await get(markets, '/api/markets'), { status: 503, body: { error: 'Markets are slow to load right now. Try again in a moment.' } })
   // Prices are never a 503 or a 404: what's known, here nothing.
   assert.deepEqual([(await get(prices, '/api/prices?ids=pac-SOL')).status, (await get(prices, '/api/prices?ids=pac-SOL')).body.prices], [200, {}])

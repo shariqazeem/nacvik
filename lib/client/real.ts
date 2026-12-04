@@ -358,10 +358,10 @@ export async function depositUsdc(
 ): Promise<{ tx: string }> {
   const owner = wallet.publicKey
   if (!owner || !wallet.connected) throw new Error('Connect your wallet first.')
-  if (!Number.isFinite(amount) || amount < MIN_DEPOSIT) throw new Error(`Pacifica’s smallest deposit is $${MIN_DEPOSIT}.`)
+  if (!Number.isFinite(amount) || amount < MIN_DEPOSIT) throw new Error(`The smallest deposit is $${MIN_DEPOSIT}.`)
   const view = await getView()
   if (!view.wallet) throw new Error('Connect your Solana wallet first.')
-  if (view.wallet !== owner.toBase58()) throw new Error(`Switch your wallet to ${short(view.wallet)}, the one you signed in with. A deposit goes to the Pacifica account of the wallet that sends it.`)
+  if (view.wallet !== owner.toBase58()) throw new Error(`Switch your wallet to ${short(view.wallet)}, the one you signed in with. A deposit goes to the trading account of the wallet that sends it.`)
   const have = await walletUsdc(view.wallet)
   if (have != null && have + 1e-9 < amount) throw new Error(`Your wallet has ${money(have)} USDC.`)
   const sol = await walletSol(view.wallet)

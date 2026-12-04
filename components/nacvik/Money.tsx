@@ -85,9 +85,9 @@ function SignedOut() {
   return (
     <div className="rounded-[20px] px-4 py-4" style={{ boxShadow: 'inset 0 0 0 1px var(--line)', background: 'var(--raised)' }}>
       <div className="text-[13px] font-medium" style={{ color: 'var(--ink-3)' }}>
-        On Pacifica, Solana mainnet
+        Real USDC · Solana mainnet
       </div>
-      <p className="text-[16px] font-semibold leading-snug mt-1.5">Connect your Solana wallet to see your account. Your agent reads your Pacifica history first.</p>
+      <p className="text-[16px] font-semibold leading-snug mt-1.5">Connect your Solana wallet to see your account. Your agent reads your trading history first.</p>
       <button onClick={v.connect} className="press mt-3 h-12 px-5 rounded-[16px] text-[15.5px] font-semibold" style={{ background: 'var(--ink)', color: 'var(--on-ink)' }} data-money-connect>
         Connect wallet
       </button>
@@ -107,7 +107,7 @@ function PositionRow({ p }: { p: Pos }) {
     setClosing(true)
     try {
       await v.money.close(p.symbol)
-      tell(`Closed on Pacifica${pnl != null ? `: ${signed(pnl)}` : ''}.`, 'ok')
+      tell(`Closed${pnl != null ? `: ${signed(pnl)}` : ''}.`, 'ok')
     } catch (e) {
       tell(e instanceof Error ? e.message : 'Couldn’t close it.', 'error')
     } finally {
@@ -181,7 +181,7 @@ function RealBody() {
       <div className="rounded-[20px] px-4 py-3.5" style={{ boxShadow: 'inset 0 0 0 1px var(--line)', background: 'var(--raised)' }} data-account>
         <div className="flex items-baseline justify-between gap-3">
           <span className="text-[13px] font-medium" style={{ color: 'var(--ink-3)' }}>
-            On Pacifica{r.wallet ? ` · ${shortAddr(r.wallet)}` : ', Solana mainnet'}
+            Real USDC{r.wallet ? ` · ${shortAddr(r.wallet)}` : ' · Solana mainnet'}
           </span>
           <span className="text-[12.5px] num" style={{ color: 'var(--ink-3)' }}>
             Real USDC
@@ -205,7 +205,7 @@ function RealBody() {
         </button>
       </div>
       <p className="text-[13.5px] leading-snug mt-2.5" style={{ color: 'var(--ink-2)' }} data-everything>
-        Your agent can trade from everything in your Pacifica account, inside your limits and its own. Add only what you’d let it trade.
+        Your agent can trade from everything in your account, inside your limits and its own. Add only what you’d let it trade.
       </p>
       <p className="text-[12.5px] mt-2" style={{ color: 'var(--ink-3)' }}>
         Withdrawals go to your own wallet.
@@ -243,7 +243,7 @@ function RealBody() {
               </span>
             </div>
             <div className="text-[12.5px] num mt-0.5" style={{ color: 'var(--ink-3)' }}>
-              {o.error ? <span style={{ color: 'var(--ink-2)' }}>Not placed: {o.error}</span> : o.orderId != null ? `Order ${o.orderId} on Pacifica` : 'Sent to Pacifica'}
+              {o.error ? <span style={{ color: 'var(--ink-2)' }}>Not placed: {o.error}</span> : o.orderId != null ? `Order ${o.orderId}` : 'Sent'}
             </div>
             {o.why && (
               <Voice size={15} className="mt-1">
@@ -253,10 +253,10 @@ function RealBody() {
           </div>
         ))
       ) : (
-        <Quiet>No orders yet. Each one lands here with its Pacifica order id.</Quiet>
+        <Quiet>No orders yet. Each one lands here with its order id.</Quiet>
       )}
       <H note={closed.length ? `${closed.length} closed` : undefined}>Your closed trades</H>
-      {closed.length ? closed.slice(0, 20).map(p => <HistoryRow key={p.id} p={p} />) : <Quiet>None yet. Each one lands here with your agent’s note on it, including the ones you made on Pacifica’s own app.</Quiet>}
+      {closed.length ? closed.slice(0, 20).map(p => <HistoryRow key={p.id} p={p} />) : <Quiet>None yet. Each one lands here with your agent’s note on it.</Quiet>}
     </div>
   )
 }
@@ -275,7 +275,7 @@ function Activity() {
             <span className="min-w-0">
               <span className="font-medium">{a.kind === 'deposit' ? 'Added' : 'Withdrew'}</span> <span className="num">{usd(a.amount)} USDC</span>
               <span className="block text-[12.5px] num mt-0.5" style={{ color: 'var(--ink-3)' }}>
-                {a.status === 'pending' ? (a.kind === 'withdraw' ? 'Requested · goes to your wallet' : 'Sent · waiting for Pacifica to show it') : a.status === 'failed' ? 'Didn’t go through' : a.kind === 'deposit' ? 'In your Pacifica account' : 'Sent to your wallet'}
+                {a.status === 'pending' ? (a.kind === 'withdraw' ? 'Requested · goes to your wallet' : 'Sent · waiting for it to land') : a.status === 'failed' ? 'Didn’t go through' : a.kind === 'deposit' ? 'In your account' : 'Sent to your wallet'}
                 {a.tx && (
                   <>
                     {' · '}

@@ -74,7 +74,7 @@ test('the records fill in the log once: its calls, debriefs, passes, strategies,
   assert.equal(byKey.has(`p-close:${yourTrade}`), false)
   assert.deepEqual([byKey.get(`e:${passId}`)?.job, byKey.get(`e:${passId}`)?.skipped, byKey.get(`e:${passId}`)?.text], ['propose', 1, 'I passed on SOL: The 1-hour trend turned; this is a dip in a downtrend.'])
   assert.equal(byKey.get(`e:${mindId}`)?.text, 'I rewrote your strategy from your 9 trades.')
-  assert.equal(byKey.get(`o:${order}`)?.text, 'I placed my SOL long on Pacifica: $19.83 at 3×, stop $69.42. With the trend.')
+  assert.equal(byKey.get(`o:${order}`)?.text, 'I placed my SOL long: $19.83 at 3×, stop $69.42. With the trend.')
   assert.equal(byKey.get(`lp:${skipped}`)?.text, 'I asked you first about my SOL long with real money: $20 at 3×, at most −$1.25.')
   assert.deepEqual([byKey.get(`lp-skip:${skipped}`)?.skipped, byKey.get(`lp-skip:${skipped}`)?.text], [1, 'You skipped my SOL long.'])
   assert.equal(byKey.get(`lp-exp:${expired}`)?.text, 'No answer on my SOL long, so I let it go.')
