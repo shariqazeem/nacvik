@@ -149,48 +149,64 @@ export function Picture({
 
           {/* your agent's levels: its read of this chart */}
           {read &&
-            [read.resistance, read.support].map((l, k) => {
-              if (!l) return null
-              const yy = f.y(l.price)
-              if (yy < 8 || yy > f.h - 8) return null
-              // The label looks for clear paper: its own side of the line first, then the other, sliding
-              // right until no candle, the candle-size buttons or the live price sits under it.
-              const full = `Agent · ${px(l.price)} · ${l.was} ${l.touches}×`
+            (() => {
+              const levels = [read.resistance, read.support]
+              const ys = levels.map(l => (l ? f.y(l.price) : null))
               const yLive = f.y(f.last)
-              // The full words where they fit; on a narrow picture with price at the level, the price and count alone.
-              const spot = (() => {
-                const sides = k === 0 ? [true, false] : [false, true]
-                for (const label of [full, `${px(l.price)} · ${l.touches}×`]) {
-                  const tw = label.length * 6.6 + 6
-                  for (const up of sides) {
-                    const a = up ? yy - 20 : yy + 5
-                    const b = up ? yy - 4 : yy + 20
-                    if (a < 14 || b > f.h - 16) continue
-                    for (let x0 = 6; x0 + tw < f.nowX - 6; x0 += 24) {
-                      if (a < 30 && x0 < 176) continue
-                      if (x0 + tw > f.nowX - 74 && yLive + 12 > a && yLive - 12 < b) continue
-                      const hit = f.cs.some((c, i) => f.x(i) > x0 - 3 && f.x(i) < x0 + tw + 3 && f.y(c.h) < b && f.y(c.l) > a)
-                      if (!hit) return { x: x0, y: up ? yy - 7 : yy + 16, label }
+              // Labels placed so far: the next one keeps off them, as it keeps off the other level's line.
+              const placed: { x0: number; x1: number; a: number; b: number }[] = []
+              return levels.map((l, k) => {
+                if (!l) return null
+                const yy = ys[k]!
+                if (yy < 8 || yy > f.h - 8) return null
+                // The label looks for clear paper: its own side of the line first (resistance is the upper
+                // line, so up is away from the other one), then the other, sliding right until no candle, the
+                // candle-size buttons, the live price, the other level's line or its label sits under it.
+                const full = `Agent · ${px(l.price)} · ${l.was} ${l.touches}×`
+                const brief = `${px(l.price)} · ${l.touches}×`
+                const spot = (() => {
+                  const sides = k === 0 ? [true, false] : [false, true]
+                  for (const label of [full, brief]) {
+                    const tw = label.length * 6.6 + 6
+                    for (const up of sides) {
+                      const a = up ? yy - 20 : yy + 5
+                      const b = up ? yy - 4 : yy + 20
+                      if (a < 14 || b > f.h - 16) continue
+                      if (ys.some((y, j) => j !== k && y != null && y > a - 3 && y < b + 3)) continue
+                      for (let x0 = 6; x0 + tw < f.nowX - 6; x0 += 24) {
+                        if (a < 30 && x0 < 176) continue
+                        if (x0 + tw > f.nowX - 74 && yLive + 12 > a && yLive - 12 < b) continue
+                        if (placed.some(q => q.x0 < x0 + tw && x0 < q.x1 && q.a < b && a < q.b)) continue
+                        const hit = f.cs.some((c, i) => f.x(i) > x0 - 3 && f.x(i) < x0 + tw + 3 && f.y(c.h) < b && f.y(c.l) > a)
+                        if (!hit) {
+                          placed.push({ x0, x1: x0 + tw, a, b })
+                          return { x: x0, y: up ? yy - 7 : yy + 16, label }
+                        }
+                      }
                     }
                   }
-                }
-                return { x: 6, y: yy + (k === 0 ? -7 : 16), label: full }
-              })()
-              return (
-                <g key={`${marketId}-${k}-${l.price.toFixed(4)}`}>
-                  <line x1={0} x2={f.nowX} y1={yy} y2={yy} stroke={AG} strokeWidth={1.5} strokeDasharray="1.5 4" strokeLinecap="round" />
-                  {l.at.map((ts, j) => {
-                    const cx = f.xOfTs(ts)
-                    return cx == null ? null : <circle key={ts} cx={cx} cy={yy} r={3.4} fill={PAPER} stroke={AG} strokeWidth={1.8} className="hx-pop" style={{ animationDelay: `${0.5 + k * 0.25 + j * 0.07}s` }} />
-                  })}
-                  {!quiet && (
-                    <text x={spot.x} y={spot.y} fill="var(--agent)" fontSize={12.5} fontWeight={600} className="num" data-level-label style={{ paintOrder: 'stroke', stroke: PAPER, strokeWidth: 4 }}>
-                      {spot.label}
-                    </text>
-                  )}
-                </g>
-              )
-            })}
+                  // Nowhere clear: on its own side, away from the other level, over the candles (the paper halo keeps it readable).
+                  const label = f.nowX < 560 ? brief : full
+                  const up = k === 0
+                  placed.push({ x0: 6, x1: 6 + label.length * 6.6 + 6, a: up ? yy - 20 : yy + 5, b: up ? yy - 4 : yy + 20 })
+                  return { x: 6, y: up ? yy - 7 : yy + 16, label }
+                })()
+                return (
+                  <g key={`${marketId}-${k}-${l.price.toFixed(4)}`}>
+                    <line x1={0} x2={f.nowX} y1={yy} y2={yy} stroke={AG} strokeWidth={1.5} strokeDasharray="1.5 4" strokeLinecap="round" />
+                    {l.at.map((ts, j) => {
+                      const cx = f.xOfTs(ts)
+                      return cx == null ? null : <circle key={ts} cx={cx} cy={yy} r={3.4} fill={PAPER} stroke={AG} strokeWidth={1.8} className="hx-pop" style={{ animationDelay: `${0.5 + k * 0.25 + j * 0.07}s` }} />
+                    })}
+                    {!quiet && (
+                      <text x={spot.x} y={spot.y} fill="var(--agent)" fontSize={12.5} fontWeight={600} className="num" data-level-label style={{ paintOrder: 'stroke', stroke: PAPER, strokeWidth: 4 }}>
+                        {spot.label}
+                      </text>
+                    )}
+                  </g>
+                )
+              })
+            })()}
 
           {/* now */}
           <line x1={f.nowX} x2={f.nowX} y1={0} y2={f.h - 14} stroke={INK} strokeWidth={1.5} />
