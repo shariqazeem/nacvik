@@ -1,9 +1,8 @@
 'use client'
 
-import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
 import { AnimatePresence, motion } from 'framer-motion'
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import toast, { useToasterStore } from 'react-hot-toast'
 import { pct, px, usd } from '@/lib/client/format'
 import { TokenIcon } from '@/components/kit'
@@ -20,10 +19,11 @@ import { SinceExample, SinceLive } from './Since'
 import { SeeReal } from './PublicAgent'
 import { MarketSheet } from './MarketSheet'
 import { TellMe } from './Push'
-import { cx, Dot, Ex, Ring, signed, Skel, SOFT, SPRING, tone, Wire } from './bits'
-import { HxProvider, JOBS, useHx, type JobKey, type StepN, type Who } from './state'
+import { cx, Dot, Ex, Ring, signed, Skel, SOFT, SPRING, tone } from './bits'
+import { HxProvider, useHx, type StepN, type Who } from './state'
 import { AgentSheet, Tabs } from './Frame'
 import { ReplayOverlay } from './Replay'
+import { LessonOne } from './LessonOne'
 
 /**
  * The frame every screen shares. On top: the mark, the two places (Trade, Replays) and three readouts (you
@@ -307,20 +307,20 @@ function First({ onLook }: { onLook: () => void }) {
   const h = useHx()
   const { v } = h
   const wide = useWide()
-  const [n, setN] = useState(0)
-  // The crossing plays once, in under four seconds: eight jobs, one at a time, then it rests.
-  useEffect(() => {
-    if (n >= 8) return
-    const t = setTimeout(() => setN(x => x + 1), n === 0 ? 700 : 380)
-    return () => clearTimeout(t)
-  }, [n])
-  const k = Math.min(8, n)
-  const jobs = Object.fromEntries(JOBS.map((j, i) => [j.key, i < k ? 'agent' : 'you'])) as Record<JobKey, Who>
-  const stage = k === 0 ? 0 : k <= 3 ? 1 : 2
-  const lines = ['You trade.', 'Your agent learns how you trade.', 'Then it trades for you.']
+  const start = (
+    <>
+      <button data-start onClick={v.connect} className="press w-full h-[58px] lg:h-[72px] rounded-[20px] lg:rounded-[24px] text-[17.5px] lg:text-[21px] font-semibold flex items-center justify-center gap-2.5" style={{ background: 'var(--ink)', color: 'var(--on-ink)' }}>
+        <span className="inline-block w-2.5 h-2.5 rounded-full" style={{ background: 'var(--on-ink)' }} />
+        Connect your Solana wallet
+      </button>
+      <p className="text-[13px] lg:text-[14px] mt-2 lg:mt-3 text-center lg:text-left font-medium" style={{ color: 'var(--ink-3)' }} data-cost-line>
+        Real USDC. You can lose what you put in. The first lessons cost cents.
+      </p>
+    </>
+  )
   return (
     <motion.section exit={{ y: '-100%' }} transition={{ duration: 0.6, ease: [0.7, 0, 0.2, 1] }} className="fixed inset-0 z-[60] overflow-y-auto" style={{ background: 'var(--paper)' }} data-first>
-      <div className="mx-auto max-w-[1400px] min-h-full px-5 lg:px-10 pt-5 lg:pt-8 pb-6 lg:pb-10 flex flex-col">
+      <div className="mx-auto max-w-[1400px] min-h-full px-5 lg:px-10 pt-4 lg:pt-8 pb-4 lg:pb-10 flex flex-col">
         <div className="flex items-center justify-between">
           <Logo size={wide ? 22 : 19} />
           <button onClick={onLook} data-look className="press h-10 px-4 rounded-full text-[14px] font-medium" style={{ boxShadow: 'inset 0 0 0 1px var(--line)' }}>
@@ -328,68 +328,38 @@ function First({ onLook }: { onLook: () => void }) {
           </button>
         </div>
 
-        <div className="flex-1 grid lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] lg:gap-16 lg:items-center content-start lg:py-6">
+        <div className="flex-1 grid lg:grid-cols-[minmax(0,0.95fr)_minmax(0,1.1fr)] lg:gap-16 lg:items-center content-start lg:py-6">
           <div>
-            <h1 className="wide text-[32px] lg:text-[60px] leading-[1.04] mt-5 lg:mt-0">
-              {lines.map((l, i) => (
-                <motion.span key={l} className="block [text-wrap:balance]" animate={{ opacity: stage >= i ? 1 : 0.22 }} transition={{ duration: 0.35 }}>
-                  {i === 1 ? (
-                    <>
-                      Your <span style={{ color: stage >= i ? 'var(--agent)' : 'inherit', transition: 'color .2s ease' }}>agent</span> learns how you trade.
-                    </>
-                  ) : i === 2 ? (
-                    <>
-                      Then <span style={{ color: stage >= i ? 'var(--agent)' : 'inherit', transition: 'color .2s ease' }}>it</span> trades for you.
-                    </>
-                  ) : (
-                    l
-                  )}
-                </motion.span>
-              ))}
+            <h1 className="wide text-[31px] lg:text-[64px] leading-[1.02] mt-4 lg:mt-0 [text-wrap:balance]" data-first-headline>
+              Learn perps by doing. Your <span style={{ color: 'var(--agent)' }}>agent</span> learns how you trade.
             </h1>
-            <p className="text-[16px] lg:text-[21px] leading-snug font-medium mt-3 lg:mt-5 lg:max-w-[560px]" style={{ color: 'var(--ink-2)' }} data-answer-line>
-              Perps on Solana, with real USDC and small, capped losses. Your agent keeps what works for you and skips the habits that cost you.
+            <p className="text-[15.5px] lg:text-[21px] leading-snug font-medium mt-2.5 lg:mt-5 lg:max-w-[540px]" style={{ color: 'var(--ink-2)' }} data-answer-line>
+              Real trades from $10, with a stop on every order. After each one, you both watch the replay.
             </p>
+            {wide && (
+              <div className="mt-10 max-w-[540px]">
+                {start}
+                <div className="mt-4">
+                  <SeeReal />
+                </div>
+              </div>
+            )}
+          </div>
 
-            <div className="mt-5 lg:mt-9 lg:max-w-[560px]">
-              <div className="flex items-center gap-3.5">
-                <motion.span animate={{ scale: k >= 8 ? 0.6 : 1 }} transition={SPRING} className="inline-flex">
-                  <Dot size={wide ? 44 : 36} />
-                </motion.span>
-                <Wire jobs={jobs} bead={wide ? 17 : 14} gap={wide ? 9 : 6} className="flex-1" />
-                <motion.span animate={{ scale: k >= 8 ? 1.12 : k === 0 ? 0.7 : 0.9 }} transition={SPRING} className="inline-flex">
-                  <Ring size={wide ? 44 : 36} live={k > 0} />
-                </motion.span>
-              </div>
-              <div className="h-7 mt-3.5 relative">
-                <AnimatePresence mode="wait">
-                  <motion.p key={k} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.18 }} className="absolute inset-x-0 text-[15.5px] lg:text-[18px] font-bold text-center whitespace-nowrap">
-                    {k === 0 ? 'A trade is eight jobs. Today all eight are yours.' : k >= 8 ? 'It earns each one. One tap takes it back.' : <span style={{ color: 'var(--agent-ink)' }}>{JOBS[k - 1].agents}.</span>}
-                  </motion.p>
-                </AnimatePresence>
-              </div>
+          <LessonOne fallback={<Drill />} />
+        </div>
+
+        {/* On a phone the start button waits at the foot of the screen, over a fade of paper. */}
+        {!wide && (
+          <>
+            <div className="sticky bottom-0 z-10 -mx-5 px-5 pt-4 mt-1 pb-[calc(8px+env(safe-area-inset-bottom))] bg-[linear-gradient(to_top,var(--paper)_80%,transparent)]" data-start-bar>
+              {start}
             </div>
-          </div>
-
-          <Drill />
-        </div>
-
-        {/* On a phone the start button waits at the foot of the screen, over a fade of paper, until its own
-            place scrolls up to it. It's a child of the full-height column so that it can stick anywhere in it. */}
-        <div className="sticky bottom-0 z-10 -mx-5 px-5 pt-4 pb-[calc(10px+env(safe-area-inset-bottom))] bg-[linear-gradient(to_top,var(--paper)_72%,transparent)] lg:static lg:mx-0 lg:px-0 lg:pt-0 lg:pb-0 lg:mt-8 lg:bg-none lg:max-w-[620px]" data-start-bar>
-          <button data-start onClick={v.connect} className="press w-full h-[58px] lg:h-[72px] rounded-[20px] lg:rounded-[24px] text-[17.5px] lg:text-[21px] font-semibold flex items-center justify-center gap-2.5" style={{ background: 'var(--ink)', color: 'var(--on-ink)' }}>
-            <span className="inline-block w-2.5 h-2.5 rounded-full" style={{ background: 'var(--on-ink)' }} />
-            Connect your Solana wallet
-          </button>
-        </div>
-        <div className="lg:max-w-[620px]">
-          <p className="text-[13px] mt-1 lg:mt-2.5 text-center lg:text-left font-medium" style={{ color: 'var(--ink-3)' }}>
-            Your agent reads your trading history first. Then you trade real USDC from $10, with a stop on every order.
-          </p>
-          <div className="mt-3 text-center lg:text-left">
-            <SeeReal />
-          </div>
-        </div>
+            <div className="mt-2 text-center">
+              <SeeReal />
+            </div>
+          </>
+        )}
       </div>
     </motion.section>
   )

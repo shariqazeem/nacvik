@@ -105,7 +105,30 @@ function spread<T extends { y: number }>(ls: T[], gap = 15): T[] {
  * `play` is the replay itself, with labels and the Set up · Open · Closed line; `card` is the lesson's
  * still; `thumb` is a row's picture in Replays.
  */
-export function ReplayChart({ d, until, height, variant = 'play', stage, live }: { d: Ready; until?: number; height: number; variant?: 'play' | 'card' | 'thumb'; stage?: { entered: boolean; exited: boolean }; live?: Live | null }) {
+export function ReplayChart({
+  d,
+  until,
+  height,
+  variant = 'play',
+  stage,
+  live,
+  range,
+  onStopDrag,
+  bare = false,
+}: {
+  d: Ready
+  until?: number
+  height: number
+  variant?: 'play' | 'card' | 'thumb'
+  stage?: { entered: boolean; exited: boolean }
+  live?: Live | null
+  /** A fixed price range, so the chart holds still while the stop moves. */
+  range?: { lo: number; hi: number }
+  /** When set, the stop is a handle: drag it (or use the arrow keys) and this gets the new price. */
+  onStopDrag?: (price: number) => void
+  /** The replay without its Set up · Open · Closed line: the times only. */
+  bare?: boolean
+}) {
   const box = useRef<HTMLDivElement>(null)
   const [W, setW] = useState(variant === 'thumb' ? 104 : 360)
   useEffect(() => {
@@ -123,7 +146,7 @@ export function ReplayChart({ d, until, height, variant = 'play', stage, live }:
   const L = thumb ? 4 : 8
   const R = play ? 104 : variant === 'card' ? 88 : 4
   const T = play ? 30 : thumb ? 6 : 14
-  const B = play ? 64 : thumb ? 6 : 12
+  const B = play ? (bare ? 24 : 64) : thumb ? 6 : 12
   const n = cs.length
   const xw = (W - L - R) / n
   const x = (i: number) => L + (i + 0.5) * xw
@@ -133,10 +156,14 @@ export function ReplayChart({ d, until, height, variant = 'play', stage, live }:
   const inRange = (p: number | null): p is number => p != null && p > lo0 - span * 0.6 && p < hi0 + span * 0.6
   const lines = !thumb
   const ps = [lo0, hi0, t.entry, ...(lines && inRange(t.stop) ? [t.stop] : []), ...(lines && inRange(t.target) ? [t.target] : [])]
-  const lo = Math.min(...ps)
-  const hi = Math.max(...ps)
+  const lo = range ? range.lo : Math.min(...ps)
+  const hi = range ? range.hi : Math.max(...ps)
   const pad = (hi - lo) * 0.06
   const y = (p: number) => T + ((hi + pad - p) / (hi - lo + 2 * pad)) * (height - T - B)
+  const priceAtY = (Y: number) => hi + pad - ((Y - T) / (height - T - B)) * (hi - lo + 2 * pad)
+  const dragging = useRef(false)
+  const svgRef = useRef<SVGSVGElement>(null)
+  const pointerY = (e: React.PointerEvent) => e.clientY - (svgRef.current?.getBoundingClientRect().top ?? 0)
   const bw = Math.max(thumb ? 1 : 1.4, Math.min(9, xw * 0.62))
   const shown = Math.floor(u)
   // While it plays, the replay says when the entry and the exit land (a trade inside one candle still gets its open part).
@@ -160,7 +187,7 @@ export function ReplayChart({ d, until, height, variant = 'play', stage, live }:
     ? spread(
         [
           ...(entered && inRange(t.target) ? [{ k: 'tp', y: y(t.target) + 4, text: filled === 'tp' ? `Take profit filled` : `Take profit ${px(t.target)}`, color: 'var(--up)', bold: filled === 'tp' }] : []),
-          ...(entered && inRange(t.stop) ? [{ k: 'stop', y: y(t.stop) + 4, text: filled === 'stop' ? `Stop filled` : `Stop ${px(t.stop)}`, color: 'var(--down)', bold: filled === 'stop' }] : []),
+          ...(entered && inRange(t.stop) && !onStopDrag ? [{ k: 'stop', y: y(t.stop) + 4, text: filled === 'stop' ? `Stop filled` : `Stop ${px(t.stop)}`, color: 'var(--down)', bold: filled === 'stop' }] : []),
           ...(out && t.exit != null && !filled ? [{ k: 'out', y: exitY + 4, text: `Out ${px(t.exit)}`, color: 'var(--ink)', bold: true }] : []),
           ...(level != null && u >= 0 ? [{ k: 'level', y: y(level) + 4, text: `The level ${px(level)}`, color: 'var(--agent)', bold: false }] : []),
         ],
@@ -170,7 +197,29 @@ export function ReplayChart({ d, until, height, variant = 'play', stage, live }:
   const part = !entered ? 0 : !out ? 1 : 2
   return (
     <div ref={box} className="w-full" style={{ height }} data-replay-chart={variant}>
-      <svg width={W} height={height} viewBox={`0 0 ${W} ${height}`} role="img" aria-label={`${t.side === 'long' ? 'Long' : 'Short'} ${t.symbol} on its real candles`} className="block">
+      <svg
+        ref={svgRef}
+        width={W}
+        height={height}
+        viewBox={`0 0 ${W} ${height}`}
+        role="img"
+        aria-label={`${t.side === 'long' ? 'Long' : 'Short'} ${t.symbol} on its real candles`}
+        className="block"
+        style={onStopDrag ? { touchAction: 'pan-x' } : undefined}
+        onPointerDown={
+          onStopDrag && t.stop != null
+            ? e => {
+                if (Math.abs(pointerY(e) - y(t.stop!)) > 26) return
+                dragging.current = true
+                ;(e.currentTarget as SVGSVGElement).setPointerCapture(e.pointerId)
+                onStopDrag(priceAtY(pointerY(e)))
+              }
+            : undefined
+        }
+        onPointerMove={onStopDrag ? e => dragging.current && onStopDrag(priceAtY(pointerY(e))) : undefined}
+        onPointerUp={onStopDrag ? () => (dragging.current = false) : undefined}
+        onPointerCancel={onStopDrag ? () => (dragging.current = false) : undefined}
+      >
         {level != null && !thumb && (
           <g opacity={entered || !play ? 1 : Math.min(1, Math.max(0, u / Math.max(1, iIn)))}>
             <line x1={L} x2={W - R + (play ? 0 : 8)} y1={y(level)} y2={y(level)} stroke="var(--agent)" strokeWidth={1.4} strokeDasharray="4 4" />
@@ -225,22 +274,44 @@ export function ReplayChart({ d, until, height, variant = 'play', stage, live }:
             {l.text}
           </text>
         ))}
+        {onStopDrag && t.stop != null && (
+          <g
+            role="slider"
+            tabIndex={0}
+            aria-label="Your stop"
+            aria-valuenow={Math.round(t.stop * 100) / 100}
+            aria-valuetext={`Stop ${px(t.stop)}`}
+            onKeyDown={e => {
+              if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return
+              e.preventDefault()
+              onStopDrag(t.stop! * (e.key === 'ArrowUp' ? 1.001 : 0.999))
+            }}
+            style={{ cursor: 'ns-resize', outline: 'none' }}
+            data-stop-handle
+          >
+            <text x={W - 36} y={y(t.stop) + 4} textAnchor="end" fontSize={12} fontWeight={700} fill="var(--down)" stroke="var(--paper)" strokeWidth={4} paintOrder="stroke" className="num">
+              Stop {px(t.stop)}
+            </text>
+            <circle cx={W - 16} cy={y(t.stop)} r={14} fill="var(--paper)" stroke="var(--down)" strokeWidth={2} />
+            <path d={`M${W - 21} ${y(t.stop) - 3} l5 -5 l5 5 M${W - 21} ${y(t.stop) + 3} l5 5 l5 -5`} fill="none" stroke="var(--down)" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" />
+          </g>
+        )}
         {play && (
           <g className="num">
             <g fontSize={11.5} fill="var(--ink-3)">
-              <text x={x(0)} y={height - 46}>
+              <text x={x(0)} y={height - (bare ? 6 : 46)}>
                 {stamp(cs[0].ts, d.tf)}
               </text>
-              <text x={xIn} y={height - 46} textAnchor={xIn - x(0) < 120 ? 'start' : 'middle'}>
+              <text x={xIn} y={height - (bare ? 6 : 46)} textAnchor={xIn - x(0) < 120 ? 'start' : 'middle'}>
                 {stamp(cs[iIn].ts, d.tf)}
               </text>
             </g>
-            <line x1={x(0)} x2={x(n - 1)} y1={height - 31} y2={height - 31} stroke="var(--line)" strokeWidth={2} />
-            <line x1={x(0)} x2={u < 0 ? x(0) : x(Math.min(u, n - 1))} y1={height - 31} y2={height - 31} stroke="var(--ink)" strokeWidth={2} />
-            {[x(0), xIn, xOut].map((xx, i) => (
+            {!bare && <line x1={x(0)} x2={x(n - 1)} y1={height - 31} y2={height - 31} stroke="var(--line)" strokeWidth={2} />}
+            {!bare && <line x1={x(0)} x2={u < 0 ? x(0) : x(Math.min(u, n - 1))} y1={height - 31} y2={height - 31} stroke="var(--ink)" strokeWidth={2} />}
+            {!bare && [x(0), xIn, xOut].map((xx, i) => (
               <line key={i} x1={xx} x2={xx} y1={height - 36} y2={height - 26} stroke={part >= i ? 'var(--ink)' : 'var(--ink-3)'} strokeWidth={1.5} />
             ))}
-            {(
+            {!bare && (
               [
                 [0, x(0), 'Set up'],
                 [1, xIn, 'Open'],
@@ -263,21 +334,46 @@ export function ReplayChart({ d, until, height, variant = 'play', stage, live }:
  * entry, then the stop, each get their caption; the trade runs for 1.6–2.8 s however many candles it
  * lasted; the exit holds; a stopped trade's chart runs on. Under nine seconds in all.
  */
-function plan(d: Ready) {
+export function plan(d: Ready, fast = false) {
   const bars = Math.max(1, d.iOut - d.iIn)
-  const pre = 800
-  const set = 1900
-  const stop = 2700
-  const run = 3300
-  const per = Math.min(2800, Math.max(1600, bars * 140)) / bars
+  const pre = fast ? 0 : 800
+  const set = fast ? 1100 : 1900
+  const stop = fast ? 1500 : 2700
+  const run = fast ? 1800 : 3300
+  const per = (fast ? Math.min(1900, Math.max(1300, bars * 110)) : Math.min(2800, Math.max(1600, bars * 140))) / bars
   const out = run + bars * per
-  const tail = d.held ? 1000 : 0
-  const tailAt = out + 800
-  return { pre, set, stop, run, per, out, tail, tailAt, lights: d.held ? tailAt + tail + 1150 : out + 1300 }
+  const tail = d.held ? (fast ? 900 : 1000) : 0
+  const tailAt = out + (fast ? 450 : 800)
+  return { pre, set, stop, run, per, out, tail, tailAt, lights: d.held ? tailAt + tail + (fast ? 300 : 1150) : out + (fast ? 500 : 1300) }
+}
+export type Plan = ReturnType<typeof plan>
+
+/** Where the replay is at time ms: entered and exited, the candle the trade is in, and what it's worth. */
+export function frameAt(d: Ready, p: Plan, ms: number) {
+  const t = d.t
+  const dirn = t.side === 'long' ? 1 : -1
+  const worth = (price: number) => (t.size * dirn * (price - t.entry)) / t.entry - t.fees / 2
+  const entered = ms >= p.set
+  const exited = ms >= p.out
+  // The open part is one path: the entry, each candle's close, the exit. Each candle on it grows in turn.
+  const segs = d.iOut > d.iIn ? d.iOut - d.iIn + 1 : 1
+  const exitPx = t.exit ?? d.candles[d.iOut].c
+  const live: Live | null = !entered || exited ? null : (() => {
+    const f = Math.max(0, Math.min(0.9999, (ms - p.run) / Math.max(1, p.out - p.run))) * segs
+    const seg = Math.floor(f)
+    const i = d.iIn + seg
+    const from = seg === 0 ? t.entry : d.candles[i - 1].c
+    const to = i >= d.iOut ? exitPx : d.candles[i].c
+    return { i, from, price: from + (to - from) * (f - seg) }
+  })()
+  const until = live ? live.i : untilAt(d, p, ms)
+  // The result riding along with that price; at the exit, the trade's real result, fees in.
+  const riding = !entered ? null : exited ? t.pnl : worth(live?.price ?? t.entry)
+  return { entered, exited, live, until, riding, segs }
 }
 
 /** The candle the replay has reached at time ms, fractional while it moves. */
-function untilAt(d: Ready, p: ReturnType<typeof plan>, ms: number): number {
+function untilAt(d: Ready, p: Plan, ms: number): number {
   if (ms < p.pre) return -1
   if (ms < p.set) return ((ms - p.pre) / (p.set - p.pre)) * (d.iIn - 0.01)
   if (ms < p.run) return d.iIn
@@ -286,7 +382,7 @@ function untilAt(d: Ready, p: ReturnType<typeof plan>, ms: number): number {
   return Math.min(d.candles.length - 1, d.iOut + Math.min(1, (ms - p.tailAt) / Math.max(1, p.tail)) * (d.candles.length - 1 - d.iOut))
 }
 
-function useReducedMotion() {
+export function useReducedMotion() {
   const [r, setR] = useState(false)
   useEffect(() => setR(window.matchMedia('(prefers-reduced-motion: reduce)').matches), [])
   return r
@@ -370,24 +466,7 @@ function Player({ d, onClose, fresh }: { d: Ready; onClose: () => void; fresh: b
   }, [p, reduced, run])
   const lit = ms >= p.lights
   const t = d.t
-  const dirn = t.side === 'long' ? 1 : -1
-  const worth = (price: number) => (t.size * dirn * (price - t.entry)) / t.entry - t.fees / 2
-  const entered = ms >= p.set
-  const exited = ms >= p.out
-  // The open part is one path: the entry, each candle's close, the exit. Each candle on it grows in turn.
-  const segs = d.iOut > d.iIn ? d.iOut - d.iIn + 1 : 1
-  const exitPx = t.exit ?? d.candles[d.iOut].c
-  const live: Live | null = !entered || exited ? null : (() => {
-    const f = Math.max(0, Math.min(0.9999, (ms - p.run) / Math.max(1, p.out - p.run))) * segs
-    const seg = Math.floor(f)
-    const i = d.iIn + seg
-    const from = seg === 0 ? t.entry : d.candles[i - 1].c
-    const to = i >= d.iOut ? exitPx : d.candles[i].c
-    return { i, from, price: from + (to - from) * (f - seg) }
-  })()
-  const until = live ? live.i : untilAt(d, p, ms)
-  // The result riding along with that price; at the exit, the trade's real result, fees in.
-  const riding = !entered ? null : exited ? t.pnl : worth(live?.price ?? t.entry)
+  const { entered, exited, live, until, riding, segs } = frameAt(d, p, ms)
   const iWait = d.moves.find(m => m.key === 'wait')
   const waitAt = iWait && iWait.verdict === 'cost' ? p.run + ((Math.max(0, indexAt(d.candles, iWait.ms, d.tf) - d.iIn) + 0.5) / segs) * (p.out - p.run) : p.run + (p.out - p.run) * 0.4
   const atMove = (m: Move) => (m.key === 'setup' ? p.pre + 150 : m.key === 'entry' ? p.set : m.key === 'stop' ? p.stop : m.key === 'wait' ? Math.max(p.run, Math.min(p.out - 500, waitAt)) : p.out)
