@@ -4,7 +4,7 @@ import { useState } from 'react'
 import type { Tf } from '@/lib/markets/types'
 import type { Finding } from '@/lib/agent/learn'
 import { useWide } from '@/components/venue/lib'
-import { Picture, type Fan } from './Picture'
+import { Picture, type Fan, type Handle } from './Picture'
 import { Beside } from './PassView'
 import { cx, Dot, Ex, Ring, signed } from './bits'
 import { useHx } from './state'
@@ -15,7 +15,7 @@ const TFS: Tf[] = ['15m', '1h', '4h', '1d']
  * The middle of the desk: the picture both hands draw on. Under it, on a wide screen, the evidence that
  * moves work across: your record beside your agent's, and what your habits cost.
  */
-export function PictureArea({ fan, who, onDragStop, onDragEnd, invite }: { fan: Fan | null; who?: 'you' | 'agent'; onDragStop?: (price: number) => void; onDragEnd?: () => void; invite?: boolean }) {
+export function PictureArea({ fan, who, onDragStop, onDragTarget, onDragEnd, invite }: { fan: Fan | null; who?: 'you' | 'agent'; onDragStop?: (price: number) => void; onDragTarget?: (price: number) => void; onDragEnd?: (handle: Handle) => void; invite?: boolean }) {
   const h = useHx()
   const { v } = h
   const wide = useWide()
@@ -23,7 +23,7 @@ export function PictureArea({ fan, who, onDragStop, onDragEnd, invite }: { fan: 
   return (
     <div data-area="chart" className="min-w-0">
       <div className="relative" data-picture-box>
-        <Picture marketId={v.marketId} tf={tf} live={v.price} read={tf === '1h' ? h.read : null} fan={fan} who={who} onDragStop={onDragStop} onDragEnd={onDragEnd} invite={invite} className="!absolute inset-0 lg:!relative lg:inset-auto hx-pic" />
+        <Picture marketId={v.marketId} tf={tf} live={v.price} read={tf === '1h' ? h.read : null} fan={fan} who={who} onDragStop={onDragStop} onDragTarget={onDragTarget} onDragEnd={onDragEnd} invite={invite} className="!absolute inset-0 lg:!relative lg:inset-auto hx-pic" />
         {/* candle size, tucked into the picture's own corner */}
         <div className="absolute left-0 -top-1 flex gap-0.5 -ml-1.5" role="group" aria-label="Candle size">
           {TFS.map(t => (

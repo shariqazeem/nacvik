@@ -75,6 +75,10 @@ html[data-night='1'] {
   color-scheme: dark;
 }
 
+/* A chart handle taken by the keyboard: its ring thickens, with no box around its whole strip. */
+.hx-handle { outline: none; }
+.hx-handle:focus-visible circle { stroke-width: 3.6; }
+
 /* A page turned over to ink: the same tokens, inverted for whatever stands on it. */
 .hx-ink {
   --paper: #0B0B0C;

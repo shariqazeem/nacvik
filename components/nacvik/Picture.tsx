@@ -11,7 +11,8 @@ import { signed } from './bits'
  * The picture of a trade. Time runs left to right and stops at NOW. Left of now is what the market did:
  * real candles, with your agent's levels and a ring wherever price touched them. Right of now is what can
  * happen to this trade, in your own dollars: the stop as a red slope, the take profit in green, and the
- * liquidation price as a double rule. The end of the stop's slope is a handle: drag it and the dollars follow.
+ * liquidation price as a double rule. The ends of the stop's and the take profit's slopes are handles: drag one
+ * (or focus it and use the arrow keys) and the dollars follow.
  */
 
 export type Fan = {
@@ -28,7 +29,50 @@ export type Fan = {
   holding: boolean
 }
 
+export type Handle = 'stop' | 'target'
+
+/** A label on the right of the picture: which line it belongs to, where it wants to sit, and its height. */
+type Block = { k: 'target' | 'stop' | 'liq'; top: number; h: number }
+
+/**
+ * The labels laid out top to bottom: each where it wants to be, moved down just enough to clear the one above
+ * it, then back up from the bottom edge if the last ones ran off it. Returns each label's top.
+ */
+function layout(blocks: Block[], minY: number, maxY: number, gap = 3): Partial<Record<Block['k'], number>> {
+  const out = blocks.map(b => ({ ...b })).sort((a, b) => a.top - b.top)
+  for (let i = 0; i < out.length; i++) {
+    const floor = i === 0 ? minY : out[i - 1].top + out[i - 1].h + gap
+    if (out[i].top < floor) out[i].top = floor
+  }
+  let ceil = maxY
+  for (let i = out.length - 1; i >= 0; i--) {
+    if (out[i].top + out[i].h > ceil) out[i].top = ceil - out[i].h
+    ceil = out[i].top - gap
+  }
+  return Object.fromEntries(out.map(b => [b.k, b.top]))
+}
+
+/** A handle's grip: a ring with an up and a down chevron, `y` off its line when it makes room for the other. */
+function Grip({ x, y, color, paper }: { x: number; y: number; color: string; paper: string }) {
+  return (
+    <>
+      <circle cx={x} cy={y} r={14} fill={paper} stroke={color} strokeWidth={2.4} />
+      <path d={`M${x - 4.5} ${y - 3} l4.5 -4.5 l4.5 4.5 M${x - 4.5} ${y + 3} l4.5 4.5 l4.5 -4.5`} fill="none" stroke={color} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
+    </>
+  )
+}
+
 const short = (n: number) => usd(n).replace(/\.00$/, '')
+
+/**
+ * Where a handle answers a finger: 24 px either side of its line, cut short of the entry line (`toEntry` is the
+ * entry line's offset from the handle's), so the stop's strip and the take profit's never overlap.
+ */
+function strip(toEntry: number): { y: number; height: number } {
+  const top = toEntry < 0 ? Math.max(-24, toEntry + 3) : -24
+  const bottom = toEntry > 0 ? Math.min(24, toEntry - 3) : 24
+  return bottom - top >= 12 ? { y: top, height: bottom - top } : { y: -6, height: 12 }
+}
 const EASE = 'cubic-bezier(.3,.7,.2,1)'
 
 export function Picture({
@@ -41,6 +85,7 @@ export function Picture({
   quiet = false,
   who,
   onDragStop,
+  onDragTarget,
   onDragEnd,
   invite = false,
   className = '',
@@ -55,7 +100,10 @@ export function Picture({
   who?: 'you' | 'agent'
   /** Makes the stop a handle. Called with the price under the finger while it moves. */
   onDragStop?: (price: number) => void
-  onDragEnd?: () => void
+  /** Makes the take profit a handle, the same way. */
+  onDragTarget?: (price: number) => void
+  /** Once, when a handle is let go (or its arrow key released). */
+  onDragEnd?: (handle: Handle) => void
   /** A soft ring on the handle until it's first touched. */
   invite?: boolean
   className?: string
@@ -71,7 +119,8 @@ export function Picture({
     return () => ro.disconnect()
   }, [])
   const q = useCandles(marketId, tf)
-  const [drag, setDrag] = useState(false)
+  // The handle being dragged, if any.
+  const [drag, setDrag] = useState<Handle | null>(null)
   const [touched, setTouched] = useState(false)
   // While you drag, the scale holds still, so the line follows the finger and nothing else moves.
   const frozen = useRef<{ lo: number; hi: number } | null>(null)
@@ -113,17 +162,41 @@ export function Picture({
   const UP = 'var(--up)'
   const AG = 'var(--agent)'
   const PAPER = 'var(--paper)'
+  const handler = (k: Handle) => (k === 'stop' ? onDragStop : onDragTarget)
   const move = (e: React.PointerEvent) => {
-    if (!drag || !f || !svg.current || !onDragStop) return
+    const to = drag ? handler(drag) : undefined
+    if (!drag || !f || !svg.current || !to) return
     const r = svg.current.getBoundingClientRect()
-    onDragStop(f.inv(Math.max(f.top - 14, Math.min(f.bot + 22, e.clientY - r.top))))
+    to(f.inv(Math.max(f.top - 14, Math.min(f.bot + 22, e.clientY - r.top))))
   }
   const end = () => {
     if (!drag) return
+    const was = drag
     frozen.current = null
-    setDrag(false)
-    onDragEnd?.()
+    setDrag(null)
+    onDragEnd?.(was)
   }
+  const grab = (k: Handle) => (e: React.PointerEvent) => {
+    if (!f) return
+    svg.current?.setPointerCapture(e.pointerId)
+    frozen.current = { lo: f.lo, hi: f.hi }
+    setDrag(k)
+    setTouched(true)
+    e.preventDefault()
+  }
+  // The arrow keys move a focused handle a tenth of a percent of the price (a whole percent with Shift); your
+  // agent hears once, when the key comes up.
+  const keys = (k: Handle, at: number) => ({
+    onKeyDown: (e: React.KeyboardEvent) => {
+      const to = handler(k)
+      if (!to || !f || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return
+      e.preventDefault()
+      to(at + (e.key === 'ArrowUp' ? 1 : -1) * f.last * (e.shiftKey ? 0.01 : 0.001))
+    },
+    onKeyUp: (e: React.KeyboardEvent) => {
+      if (e.key === 'ArrowUp' || e.key === 'ArrowDown') onDragEnd?.(k)
+    },
+  })
   const small = (sz?.w ?? 0) < 520
   const big = small ? 19 : 23
 
@@ -221,78 +294,126 @@ export function Picture({
           {fan &&
             (() => {
               const xe = f.w - 6
+              const hx = xe - 15
               const y0 = f.y(fan.holding ? fan.from : f.last)
               const yS = fan.stop != null ? f.y(fan.stop) : null
-              const yT = fan.target != null ? f.y(fan.target) : null
+              const yT = fan.target != null && fan.targetUsd != null ? f.y(fan.target) : null
               const yL = fan.liq != null ? (f.liqIn ? f.y(fan.liq) : fan.side === 'long' ? f.h - 19 : 22) : null
               const long = fan.side === 'long'
-              // The stop's dollars sit on the far side of the slope from the liquidation rule, so the two never collide.
-              const near = yL != null && yS != null && Math.abs(yL - yS) < 46
-              const stopBelow = yS != null && (long ? !near : near)
               const t = drag ? 'none' : `all .45s ${EASE}`
               const tt = drag ? 'none' : `transform .45s ${EASE}`
-              const hx = xe - 15
+              // The labels: each on the far side of its line from the entry (the liquidation's away from the
+              // stop), then pushed apart wherever two would overlap, so no number ever sits on another.
+              const H = big + 13
+              const blocks: Block[] = []
+              if (yT != null) blocks.push({ k: 'target', h: H, top: yT < y0 ? yT - 7 - H : yT + 7 })
+              if (yS != null) blocks.push({ k: 'stop', h: H, top: yS > y0 ? yS + 7 : yS - 7 - H })
+              if (yL != null) blocks.push({ k: 'liq', h: 13, top: (f.liqIn ? long : !long) ? yL + 6 : yL - 17 })
+              const at = layout(blocks, 16, f.h - 16)
+              // The two handles keep a finger's width apart; the one being dragged stays under the finger.
+              let gT = 0
+              let gS = 0
+              if (yT != null && yS != null && onDragTarget && onDragStop && Math.abs(yT - yS) < 31) {
+                const push = 31 - Math.abs(yT - yS)
+                const share = drag === 'stop' ? 1 : drag === 'target' ? 0 : 0.5
+                const dir = yT < yS ? -1 : 1
+                gT = dir * push * share
+                gS = -dir * push * (1 - share)
+              }
+              // A block's two lines: the dollars next to its line, the caption on the outside.
+              const lines = (k: 'target' | 'stop', yl: number) => {
+                const top = at[k] ?? yl
+                const above = top < yl
+                return { usd: (above ? top + H - 3 : top + big - 3) - yl, cap: (above ? top + 11 : top + H - 1) - yl }
+              }
+              // Text stands left of the handles; the liquidation's too, where a handle shares its height.
+              const tx = (handle: boolean) => (handle ? hx - 20 : xe)
+              const grips = [yT != null && onDragTarget ? yT + gT : null, yS != null && onDragStop ? yS + gS : null]
+              const liqTop = at.liq ?? 0
+              const liqX = tx(grips.some(g => g != null && liqTop < g + 16 && liqTop + 13 > g - 16))
               return (
                 <g>
                   <line x1={f.nowX} x2={xe} y1={y0} y2={y0} stroke={INK} strokeWidth={1} strokeDasharray="2 3" />
-                  {yT != null && fan.targetUsd != null && (
-                    <g>
-                      <line x1={f.nowX} x2={xe} y1={y0} y2={yT} stroke={UP} strokeWidth={1.8} strokeLinecap="round" style={{ transition: t }} />
-                      <g style={{ transform: `translateY(${yT}px)`, transition: tt }}>
-                        <line x1={xe - 22} x2={xe} y1={0} y2={0} stroke={UP} strokeWidth={1.8} />
-                        <text x={xe} y={yT < y0 ? -9 : 22} textAnchor="end" fill={UP} className="wide num" fontSize={big} style={{ paintOrder: 'stroke', stroke: PAPER, strokeWidth: 5 }}>
-                          {signed(fan.targetUsd)}
-                        </text>
-                        <text x={xe} y={yT < y0 ? -9 - big : 36} textAnchor="end" fill={UP} className="num" fontSize={11} fontWeight={600} style={{ paintOrder: 'stroke', stroke: PAPER, strokeWidth: 4 }}>
-                          Take profit {px(fan.target!)}
-                        </text>
-                      </g>
-                    </g>
-                  )}
+                  {yT != null &&
+                    (() => {
+                      const l = lines('target', yT)
+                      return (
+                        <g>
+                          <line x1={f.nowX} x2={xe} y1={y0} y2={yT} stroke={UP} strokeWidth={1.8} strokeLinecap="round" style={{ transition: t }} />
+                          <g style={{ transform: `translateY(${yT}px)`, transition: tt }}>
+                            <line x1={xe - 22} x2={xe} y1={0} y2={0} stroke={UP} strokeWidth={1.8} />
+                            <text x={tx(Boolean(onDragTarget))} y={l.usd} textAnchor="end" fill={UP} className="wide num" fontSize={big} data-target-usd style={{ paintOrder: 'stroke', stroke: PAPER, strokeWidth: 5 }}>
+                              {signed(fan.targetUsd!)}
+                            </text>
+                            <text x={tx(Boolean(onDragTarget))} y={l.cap} textAnchor="end" fill={UP} className="num" fontSize={11} fontWeight={600} style={{ paintOrder: 'stroke', stroke: PAPER, strokeWidth: 4 }}>
+                              Take profit {px(fan.target!)}
+                            </text>
+                            {onDragTarget && (
+                              <g
+                                data-handle="target"
+                                role="slider"
+                                tabIndex={0}
+                                aria-label="Take profit. Drag, or use the arrow keys, to move it."
+                                aria-valuenow={Math.round(fan.target! * 100) / 100}
+                                aria-valuetext={`Take profit ${px(fan.target!)}, ${signed(fan.targetUsd!)}`}
+                                className="hx-handle"
+                                style={{ cursor: drag === 'target' ? 'grabbing' : 'grab', touchAction: 'none' }}
+                                onPointerDown={grab('target')}
+                                {...keys('target', fan.target!)}
+                              >
+                                <rect x={f.nowX} {...strip(y0 - yT)} width={xe - f.nowX + 6} fill="transparent" />
+                                <Grip x={hx} y={gT} color={UP} paper={PAPER} />
+                              </g>
+                            )}
+                          </g>
+                        </g>
+                      )
+                    })()}
                   {yL != null && (
                     <g style={{ transform: `translateY(${yL}px)`, transition: drag ? 'none' : `transform .55s ${EASE}` }}>
                       <line x1={f.nowX} x2={xe} y1={0} y2={0} stroke={DOWN} strokeWidth={1.2} />
                       <line x1={f.nowX} x2={xe} y1={3.5} y2={3.5} stroke={DOWN} strokeWidth={1.2} />
-                      <text x={xe} y={f.liqIn ? (long ? 17 : -6) : long ? -6 : 17} textAnchor="end" fill={DOWN} className="num" fontSize={11} fontWeight={600} style={{ paintOrder: 'stroke', stroke: PAPER, strokeWidth: 5 }}>
+                      <text x={liqX} y={liqTop + 11 - yL} textAnchor="end" fill={DOWN} className="num" fontSize={11} fontWeight={600} style={{ paintOrder: 'stroke', stroke: PAPER, strokeWidth: 5 }}>
                         Liquidation {px(fan.liq!)} · all {short(fan.margin)}
                         {f.liqIn ? '' : long ? ' ↓' : ' ↑'}
                       </text>
                     </g>
                   )}
-                  {yS != null && (
-                    <g>
-                      <line x1={f.nowX} x2={xe} y1={y0} y2={yS} stroke={DOWN} strokeWidth={1.8} strokeLinecap="round" style={{ transition: t }} />
-                      <g style={{ transform: `translateY(${yS}px)`, transition: tt }}>
-                        <line x1={xe - 22} x2={xe} y1={0} y2={0} stroke={DOWN} strokeWidth={1.8} />
-                        <text x={onDragStop ? hx - 20 : xe} y={stopBelow ? 22 : -9} textAnchor="end" fill={DOWN} className="wide num" fontSize={big} data-stop-usd style={{ paintOrder: 'stroke', stroke: PAPER, strokeWidth: 5 }}>
-                          {signed(-fan.stopUsd)}
-                        </text>
-                        <text x={onDragStop ? hx - 20 : xe} y={stopBelow ? 36 : -9 - big} textAnchor="end" fill={DOWN} className="num" fontSize={11} fontWeight={600} style={{ paintOrder: 'stroke', stroke: PAPER, strokeWidth: 4 }}>
-                          Stop {px(fan.stop!)}
-                        </text>
-                        {onDragStop && (
-                          <g
-                            data-handle="stop"
-                            role="slider"
-                            aria-label="Stop loss. Drag to move it."
-                            aria-valuenow={Math.round(fan.stop! * 100) / 100}
-                            style={{ cursor: drag ? 'grabbing' : 'grab', touchAction: 'none' }}
-                            onPointerDown={e => {
-                              svg.current?.setPointerCapture(e.pointerId)
-                              frozen.current = { lo: f.lo, hi: f.hi }
-                              setDrag(true)
-                              setTouched(true)
-                              e.preventDefault()
-                            }}
-                          >
-                            <rect x={f.nowX} y={-24} width={xe - f.nowX + 6} height={48} fill="transparent" />
-                            <circle cx={hx} cy={0} r={14} fill={PAPER} stroke={DOWN} strokeWidth={2.4} />
-                            <path d={`M${hx - 4.5} -3 l4.5 -4.5 l4.5 4.5 M${hx - 4.5} 3 l4.5 4.5 l4.5 -4.5`} fill="none" stroke={DOWN} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
+                  {yS != null &&
+                    (() => {
+                      const l = lines('stop', yS)
+                      return (
+                        <g>
+                          <line x1={f.nowX} x2={xe} y1={y0} y2={yS} stroke={DOWN} strokeWidth={1.8} strokeLinecap="round" style={{ transition: t }} />
+                          <g style={{ transform: `translateY(${yS}px)`, transition: tt }}>
+                            <line x1={xe - 22} x2={xe} y1={0} y2={0} stroke={DOWN} strokeWidth={1.8} />
+                            <text x={tx(Boolean(onDragStop))} y={l.usd} textAnchor="end" fill={DOWN} className="wide num" fontSize={big} data-stop-usd style={{ paintOrder: 'stroke', stroke: PAPER, strokeWidth: 5 }}>
+                              {signed(-fan.stopUsd)}
+                            </text>
+                            <text x={tx(Boolean(onDragStop))} y={l.cap} textAnchor="end" fill={DOWN} className="num" fontSize={11} fontWeight={600} style={{ paintOrder: 'stroke', stroke: PAPER, strokeWidth: 4 }}>
+                              Stop {px(fan.stop!)}
+                            </text>
+                            {onDragStop && (
+                              <g
+                                data-handle="stop"
+                                role="slider"
+                                tabIndex={0}
+                                aria-label="Stop loss. Drag, or use the arrow keys, to move it."
+                                aria-valuenow={Math.round(fan.stop! * 100) / 100}
+                                aria-valuetext={`Stop ${px(fan.stop!)}, ${signed(-fan.stopUsd)}`}
+                                className="hx-handle"
+                                style={{ cursor: drag === 'stop' ? 'grabbing' : 'grab', touchAction: 'none' }}
+                                onPointerDown={grab('stop')}
+                                {...keys('stop', fan.stop!)}
+                              >
+                                <rect x={f.nowX} {...strip(y0 - yS)} width={xe - f.nowX + 6} fill="transparent" />
+                                <Grip x={hx} y={gS} color={DOWN} paper={PAPER} />
+                              </g>
+                            )}
                           </g>
-                        )}
-                      </g>
-                    </g>
-                  )}
+                        </g>
+                      )
+                    })()}
                 </g>
               )
             })()}

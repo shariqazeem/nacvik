@@ -77,6 +77,7 @@ export function Ticket() {
   const stopTouched = useRef(false)
   const peak = useRef(d.lev)
   const dragFrom = useRef<number | undefined>(undefined)
+  const targetFrom = useRef<number | undefined>(undefined)
   const words = useRef<Partial<Record<Word, HTMLElement | null>>>({})
   const sym = market?.symbol ?? 'SOL'
   const lev = Math.min(d.lev, maxLev)
@@ -198,7 +199,23 @@ export function Ticket() {
     stopTouched.current = true
     if (stopPct !== d.stopPct) setD(x => ({ ...x, stopPct }))
   }
-  const dragEnd = () => {
+  // Dragging the take profit, the same way: always on the winning side, from 0.3% to 50% away.
+  const dragTarget = (p: number) => {
+    if (price == null || !n || d.targetPct == null) return
+    if (targetFrom.current === undefined) targetFrom.current = d.targetPct
+    const raw = d.side === 'long' ? (p - price) / price : (price - p) / price
+    const targetPct = Math.round(Math.max(0.003, Math.min(0.5, raw)) * 1000) / 1000
+    if (targetPct !== d.targetPct) setD(x => ({ ...x, targetPct }))
+  }
+  const dragEnd = (handle: 'stop' | 'target' = 'stop') => {
+    if (handle === 'target') {
+      const from = targetFrom.current
+      targetFrom.current = undefined
+      if (from === undefined || from === d.targetPct) return
+      setLog(l => ({ ...l, edits: [...l.edits, { word: 'target', from, to: d.targetPct }].slice(-30) }))
+      notice('target', from, d.targetPct, d)
+      return
+    }
     const from = dragFrom.current
     dragFrom.current = undefined
     if (from === undefined || from === d.stopPct) return
@@ -449,7 +466,7 @@ export function Ticket() {
         )}
       </div>
 
-      <PictureArea fan={fan} onDragStop={dragStop} onDragEnd={dragEnd} invite={!(v.me?.you.closed.length ?? 0)} />
+      <PictureArea fan={fan} onDragStop={dragStop} onDragTarget={dragTarget} onDragEnd={dragEnd} invite={!(v.me?.you.closed.length ?? 0)} />
 
       <div data-area="controls" className="min-w-0">
         {cta}
