@@ -14,15 +14,15 @@ const archivo = Archivo({ subsets: ['latin'], axes: ['wdth'], variable: '--font-
 // Night colours are set before the first paint, so the page never flashes the wrong paper.
 const NIGHT = `try{var q=new URLSearchParams(location.search).get('demo');if(q==='night'||(!q&&localStorage.getItem('nv-night')==='1'))document.documentElement.dataset.night='1'}catch(e){}`
 
-const description = 'Learn perps by doing, on Solana. Real trades from $10, each with its stop, and every one plays back on its real candles. Your agent learns how you trade, then earns its way to trading for you.'
+const description = 'Train the agent that trades for you. Perps on Solana, real USDC from $10. Every trade you close teaches you something and gets your agent closer to ready: watching, shadow mode, supervised, then on its own. One tap takes it back.'
 
 export const metadata: Metadata = {
   metadataBase: new URL(site),
-  title: { default: 'Nacvik: learn perps by doing, with an agent that learns how you trade', template: '%s · Nacvik' },
+  title: { default: 'Nacvik: train the agent that trades for you', template: '%s · Nacvik' },
   description,
   // The card itself is app/opengraph-image.tsx (and app/twitter-image.tsx for X).
-  openGraph: { title: 'Nacvik: learn perps by doing. Your agent learns how you trade.', description, siteName: 'Nacvik', type: 'website' },
-  twitter: { card: 'summary_large_image', title: 'Nacvik: learn perps by doing. Your agent learns how you trade.', description, site: '@nacvik' },
+  openGraph: { title: 'Nacvik: train the agent that trades for you.', description, siteName: 'Nacvik', type: 'website' },
+  twitter: { card: 'summary_large_image', title: 'Nacvik: train the agent that trades for you.', description, site: '@nacvik' },
   appleWebApp: { capable: true, title: 'Nacvik', statusBarStyle: 'default' },
   icons: { apple: '/apple-touch-icon.png' },
 }

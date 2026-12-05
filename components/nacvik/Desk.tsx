@@ -17,7 +17,8 @@ import { Ticket } from './Ticket'
 import { TellMe } from './Push'
 import { clock, cx, Dot, Ex, priceChecks, Ring, signed, SPRING, tone, Voice } from './bits'
 import { JOBS, useHx, type JobKey } from './state'
-import { Relation, Tabs } from './Frame'
+import { Tabs } from './Frame'
+import { Ladder, ReadyLine } from './Ready'
 import { Six } from './AgentView'
 import { useLessons } from './Replay'
 
@@ -101,7 +102,7 @@ export function Desk() {
       <MarketHead wide={wide} />
       {!wide && !asked && (
         <div data-area="rel" className="min-w-0">
-          <Relation />
+          <ReadyLine />
         </div>
       )}
       {asked ? <Asked p={pr} c={c} wide={wide} onOwn={() => setOwn(prKey)} /> : h.demo === 'closed' && !exDone ? <ExampleDebrief onNext={() => setExDone(true)} /> : ex ? <RealYou /> : holding ? <Position key={holding.key} p={holding} /> : debrief ? <Debrief key={`${debrief.symbol}-${debrief.at}`} c={debrief} /> : <Ticket />}
@@ -891,7 +892,7 @@ function AgentSide({ wide, said, card }: { wide: boolean; said: string | null; c
 
   return (
     <aside data-area="agent" className="min-w-0 flex flex-col" data-agent-column>
-      <Relation next size={15.5} ex={false} />
+      <Ladder />
       <div className="mt-4 pt-4" style={{ borderTop: '1px solid var(--line)' }}>
         {head}
         {card ? <div className="mt-4">{card}</div> : <div className="mt-2.5 min-h-[84px]">{says}</div>}

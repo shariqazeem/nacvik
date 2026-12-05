@@ -10,7 +10,7 @@ import { useSignIn } from '@/components/wallet/Wallet'
 import { Limits } from './Desk'
 import { Money } from './Money'
 import { TellMe } from './Push'
-import { StepsLine } from './Frame'
+import { ReadyLine } from './Ready'
 import { ReplayChart, useLessons, useReplayData } from './Replay'
 import { cx, Dot, Ex, Ring, signed, SPRING, tone, Voice } from './bits'
 import { useHx, type Record2, type Seat } from './state'
@@ -144,7 +144,7 @@ export function PassView() {
         </span>
         {h.example && <Ex />}
       </div>
-      <StepsLine className="mt-4" />
+      <ReadyLine className="mt-3" here />
       <AnimatePresence mode="wait" initial={false}>
         <motion.div key={`${h.step}-${callsN}`} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }}>
           <h1 className="wide text-[34px] lg:text-[46px] leading-[1.02] mt-5 [text-wrap:balance]" data-seat-title>
@@ -482,8 +482,8 @@ function Moment({ seat }: { seat: Seat }) {
   const from = seat === 'together' ? GEO.you : seat === 'agent' ? GEO.together : GEO.agent
   // The stage is 320 wide: 1.9× on a desktop, and on a phone as large as fits with a margin.
   const k = typeof window === 'undefined' ? 1.9 : Math.min(1.9, (window.innerWidth - 40) / 320)
-  const line = { you: 'It’s back in your hands.', together: 'It asks you first.', agent: 'Your agent trades.' }[seat]
-  const says = { you: 'Understood. I’ll keep learning how you trade.', together: 'I’ll bring you each trade with my reason and its worst case. You say yes or no.', agent: 'I’ll trade your way, inside the limits. One tap takes it back.' }[seat]
+  const line = { you: 'Back to calls. Its marks stay.', together: 'It asks you first.', agent: 'Your agent trades. You watch.' }[seat]
+  const says = { you: 'Understood. You trade. I’ll keep making calls with no money, and learning how you trade.', together: 'I’ll bring you each trade with my reason and its worst case. You say yes or no.', agent: 'I’ll trade your way, inside the limits. One tap takes it back.' }[seat]
   return (
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.25 }} className="fixed inset-0 z-[80] flex flex-col items-center justify-center px-6" style={{ background: 'var(--paper)' }} data-moment={seat}>
       <div className="relative" style={{ width: 320 * k, height: 132 * k, maxWidth: '100vw' }}>

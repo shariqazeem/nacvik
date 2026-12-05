@@ -11,6 +11,7 @@ import { px } from '@/lib/client/format'
 import { useCandles } from '@/components/venue/Chart'
 import { agentRead, readLine, type AgentRead } from '@/components/venue/lib'
 import { useVenue } from '@/components/venue/store'
+import { readyOf, type Ready } from '@/lib/agent/ready'
 
 /**
  * The handover, as one model every screen reads. Trading is eight jobs. Each job is in your hands (the
@@ -24,8 +25,8 @@ export type Seat = 'you' | 'together' | 'agent'
 export type JobKey = 'read' | 'notice' | 'learn' | 'propose' | 'place' | 'manage' | 'close' | 'debrief'
 export type Who = 'you' | 'agent'
 export type View = 'desk' | 'agent' | 'pass' | 'markets' | 'replays'
-export type Demo = 'beside' | 'ask' | 'auto' | 'back' | 'night' | 'closed' | 'idle'
-const DEMOS: Demo[] = ['beside', 'ask', 'auto', 'back', 'night', 'closed']
+export type Demo = 'beside' | 'ask' | 'auto' | 'back' | 'night' | 'closed' | 'read' | 'idle'
+const DEMOS: Demo[] = ['beside', 'ask', 'auto', 'back', 'night', 'closed', 'read']
 
 export const JOBS: { key: JobKey; short: string; verb: string; noun: string; yours: string; agents: string }[] = [
   { key: 'read', short: 'Reading the chart', verb: 'Reads', noun: 'Read the chart', yours: 'You read the chart', agents: 'It reads the chart' },
@@ -43,6 +44,11 @@ export const SEAT_NAME: Record<Seat, string> = { you: 'You trade', together: 'It
 /** The four steps your agent earns, in order. Each is open only on evidence (lib/agent/gates.ts). */
 export const STEPS = ['Watches', 'Calls', 'Asks first', 'Trades'] as const
 export type StepN = 0 | 1 | 2 | 3
+/**
+ * The mode it is in, in the words autonomy already uses, each with its plain verb. Trained the way robots are:
+ * it watches you trade, shadows you with calls that use no money, trades with you supervising, then on its own.
+ */
+export { MODES, MODE_VERB, type Ready } from '@/lib/agent/ready'
 /** Who does what right now, as two short sentences, each with its own mark: the ink dot or the magenta ring. */
 export type Relation = { first: { who: Who; text: string }; second: { who: Who; text: string }; next: string }
 
@@ -138,6 +144,8 @@ type Hx = {
   /** The step your agent is on: 0 watches, 1 calls, 2 asks first, 3 trades. */
   step: StepN
   relation: Relation
+  /** How ready it is: the thirteen marks, the mode, what's next. */
+  ready: Ready
   /** A trade to play back (Replays, or the one that just closed). */
   replay: ReplayRef | null
   setReplay: (r: ReplayRef | null) => void
@@ -189,7 +197,8 @@ export function HxProvider({ children }: { children: ReactNode }) {
   const seat = demo ? demoSeat : liveSeat
   const realLearned = v.me?.agent.learned ?? null
   const learned = demo ? EX_LEARNED : realLearned
-  const gates: Gates | null = demo ? EX_GATES : (v.me?.gates ?? null)
+  // The read example ends where a trader who just connected stands: strategy written, no calls yet.
+  const gates: Gates | null = demo === 'read' ? { ...EX_GATES, calls: 0, approved: 0, canAsk: false, canAuto: false } : demo ? EX_GATES : (v.me?.gates ?? null)
 
   // Each step is earned in order: a strategy, its calls, then real trades you said yes to. Then your money
   // has to be ready for it: USDC in the account, trading approved, and the day not stopped.
@@ -258,6 +267,8 @@ export function HxProvider({ children }: { children: ReactNode }) {
       next: strangerNow ? 'Connect your wallet and it reads your trading history first.' : `${plural(need, 'of your trades', 'of your trades')}, then it writes your strategy.`,
     }
   }, [step, gates, learned?.needed, strangerNow])
+
+  const ready: Ready = useMemo(() => readyOf({ gates, strategy: Boolean(learned?.strategy), needed: learned?.needed, step, stranger: strangerNow, example: Boolean(demo) }), [gates, learned?.strategy, learned?.needed, step, strangerNow, demo])
 
   const prevStep = useRef<StepN | null>(null)
   const [crossed, setCrossed] = useState<Hx['crossed']>(null)
@@ -500,6 +511,7 @@ export function HxProvider({ children }: { children: ReactNode }) {
     setSheet,
     step,
     relation,
+    ready,
     replay,
     setReplay,
   }

@@ -309,7 +309,7 @@ export function Ticket() {
             : tooMuch
               ? `That’s more than your ${usd(free)} free${d.amount <= free + 1e-9 ? ', with the fee' : ''}.`
               : ready
-                ? `Real USDC · stop in the order · fee ${usd(n?.fee ?? 0)}`
+                ? `Real USDC. You can lose what you put in. Fee ${usd(n?.fee ?? 0)}.`
                 : `Real USDC, from $10 · a stop on every order`
   // One tap fixes what's wrong: a closer stop when even the smallest order is over your limit, the least
   // that meets Pacifica's minimum, or the most your limit allows.

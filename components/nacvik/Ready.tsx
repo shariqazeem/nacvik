@@ -1,0 +1,358 @@
+'use client'
+
+import { motion, useReducedMotion } from 'framer-motion'
+import { useEffect, useRef, useState } from 'react'
+import { cx, Dot, Ring } from './bits'
+import { MODES, MODE_VERB, useHx, type Ready, type StepN } from './state'
+
+/**
+ * How ready your agent is, as one object on every screen: thirteen marks in three groups, drawn with the two
+ * marks the brand owns. An ink dot is one of your closed trades (your history counts), a magenta ring one of its
+ * closed calls (no money), and the two together, the logo, a closed real trade you said yes to. Beside them, the
+ * mode it is in: Watching, Shadow mode, Supervised, On its own. When the mode changes, a hairline box sits around
+ * the word for five seconds, the way a flight deck shows a mode change. Every mark is something that closed:
+ * no percentage, no timer, no score, and 13 is the fastest path, never a promise.
+ */
+
+/** An empty mark: a real stroke that still reads at feed size, quieter than any filled one. */
+const EMPTY = '#A3A39E'
+
+type Size = 'sm' | 'md' | 'lg'
+const DIM: Record<Size, { dot: number; ring: number; gap: number; bar: number; stroke: number }> = {
+  sm: { dot: 7, ring: 9, gap: 4.5, bar: 10, stroke: 1.3 },
+  md: { dot: 10, ring: 12, gap: 8, bar: 14, stroke: 1.5 },
+  lg: { dot: 13, ring: 16, gap: 11, bar: 19, stroke: 1.7 },
+}
+
+function DotMark({ on, d, w }: { on: boolean; d: number; w: number }) {
+  return (
+    <svg width={d} height={d} viewBox={`0 0 ${d} ${d}`} aria-hidden className="block shrink-0">
+      {on ? <circle cx={d / 2} cy={d / 2} r={d / 2} fill="var(--ink)" /> : <circle cx={d / 2} cy={d / 2} r={d / 2 - w / 2} fill="none" stroke={EMPTY} strokeWidth={w} />}
+    </svg>
+  )
+}
+
+function RingMark({ on, d, w }: { on: boolean; d: number; w: number }) {
+  const sw = on ? Math.max(2, d * 0.22) : w
+  return (
+    <svg width={d} height={d} viewBox={`0 0 ${d} ${d}`} aria-hidden className="block shrink-0">
+      <circle cx={d / 2} cy={d / 2} r={d / 2 - sw / 2} fill="none" stroke={on ? 'var(--agent)' : EMPTY} strokeWidth={sw} strokeDasharray={on ? undefined : `${w * 0.9} ${w * 1.55}`} strokeLinecap={on ? undefined : 'round'} />
+    </svg>
+  )
+}
+
+/** You and it together: the logo, small. One real trade you said yes to, closed. */
+function PairMark({ on, dot, ring, w }: { on: boolean; dot: number; ring: number; w: number }) {
+  return (
+    <span className="flex items-center shrink-0" style={{ gap: Math.max(1.5, dot * 0.18) }}>
+      <DotMark on={on} d={Math.round(dot * 0.82)} w={w} />
+      <RingMark on={on} d={Math.round(ring * 0.86)} w={w} />
+    </span>
+  )
+}
+
+/** Which marks just landed: the ones past the counts it showed before. Null on first sight. */
+function useFresh(r: { you: number; calls: number; yes: number }) {
+  const prev = useRef<{ you: number; calls: number; yes: number } | null>(null)
+  const [fresh, setFresh] = useState<{ you: number; calls: number; yes: number } | null>(null)
+  useEffect(() => {
+    const p = prev.current
+    prev.current = { you: r.you, calls: r.calls, yes: r.yes }
+    if (!p || (r.you <= p.you && r.calls <= p.calls && r.yes <= p.yes)) return
+    setFresh({ you: r.you > p.you ? p.you : 99, calls: r.calls > p.calls ? p.calls : 99, yes: r.yes > p.yes ? p.yes : 99 })
+    const t = setTimeout(() => setFresh(null), 1400)
+    return () => clearTimeout(t)
+  }, [r.you, r.calls, r.yes])
+  return fresh
+}
+
+/** The thirteen marks, in three groups: 5 of your trades, 5 of its calls, 3 of your yeses. A mark that just landed drops in. */
+export function Marks({ r, size = 'md', className = '' }: { r: { you: number; calls: number; yes: number }; size?: Size; className?: string }) {
+  const d = DIM[size]
+  const fresh = useFresh(r)
+  const still = useReducedMotion()
+  const wrap = (key: string, isFresh: boolean, el: React.ReactNode) =>
+    isFresh && !still ? (
+      <motion.span key={key + '-in'} className="flex shrink-0" initial={{ scale: 2.4, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ duration: 0.55, ease: [0.2, 0.8, 0.2, 1] }} data-mark-fresh>
+        {el}
+      </motion.span>
+    ) : (
+      <span key={key} className="flex shrink-0">
+        {el}
+      </span>
+    )
+  const bar = (k: string) => <span key={k} aria-hidden className="shrink-0" style={{ width: 1, height: d.bar, background: 'var(--line)', margin: `0 ${Math.round(d.gap * 0.35)}px` }} />
+  return (
+    <span className={cx('inline-flex items-center', className)} style={{ gap: d.gap }} role="img" aria-label={`${r.you} of 5 of your trades, ${r.calls} of 5 of its calls, ${r.yes} of 3 of your yeses`} data-marks={`${r.you}-${r.calls}-${r.yes}`}>
+      {Array.from({ length: 5 }, (_, i) => wrap(`t${i}`, Boolean(fresh && i < r.you && i >= fresh.you), <DotMark on={i < r.you} d={d.dot} w={d.stroke} />))}
+      {bar('b1')}
+      {Array.from({ length: 5 }, (_, i) => wrap(`c${i}`, Boolean(fresh && i < r.calls && i >= fresh.calls), <RingMark on={i < r.calls} d={d.ring} w={d.stroke} />))}
+      {bar('b2')}
+      {Array.from({ length: 3 }, (_, i) => wrap(`y${i}`, Boolean(fresh && i < r.yes && i >= fresh.yes), <PairMark on={i < r.yes} dot={d.dot} ring={d.ring} w={d.stroke} />))}
+    </span>
+  )
+}
+
+/** The mode word. When it changes, a hairline box sits around it for five seconds, then lifts. */
+export function ModeWord({ step, className = '' }: { step: StepN; className?: string }) {
+  const prev = useRef<StepN | null>(null)
+  const [boxed, setBoxed] = useState(false)
+  useEffect(() => {
+    const p = prev.current
+    prev.current = step
+    if (p == null || p === step) return
+    setBoxed(true)
+    const t = setTimeout(() => setBoxed(false), 5000)
+    return () => clearTimeout(t)
+  }, [step])
+  return <Boxed on={boxed} className={className} data-mode-word>{MODES[step]}</Boxed>
+}
+
+function Boxed({ on, className = '', children, ...rest }: { on: boolean; className?: string; children: React.ReactNode } & Record<`data-${string}`, string | boolean | undefined>) {
+  return (
+    <span className={cx('inline-block rounded-[6px] whitespace-nowrap', className)} style={{ padding: '2px 7px', margin: '-2px -7px', boxShadow: `inset 0 0 0 1.5px ${on ? 'var(--ink)' : 'transparent'}`, transition: 'box-shadow .25s ease' }} data-boxed={on ? '1' : undefined} {...rest}>
+      {children}
+    </span>
+  )
+}
+
+/** "Ready to ask you first": boxed for five seconds when the gate opens, then a quiet link to the evidence. */
+function ReadyLink({ r, className = '' }: { r: Ready; className?: string }) {
+  const h = useHx()
+  const [boxed, setBoxed] = useState(false)
+  const was = useRef(r.open)
+  useEffect(() => {
+    if (was.current === r.open) return
+    was.current = r.open
+    if (!r.open) return
+    setBoxed(true)
+    const t = setTimeout(() => setBoxed(false), 5000)
+    return () => clearTimeout(t)
+  }, [r.open])
+  return (
+    <button type="button" onClick={() => h.go('pass')} className={cx('press shrink-0 strong whitespace-nowrap flex items-center gap-1.5', className)} style={{ color: 'var(--ink)' }} data-ready-open={r.open ?? undefined}>
+      <Boxed on={boxed}>{r.next}</Boxed>
+      <svg width="7" height="11" viewBox="0 0 8 12" aria-hidden>
+        <path d="M2 1.5 6.5 6 2 10.5" fill="none" stroke="var(--ink)" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    </button>
+  )
+}
+
+/** One tap switches your agent off, from any screen. It only shows while your agent holds some of the trading. */
+export function TakeBack({ big = false }: { big?: boolean }) {
+  const h = useHx()
+  if (h.seat === 'you') return null
+  return (
+    <button
+      type="button"
+      data-takeback-top
+      onClick={() => h.setSeat('you')}
+      className={cx('press shrink-0 rounded-full font-semibold flex items-center gap-1.5 whitespace-nowrap', big ? 'h-[48px] px-5 text-[15.5px] justify-center' : 'h-[28px] px-2.5 text-[12.5px]')}
+      style={{ boxShadow: 'inset 0 0 0 1.5px var(--ink)', background: 'var(--paper)' }}
+    >
+      <Dot size={big ? 9 : 7} /> Take it back
+    </button>
+  )
+}
+
+/**
+ * The line, compact, for the trading screen: the mode and the thirteen marks, then where it is and what's next.
+ * The whole row opens your agent's sheet; a step it has earned opens its evidence.
+ */
+export function ReadyLine({ className = '', here = false }: { className?: string; here?: boolean }) {
+  const h = useHx()
+  const r = h.ready
+  const held = h.seat !== 'you'
+  const top = (
+    <>
+      <span className="flex items-center gap-2.5 shrink-0 strong text-[15px]">
+        <Ring size={12} />
+        <ModeWord step={r.step} />
+      </span>
+      <Marks r={r} size="sm" className="min-w-0" />
+    </>
+  )
+  return (
+    <div className={cx('min-w-0', className)} data-ready-line data-step={r.step}>
+      {here ? (
+        <div className="w-full flex items-center justify-between gap-3 min-h-[34px]">{top}</div>
+      ) : (
+        <button type="button" onClick={() => h.setSheet('agent')} className="press w-full flex items-center justify-between gap-3 min-h-[34px]" aria-label={`Your agent, ${r.mode}. ${r.count}. ${r.next}. Open your agent.`} data-ready-open-sheet>
+          {top}
+        </button>
+      )}
+      <div className="flex items-center justify-between gap-3 text-[13px] num font-medium min-h-[28px]" style={{ color: 'var(--ink-3)' }} data-ready-sub>
+        <span className="min-w-0 truncate">{held && !here && !r.open && r.short ? `${r.countBrief} · ${r.short}` : r.countBrief}</span>
+        {r.open && !here ? <ReadyLink r={r} className="text-[13px]" /> : held && !here ? <TakeBack /> : <span className="min-w-0 truncate text-right" style={{ color: r.open ? 'var(--ink)' : undefined }}>{r.nextBrief}</span>}
+      </div>
+    </div>
+  )
+}
+
+const ROWS: { step: StepN; count: (r: Ready) => string }[] = [
+  { step: 0, count: r => `${r.you} of 5 trades` },
+  { step: 1, count: r => `${r.calls} of 5 calls` },
+  { step: 2, count: r => `${r.yes} of 3 yeses` },
+  { step: 3, count: () => 'off switch: yours' },
+]
+
+/**
+ * The line in full, for your agent's sheet and the desktop column: the mode and the marks, what's next, then the
+ * four modes as a ladder, each with its plain verb and its count. Done in ink, the live one with its ring.
+ */
+export function Ladder({ className = '', big = false }: { className?: string; big?: boolean }) {
+  const h = useHx()
+  const r = h.ready
+  return (
+    <section className={cx('min-w-0', className)} data-ladder data-step={r.step}>
+      <div className="flex items-center justify-between gap-3 flex-wrap">
+        <span className={cx('flex items-center gap-2.5 strong', big ? 'text-[19px]' : 'text-[16.5px]')}>
+          <Ring size={big ? 15 : 13} />
+          <ModeWord step={r.step} />
+        </span>
+        <Marks r={r} size={big ? 'md' : 'sm'} />
+      </div>
+      <div className="mt-1.5 min-h-[22px] text-[13.5px] num font-medium flex items-center justify-between gap-3" style={{ color: 'var(--ink-2)' }}>
+        {r.open ? <ReadyLink r={r} className="text-[14px]" /> : <span>{r.next}.</span>}
+      </div>
+      <ol className="mt-3" aria-label="How it gets ready">
+        {ROWS.map(row => {
+          const live = row.step === r.step
+          const done = row.step < r.step
+          return (
+            <li key={row.step} className="flex items-baseline gap-3 py-[7px]" style={{ borderTop: '1px solid var(--line)' }} aria-current={live ? 'step' : undefined} data-ladder-row={row.step}>
+              <span className="w-3 shrink-0 flex justify-center translate-y-[1px]">{live ? <Ring size={10} /> : done ? <Dot size={7} /> : <DotMark on={false} d={8} w={1.3} />}</span>
+              <span className="min-w-0 flex-1 leading-snug">
+                <span className={cx('block text-[14px]', live || done ? 'strong' : 'font-semibold')} style={{ color: live || done ? 'var(--ink)' : 'var(--ink-3)' }}>
+                  {MODES[row.step]}
+                </span>
+                <span className="block mt-0.5 text-[13px]" style={{ color: live ? 'var(--ink-2)' : 'var(--ink-3)' }}>{MODE_VERB[row.step]}</span>
+              </span>
+              <span className="shrink-0 text-[12.5px] num font-medium" style={{ color: 'var(--ink-3)' }}>
+                {row.count(r)}
+              </span>
+            </li>
+          )
+        })}
+      </ol>
+    </section>
+  )
+}
+
+const DEMO_PLAY: { you: number; calls: number; yes: number; step: StepN }[] = (() => {
+  const out: { you: number; calls: number; yes: number; step: StepN }[] = []
+  for (let i = 1; i <= 5; i++) out.push({ you: i, calls: 0, yes: 0, step: 0 })
+  for (let i = 1; i <= 5; i++) out.push({ you: 5, calls: i, yes: 0, step: 1 })
+  for (let i = 1; i <= 3; i++) out.push({ you: 5, calls: 5, yes: i, step: 2 })
+  out.push({ you: 5, calls: 5, yes: 3, step: 3 })
+  return out
+})()
+
+/** What each mode needs, said once on the first screen. */
+const HERO_NEED = ['5 of your trades', '5 calls, no money', '3 of your yeses', 'off switch: yours'] as const
+
+/** A mark that drops into its slot when it turns on. */
+function Land({ on, children }: { on: boolean; children: React.ReactNode }) {
+  const still = useReducedMotion()
+  return (
+    <motion.span key={on ? 'on' : 'off'} className="flex shrink-0" initial={on && !still ? { scale: 2.4, opacity: 0 } : false} animate={{ scale: 1, opacity: 1 }} transition={{ duration: 0.5, ease: [0.2, 0.8, 0.2, 1] }}>
+      {children}
+    </motion.span>
+  )
+}
+
+/**
+ * The first screen's line, as the four modes with what each one needs: how an agent gets ready, played once on
+ * the marks (an illustration, no one's record), then it rests honestly. Empty for someone new; for a trader
+ * who brings their history, the first five are theirs already and it starts in shadow mode. Reduced motion
+ * shows the resting state.
+ */
+export function ReadyHero({ className = '', history = false, big = false }: { className?: string; history?: boolean; big?: boolean }) {
+  const still = useReducedMotion()
+  const [i, setI] = useState(-1)
+  const [rest, setRest] = useState(false)
+  useEffect(() => {
+    if (still) {
+      setRest(true)
+      return
+    }
+    const ts: ReturnType<typeof setTimeout>[] = []
+    let t = 600
+    DEMO_PLAY.forEach((_, k) => {
+      t += k === 5 || k === 10 || k === 13 ? 360 : 110
+      ts.push(setTimeout(() => setI(k), t))
+    })
+    ts.push(
+      setTimeout(() => {
+        setI(-1)
+        setRest(true)
+      }, t + 1500),
+    )
+    return () => ts.forEach(clearTimeout)
+  }, [still])
+  const base = { you: history ? 5 : 0, calls: 0, yes: 0, step: (history ? 1 : 0) as StepN }
+  const playing = i >= 0
+  const r = playing ? DEMO_PLAY[i] : base
+  // On a phone the marks sit a little tighter, so every mode and what it needs fits on one line at 375 px.
+  const d = big ? DIM.lg : { dot: 9, ring: 11, gap: 5.5, bar: 0, stroke: 1.4 }
+  const marks = (k: number) =>
+    k === 0 ? (
+      Array.from({ length: 5 }, (_, j) => (
+        <Land key={j} on={j < r.you}>
+          <DotMark on={j < r.you} d={d.dot} w={d.stroke} />
+        </Land>
+      ))
+    ) : k === 1 ? (
+      Array.from({ length: 5 }, (_, j) => (
+        <Land key={j} on={j < r.calls}>
+          <RingMark on={j < r.calls} d={d.ring} w={d.stroke} />
+        </Land>
+      ))
+    ) : k === 2 ? (
+      Array.from({ length: 3 }, (_, j) => (
+        <Land key={j} on={j < r.yes}>
+          <PairMark on={j < r.yes} dot={d.dot} ring={d.ring} w={d.stroke} />
+        </Land>
+      ))
+    ) : (
+      <Land on={playing && r.step === 3}>
+        <PairMark on={playing && r.step === 3} dot={d.dot * 1.25} ring={d.ring * 1.25} w={d.stroke} />
+      </Land>
+    )
+  return (
+    <section className={cx('min-w-0', className)} data-ready-hero data-rest={rest ? '1' : undefined} data-history={history ? '1' : undefined}>
+      <div className="flex items-baseline justify-between gap-3">
+        <span className={cx('strong', big ? 'text-[16px]' : 'text-[14px]')}>Trained the way robots are</span>
+        <span className={cx('font-medium num', big ? 'text-[14px]' : 'text-[12.5px]')} style={{ color: 'var(--ink-3)' }} data-hero-caption>
+          {!rest ? 'How it gets ready' : history ? 'Your history counts' : 'Yours starts here'}
+        </span>
+      </div>
+      <ol className={big ? 'mt-3' : 'mt-2'} aria-label="How your agent gets ready">
+        {MODES.map((m, k) => {
+          const live = k === r.step
+          const done = k < r.step
+          return (
+            <li key={m} className={cx('grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3', big ? 'min-h-[44px]' : 'min-h-[36px]')} style={{ borderTop: '1px solid var(--line)' }} aria-current={live ? 'step' : undefined} data-hero-mode={k}>
+              <span className={cx('min-w-0 flex items-center gap-2.5 leading-tight', big ? 'text-[16.5px]' : 'text-[14px]')}>
+                <span className="w-3 shrink-0 flex justify-center">{live ? <Ring size={big ? 11 : 10} /> : done ? <Dot size={7} /> : <DotMark on={false} d={8} w={1.3} />}</span>
+                <span className="min-w-0 truncate">
+                  <span className="strong" style={{ color: live || done ? 'var(--ink)' : 'var(--ink-2)', transition: 'color .2s ease' }}>
+                    {m}
+                  </span>
+                  <span className={cx('font-medium', big ? 'text-[14.5px]' : 'text-[12.5px]')} style={{ color: 'var(--ink-3)' }}>
+                    {' '}
+                    · {HERO_NEED[k]}
+                  </span>
+                </span>
+              </span>
+              <span className="flex items-center justify-end" style={{ gap: d.gap }} aria-hidden>
+                {marks(k)}
+              </span>
+            </li>
+          )
+        })}
+      </ol>
+    </section>
+  )
+}

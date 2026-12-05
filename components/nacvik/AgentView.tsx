@@ -14,7 +14,8 @@ import { Costs } from './PictureArea'
 import { ProposalCard, Rules, useCoaching } from './Proposal'
 import { clock, cx, Dot, Ex, Ring, signed, tone, Voice } from './bits'
 import { useHx } from './state'
-import { StepsLine, TakeBack } from './Frame'
+import { TakeBack } from './Frame'
+import { Ladder } from './Ready'
 import type { Skill } from '@/lib/agent/skills'
 
 /**
@@ -104,7 +105,7 @@ export function AgentPanel({ onClose }: { onClose: () => void }) {
           Close
         </button>
       </div>
-      <StepsLine className="mt-5" />
+      <Ladder className="mt-5" big />
       <h1 className="sent text-[21px] lg:text-[24px] leading-[1.22] mt-6 [text-wrap:balance]" data-agent-big>
         {big}
       </h1>
@@ -273,6 +274,9 @@ export function AgentPanel({ onClose }: { onClose: () => void }) {
       <h2 className="sent text-[20px] lg:text-[22px] leading-none flex items-center gap-3">
         {today.length || !a.steps.length ? 'Today' : 'Its last steps'} {h.example && <Ex />}
       </h2>
+      <p className="text-[14px] mt-2 leading-snug" style={{ color: 'var(--ink-2)' }}>
+        What it did and why, from its own log: every read, skip, call and trade, with the time.
+      </p>
       <div className="mt-3">
         {shown.length ? (
           shown.map((st, i) => (

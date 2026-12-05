@@ -11,6 +11,7 @@ import type { PositionView } from '@/lib/views'
 import { useWide } from '@/components/venue/lib'
 import { Dot, Ex, Ring, signed, tone } from './bits'
 import { useHx } from './state'
+import { Marks } from './Ready'
 
 /**
  * The replay: a closed trade played back on its own real candles, in under nine seconds. The lights go
@@ -582,6 +583,30 @@ function Verdict({ m }: { m: Move }) {
   )
 }
 
+/**
+ * The beat after a close that just happened: where it left your agent. When the close counted toward the next
+ * step (one of your first five trades, one of its first five calls, one of the first three real trades you said
+ * yes to), "One close closer." over the mark that landed. Otherwise it still learned, and says so.
+ */
+function Closer({ its, call }: { its: boolean; call: boolean }) {
+  const h = useHx()
+  const r = h.ready
+  const g = h.gates
+  const mine = h.learned?.trades ?? 0
+  const counted = call ? (g?.calls ?? 99) <= 5 && r.step === 1 : its ? r.step === 2 && (g?.approved ?? 99) <= 3 : mine > 0 && mine <= 5
+  return (
+    <div className="mt-6 pt-5" style={{ borderTop: '1px solid var(--line)' }} data-closer={counted ? 'counted' : 'learned'}>
+      <div className="flex items-center justify-between gap-x-4 gap-y-2.5 flex-wrap">
+        <span className="sent text-[21px] lg:text-[24px] leading-tight">{counted ? 'One close closer.' : 'It learned from this one.'}</span>
+        <Marks r={r} size="md" />
+      </div>
+      <p className="text-[14.5px] mt-1.5 num font-medium" style={{ color: 'var(--ink-2)' }}>
+        {r.mode} · {r.next}.
+      </p>
+    </div>
+  )
+}
+
 /** Lights up: the lesson, on paper again. */
 export function LessonCard({ d, fresh, onAgain, onClose }: { d: Ready; fresh: boolean; onAgain: () => void; onClose: () => void }) {
   const h = useHx()
@@ -667,6 +692,7 @@ export function LessonCard({ d, fresh, onAgain, onClose }: { d: Ready; fresh: bo
           )}
         </div>
       )}
+      {fresh && !t.example && !stranger && !h.example && <Closer its={its} call={Boolean(t.call)} />}
       <div className="mt-6" data-moves>
         {d.moves.map((m, i) => (
           <div key={m.key} className="flex items-start gap-3 py-2.5 text-[14.5px] leading-snug" style={{ borderTop: '1px solid var(--line)' }}>

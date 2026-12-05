@@ -23,6 +23,8 @@ import { HxProvider, useHx, type StepN, type Who } from './state'
 import { AgentSheet, Tabs } from './Frame'
 import { ReplayOverlay } from './Replay'
 import { LessonOne } from './LessonOne'
+import { ReadyHero } from './Ready'
+import { DoorLine, Doors, ProExample, ReadExample, ReadLive, useDoor } from './Read'
 
 /**
  * The frame every screen shares. On top: the mark, the two places (Trade, Replays) and three readouts (you
@@ -66,6 +68,8 @@ function Frame({ children, looked }: { children: ReactNode; looked: boolean }) {
       <AnimatePresence>{h.demo === 'night' && h.view === 'desk' && <DayView key="day" />}</AnimatePresence>
       <AnimatePresence>{h.back && h.demo === 'back' && h.view === 'desk' && <SinceExample key="since-ex" />}</AnimatePresence>
       {!h.demo && v.signedIn && !v.guest && h.view === 'desk' && <SinceLive />}
+      {!h.demo && v.signedIn && !v.guest && !v.preview && <ReadLive />}
+      {h.demo === 'read' && <ReadExample />}
       <MarketSheet />
       <AccountSheet />
       <AgentSheet />
@@ -186,7 +190,7 @@ function Top() {
 }
 
 const stepText = (step: StepN, to: Who) =>
-  to === 'you' ? 'It’s back in your hands. You trade.' : step === 1 ? 'Your agent wrote your strategy. Its calls start now.' : step === 2 ? 'Your agent asks you first now.' : 'Your agent trades on its own now, inside your limits.'
+  to === 'you' ? 'Back to calls. Its marks stay.' : step === 1 ? 'Strategy written. Shadow mode: its calls start now, no money.' : step === 2 ? 'Supervised: your agent asks you first now.' : 'On its own now, inside its limits and yours.'
 
 /** The line rises under the header, clear of the picture, on a phone and a desktop alike. */
 function Said({ said, wide }: { said: Said | null; wide: boolean }) {
@@ -277,27 +281,29 @@ function OneToast() {
 }
 
 /**
- * The first ten seconds, signed out. The whole idea, shown before it is told: eight beads start on your
- * side and cross to your agent's, one job at a time. Under it the live market, already being read. The
- * way in is your wallet: your agent reads your Pacifica history first, and you trade real USDC.
+ * The first ten seconds, signed out. The line says what it is: train the agent that trades for you. Under it, how
+ * an agent gets ready (four modes, thirteen marks, played once, then resting on yours). Then two doors: someone
+ * new gets lesson one on real candles and starts with $10; someone who already trades sees what the read of their
+ * history looks like. One way in, your wallet, and connecting is read only.
  */
 function First({ onLook }: { onLook: () => void }) {
   const h = useHx()
   const { v } = h
   const wide = useWide()
+  const [door, setDoor] = useDoor()
   const start = (
     <>
       <button data-start onClick={v.connect} className="press w-full h-[58px] lg:h-[72px] rounded-[20px] lg:rounded-[24px] text-[17.5px] lg:text-[21px] font-semibold flex items-center justify-center gap-2.5" style={{ background: 'var(--ink)', color: 'var(--on-ink)' }}>
         <span className="inline-block w-2.5 h-2.5 rounded-full" style={{ background: 'var(--on-ink)' }} />
-        Connect your Solana wallet
+        {door === 'pro' ? 'Connect and bring your history' : 'Connect your Solana wallet'}
       </button>
-      <p className="text-[13px] lg:text-[14px] mt-2 lg:mt-3 text-center lg:text-left font-medium" style={{ color: 'var(--ink-3)' }} data-cost-line>
-        Real USDC. You can lose what you put in. The first lessons cost cents.
+      <p className="text-[13px] lg:text-[14px] mt-2 lg:mt-3 text-center lg:text-left font-medium leading-snug" style={{ color: 'var(--ink-3)' }} data-cost-line>
+        Connecting is read only. Trades use real USDC, and you can lose what you put in.
       </p>
     </>
   )
   return (
-    <motion.section exit={{ y: '-100%' }} transition={{ duration: 0.6, ease: [0.7, 0, 0.2, 1] }} className="fixed inset-0 z-[60] overflow-y-auto" style={{ background: 'var(--paper)' }} data-first>
+    <motion.section exit={{ y: '-100%' }} transition={{ duration: 0.6, ease: [0.7, 0, 0.2, 1] }} className="fixed inset-0 z-[60] overflow-y-auto" style={{ background: 'var(--paper)' }} data-first data-door={door}>
       <div className="mx-auto max-w-[1400px] min-h-full px-5 lg:px-10 pt-4 lg:pt-8 pb-4 lg:pb-10 flex flex-col">
         <div className="flex items-center justify-between">
           <Logo size={wide ? 22 : 19} />
@@ -307,15 +313,16 @@ function First({ onLook }: { onLook: () => void }) {
         </div>
 
         <div className="flex-1 grid lg:grid-cols-[minmax(0,0.95fr)_minmax(0,1.1fr)] lg:gap-16 lg:items-center content-start lg:py-6">
-          <div>
-            <h1 className="wide text-[31px] lg:text-[64px] leading-[1.02] mt-4 lg:mt-0 [text-wrap:balance]" data-first-headline>
-              Learn perps by doing. Your <span style={{ color: 'var(--agent)' }}>agent</span> learns how you trade.
+          <div className="min-w-0">
+            <h1 className="wide text-[33px] lg:text-[66px] leading-[1.0] mt-4 lg:mt-0 [text-wrap:balance]" data-first-headline>
+              Train the <span style={{ color: 'var(--agent)' }}>agent</span> that trades for you.
             </h1>
-            <p className="text-[15.5px] lg:text-[21px] leading-snug font-medium mt-2.5 lg:mt-5 lg:max-w-[540px]" style={{ color: 'var(--ink-2)' }} data-answer-line>
-              Real trades from $10, with a stop on every order. After each one, you both watch the replay.
+            <p className="text-[15.5px] lg:text-[20px] leading-snug font-medium mt-2.5 lg:mt-5 lg:max-w-[560px] [text-wrap:pretty]" style={{ color: 'var(--ink-2)' }} data-answer-line>
+              Perps on Solana, real USDC from $10. Every trade you close teaches you something and gets your agent closer to ready.{wide && ' It earns each step. One tap takes it back.'}
             </p>
+            <ReadyHero history={door === 'pro'} big={wide} className="mt-5 lg:mt-9 lg:max-w-[560px]" />
             {wide && (
-              <div className="mt-10 max-w-[540px]">
+              <div className="mt-9 max-w-[560px]">
                 {start}
                 <div className="mt-4">
                   <SeeReal />
@@ -324,7 +331,11 @@ function First({ onLook }: { onLook: () => void }) {
             )}
           </div>
 
-          <LessonOne fallback={<Drill />} />
+          <div className="min-w-0 mt-6 lg:mt-0" data-first-door>
+            <Doors door={door} onDoor={setDoor} />
+            <DoorLine door={door} className="mt-2.5 lg:mt-3.5 min-h-[40px] lg:min-h-[48px]" />
+            <div className="lg:mt-4">{door === 'new' ? <LessonOne fallback={<Drill />} delay={wide ? 3300 : 400} /> : <ProExample className="mt-4 lg:mt-0" />}</div>
+          </div>
         </div>
 
         {/* On a phone the start button waits at the foot of the screen, over a fade of paper. */}

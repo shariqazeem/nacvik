@@ -1,7 +1,7 @@
 'use client'
 
 import { AnimatePresence, motion } from 'framer-motion'
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { px } from '@/lib/client/format'
 import { TAKER_FEE } from '@/lib/practice/math'
 import { TF_MS } from '@/lib/markets/types'
@@ -35,11 +35,11 @@ function withStop(d: Ready, stop: number): { d: Ready; hit: boolean } {
   return { hit: false, d: { ...d, iOut: d.candles.length - 1, held: null, t: { ...t, stop, exit: null, pnl, reason: null } } }
 }
 
-export function LessonOne({ fallback }: { fallback: ReactNode }) {
+export function LessonOne({ fallback, delay = 700 }: { fallback: ReactNode; delay?: number }) {
   const { lessons, failed, loading } = useLessons(true)
   const t = lessons.find(l => l.key === 'ex-stop') ?? lessons.find(l => l.reason === 'stop') ?? null
   const d = useReplayData(t)
-  if (d.ready) return <Play d={d} />
+  if (d.ready) return <Play d={d} delay={delay} />
   if (failed || (!loading && !t)) return <>{fallback}</>
   return (
     <div className="mt-5 lg:mt-0 min-w-0" data-lesson-one>
@@ -50,32 +50,54 @@ export function LessonOne({ fallback }: { fallback: ReactNode }) {
   )
 }
 
-function Play({ d }: { d: Ready }) {
+function Play({ d, delay }: { d: Ready; delay: number }) {
   const wide = useWide()
   const reduced = useReducedMotion()
   const p = useMemo(() => plan(d, true), [d])
-  const [ms, setMs] = useState(0)
+  // Until it plays, the candles before the entry are already drawn: the chart waits, it never sits empty.
+  const [ms, setMs] = useState(() => p.set - 1)
   const [run, setRun] = useState(0)
   const [stop, setStop] = useState<number | null>(null)
+  // It plays when you can see it: on a phone it waits below the fold until you scroll to it.
+  const box = useRef<HTMLDivElement>(null)
+  const [seen, setSeen] = useState(false)
+  useEffect(() => {
+    const el = box.current
+    if (!el || typeof IntersectionObserver === 'undefined') return setSeen(true)
+    const io = new IntersectionObserver(
+      ([e]) => {
+        if (e.isIntersecting && e.intersectionRatio >= 0.45) {
+          setSeen(true)
+          io.disconnect()
+        }
+      },
+      { threshold: [0, 0.45, 1], rootMargin: '0px 0px -96px 0px' },
+    )
+    io.observe(el)
+    return () => io.disconnect()
+  }, [])
   useEffect(() => {
     if (reduced) return setMs(p.lights + 1)
+    if (!seen) return
     let raf = 0
     let t0 = 0
     // A beat to read the headline first, then it plays once.
+    // The first time it starts at the entry; Play again draws the candles in too.
+    const skip = run ? 0 : p.set - 1
     const start = setTimeout(() => {
-      t0 = performance.now()
+      t0 = performance.now() - skip
       const tick = () => {
         const e = performance.now() - t0
         setMs(e)
         if (e < p.lights) raf = requestAnimationFrame(tick)
       }
       raf = requestAnimationFrame(tick)
-    }, run ? 0 : 700)
+    }, run ? 0 : delay)
     return () => {
       clearTimeout(start)
       cancelAnimationFrame(raf)
     }
-  }, [p, reduced, run])
+  }, [p, reduced, run, seen, delay])
   const t = d.t
   const done = ms >= p.lights
   const f = frameAt(d, p, ms)
@@ -100,7 +122,7 @@ function Play({ d }: { d: Ready }) {
           ? `A ${pc(stopPct)} stop fills sooner, for less.`
           : `A ${pc(stopPct)} stop fills later, for more.`
   return (
-    <div className="mt-5 lg:mt-0 min-w-0" data-lesson-one>
+    <div ref={box} className="mt-5 lg:mt-0 min-w-0" data-lesson-one data-playing={seen ? '1' : undefined}>
       <div className="flex items-center justify-between gap-3 h-9">
         <span className="text-[14px] lg:text-[16px] font-semibold flex items-center gap-2 min-w-0">
           <Dot size={8} />
