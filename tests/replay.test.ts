@@ -78,3 +78,26 @@ test('lessons on real charts find a 2% stop that filled before price kept fallin
   assert.ok(stop!.pnl < 0 && stop!.pnl > -1.5)
   assert.ok(stop!.example && stop!.example.candles.length > 20)
 })
+
+test('its calls speak in its voice, and a call or an example never prices a win as money made', () => {
+  const cs = series([...Array(10).fill(100), 101, 102, 103, 104, 104.2, 104])
+  // Its call at a level, closed at its take profit: "its", "worked", and the price is its risk, with no money.
+  const call = trade({ who: 'agent', call: true, exit: 104, target: 104, reason: 'target', pnl: 0.71, hi: 104.2 })
+  const mc = movesOf(call, cs, '1h')
+  assert.equal(mc.find(x => x.key === 'wait')!.line, 'It reached its take profit at $104.00.')
+  const lc = lessonOf(call, mc, null, null, null)
+  assert.equal(lc.you, 'Waiting for the level worked.')
+  assert.match(lc.price, /^No money on this call\. It risked up to \$0\.\d\d\.$/)
+  assert.doesNotMatch(lc.price, /made|paid|\+\$/)
+  // Its call stopped out: its stop, the loss it chose.
+  const stopped = trade({ who: 'agent', call: true, atLevel: false, withTrend: null, hi: 100.1 })
+  const ms = movesOf(stopped, series(Array(24).fill(100)), '1h')
+  assert.match(ms.find(x => x.key === 'exit')!.line, /The loss it chose\.$/)
+  assert.equal(lessonOf(stopped, ms, null, null, null).you, 'Its stop ended it at a loss it chose.')
+  assert.match(lessonOf(stopped, ms, null, null, null).price, /^No money on this call\. Its stop kept it to \$0\.37/)
+  // An example on a real chart that won: no money, never "paid".
+  const ex = trade({ exit: 104, target: 104, reason: 'target', pnl: 0.71, hi: 104.2, example: { title: 'At a level', candles: cs, tf: '1h', level: 100 } })
+  const le = lessonOf(ex, movesOf(ex, cs, '1h'), null, null, null)
+  assert.equal(le.you, 'Waiting for the level worked.')
+  assert.match(le.price, /^No money on this one\./)
+})

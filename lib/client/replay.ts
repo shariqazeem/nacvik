@@ -230,7 +230,7 @@ export function lessonOf(t: ReplayTrade, moves: Move[], held: ReturnType<typeof 
                     : 'Your stop ended it at a loss you chose.'
                 : t.reason === 'target'
                   ? t.atLevel
-                    ? t.call
+                    ? t.call || t.example
                       ? 'Waiting for the level worked.'
                       : 'Waiting for the level paid.'
                     : `${its ? 'Its' : 'Your'} take profit filled, as planned.`
@@ -258,8 +258,16 @@ export function lessonOf(t: ReplayTrade, moves: Move[], held: ReturnType<typeof 
   const agent = rule ? cap(rule.text) : noted ? noted : taught
   const agentSub = rule ? (t.example ? 'Already a rule in its strategy, from your trades.' : 'A rule in its strategy, from your trades.') : t.example ? 'From your own trades, it writes rules like this into your strategy.' : progress
   const worst = worstAtStop(t)
-  // A call had no money on it: its price is its discipline, never what it "would have made".
-  const price = t.call
+  // A call or an example had no money on it: its price is its discipline, never what it "would have made".
+  const price = t.example && !t.call
+    ? lost
+      ? worst != null
+        ? `With real USDC this lesson would have cost ${usd(-t.pnl)}, inside the ${usd(worst)} its stop allowed.`
+        : `With real USDC this lesson would have cost ${usd(-t.pnl)}, with no stop to cap it.`
+      : worst != null
+        ? `No money on this one. Its stop risked up to ${usd(worst)}.`
+        : 'No money on this one.'
+    : t.call
     ? lost
       ? worst != null
         ? `No money on this call. Its stop kept it to ${usd(-t.pnl)}, inside the ${usd(worst)} it risked.`

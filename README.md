@@ -1,37 +1,48 @@
 # Nacvik
 
-Trade perps on Solana with real USDC. Your agent learns how you trade, then it trades for you, in small amounts, inside your limits. Live on Solana mainnet at **[parallaxpay.xyz](https://parallaxpay.xyz)**.
+Learn perps by doing, on Solana. You trade real USDC from $10, every order with its stop, and every trade you close plays back on its real candles: five moves, a verdict on each, and what it cost. Your agent learns how you trade from the same trades, and you watch it learn. Then it earns its way to trading for you, inside your limits. Live on Solana mainnet at **[parallaxpay.xyz](https://parallaxpay.xyz)**.
 
-Most people who try perps lose money. Nacvik is built for them: beginners, people who have lost on perps for years, school leavers who want to earn. You trade real USDC on Pacifica from $10, with a stop on every order and your own limits on every trade. Your agent reads your Pacifica history, then every trade you make. It earns your trading one step at a time, on evidence you can check, and one tap takes it back.
+Most people who try perps lose money, and most perps apps teach nothing: a chart, a ticket, a number going up or down. Nacvik is built for people who are learning: beginners, people who have lost on perps for years, school leavers who want to earn. The first lesson plays on real SOL candles before you connect anything. After that every lesson is one of your own trades, sized so the first ones cost cents, and your agent is beside you the whole way: what it learned from each trade, its own calls replayed on their candles, and each step it earns on evidence you can check. One tap takes it back.
 
-![The desk: a trade is one sentence, its stop drawn in dollars on the live chart, with your agent's read and its eight jobs beside it](docs/screens/desk.jpg)
+![The first screen: lesson one plays a real long on SOL's 1-hour candles to its stop, −$1.25, not your $20, then the stop is yours to drag](docs/screens/first.jpg)
 
-| Your agent | A market, with CoinGecko's context |
+| The replay | The lesson it ends on |
 | --- | --- |
-| ![Your agent's page: its read of SOL in one sentence, the six skills it learns from your trades, and the level it drew with CoinGecko's rank and volume](docs/screens/agent.jpg) | ![The market sheet: Pacifica's price, funding and fees, CoinGecko's rank, market cap and 7-day change, and the price check between them](docs/screens/market.jpg) |
+| ![A replay at night: the trade in one sentence, its result riding the candles, and the move it is on with its verdict](docs/screens/replay.jpg) | ![The lesson card: what you learned, what your agent learned, the five moves with their verdicts, and what the lesson cost](docs/screens/lesson.jpg) |
 
-![On a phone: the first screen with a stop you can drag, the trade sentence with your agent's read, and the six skills](docs/screens/phone.jpg)
+![On a phone: lesson one, Replays, a replay, and the evidence your agent shows before it asks to trade](docs/screens/phone.jpg)
 
-<sub>Screenshots from parallaxpay.xyz on 4 December 2026, signed out.</sub>
+<sub>Screenshots from the app on 5 December 2026, signed out. The step-up screen is its labelled example.</sub>
 
-## The handover
+## How you learn
 
-A trade is eight jobs: read, notice, learn, propose, place, manage, close, debrief. Every screen shows which jobs are in your hands (an ink dot) and which your agent holds (a magenta ring). A job passes to the agent only when the evidence is in front of you. Handing work over takes a deliberate hold; one tap takes it back.
+1. **Lesson one, before you connect.** The first screen plays a real long on SOL's last 24 days of 1-hour candles: $20 at 3×, stop 2%, to its stop, "−$1.25, not your $20." Then the stop is yours to drag (or move with the arrow keys), and the same candles answer: a tighter stop fills sooner for less, a wider one fills later for more, and one too wide never fills while the loss keeps growing. The lessons are found in the candles, not drawn by hand (`realChartLessons` in `lib/client/replay.ts`, `components/nacvik/LessonOne.tsx`).
+2. **Every trade plays back.** When a trade closes, the desk says "Closed. Watch it back with me," and the replay plays on that trade's own candles in under nine seconds, skippable:
+   - **Five moves:** the setup, the entry, the stop, the wait and the exit, each with its verdict: Right, Noted, or Cost $X when the dollars can be counted.
+   - **Losses too:** a loss gets the same replay as a win.
+   - **The stop's worth:** when a stop closed the trade, the replay shows what holding without it would be worth now.
+   - **Two lessons:** it ends on what you learned, in one line, and what your agent learned, from a rule in your strategy when one matches (`movesOf` and `lessonOf` in `lib/client/replay.ts`, `components/nacvik/Replay.tsx`).
+3. **Replays.** A tab beside Trade: every closed trade, newest first, with its picture, its lesson and what it cost. The headline is computed from your own trades: how many lessons, what they cost or paid you, and whether every loss ended at its stop. Until your first close it holds lessons on real SOL charts (`/replays`).
+4. **The trade itself teaches.** A trade is one sentence ("Long SOL with $20 at 3×, stop 2%"). Before you open it, the chart draws its future in dollars: the stop as "−$1.54, not your $20" (the fees and the most an order's fill may slip, in), the take profit, and liquidation.
+5. **Your limits:** by default 2% of your balance at risk at the stop, 5× at most, and no more trading that day after −5%. You can set 0.5–5%, 1–10× and 2–10%. A tighter limit applies at once; a looser one waits for 00:00 UTC, so a limit is never loosened in the middle of a bad day.
 
-1. **You trade, with real USDC.**
-   - **From $10:** connect a Solana wallet, deposit USDC into Pacifica, approve trading, and trade. Every order carries its stop.
-   - **The sentence:** a trade is one sentence ("Long SOL with $20 at 3×, stop 2%"). Before you open it, the chart draws its future in dollars: the stop as "−$1.54, not your $20" (the fees and the most an order's fill may slip, in), the take profit, and liquidation.
-   - **Your limits:** by default 2% of your balance at risk at the stop, 5× at most, and no more trading that day after −5%. You can set 0.5–5%, 1–10× and 2–10%. A tighter limit applies at once; a looser one waits for 00:00 UTC, so a limit is never loosened in the middle of a bad day.
-2. **Your agent learns how you trade.**
+The free step is the lesson on real past candles. There is no practice money: every trade you make is real USDC on Pacifica, from $10, with its stop.
+
+## Your agent learns with you
+
+Two lines on the desk always say who does what ("You trade." "Your agent watches.") and what its next step needs. Your agent is the magenta ring, you are the ink dot, on every screen.
+
+1. **It learns how you trade.**
    - **Your history first:** when you connect, it reads your Pacifica history by your wallet's public address (up to 2,000 fills) and the chart at your last 60 entries. After that it reads what's new every two minutes, trades you make on Pacifica outside Nacvik included (`lib/live/learnreal.ts`).
    - **Six skills:** Markets, Direction, Entries, Size, Exits and Habits. Each is plain arithmetic on your closed trades, so every number traces back to them. Habits are what cost you (revenge trades, chasing, widened stops, too much leverage), and the agent never copies them (`lib/agent/skills.ts`).
-   - **Your strategy:** after five of your trades, Claude writes your strategy as plain rules, each with the trades and dollars behind it.
-3. **It earns your trading, step by step.** The server checks each step on every change (`lib/agent/gates.ts`); stepping down is always open.
-   1. **It makes calls.** Once it has your strategy, it makes calls: trades with no money on live Pacifica prices, with fees, funding and liquidation, closed like real ones. Each call is the size its real trade would be on your account now: your equity and free USDC, your limits, its own $25 and 3×, and Pacifica's smallest order (`lib/live/callsize.ts`). A setup it couldn't take for real is a step that says why. Its calls sit beside your real trades on one chart, in dollars that compare.
-   2. **It asks first.** After five of its calls have closed, it may bring you real trades: side, size, what the stop costs, what the target makes, and a meter for every limit the trade must fit. Nothing is placed until you hold to place it.
+   - **Your strategy:** after five of your trades, Claude writes your strategy as plain rules, each with the trades and dollars behind it. Each replay's "Your agent learned" line comes from it.
+2. **It earns your trading, step by step,** on evidence shown before every step. The server checks each step on every change (`lib/agent/gates.ts`); stepping down is always open.
+   1. **It makes calls.** Once it has your strategy, it makes calls: trades with no money on live Pacifica prices, with fees, funding and liquidation, closed like real ones. Each call is the size its real trade would be on your account now: your equity and free USDC, your limits, its own $25 and 3×, and Pacifica's smallest order (`lib/live/callsize.ts`). A setup it couldn't take for real is a step that says why.
+   2. **The evidence.** Your agent's page shows where it is on its steps and its latest calls as replays on their own candles, "no money" beside every result. It leads with discipline ("It set a stop on all 5, so no call lost more than $1.25"), then you beside it (`components/nacvik/PassView.tsx`).
+   3. **It asks first.** After five of its calls have closed, you can hold to let it ask: it brings you real trades with side, size, what the stop costs and a meter for every limit the trade must fit. Nothing is placed until you say yes.
       - **Coaching:** Too big, Wait for the trend, or Too much leverage. Each correction resizes the trade and becomes a rule in its Playbook ("From your correction, today").
       - **Your answers teach it:** skip two of its proposals of one market and side in a row and it leaves that trade alone for a day, and says so. Claude reads your recent answers before every yes or no, and two new answers (skips, corrections, "would you have taken it?") make Claude rewrite your strategy.
-   3. **It trades on its own.** After three real trades you said yes to have closed, you can let it trade your USDC on its own: $25 a trade, 3× at most, a stop on every order, and no more trading that day after −$10, or your limits where they're tighter. It tells you when it asks, fills or stops, and when you come back, what it did, in one sentence.
+   4. **It trades on its own.** After three real trades you said yes to have closed, you can hold again to let it trade your USDC on its own: $25 a trade, 3× at most, a stop on every order, and no more trading that day after −$10, or your limits where they're tighter. Its real trades replay like yours, in its voice. It tells you when it asks, fills or stops, and when you come back, what it did, in one sentence.
 
 **Your agent in public, if you choose:** `/r/<name>` shows its calls beside your real trades, its Playbook rules with where each came from, its steps with times, and its real orders with their stops. Your wallet stays hidden unless you choose to show it (`lib/agent/public.ts`).
 
@@ -145,8 +156,9 @@ The agent's judgement is Claude (`claude-opus-5-5`, through the Anthropic SDK wi
 
 ## Tests
 
-`npm test` runs 155 tests in 22 files with `tsx --test`. They cover:
+`npm test` runs 162 tests in 23 files with `tsx --test`. They cover:
 - the trade math: fees, funding and liquidation;
+- the replay: the five moves and their verdicts, the two lessons, what holding without the stop would be worth, and lessons found on real candles (a stop example never reaches its target first, a chase example never recovers); your agent's calls in its own voice, with no money and never a profit line;
 - the learner, and the words for the agent's levels (what price did there, never where price is now);
 - the agent's mind;
 - the earned steps;
@@ -202,14 +214,14 @@ The hackathon opened on 1 December 2026, and the repository's first commit is fr
   - Ask;
   - the daily sentence;
   - the spend limit.
-- **The handover:**
-  - the eight jobs;
+- **Asking and trading for you:**
   - proposals you can coach, and the rules your corrections write;
   - the step log and the engine's heartbeat;
   - web push;
   - Since you left.
 - **Real money first** (4 December): your limits, the earned steps (calls, asking first, trading on its own), your Pacifica history read when you connect, and the six skills. Practice without a wallet was closed.
 - **The CoinGecko price check** before real orders, and CoinGecko market context on screen.
+- **Learning first** (5 December): lesson one on real SOL candles with a stop you drag, the replay of every closed trade with its two lessons, Replays, and the step-up evidence: its calls replayed, discipline first.
 - **The Nacvik name and design.**
 - **Most of the 21 test files.**
 

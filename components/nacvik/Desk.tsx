@@ -15,7 +15,7 @@ import { PictureArea, Under } from './PictureArea'
 import { ProposalActions, ProposalCard, useCoaching, type Coaching } from './Proposal'
 import { Ticket } from './Ticket'
 import { TellMe } from './Push'
-import { clock, cx, Dot, Ex, HoldButton, priceChecks, Ring, signed, SPRING, tone, Voice } from './bits'
+import { clock, cx, Dot, Ex, priceChecks, Ring, signed, SPRING, tone, Voice } from './bits'
 import { JOBS, useHx, type JobKey } from './state'
 import { Relation, Tabs } from './Frame'
 import { Six } from './AgentView'
@@ -442,7 +442,7 @@ function Debrief({ c }: { c: Closed }) {
       <div data-area="controls" className="min-w-0">
         {offer ? (
           <div className="grid gap-2" data-debrief-hold>
-            <AskHold />
+            <AskOffer />
             <button data-next onClick={() => v.setClosed(null)} className="press w-full h-[48px] rounded-[16px] text-[15.5px] font-semibold" style={{ boxShadow: 'inset 0 0 0 1.5px var(--line)' }}>
               Write the next trade
             </button>
@@ -524,25 +524,21 @@ export function useAskOffer() {
 }
 
 /**
- * The handover, in the flow: once your agent's calls have earned it, one hold lets it ask you first with
- * real money. The same hold as the Handover page, at the same speed. Nothing starts without it.
+ * Once your agent's calls have earned it: the offer, in the flow. It leads to the evidence (its calls replayed,
+ * a stop on every one, no money beside every result), and the hold to let it ask lives there, beside them.
+ * Nothing starts from here.
  */
-export function AskHold({ compact = false }: { compact?: boolean }) {
+export function AskOffer({ compact = false }: { compact?: boolean }) {
   const h = useHx()
-  const g = h.gates
+  const n = h.gates?.calls ?? 0
   return (
-    <div className="min-w-0" data-ask-hold>
+    <div className="min-w-0" data-ask-offer>
       <p className={cx('leading-snug', compact ? 'text-[14px] mb-2' : 'text-[15px] mb-2 text-center')} style={{ color: 'var(--ink-2)' }}>
-        <b className="font-semibold" style={{ color: 'var(--ink)' }}>
-          {g ? `${g.calls} calls made` : 'Its calls are in'}
-          {h.record ? `, ${signed(h.record.agent.pnl)}` : ''}.
-        </b>{' '}
-        Hold to let it ask you first.
+        <b className="font-semibold" style={{ color: 'var(--ink)' }}>{n ? `${n} calls, no money.` : 'Its calls are in.'}</b> It can ask you before each real trade now.
       </p>
-      <HoldButton data-hold-ask="1" ms={2100} onDone={() => h.setSeat('together')} hint="Keep holding" label="Hold to let it ask you first" className={compact ? '!h-[48px] !rounded-[16px] !text-[15.5px]' : ''} />
-      <p className="mt-1.5 text-[12.5px] text-center" style={{ color: 'var(--ink-3)' }}>
-        Real USDC. It asks before every trade. Let go early and nothing changes.
-      </p>
+      <button type="button" onClick={() => h.go('pass')} className={cx('press w-full font-semibold flex items-center justify-center gap-2.5', compact ? 'h-[48px] rounded-[16px] text-[15.5px]' : 'h-[56px] rounded-[20px] text-[16px]')} style={{ background: 'var(--ink)', color: 'var(--on-ink)' }} data-see-evidence>
+        <Ring size={12} color="var(--on-ink)" /> See its calls, then decide
+      </button>
     </div>
   )
 }
@@ -886,7 +882,7 @@ function AgentSide({ wide, said, card }: { wide: boolean; said: string | null; c
         <Paused className="mt-2" />
         {offer && (
           <div className="mt-3 rounded-[18px] p-3.5" style={{ background: 'var(--panel)' }}>
-            <AskHold compact />
+            <AskOffer compact />
           </div>
         )}
         {!h.example && h.seat === 'together' && <TellMe quiet className="mt-2.5" />}
@@ -903,7 +899,7 @@ function AgentSide({ wide, said, card }: { wide: boolean; said: string | null; c
       <Paused className="mt-3" />
       {offer && (
         <div className="mt-4 rounded-[18px] p-4" style={{ background: 'var(--panel)' }}>
-          <AskHold compact />
+          <AskOffer compact />
         </div>
       )}
       {!h.example && h.seat === 'together' && !card && <TellMe quiet className="mt-4" />}

@@ -8,7 +8,7 @@ import { reach } from '@/lib/client/hooks'
 import { useWide, type AgentLevel } from '@/components/venue/lib'
 import { Chart } from './Chart'
 import { PublicSwitch } from './PublicAgent'
-import { AskHold, Paused, useAgentNow, useAskOffer } from './Desk'
+import { AskOffer, Paused, useAgentNow, useAskOffer } from './Desk'
 import { Beside } from './PassView'
 import { Costs } from './PictureArea'
 import { ProposalCard, Rules, useCoaching } from './Proposal'
@@ -113,7 +113,7 @@ export function AgentPanel({ onClose }: { onClose: () => void }) {
       </p>
       {offer && (
         <div className="mt-4">
-          <AskHold />
+          <AskOffer />
         </div>
       )}
       {h.step === 2 && g?.canAuto && (
@@ -457,15 +457,6 @@ const SIX_Q: Record<(typeof SKILL_KEYS)[number], string> = {
   direction: 'With the trend, or against it?',
   markets: 'Which markets pay you?',
   habits: 'What costs you, and what it never copies.',
-}
-/** Before any of your trades: the question each skill answers from them, and what your agent does with the answer. */
-const SKILL_ASK: Record<(typeof SKILL_KEYS)[number], { q: string; does: string }> = {
-  markets: { q: 'Which markets pay you?', does: 'It trades those and leaves the rest alone.' },
-  direction: { q: 'Do you win long or short, with the trend or against it?', does: 'It takes the side that works for you.' },
-  entries: { q: 'Do you win at a level, or chasing a run?', does: 'It enters the way your winners did.' },
-  size: { q: 'How much do you risk at the stop, and at what leverage?', does: 'It sizes like your best trades, inside its limits.' },
-  exits: { q: 'How do your trades end: at the stop, the take profit, or by hand?', does: 'It sets the stop and take profit that fit you.' },
-  habits: { q: 'What costs you: revenge trades, chasing, widened stops, too much leverage?', does: 'It never copies those.' },
 }
 /** The trades each skill needs before it's learned (lib/agent/skills.ts). */
 const SKILL_NEED: Record<(typeof SKILL_KEYS)[number], number> = { markets: 3, direction: 4, entries: 4, size: 3, exits: 3, habits: 3 }

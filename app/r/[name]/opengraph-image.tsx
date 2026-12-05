@@ -27,7 +27,7 @@ function Col({ label, s, agent = false, unit = 'trade' }: { label: string; s: Si
         <div style={{ display: 'flex', flexShrink: 0, marginLeft: 14, fontSize: 26, fontWeight: 800, letterSpacing: -0.5 }}>{label}</div>
       </div>
       <div style={{ display: 'flex', flexShrink: 0, marginTop: 20, fontSize: 76, lineHeight: 1, color: s.trades ? tone(s.pnl) : INK_3, ...WIDE }}>{s.trades ? signed(s.pnl) : '$0.00'}</div>
-      <div style={{ display: 'flex', flexShrink: 0, marginTop: 14, fontSize: 24, fontWeight: 500, color: INK_2 }}>{s.trades ? `${s.trades} ${s.trades === 1 ? unit : `${unit}s`}, ${s.wins} won` : `No closed ${unit}s yet`}</div>
+      <div style={{ display: 'flex', flexShrink: 0, marginTop: 14, fontSize: 24, fontWeight: 500, color: INK_2 }}>{s.trades ? `${s.trades} ${s.trades === 1 ? unit : `${unit}s`}, ${s.wins} won${agent ? ', no money' : ''}` : `No closed ${unit}s yet`}</div>
     </div>
   )
 }

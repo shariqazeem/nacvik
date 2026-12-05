@@ -4,9 +4,8 @@ import { useSearchParams } from 'next/navigation'
 import { AnimatePresence, motion } from 'framer-motion'
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import toast, { useToasterStore } from 'react-hot-toast'
-import { pct, px, usd } from '@/lib/client/format'
-import { TokenIcon } from '@/components/kit'
-import { useWide, venueName } from '@/components/venue/lib'
+import { pct, usd } from '@/lib/client/format'
+import { useWide } from '@/components/venue/lib'
 import { Sheets } from '@/components/venue/Sheets'
 import { AccountButton } from '@/components/wallet/Wallet'
 import { liquidationPrice, TAKER_FEE } from '@/lib/practice/math'
@@ -129,27 +128,6 @@ function NightButton() {
     <button onClick={() => h.setNight(!h.night)} aria-label={h.night ? 'Day colours' : 'Night colours'} aria-pressed={h.night} data-night-toggle className="press w-10 h-10 rounded-full flex items-center justify-center shrink-0" style={{ boxShadow: 'inset 0 0 0 1px var(--line)' }}>
       <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden>
         <path d="M13.5 9.6A6 6 0 0 1 6.4 2.5a6 6 0 1 0 7.1 7.1Z" fill={h.night ? 'var(--ink)' : 'none'} stroke="var(--ink)" strokeWidth="1.5" strokeLinejoin="round" />
-      </svg>
-    </button>
-  )
-}
-
-/** The market you're on. It opens the market sheet: every venue number, CoinGecko's context, and every other market. */
-function MarketButton() {
-  const { v } = useHx()
-  const m = v.market
-  return (
-    <button onClick={() => v.open('market')} data-market className="press h-11 pl-2 pr-3.5 rounded-full flex items-center gap-2.5 text-left" style={{ boxShadow: 'inset 0 0 0 1px var(--line)' }}>
-      {m ? <TokenIcon src={m.icon} symbol={m.symbol} size={28} /> : <Skel w={28} h={28} className="!rounded-full" />}
-      <span className="leading-none">
-        <span className="block text-[14.5px] strong">{m ? venueName(m) : <Skel w={70} h={11} />}</span>
-        <span className="block num text-[12px] font-medium mt-[4px]" style={{ color: 'var(--ink-3)' }}>
-          {v.price != null ? px(v.price) : <Skel w={50} h={9} />}{' '}
-          <span style={{ color: tone(v.change) }}>{v.change != null ? pct(v.change, { sign: true }) : ''}</span>
-        </span>
-      </span>
-      <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden className="ml-0.5">
-        <path d="M2 3.5 5 6.5 8 3.5" fill="none" stroke="var(--ink-3)" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
       </svg>
     </button>
   )

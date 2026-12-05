@@ -146,7 +146,12 @@ export function PassView() {
       <AnimatePresence mode="wait" initial={false}>
         <motion.div key={`${h.step}-${callsN}`} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }}>
           <h1 className="wide text-[34px] lg:text-[46px] leading-[1.02] mt-5 [text-wrap:balance]" data-seat-title>
-            {title}
+            {/* The calls headline is three beats, one to a line: how many, no money, live prices. */}
+            {h.step === 1 ? title.split(/(?<=\.) /).map(x => (
+              <span key={x} className="block">
+                {x}
+              </span>
+            )) : title}
           </h1>
           <p className="text-[15.5px] lg:text-[17px] leading-snug mt-2 max-w-[540px]" style={{ color: 'var(--ink-2)' }}>
             {sub}

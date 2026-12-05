@@ -1,9 +1,9 @@
 'use client'
 
 import { motion } from 'framer-motion'
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Limits } from './Desk'
-import { clock, Dot, Ex, Ring, signed, SOFT, tone, Voice, Wire } from './bits'
+import { clock, Dot, Ex, Ring, signed, tone, Voice } from './bits'
 import { JOBS, useHx } from './state'
 
 /** Coming back, and the end of the day: what your agent did while you weren't looking, step by step. */
@@ -27,19 +27,15 @@ export function DayView() {
           <div className="wide num text-[68px] lg:text-[104px] leading-[0.98] mt-2" style={{ color: tone(h.today) }} data-day-pnl>
             {signed(h.today)}
           </div>
-          <p className="text-[15px] font-semibold mt-1 num">Real USDC · {placed} trades placed · {skipped} skipped · worst point {signed(worst)}</p>
+          {/* The example's steps are priced off the live mark: until it's in, a placeholder, never a row of zeros. */}
+          {h.steps.length ? <p className="text-[15px] font-semibold mt-1 num">Real USDC · {placed} trades placed · {skipped} skipped · worst point {signed(worst)}</p> : <span className="skel block h-[18px] w-[60%] mt-2" />}
 
           <div className="mt-5">
-            <Voice size={21}>{night ? 'Three trades today, all at levels you’d have picked. I skipped one that was yours to lose. Tomorrow the −$10 limit starts again.' : (h.steps[0]?.text ?? '')}</Voice>
+            <Voice size={21}>{night ? 'Three trades today, all at levels you’d have picked. I skipped one that was yours to lose. Tomorrow the −⁠$10 limit starts again.' : (h.steps[0]?.text ?? '')}</Voice>
           </div>
 
-          <div className="mt-6 flex items-center gap-3">
-            <Dot size={20} style={{ transform: 'scale(.7)' }} />
-            <Wire jobs={h.jobs} bead={12} gap={6} className="flex-1" />
-            <Ring size={26} live />
-          </div>
-          <p className="text-[13.5px] font-semibold mt-2.5" style={{ color: 'var(--ink-2)' }}>
-            All 8 jobs were your agent’s. It stayed inside the limits. Withdrawals go to your own wallet.
+          <p className="text-[15px] font-semibold mt-6 flex items-start gap-2.5 leading-snug" style={{ color: 'var(--ink-2)' }} data-day-discipline>
+            <Ring size={12} live className="mt-[4px]" /> Every trade it placed had its stop on the order. It stayed inside your limits and its own.
           </p>
 
           <div className="mt-5">
