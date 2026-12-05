@@ -535,7 +535,9 @@ function Player({ d, onClose, fresh }: { d: Ready; onClose: () => void; fresh: b
                           ? `${t.symbol} kept going. Its stop kept the call to ${usd(-t.pnl)}.`
                           : `${t.symbol} came back. Its stop still capped the worst case.`
                         : d.held.worse
-                          ? `${t.symbol} kept going. The stop took ${usd(-t.pnl)}.`
+                          ? t.example
+                            ? `${t.symbol} kept going. The stop kept it to ${usd(-t.pnl)}.`
+                            : `${t.symbol} kept going. The stop took ${usd(-t.pnl)}.`
                           : `${t.symbol} came back. The stop still capped what this trade could cost.`}
                     </p>
                   </motion.div>

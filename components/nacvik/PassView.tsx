@@ -88,8 +88,10 @@ export function PassView() {
   useEffect(() => () => cancelAnimationFrame(raf.current), [])
   useEffect(() => {
     if (!moment) return
+    // Behind the moment, the page goes back to the top, so the new step's headline is what it fades to.
+    const up = setTimeout(() => window.scrollTo({ top: 0 }), 300)
     const t = setTimeout(() => setMoment(null), 2600)
-    return () => clearTimeout(t)
+    return () => (clearTimeout(up), clearTimeout(t))
   }, [moment])
   const back = () => (h.setSeat('you'), setMoment('you'))
 
@@ -478,7 +480,8 @@ function Checklist() {
 function Moment({ seat }: { seat: Seat }) {
   const g = GEO[seat]
   const from = seat === 'together' ? GEO.you : seat === 'agent' ? GEO.together : GEO.agent
-  const k = 1.9
+  // The stage is 320 wide: 1.9× on a desktop, and on a phone as large as fits with a margin.
+  const k = typeof window === 'undefined' ? 1.9 : Math.min(1.9, (window.innerWidth - 40) / 320)
   const line = { you: 'It’s back in your hands.', together: 'It asks you first.', agent: 'Your agent trades.' }[seat]
   const says = { you: 'Understood. I’ll keep learning how you trade.', together: 'I’ll bring you each trade with my reason and its worst case. You say yes or no.', agent: 'I’ll trade your way, inside the limits. One tap takes it back.' }[seat]
   return (
