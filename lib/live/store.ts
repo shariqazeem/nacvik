@@ -29,6 +29,9 @@ export type AccountRow = {
   taken_back_at: number | null
   /** When you first said you're 18 or older and don't live where Pacifica isn't available (the bind needs it). */
   declared_at: number | null
+  /** Nacvik's fee as your wallet approved it (`code:rate`, lib/live/builder.ts); null before, or once Pacifica refused it. */
+  builder_ok?: string | null
+  builder_at?: number | null
   created_at: number
   updated_at: number
 }
@@ -207,6 +210,9 @@ export function ensure() {
   addColumn('live_accounts', 'taken_back_at', 'INTEGER')
   // Your declaration (18 or older, not living where Pacifica isn't available): the first time it arrived.
   addColumn('live_accounts', 'declared_at', 'INTEGER')
+  // Nacvik's fee: the builder code and rate your wallet approved, and when.
+  addColumn('live_accounts', 'builder_ok', 'TEXT')
+  addColumn('live_accounts', 'builder_at', 'INTEGER')
   addColumn('live_activity', 'matched', 'TEXT')
   // Who made the call on your agent's orders and proposals (Claude or the strategy's rules), what the target
   // makes, the size before your last correction, and the limits the proposal had to fit.

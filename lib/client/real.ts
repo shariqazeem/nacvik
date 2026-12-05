@@ -8,6 +8,7 @@ import bs58 from 'bs58'
 import { useSession } from './hooks'
 import { MIN_DEPOSIT, depositTransaction, usdcAccountOf } from '@/lib/live/deposit'
 import { MY_BOUNDS, MY_DEFAULTS, REAL_LIMITS, WITHDRAW_FEE_USD, leastMargin, lossAtStop, marginForRisk, stopOnTick, toStep, type MyLimits } from '@/lib/live/limits'
+import { sizeOut, type SizeView } from '@/lib/live/earned'
 
 /**
  * Real money, for the screens: one query (useReal) and the actions. The money sits in the user's own
@@ -16,7 +17,8 @@ import { MY_BOUNDS, MY_DEFAULTS, REAL_LIMITS, WITHDRAW_FEE_USD, leastMargin, los
  * sentence the screen can show as it is.
  */
 
-export type RealLimits = { perTradeUsd: number; maxLeverage: number; stopRequired: true; dailyLossUsd: number } // 25, 3, true, 10
+/** Your agent's limits. `perTradeUsd` and `dailyLossUsd` are earned ($25 and $10 to start); null at your size, where only your limits apply. */
+export type RealLimits = { perTradeUsd: number | null; maxLeverage: number; stopRequired: true; dailyLossUsd: number | null }
 export type RealPosition = {
   symbol: string
   side: 'long' | 'short'
@@ -88,8 +90,18 @@ export type RealView = {
   /** When you first said you're 18 or older and don't live where Pacifica isn't available (Unix seconds); null before. */
   declaredAt: number | null
   agentMode: 'off' | 'ask' | 'auto'
-  /** Your agent's limits: $25 a trade, 3×, a stop on every order, −$10 a day (and inside yours). */
+  /** Your agent's limits: its earned size a trade ($25 to start), 3×, a stop on every order, its own day stop (and inside yours). */
   limits: RealLimits
+  /**
+   * Your agent's earned size: $25 a trade to start, then $50, $100, $250, $500, $1,000 and your size, one step
+   * for every 5 of its real trades that close even or better together (lib/live/earned.ts). `words` says it.
+   */
+  size: SizeView
+  /**
+   * Nacvik's fee, through Pacifica's builder program: `fee` as a fraction of each order's size (0.0003 = 0.03%),
+   * added to Pacifica's own fee once your wallet approves it. null while Nacvik charges nothing.
+   */
+  builder: { fee: number; words: string; approved: boolean } | null
   /** Your limits now, and looser ones waiting for 00:00 UTC (`from` is the UTC day number). */
   mine: { now: MyLimits; next: (Partial<MyLimits> & { from: number }) | null }
   /**
@@ -104,6 +116,7 @@ export type RealView = {
   activity: RealActivity[]
 }
 
+export { sizeOut }
 export { MIN_DEPOSIT, MY_BOUNDS, MY_DEFAULTS, REAL_LIMITS, WITHDRAW_FEE_USD, leastMargin, lossAtStop, marginForRisk, stopOnTick, toStep }
 export type { MyLimits }
 
@@ -194,6 +207,22 @@ export async function approveTrading(wallet: WalletContextState, o: { declared?:
     walletOf(wallet, p.account)
     const signature = await signText(wallet, p.message)
     await call({ action: 'bind', signature, timestamp: p.timestamp, expiryWindow: p.expiryWindow, ...declared })
+  } finally {
+    refresh()
+  }
+}
+
+/**
+ * Approve Nacvik's fee: one more signature from your wallet (no transaction, no fee) lets Nacvik's builder code
+ * ride on this account's orders at exactly the rate shown, never more. Signed within 30 seconds.
+ */
+export async function approveFee(wallet: WalletContextState): Promise<void> {
+  if (!wallet.publicKey) throw new Error('Connect your wallet first.')
+  try {
+    const p = await call<{ account: string; message: string; timestamp: number; expiryWindow: number }>({ action: 'prepare-builder' })
+    walletOf(wallet, p.account)
+    const signature = await signText(wallet, p.message)
+    await call({ action: 'builder', signature, timestamp: p.timestamp, expiryWindow: p.expiryWindow })
   } finally {
     refresh()
   }

@@ -656,7 +656,7 @@ export function Limits({ today, edit = true }: { today?: number; edit?: boolean 
           <Ring size={10} /> Your agent
         </span>
         <span className="num text-[13px] font-medium text-right" style={{ color: 'var(--agent-ink)' }}>
-          ${A.perTradeUsd} a trade · {Math.min(A.maxLeverage, mine.maxLeverage)}× · −${(v.real.today.agentStopUsd ?? A.dailyLossUsd).toFixed(2).replace('.00', '')} a day · always inside yours
+          {v.real.size.words.size} · {Math.min(A.maxLeverage, mine.maxLeverage)}× · −{usd(v.real.today.agentStopUsd ?? A.dailyLossUsd ?? 10).replace('.00', '')} a day · always inside yours
         </span>
       </div>
       {today != null && dayStop != null && (

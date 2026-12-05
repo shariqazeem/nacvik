@@ -10,7 +10,7 @@ import type { Side } from '@/lib/practice/math'
 import type { PositionView } from '@/lib/views'
 import { readFillsNow, useMarket, useMarkets, useMe, usePrices, useSession, type Me, type Prices } from '@/lib/client/hooks'
 import * as realApi from '@/lib/client/real'
-import { MY_DEFAULTS, REAL_LIMITS, useReal, type MyLimits, type RealPosition, type RealView } from '@/lib/client/real'
+import { MY_DEFAULTS, REAL_LIMITS, sizeOut, useReal, type MyLimits, type RealPosition, type RealView } from '@/lib/client/real'
 import { useSignIn } from '@/components/wallet/Wallet'
 import { habitsOf, isDeclared, notedCount, type Habit, type Tab } from './lib'
 import { EXAMPLE_TX, EXAMPLE_WALLET_USDC, exampleReal, readPreview, type Preview } from './preview'
@@ -69,6 +69,8 @@ export type Money = {
   deposit: (amount: number, onStep: (s: 'approve' | 'confirming' | 'done') => void) => Promise<{ tx: string }>
   withdraw: (amount: number) => Promise<void>
   approve: () => Promise<void>
+  /** Nacvik's fee: one more signature, for exactly the rate shown (when Nacvik charges one). */
+  approveFee: () => Promise<void>
   place: (o: { market: string; side: Side; marginUsd: number; leverage: number; stopPct: number; targetPct: number | null; log?: unknown; price: number }) => Promise<{ orderId: number | null; fill: number | null; check?: { pacifica: number; coingecko: number | null } }>
   close: (symbol: string) => Promise<void>
   setAgentMode: (m: 'off' | 'ask' | 'auto') => Promise<void>
@@ -215,6 +217,8 @@ export function VenueProvider({ children }: { children: ReactNode }) {
       key: { bound: false, boundAt: null, agentWallet: null },
       agentMode: 'off',
       limits: REAL_LIMITS,
+      size: sizeOut(),
+      builder: null,
       mine: { now: MY_DEFAULTS, next: null },
       today: { pnl: 0, stopped: false, mineStopped: false, stopUsd: null, agentStopUsd: REAL_LIMITS.dailyLossUsd },
       positions: [],
@@ -396,6 +400,10 @@ export function VenueProvider({ children }: { children: ReactNode }) {
           await wait(1200)
           mut(r => ({ ...r, key: { bound: true, boundAt: nowS(), agentWallet: 'AgNt4kq1V7nYq2mZ8wXc3LrT5uPdE9hB6sJfKoG2RaVx' } }))
         },
+        approveFee: async () => {
+          await wait(1000)
+          mut(r => ({ ...r, builder: r.builder ? { ...r.builder, approved: true } : r.builder }))
+        },
         place: async o => {
           await wait(1100)
           const symbol = o.market.replace(/^pac-/, '')
@@ -485,6 +493,11 @@ export function VenueProvider({ children }: { children: ReactNode }) {
       approve: async () => {
         needWallet()
         await realApi.approveTrading(adapter, { declared: isDeclared(adapter.publicKey?.toBase58()) })
+        refresh()
+      },
+      approveFee: async () => {
+        needWallet()
+        await realApi.approveFee(adapter)
         refresh()
       },
       place: async ({ price: _price, ...o }) => {

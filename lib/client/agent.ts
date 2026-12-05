@@ -144,7 +144,7 @@ export type PublicAgent = {
   publicSince: number
   /** `mode` is what it may do with real USDC: nothing yet (it makes calls), ask its trader first, or trade on its own. */
   agent: { status: 'learning' | 'ready' | 'asking' | 'trading' | string; mode: 'off' | 'ask' | 'auto'; startedAt: number | null; headline: string | null; by: 'claude' | 'rules' | null }
-  /** Its calls: trades with no money on live prices, $25 at 3× at most, closed like real ones. */
+  /** Its calls: trades with no money on live prices, sized like its real trades (its earned size, 3× at most), closed like real ones. */
   calls: PublicSide
   /** Real USDC on Pacifica, placed through Nacvik: its trades and its trader's. */
   real: { agent: PublicSide; you: PublicSide }

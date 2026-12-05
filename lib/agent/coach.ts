@@ -145,7 +145,7 @@ export function coached(wallet: string, s: Strategy, account: Account): Coached 
   else if (off.has('wait-after-loss')) out.cooldownMin = AGENT_LIMITS.cooldownMin[0]
 
   const size = on.get('size')
-  const maxMarginUsd = size?.value != null ? (account === 'real' ? Math.min(REAL_LIMITS.perTradeUsd, size.value) : Math.max(MIN_PRACTICE_MARGIN, size.value)) : null
+  const maxMarginUsd = size?.value != null ? (account === 'real' ? size.value : Math.max(MIN_PRACTICE_MARGIN, size.value)) : null
 
   for (const r of on.values()) rules.push(r.text ?? correctionText(r.key, r.value ?? 1))
   return { strategy: out, maxMarginUsd, rules }

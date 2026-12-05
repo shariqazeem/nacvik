@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { liquidationPrice, TAKER_FEE, type Side } from '@/lib/practice/math'
 import { BECAUSE, type Because } from '@/lib/practice/draft'
 import { leastMargin, lossAtStop, marginForRisk, stopOnTick, toStep } from '@/lib/client/real'
+import { amountPresets, TYPED_MAX } from '@/lib/live/limits'
 import { pct, px, usd } from '@/lib/client/format'
 import type { PositionView } from '@/lib/views'
 import { tell } from '@/components/venue/bits'
@@ -45,6 +46,9 @@ function fromRecord(closed: PositionView[], sym: string, side: Side, because: Be
   return `${g.label}: ${wins} of ${g.ps.length} up, ${signed(pnl)} in all.`
 }
 
+/** A fee in dollars: cents, or a tenth of a cent while the whole fee is under 10 cents, so its parts stay apart. */
+const feeUsd = (x: number, whole = x) => (whole < 0.1 ? `$${(Math.round(x * 1000) / 1000).toFixed(3)}` : usd(x))
+
 export function Ticket() {
   const { v } = useHx()
   const market = v.market
@@ -59,6 +63,9 @@ export function Ticket() {
   const ready = connected && v.funded
   const [d, setD] = useState<Draft>({ side: 'long', amount: 20, lev: Math.min(3, maxLev), stopPct: 0.02, targetPct: null })
   const [active, setActive] = useState<Word | null>(null)
+  // Typing your own amount: the row of amounts becomes a field.
+  const [typing, setTyping] = useState(false)
+  const [typed, setTyped] = useState('')
   const [because, setBecause] = useState<Because | null>(null)
   const [log, setLog] = useState<{ edits: { word: string; from: number | string | null; to: number | string | null }[]; nudges: never[] }>({ edits: [], nudges: [] })
   const [opening, setOpening] = useState(false)
@@ -73,8 +80,10 @@ export function Ticket() {
   const words = useRef<Partial<Record<Word, HTMLElement | null>>>({})
   const sym = market?.symbol ?? 'SOL'
   const lev = Math.min(d.lev, maxLev)
-  // Pacifica's taker fee for your account (the usual one until it answers), as the order checks use it.
-  const takerFee = v.real.account?.takerFee ?? TAKER_FEE
+  // Pacifica's taker fee for your account (the usual one until it answers), and Nacvik's once you approved it,
+  // as the order checks use them.
+  const builderFee = v.real.builder?.approved ? v.real.builder.fee : 0
+  const takerFee = (v.real.account?.takerFee ?? TAKER_FEE) + builderFee
   const tick = market?.tick ?? 0
   const lot = market?.lot ?? 0
   // A stop's distance once it's on the tick, as Pacifica gets it: rounded away from the price, never closer.
@@ -254,7 +263,7 @@ export function Ticket() {
       data-word={w}
       aria-label={label}
       aria-expanded={active === w}
-      onClick={() => setActive(a => (a === w ? null : w))}
+      onClick={() => (setTyping(false), setActive(a => (a === w ? null : w)))}
       className="press relative inline-flex items-center rounded-[10px] px-[9px] h-[1.3em] leading-none align-baseline"
       style={active === w ? { background: 'var(--ink)', color: 'var(--on-ink)' } : { background: 'var(--panel)', boxShadow: (w === 'amount' && n?.over) || (w === 'stop' && n?.over) ? 'inset 0 -3px 0 var(--down)' : undefined }}
     >
@@ -266,10 +275,12 @@ export function Ticket() {
     if (w === 'side') return (['long', 'short'] as const).map(k => <Choice key={k} k={k} on={d.side === k} onClick={() => set({ side: k })}>{k === 'long' ? 'Long' : 'Short'}</Choice>)
     if (w === 'amount') {
       const most = fit
-      const fixed = [10, 25, 50, 100, 250].filter(x => most == null || x <= most + 1e-9).slice(0, most != null && most >= 10 ? 3 : 4)
+      const showMost = most != null && most > 0
+      const fixed = amountPresets(ready ? room : null, showMost ? 2 : 3).filter(x => !showMost || Math.abs(x - most!) > 0.005)
       return [
-        ...fixed.map(x => <Choice key={x} k={`$${x}`} on={d.amount === x} onClick={() => set({ amount: x })}>${x}</Choice>),
-        ...(most != null && most > 0 && !fixed.includes(most) ? [<Choice key="most" k="most" on={Math.abs(d.amount - most) < 0.005} onClick={() => set({ amount: most })}>Most {money(most)}</Choice>] : []),
+        ...fixed.map(x => <Choice key={x} k={`$${x}`} on={d.amount === x} onClick={() => set({ amount: x })}>{money(x)}</Choice>),
+        ...(showMost ? [<Choice key="most" k="most" on={Math.abs(d.amount - most!) < 0.005} onClick={() => set({ amount: most! })}>Most {money(most!)}</Choice>] : []),
+        <Choice key="other" k="other" on={false} onClick={() => (setTyped(''), setTyping(true))}>Other</Choice>,
       ]
     }
     if (w === 'lev') return [1, 2, 3, 5, 10].filter(x => x <= maxLev).map(x => <Choice key={x} k={`${x}x`} on={lev === x} onClick={() => set({ lev: x })}>{x}×</Choice>)
@@ -280,7 +291,17 @@ export function Ticket() {
   const consequence = (w: Word | null): ReactNode => {
     if (!n) return null
     if (w === 'side') return d.side === 'long' ? <>Long: you make money if {sym} goes up.</> : <>Short: you make money if {sym} goes down.</>
-    if (w === 'amount') return n.cap != null ? <>Real USDC from your account. Your limit lets one trade lose up to <B>{usd(n.cap)}</B> at its stop, {pctText(mine.riskPct)} of your account.</> : <>Real USDC from your own account. It’s the most this trade can lose.</>
+    if (w === 'amount')
+      return n.cap != null ? (
+        <>
+          Any amount, up to your <B>{usd(free)}</B> free. Your limit lets one trade lose up to <B>{usd(n.cap)}</B> at its stop, {pctText(mine.riskPct)} of your account.{' '}
+          <button type="button" onClick={() => v.open('limits')} data-amount-limits className="press underline underline-offset-[3px] font-semibold" style={{ color: 'var(--ink)' }}>
+            Change your limit
+          </button>
+        </>
+      ) : (
+        <>Any amount you choose, from your own USDC. It’s the most this trade can lose.</>
+      )
     if (w === 'lev') return <>At {lev}×, your {money(d.amount)} trades like <B>{money(n.size)}</B>. A <B>{pct(n.liqDist, { dp: 1 })}</B> {d.side === 'long' ? 'drop' : 'rise'} takes all of it.</>
     if (w === 'target') return n.target != null ? <>At {px(n.target)} it closes for you, with about <B>{usd(n.win ?? 0, { sign: true })}</B>.</> : <>No take profit: you close it yourself.</>
     return (
@@ -309,7 +330,7 @@ export function Ticket() {
             : tooMuch
               ? `That’s more than your ${usd(free)} free${d.amount <= free + 1e-9 ? ', with the fee' : ''}.`
               : ready
-                ? `Real USDC. You can lose what you put in. Fee ${usd(n?.fee ?? 0)}.`
+                ? `Real USDC. You can lose what you put in. Fee ${feeUsd(n?.fee ?? 0)}${builderFee > 0 && n ? `, ${feeUsd(n.size * builderFee, n.fee)} of it Nacvik’s` : ''}.`
                 : `Real USDC, from $10 · a stop on every order`
   // One tap fixes what's wrong: a closer stop when even the smallest order is over your limit, the least
   // that meets Pacifica's minimum, or the most your limit allows.
@@ -361,7 +382,43 @@ export function Ticket() {
         <div className="mt-1.5 lg:mt-3 min-h-[22px] lg:min-h-[44px]">
           <AnimatePresence initial={false} mode="wait">
             <motion.div key={active ?? 'line'} initial={{ opacity: 0, y: 5 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.16 }} className="grid gap-2.5">
-              {active && <div className="flex gap-1.5">{chips(active)}</div>}
+              {active === 'amount' && typing ? (
+                <form
+                  className="flex gap-1.5"
+                  data-amount-typed
+                  onSubmit={e => {
+                    e.preventDefault()
+                    const x = Math.round(Number(typed.replace(/[$,\s]/g, '')) * 100) / 100
+                    if (!(x > 0)) return
+                    set({ amount: Math.min(TYPED_MAX, x) })
+                    setTyping(false)
+                  }}
+                >
+                  <label className="flex-1 min-w-0 h-11 rounded-[13px] flex items-center gap-1 px-3.5 text-[15.5px] font-semibold num" style={{ background: 'var(--raised)', boxShadow: 'inset 0 0 0 1.5px var(--ink)' }}>
+                    <span style={{ color: 'var(--ink-3)' }}>$</span>
+                    <input
+                      autoFocus
+                      inputMode="decimal"
+                      enterKeyHint="done"
+                      aria-label="Amount in USDC"
+                      placeholder={ready ? `Up to ${cents(room).toFixed(2)}` : 'Amount'}
+                      value={typed}
+                      onChange={e => setTyped(e.target.value.replace(/[^0-9.,]/g, '').slice(0, 12))}
+                      onKeyDown={e => e.key === 'Escape' && setTyping(false)}
+                      className="min-w-0 flex-1 bg-transparent outline-none"
+                      style={{ color: 'var(--ink)' }}
+                    />
+                  </label>
+                  <button type="submit" className="press h-11 px-4 rounded-[13px] text-[15.5px] font-semibold" style={{ background: 'var(--ink)', color: 'var(--on-ink)' }}>
+                    Set
+                  </button>
+                  <button type="button" onClick={() => setTyping(false)} aria-label="Back to the amounts" className="press h-11 w-11 rounded-[13px] text-[18px]" style={{ boxShadow: 'inset 0 0 0 1px var(--line)', color: 'var(--ink-2)' }}>
+                    ×
+                  </button>
+                </form>
+              ) : (
+                active && <div className="flex gap-1.5">{chips(active)}</div>
+              )}
               <p className="text-[15.5px] lg:text-[16px] leading-snug num" style={{ color: 'var(--ink-2)' }} data-consequence>
                 {consequence(shown)}
               </p>

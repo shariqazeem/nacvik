@@ -130,7 +130,7 @@ export function PassView() {
   const question = next === 'together' && can ? 'Let it ask you before each real trade?' : next === 'agent' && can ? 'Let it trade on its own?' : null
   const questionSub =
     next === 'together'
-      ? 'Each ask shows the worst case in dollars. You say yes or no. At most $25 a trade, 3×, −$10 a day, or your limits where they’re tighter.'
+      ? `Each ask shows the worst case in dollars. You say yes or no. It starts at ${h.v.real.size.words.size}, 3×, inside your limits, and its size grows only with its real record.`
       : 'It places, manages and closes its trades inside the same limits. You see each one, and one tap takes it back.'
 
   const head = (

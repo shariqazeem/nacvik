@@ -1,6 +1,8 @@
 import type { Metadata } from 'next'
 import { DocPage, Facts, P, Section } from '@/components/nacvik/Doc'
 import { MY_BOUNDS, MY_DEFAULTS, REAL_LIMITS } from '@/lib/live/limits'
+import { DAY_STEPS, SIZE_STEPS } from '@/lib/live/earned'
+import { BUILDER, feeWords } from '@/lib/live/builder'
 
 const description = 'What can go wrong when you trade perps on Nacvik, yourself or through your agent, in plain words.'
 
@@ -39,7 +41,10 @@ export default function Page() {
         <P>
           A perp lets you trade more than you put in. At 5×, $100 trades like $500: a 2% move your way makes about $10, and a 2% move against you costs about $10. A move of under 20% against you liquidates the trade: the exchange closes it, and the $100 is gone.
         </P>
-        <P>Every trade pays a fee to open and to close, and while it’s open you pay or receive funding. Most people who trade perps lose money.</P>
+        <P>
+          Every trade pays a fee to open and to close, and while it’s open you pay or receive funding.
+          {BUILDER ? ` Once you approve it, each order also pays Nacvik’s fee: ${feeWords(BUILDER.fee)} of its size, $${(1000 * BUILDER.fee).toFixed(2)} on a $1,000 order.` : ''} Most people who trade perps lose money.
+        </P>
       </Section>
 
       <Section id="stops" title="A stop limits a loss. It doesn’t prevent it.">
@@ -58,10 +63,11 @@ export default function Page() {
       <Section id="agent" title="Your agent can lose too">
         <P>Your agent trades the strategy it learned from your trades, and Claude says yes or no to each setup from your record. Both can be wrong. Good calls don’t promise good real trades.</P>
         <P>It makes calls first, then asks you before each real trade, and trades on its own only after real trades you said yes to have closed. Every real order it places is held to these limits, and to yours when they’re tighter:</P>
-        <Facts items={[`$${L.perTradeUsd} a trade`, `${L.maxLeverage}× at most`, 'A stop on every order', `No new orders after −$${L.dailyLossUsd} in a day`]} />
+        <Facts items={[`$${L.perTradeUsd} a trade to start`, `${L.maxLeverage}× at most`, 'A stop on every order', `No new orders after −$${L.dailyLossUsd} in a day, to start`]} />
         <P>
-          Trades already open stay open until a stop or take profit closes them, so a day can end below <span className="whitespace-nowrap">−${L.dailyLossUsd}</span>. The limits make losses smaller. They don’t stop them.
+          Its size grows only with its own real record: every 5 of its real trades that close even or better together, fees in, earn it the next size, from ${SIZE_STEPS[0]} to ${SIZE_STEPS[SIZE_STEPS.length - 1].toLocaleString('en-US')} a trade, then your size, where only your limits apply. Its day stop grows with it, from −${DAY_STEPS[0]} to −${DAY_STEPS[DAY_STEPS.length - 1]}. Five that close down, or one liquidation, step it back. A bigger size means bigger losses too.
         </P>
+        <P>Trades already open stay open until a stop or take profit closes them, so a day can end below its day stop. The limits make losses smaller. They don’t stop them.</P>
         <P>Before every real order, Pacifica’s price is checked against CoinGecko’s; more than 1% apart, and the order isn’t placed. One tap switches your agent off. Trades it has open keep their stops.</P>
       </Section>
 

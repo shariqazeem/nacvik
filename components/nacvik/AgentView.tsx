@@ -15,7 +15,7 @@ import { ProposalCard, Rules, useCoaching } from './Proposal'
 import { clock, cx, Dot, Ex, Ring, signed, tone, Voice } from './bits'
 import { useHx } from './state'
 import { TakeBack } from './Frame'
-import { Ladder } from './Ready'
+import { Ladder, SizeLine } from './Ready'
 import type { Skill } from '@/lib/agent/skills'
 
 /**
@@ -94,7 +94,7 @@ export function AgentPanel({ onClose }: { onClose: () => void }) {
         ? 'It reads the chart with you and notices what you do. Every trade you close teaches it.'
         : h.step === 2
           ? 'It brings you the trade with its worst case in dollars. You say yes, no, or coach it.'
-          : 'At most $25 a trade, 3×, −$10 a day, or your own limits where they’re tighter.'
+          : `Up to ${h.v.real.size.words.size}, 3×, inside your limits.`
   const head = (
     <header data-agent-head>
       <div className="flex items-center justify-between gap-3">
@@ -106,6 +106,7 @@ export function AgentPanel({ onClose }: { onClose: () => void }) {
         </button>
       </div>
       <Ladder className="mt-5" big />
+      <SizeLine className="mt-4" />
       <h1 className="sent text-[21px] lg:text-[24px] leading-[1.22] mt-6 [text-wrap:balance]" data-agent-big>
         {big}
       </h1>

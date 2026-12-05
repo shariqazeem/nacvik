@@ -18,7 +18,7 @@ import { ensureProposals, expirePractice, practiceRecentlyAnswered, practiceWait
 /**
  * Your agent's life: it learns from every real trade you close, and as soon as it has a strategy it makes
  * calls: trades with no money on live prices, each the size its real trade would be on your Pacifica account
- * (your equity, your limits, its $25 and 3×; lib/live/callsize.ts). Its calls are its record beside yours,
+ * (your equity, your limits, its earned size and 3×; lib/live/callsize.ts). Its calls are its record beside yours,
  * and they are how it earns the next step (lib/agent/gates.ts): asking you first with real money, then
  * trading on its own.
  */

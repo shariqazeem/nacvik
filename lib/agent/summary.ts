@@ -6,11 +6,12 @@ import { budgetLeft } from './budget'
 import { ClaudeBudgetError, claudeOn, writeSummary } from './claude'
 import { proposalsFor } from './inbox'
 import { lookFor, signed, stepsOf, type Account } from './steps'
+import { earnedFor } from '@/lib/live/earnedof'
 
 /**
  * Since you left: what your agent did after a moment the screen gives (your last visit), its calls and real trades.
  * The numbers are counted from the records on every call: the trades it made, the result of those that
- * closed (fees included), what's still open, the worst trade against the −$10 a day real money allows,
+ * closed (fees included), what's still open, the worst trade against its day stop with real money,
  * every step with its time, and its latest trade for "Would you have taken it?". The one sentence is
  * Claude's, written at most once per person per UTC day and kept; when the numbers have moved on since it
  * was written, when nothing happened, when Claude isn't on, or when today's Claude budget was spent before
@@ -66,7 +67,7 @@ export function headlineOf(trades: number, closed: number, open: number, pnl: nu
 export function plainSentence(f: { closed: Trade[]; open: Open[]; pnl: number; waiting: { symbol: string; side: string }[]; unanswered: number; passes: number; stopped: boolean; looked: boolean }): string {
   const parts: string[] = []
   const mine = (t: { account: Account; symbol: string; side: string }) => `my ${t.symbol} ${t.side}${t.account === 'real' ? ' with real money' : ''}`
-  if (f.stopped) parts.push('real trading stopped for the day at the −$10 stop')
+  if (f.stopped) parts.push('real trading stopped for the day at my day stop')
   if (f.closed.length === 1) parts.push(`${mine(f.closed[0])} ${HOW[f.closed[0].how ?? 'closed'] ?? 'closed'} for ${signed(f.closed[0].pnl)}`)
   else if (f.closed.length > 1) {
     const up = f.closed.filter(t => t.pnl > 0).length
@@ -107,7 +108,7 @@ export async function summaryFor(wallet: string, sinceIn: number): Promise<Summa
   const trades = practice.length + real.length
   const pnl = cents(closed.reduce((s, c) => s + c.pnl, 0))
   const lowest = closed.length ? Math.min(...closed.map(c => c.pnl)) : 0
-  const worst = lowest < 0 ? { usd: cents(lowest), limitUsd: REAL_LIMITS.dailyLossUsd } : null
+  const worst = lowest < 0 ? { usd: cents(lowest), limitUsd: earnedFor(wallet).dayStopUsd ?? REAL_LIMITS.dailyLossUsd } : null
 
   const steps = stepsOf(wallet, { since, limit: 200 })
   const asks = steps.filter(s => s.job === 'propose' && !s.skipped).length

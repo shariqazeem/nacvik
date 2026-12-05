@@ -157,7 +157,7 @@ test('the headline and the plain sentence, every shape', () => {
   assert.equal(plainSentence({ ...base, unanswered: 2, passes: 3 }), '2 of my asks went unanswered, and I passed on 3 setups your strategy found.')
   assert.equal(
     plainSentence({ ...base, stopped: true, closed: [{ account: 'real', symbol: 'SOL', side: 'long', how: 'liquidated', pnl: -10.4, at: 1 }], pnl: -10.4 }),
-    'Real trading stopped for the day at the −$10 stop, and my SOL long with real money was liquidated for −$10.40.',
+    'Real trading stopped for the day at my day stop, and my SOL long with real money was liquidated for −$10.40.',
   )
 })
 

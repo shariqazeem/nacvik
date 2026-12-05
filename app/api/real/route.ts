@@ -5,7 +5,7 @@ import type { Side } from '@/lib/practice/math'
 import type { AgentMode } from '@/lib/live/limits'
 import { PacificaError } from '@/lib/live/pacifica'
 import { MarketDataError } from '@/lib/markets/pacifica'
-import { answerProposal, closePosition, completeBind, placeOrder, prepareBind, prepareWithdraw, realView, recordDeposit, setAgentMode, setMyLimits, takeKeyBack, withdraw } from '@/lib/live/real'
+import { answerProposal, closePosition, completeBind, completeBuilder, placeOrder, prepareBind, prepareBuilder, prepareWithdraw, realView, recordDeposit, setAgentMode, setMyLimits, takeKeyBack, withdraw } from '@/lib/live/real'
 
 export const dynamic = 'force-dynamic'
 
@@ -37,6 +37,12 @@ export async function POST(req: NextRequest) {
       case 'bind':
         if (typeof b.signature !== 'string' || !b.timestamp || !b.expiryWindow) return fail('Approve in your wallet first.')
         await completeBind(wallet, b.signature, Number(b.timestamp), Number(b.expiryWindow), { declared: b.declared === true })
+        return json({ ok: true })
+      case 'prepare-builder':
+        return json(prepareBuilder(wallet))
+      case 'builder':
+        if (typeof b.signature !== 'string' || !b.timestamp || !b.expiryWindow) return fail('Approve in your wallet first.')
+        await completeBuilder(wallet, b.signature, Number(b.timestamp), Number(b.expiryWindow))
         return json({ ok: true })
       case 'order': {
         const market = typeof b.market === 'string' ? b.market : ''

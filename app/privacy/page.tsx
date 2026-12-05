@@ -55,7 +55,7 @@ export default function Page() {
 
       <Section id="real" title="Real money">
         <P>
-          We keep when you made the declaration, your deposits and withdrawals with their Solana transactions, the orders you and your agent placed with their stops and fills, and your trading key, encrypted with AES-256-GCM. Taking the key back deletes it; we keep a note of when it was made and when you took it back.
+          We keep when you made the declaration, your deposits and withdrawals with their Solana transactions, the orders you and your agent placed with their stops and fills, when you approved Nacvik’s fee, and your trading key, encrypted with AES-256-GCM. Taking the key back deletes it; we keep a note of when it was made and when you took it back.
         </P>
       </Section>
 
@@ -71,7 +71,7 @@ export default function Page() {
         <Who
           rows={[
             { name: 'Claude, by Anthropic', text: 'Your trading record, your answers to your agent, and your questions to it, so it can decide and reply. Never your wallet address. We don’t store your questions.' },
-            { name: 'Pacifica', text: 'The orders placed on your Pacifica account, sent by our server.' },
+            { name: 'Pacifica', text: 'The orders placed on your Pacifica account, sent by our server, and your approval of Nacvik’s fee if you give it.' },
             { name: 'Solana', text: 'Deposits, withdrawals and your Pacifica account are on the chain, where anyone can see them.' },
             { name: 'Push services', text: 'Your notifications, encrypted, if you turn them on.' },
             { name: 'Jupiter and wsrv.nl', text: 'Some coin logos load from Jupiter’s image server or through wsrv.nl, an image service. Like any site that serves you an image, they see your IP address.' },

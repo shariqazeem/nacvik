@@ -240,6 +240,33 @@ export function Ladder({ className = '', big = false }: { className?: string; bi
   )
 }
 
+/**
+ * Its size, earned on its own real record: what it is now, and what earns the next one. It starts at $25 a
+ * trade, 3×, and grows one size for every 5 of its real trades that close even or better together, fees in,
+ * up to yours; 5 that close down step it back (lib/live/earned.ts). Your limits always come first.
+ */
+export function SizeLine({ className = '' }: { className?: string }) {
+  const h = useHx()
+  const s = h.v.real.size
+  const stranger = !h.example && !h.v.preview && (!h.v.signedIn || h.v.guest)
+  const lev = Math.min(h.v.real.limits.maxLeverage, h.v.real.mine.now.maxLeverage)
+  const rule = 'It starts at $25 a trade, 3×. Every 5 of its real trades that close even or better together, fees in, earn it the next size, up to yours. 5 that close down step it back.'
+  const said = stranger || h.example ? rule : (s.words.last ? `${s.words.last} ` : '') + (s.words.next ?? 'It trades at your size now, inside your limits.')
+  return (
+    <section className={cx('min-w-0 pt-3', className)} style={{ borderTop: '1px solid var(--line)' }} data-size data-size-level={s.level}>
+      <div className="flex items-baseline justify-between gap-3">
+        <span className="text-[14px] strong">Its size</span>
+        <span className="num text-[14px] font-semibold" style={{ color: 'var(--agent-ink)' }} data-size-now>
+          {stranger || h.example ? '$25 a trade' : s.words.size} · {lev}×
+        </span>
+      </div>
+      <p className="mt-1 text-[13px] leading-snug num" style={{ color: 'var(--ink-3)' }} data-size-next>
+        {said}
+      </p>
+    </section>
+  )
+}
+
 const DEMO_PLAY: { you: number; calls: number; yes: number; step: StepN }[] = (() => {
   const out: { you: number; calls: number; yes: number; step: StepN }[] = []
   for (let i = 1; i <= 5; i++) out.push({ you: i, calls: 0, yes: 0, step: 0 })

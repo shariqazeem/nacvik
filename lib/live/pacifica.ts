@@ -192,6 +192,19 @@ export function withdrawBody(o: { account: string; amount: string; signature: st
   return { account: o.account, agent_wallet: null, signature: o.signature, timestamp: o.timestamp, expiry_window: o.expiryWindow, amount: o.amount }
 }
 
+/**
+ * The body of a builder-code approval the user's own wallet signed: the code and the most it may charge.
+ * Exported so the tests can check it without sending anything.
+ */
+export function approveBuilderBody(o: { account: string; signature: string; timestamp: number; expiryWindow: number; builderCode: string; maxFeeRate: string }) {
+  return { account: o.account, agent_wallet: null, signature: o.signature, timestamp: o.timestamp, expiry_window: o.expiryWindow, builder_code: o.builderCode, max_fee_rate: o.maxFeeRate }
+}
+
+/** Forwards the user's own signed approval of Nacvik's builder code. */
+export async function approveBuilderCode(o: Parameters<typeof approveBuilderBody>[0]) {
+  return call<unknown>('/account/builder_codes/approve', { method: 'POST', body: JSON.stringify(approveBuilderBody(o)) })
+}
+
 /** Forwards the user's own signed withdrawal request. */
 export async function requestWithdrawal(o: { account: string; amount: string; signature: string; timestamp: number; expiryWindow: number }) {
   return call<{ batch_nonce?: number; requested_amount?: string; fee_amount?: string }>('/account/withdraw', { method: 'POST', body: JSON.stringify(withdrawBody(o)) })
@@ -204,7 +217,7 @@ export async function updateLeverage(s: Signer, symbol: string, leverage: number
   return call<unknown>('/account/leverage', { method: 'POST', body: JSON.stringify(body) })
 }
 
-export type MarketOrder = { symbol: string; side: 'bid' | 'ask'; amount: string; slippagePct: string; reduceOnly?: boolean; stopLoss?: string | null; takeProfit?: string | null }
+export type MarketOrder = { symbol: string; side: 'bid' | 'ask'; amount: string; slippagePct: string; reduceOnly?: boolean; stopLoss?: string | null; takeProfit?: string | null; builderCode?: string | null }
 
 /** The fields of a market order, as signed. Stops and take profits trigger on the mark price. */
 export function marketOrderData(o: MarketOrder, id: () => string = crypto.randomUUID): Record<string, unknown> {
@@ -218,6 +231,8 @@ export function marketOrderData(o: MarketOrder, id: () => string = crypto.random
   }
   if (o.stopLoss) data.stop_loss = { stop_price: o.stopLoss, client_order_id: id(), trigger_price_type: 'mark_price' }
   if (o.takeProfit) data.take_profit = { stop_price: o.takeProfit, client_order_id: id(), trigger_price_type: 'mark_price' }
+  // Nacvik's builder code, when the account approved it: signed with the order, at its top level.
+  if (o.builderCode) data.builder_code = o.builderCode
   return data
 }
 

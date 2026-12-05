@@ -1,4 +1,4 @@
-import { MY_DEFAULTS, REAL_LIMITS, type RealView } from '@/lib/client/real'
+import { MY_DEFAULTS, REAL_LIMITS, sizeOut, type RealView } from '@/lib/client/real'
 
 /**
  * Dev-only previews of the real-money and return screens, for looking at them without a wallet:
@@ -34,6 +34,8 @@ export function exampleReal(p: Preview, sol: number): RealView {
     key: { bound: false, boundAt: null, agentWallet: null },
     agentMode: 'off',
     limits: REAL_LIMITS,
+    size: sizeOut(),
+    builder: { fee: 0.0003, words: '0.03%', approved: false },
     mine: { now: MY_DEFAULTS, next: null },
     today: { pnl: 0, stopped: false, mineStopped: false, stopUsd: null, agentStopUsd: REAL_LIMITS.dailyLossUsd },
     positions: [],

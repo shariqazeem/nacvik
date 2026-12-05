@@ -326,6 +326,7 @@ function KeyBox() {
           <p className="text-[12.5px] mt-2 leading-snug" style={{ color: 'var(--ink-3)' }}>
             Taking the key back deletes our only copy of the trading key.
           </p>
+          {v.real.builder && <FeeRow />}
         </>
       ) : (
         <>
@@ -340,6 +341,43 @@ function KeyBox() {
         </>
       )}
     </Box>
+  )
+}
+
+/** Nacvik's fee, through Pacifica's builder program: what it is, in dollars, and approving it once. */
+function FeeRow() {
+  const { v } = useHx()
+  const b = v.real.builder
+  const [busy, setBusy] = useState(false)
+  if (!b) return null
+  const go = async () => {
+    setBusy(true)
+    try {
+      await v.money.approveFee()
+      tell('Nacvik’s fee approved.', 'ok')
+    } catch (e) {
+      tell(e instanceof Error ? e.message : 'That didn’t go through. Try again.', 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <div className="mt-4 pt-3" style={{ borderTop: '1px solid var(--line)' }} data-fee={b.approved ? 'approved' : 'open'}>
+      <div className="flex items-baseline justify-between gap-3">
+        <span className="text-[14px] strong">Nacvik’s fee</span>
+        <span className="num text-[14px] font-semibold">{b.words}</span>
+      </div>
+      <p className="text-[13px] mt-1 leading-snug num" style={{ color: 'var(--ink-3)' }}>
+        Of each order’s size, added to the exchange’s fee: {usd(1000 * b.fee)} on a $1,000 order. {b.approved ? 'Approved.' : 'You approve it once, in your wallet.'}
+      </p>
+      {!b.approved && (
+        <div className="mt-3">
+          <Small onClick={() => void go()} disabled={busy} k="fee">
+            {busy ? 'Sign in your wallet…' : 'Approve in your wallet'}
+          </Small>
+        </div>
+      )}
+    </div>
   )
 }
 

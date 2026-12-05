@@ -165,7 +165,7 @@ function MeetAgent() {
           ))}
         </ol>
         <p className="text-[12.5px] text-ink-3 mt-2.5 leading-snug num">
-          Its limits: ${REAL_LIMITS.perTradeUsd} a trade, {REAL_LIMITS.maxLeverage}×, −${REAL_LIMITS.dailyLossUsd} a day, always inside yours. Taking it back is one tap.
+          Its limits: {v.real.size.words.size}, {REAL_LIMITS.maxLeverage}×, −${v.real.today.agentStopUsd} a day to start, always inside yours. Its size grows only with its own real record. Taking it back is one tap.
         </p>
         {v.funded ? (
           <Btn className="w-full mt-4" onClick={() => finish('ticket')}>
@@ -261,7 +261,7 @@ function LimitsSheet() {
       <div className="mt-3 rounded-[16px] bg-paper-2 px-4 py-3 flex items-start gap-2.5 text-[13.5px] leading-snug num">
         <Ring size={13} className="mt-[3px] shrink-0" />
         <span>
-          Your agent: ${v.real.limits.perTradeUsd} a trade, {v.real.limits.maxLeverage}×, −${v.real.limits.dailyLossUsd} a day, always inside yours.
+          Your agent: {v.real.size.words.size}, {v.real.limits.maxLeverage}×, −${v.real.today.agentStopUsd} a day, always inside yours.
         </span>
       </div>
       {(v.signedIn && !v.guest) || v.preview ? (
@@ -571,10 +571,27 @@ function ApproveTrading() {
   const dec = useDeclaration(v.sheet === 'approve')
   const [busy, setBusy] = useState(false)
   const [again, setAgain] = useState(false)
+  // Nacvik's fee, when it charges one and this account hasn't approved it: a second signature, right after.
+  const fee = v.real.builder && !v.real.builder.approved ? v.real.builder : null
+  const [step, setStep] = useState<1 | 2>(1)
   const go = async () => {
     setBusy(true)
     try {
-      await v.money.approve()
+      if (!v.approved) {
+        setStep(1)
+        await v.money.approve()
+      }
+      if (fee) {
+        setStep(2)
+        try {
+          await v.money.approveFee()
+        } catch {
+          // Trading is approved either way: the fee waits in Account.
+          v.close()
+          tell('Trading approved. Nacvik’s fee isn’t yet: you can approve it in Account.', 'ok')
+          return
+        }
+      }
       v.close()
       tell('Trading approved. Place your order when you’re ready.', 'ok')
     } catch (e) {
@@ -590,10 +607,11 @@ function ApproveTrading() {
       <ul className="mt-4 grid gap-2 text-[14px] leading-snug">
         {[
           `Your trades: at most ${pct(v.real.mine.now.riskPct, { dp: v.real.mine.now.riskPct < 0.01 ? 1 : 0 })} of the account at the stop, ${v.real.mine.now.maxLeverage}× at most`,
-          `Your agent’s: up to $${v.real.limits.perTradeUsd} a trade, ${v.real.limits.maxLeverage}×, −$${v.real.limits.dailyLossUsd} a day`,
+          `Your agent’s: up to ${v.real.size.words.size}, ${v.real.limits.maxLeverage}×, −$${v.real.today.agentStopUsd} a day`,
           'A stop on every order',
           `The account stops for the day at −${pct(v.real.mine.now.dailyPct, { dp: 0 })}`,
           'Withdrawals go to your own wallet.',
+          ...(fee ? [`Nacvik’s fee: ${fee.words} of each order’s size, added to the exchange’s fee. ${usd(1000 * fee.fee)} on a $1,000 order.`] : []),
         ].map(x => (
           <li key={x} className="flex items-start gap-2.5">
             <IcCheck size={15} className="mt-[2px] shrink-0" />
@@ -605,13 +623,15 @@ function ApproveTrading() {
       <Btn className="w-full mt-4" onClick={go} disabled={busy || !dec.ok}>
         {busy ? (
           <>
-            <span className="w-4 h-4 rounded-full border-2 border-white/30 border-t-white animate-spin" /> Sign in your wallet…
+            <span className="w-4 h-4 rounded-full border-2 border-white/30 border-t-white animate-spin" /> Sign in your wallet…{fee ? <span className="num" data-approve-step={step}>{` ${step} of 2`}</span> : null}
           </>
         ) : (
           <span data-approve-go>{again ? 'Try again' : 'Approve in your wallet'}</span>
         )}
       </Btn>
-      <p className="text-[12px] text-ink-3 mt-3 leading-snug text-center">{busy ? 'Your wallet is asking. Sign within 30 seconds.' : 'One signature, no transaction and no fee.'} You can take the key back at any time, in Account or Agent.</p>
+      <p className="text-[12px] text-ink-3 mt-3 leading-snug text-center">
+        {busy ? 'Your wallet is asking. Sign within 30 seconds.' : fee ? 'Two signatures: the trading key, then Nacvik’s fee. No transaction, nothing to pay now.' : 'One signature, no transaction and no fee.'} You can take the key back at any time, in Account or Agent.
+      </p>
     </Sheet>
   )
 }

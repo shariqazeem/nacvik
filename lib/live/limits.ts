@@ -8,8 +8,9 @@ import { liquidationPrice, stopProblem, TAKER_FEE, type Side } from '@/lib/pract
  *   its stop, as a share of the account; the leverage; and the day's stop, after which the account opens no
  *   new trades until 00:00 UTC. Tighter takes effect at once; looser waits for the next UTC day, so a bad
  *   day can't talk you out of your own limits.
- * - Your agent's, fixed and smaller: up to $25 a trade, 3× at most, a stop on every order, and it stops for
- *   the day at −$10. It also stays inside yours.
+ * - Your agent's, smaller and earned: it starts at $25 a trade, 3× at most, a stop on every order, and a day
+ *   stop at −$10, and its size grows with its own real record (lib/live/earned.ts). It always stays inside
+ *   yours.
  */
 
 export type RealLimits = { perTradeUsd: number; maxLeverage: number; stopRequired: true; dailyLossUsd: number }
@@ -108,8 +109,8 @@ export type OrderCap = { who: 'you' | 'agent'; maxLeverage: number; riskUsd: num
 export const AGENT_CAP: OrderCap = { who: 'agent', maxLeverage: REAL_LIMITS.maxLeverage, riskUsd: null, perTradeUsd: REAL_LIMITS.perTradeUsd }
 /** Your order: your leverage and your risk per trade, from the account's equity. */
 export const myCap = (equity: number, mine: MyLimits): OrderCap => ({ who: 'you', maxLeverage: mine.maxLeverage, riskUsd: riskCapUsd(equity, mine), perTradeUsd: null, riskPct: mine.riskPct })
-/** Your agent's order: its limits, and yours when they're tighter. */
-export const agentCap = (equity: number, mine: MyLimits): OrderCap => ({ who: 'agent', maxLeverage: Math.min(REAL_LIMITS.maxLeverage, mine.maxLeverage), riskUsd: riskCapUsd(equity, mine), perTradeUsd: REAL_LIMITS.perTradeUsd, riskPct: mine.riskPct })
+/** Your agent's order: its earned size (null: only your limits), its 3×, and yours when they're tighter. */
+export const agentCap = (equity: number, mine: MyLimits, perTradeUsd: number | null = REAL_LIMITS.perTradeUsd): OrderCap => ({ who: 'agent', maxLeverage: Math.min(REAL_LIMITS.maxLeverage, mine.maxLeverage), riskUsd: riskCapUsd(equity, mine), perTradeUsd, riskPct: mine.riskPct })
 
 /**
  * The most margin that loses no more than `riskUsd` at a stop `stopPct` away (lossAtStop: a fill that slipped,
@@ -123,6 +124,25 @@ export function marginForRisk(o: { riskUsd: number; stopPct: number; leverage: n
   // A cent inside the limit: the order check rounds the loss up to the cent.
   const notional = Math.max(0, o.riskUsd - 0.01) / (o.stopPct + OPEN_SLIP + 2 * fee)
   return Math.floor((notional / o.leverage) * 100) / 100
+}
+
+/** Round amounts a preset can be. */
+export const NICE_AMOUNTS = [10, 25, 50, 100, 250, 500, 1_000, 2_500, 5_000, 10_000, 25_000, 50_000, 100_000]
+/** The most an amount can be typed as: past this it's a typo. */
+export const TYPED_MAX = 1_000_000
+
+/**
+ * The amounts offered before you type one: a spread across your free USDC (about a tenth, a quarter and a
+ * half of it, as round numbers), or a few round ones before your account is known. Never a ceiling: Other
+ * takes any amount, and your own limit says what one trade may lose.
+ */
+export function amountPresets(room: number | null, n = 3): number[] {
+  if (room == null || !Number.isFinite(room)) return [10, 50, 250].slice(0, n)
+  const fits = NICE_AMOUNTS.filter(x => x <= room + 1e-9)
+  if (fits.length <= n) return fits
+  const near = (f: number) => fits.reduce((b, x) => (Math.abs(Math.log(x / (room * f))) < Math.abs(Math.log(b / (room * f))) ? x : b))
+  const picks = [...new Set((n >= 3 ? [0.1, 0.25, 0.5] : [0.1, 0.5]).map(near))]
+  return picks.sort((a, b) => a - b)
 }
 
 /** The most a trade can be: $25 at 3×. */
@@ -279,14 +299,18 @@ export function leastMargin(m: MarketSpec, mark: number, leverage: number): numb
   return Math.ceil(((lots * m.lot * mark * 1.002) / Math.max(1, leverage)) * 100) / 100
 }
 
+/** Its own most per trade: earned (a number), only your limits (null), or $25 when not given. */
+const ownSize = (perTradeUsd: number | null | undefined) => (perTradeUsd === undefined ? REAL_LIMITS.perTradeUsd : perTradeUsd ?? Infinity)
+
 /**
  * Your agent's size for a real trade: its strategy's share of the account, at its leverage, inside its
- * limits ($25, 3×), your size rule if you set one, and your limits (`mine`: your leverage, and what one
+ * limits (its earned size, `perTradeUsd`, $25 to start; 3×), your size rule if you set one, and your limits (`mine`: your leverage, and what one
  * trade can lose at a stop `stopPct` away). A small account (or a small rule) still gets Pacifica's $10
  * minimum when there's room for it; null when there isn't.
  */
-export function agentSize(o: { equity: number; available: number; marginPct: number; leverage: number; market: MarketSpec; mark: number; maxMarginUsd?: number | null; mine?: MyLimits; stopPct?: number | null; fee?: number }): { marginUsd: number; leverage: number } | null {
+export function agentSize(o: { equity: number; available: number; marginPct: number; leverage: number; market: MarketSpec; mark: number; maxMarginUsd?: number | null; mine?: MyLimits; stopPct?: number | null; fee?: number; perTradeUsd?: number | null }): { marginUsd: number; leverage: number } | null {
   const m = o.market
+  const own = ownSize(o.perTradeUsd)
   if (!(o.mark > 0) || !(m.lot > 0)) return null
   const leverage = Math.max(1, Math.min(Math.floor(o.leverage) || 1, REAL_LIMITS.maxLeverage, o.mine ? o.mine.maxLeverage : Infinity, Math.floor(m.maxLeverage) || 1))
   const least = leastMargin(m, o.mark, leverage)
@@ -294,8 +318,8 @@ export function agentSize(o: { equity: number; available: number; marginPct: num
   // Your risk per trade, at the stop it will use.
   const byRisk = o.mine && ok(o.stopPct) && o.stopPct > 0 ? marginForRisk({ riskUsd: riskCapUsd(o.equity, o.mine), stopPct: o.stopPct + tickPct(m, o.mark), leverage, fee: o.fee }) : Infinity
   // Its limit and yours are hard; a size rule below Pacifica's minimum still gets the minimum.
-  if (least > REAL_LIMITS.perTradeUsd || least > byRisk) return null
-  const cap = Math.min(REAL_LIMITS.perTradeUsd, ok(o.maxMarginUsd) && o.maxMarginUsd > 0 ? o.maxMarginUsd : Infinity, byRisk)
+  if (least > own || least > byRisk) return null
+  const cap = Math.min(own, ok(o.maxMarginUsd) && o.maxMarginUsd > 0 ? o.maxMarginUsd : Infinity, byRisk)
   const marginUsd = Math.max(least, Math.min(cap, Math.max(want, least)))
   if (!(o.available * 0.9 >= marginUsd)) return null
   return { marginUsd, leverage }
@@ -313,7 +337,8 @@ export function agentSizeWhy(o: Parameters<typeof agentSize>[0]): string | null 
   const leverage = Math.max(1, Math.min(Math.floor(o.leverage) || 1, REAL_LIMITS.maxLeverage, o.mine ? o.mine.maxLeverage : Infinity, Math.floor(m.maxLeverage) || 1))
   const least = leastMargin(m, o.mark, leverage)
   const stopWord = (f: number) => `${+(f * 100).toFixed(1)}%`
-  if (least > REAL_LIMITS.perTradeUsd) return `The smallest ${m.symbol} order needs ${money(least)} at ${leverage}×, more than my ${money(REAL_LIMITS.perTradeUsd)} a trade.`
+  const own = ownSize(o.perTradeUsd)
+  if (least > own) return `The smallest ${m.symbol} order needs ${money(least)} at ${leverage}×, more than my ${money(own)} a trade.`
   if (o.mine && ok(o.stopPct) && o.stopPct > 0) {
     const cap = riskCapUsd(o.equity, o.mine)
     if (least > marginForRisk({ riskUsd: cap, stopPct: o.stopPct + tickPct(m, o.mark), leverage, fee: o.fee })) {
@@ -324,15 +349,18 @@ export function agentSizeWhy(o: Parameters<typeof agentSize>[0]): string | null 
   return `There isn’t enough free USDC in your account for this one: ${money(Math.max(0, Math.floor(o.available * 100) / 100))} free.`
 }
 
-/** The agent's day stop: −$10, or yours when it's tighter. */
+/** The agent's day stop: its own (−$10 to start, growing with its size), or yours when it's tighter. */
 export const stoppedToday = (pnl: number, stopUsd: number = REAL_LIMITS.dailyLossUsd) => pnl <= -stopUsd + 1e-9
 
-/** Where the day stops, from the day's starting equity: for you (your limit), and for your agent (−$10, or yours when tighter). */
-export function dayStops(dayStartEquity: number | null, mine: MyLimits): { you: number | null; agent: number } {
+/**
+ * Where the day stops, from the day's starting equity: for you (your limit), and for your agent (its own,
+ * `agentOwn`: −$10 to start and earned with its size; null at your size, where only yours applies).
+ */
+export function dayStops(dayStartEquity: number | null, mine: MyLimits, agentOwn: number | null = REAL_LIMITS.dailyLossUsd): { you: number | null; agent: number } {
   const stop = dayStartEquity != null && dayStartEquity > 0 ? dayStopUsd(dayStartEquity, mine) : 0
   // Under a cent there is no stop to speak of (dust): none, rather than one already crossed at $0.00.
   const you = stop >= 0.01 ? stop : null
-  return { you, agent: you != null ? Math.min(REAL_LIMITS.dailyLossUsd, you) : REAL_LIMITS.dailyLossUsd }
+  return { you, agent: you != null ? Math.min(agentOwn ?? Infinity, you) : (agentOwn ?? REAL_LIMITS.dailyLossUsd) }
 }
 
 /** What the account's open positions could still lose from here, and which of them have no stop on Pacifica. */
