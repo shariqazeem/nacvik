@@ -61,8 +61,11 @@ function Frame({ children, looked }: { children: ReactNode; looked: boolean }) {
   const said: Said | null = c ? { id: c.id, to: c.to, text: stepText(c.step, c.to) } : null
   return (
     <div className="min-h-[100dvh] relative" style={{ color: 'var(--ink)', ['--top-x' as string]: v.preview && !wide ? '24px' : '0px' }}>
+      {/* While the first screen is up, the desk behind it is out of reach: no focus, not read aloud. */}
+      <div inert={first}>
       <Top />
       <main className={cx('pt-[calc(57px+var(--top-x)+env(safe-area-inset-top))] pb-[calc(var(--bar-h)+28px+env(safe-area-inset-bottom))]', h.view === 'desk' ? 'lg:pt-[64px] lg:pb-0' : 'mx-auto max-w-[1320px] lg:px-10 lg:pt-[100px] lg:pb-14 pt-[calc(72px+var(--top-x)+env(safe-area-inset-top))]')}>{children}</main>
+      </div>
       <Said said={said} wide={wide} />
       <AnimatePresence>{first && <First key="first" onLook={look} />}</AnimatePresence>
       <AnimatePresence>{h.demo === 'night' && h.view === 'desk' && <DayView key="day" />}</AnimatePresence>
