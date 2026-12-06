@@ -1,6 +1,7 @@
 import { relearn } from '@/lib/agent/trader'
 import { onStreamFills, watchAccount } from '@/lib/markets/pacstream'
 import { keepFills } from './history'
+import { readEntries } from './realtrades'
 
 /**
  * Fills from Pacifica's live stream go straight into your history, so a close shows its real result (fees
@@ -16,17 +17,28 @@ function listen() {
   g.__streamFills = true
   onStreamFills((wallet, fills) => {
     if (!keepFills(wallet, fills)) return
-    // A close is often two or three fills a few milliseconds apart: learn once, after the last.
+    // A close is often two or three fills a few milliseconds apart: learn once, after the last. Then the chart
+    // as it stood at the entry (two candle reads), so what it took from this trade has its context.
+    const closing = fills.some(f => f.side.startsWith('close'))
     clearTimeout(soon.get(wallet))
     soon.set(
       wallet,
       setTimeout(() => {
         soon.delete(wallet)
-        try {
-          relearn(wallet)
-        } catch (e) {
-          console.error('relearn after a fill', e instanceof Error ? e.message : e)
+        const learn = () => {
+          try {
+            relearn(wallet)
+          } catch (e) {
+            console.error('relearn after a fill', e instanceof Error ? e.message : e)
+          }
         }
+        learn()
+        if (closing)
+          void readEntries(wallet, 2, 300)
+            .then(n => {
+              if (n) learn()
+            })
+            .catch(() => {})
       }, 700),
     )
   })
