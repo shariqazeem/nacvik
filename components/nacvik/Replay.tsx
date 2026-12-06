@@ -9,7 +9,7 @@ import { type Candle, type Tf } from '@/lib/markets/types'
 import { fromView, heldWithoutStop, indexAt, lessonOf, money, movesOf, pickTf, realChartLessons, summaryOf, windowOf, type Move, type ReplayTrade } from '@/lib/client/replay'
 import type { PositionView } from '@/lib/views'
 import { useWide } from '@/components/venue/lib'
-import { Dot, Ex, Ring, signed, tone } from './bits'
+import { Dot, Ex, HaloText, Ring, signed, tone } from './bits'
 import { useHx } from './state'
 import { Marks } from './Ready'
 
@@ -258,9 +258,9 @@ export function ReplayChart({
           <g>
             <circle cx={xIn} cy={y(t.entry)} r={thumb ? 3 : play ? 5.5 : 4.5} fill="var(--ink)" stroke="var(--paper)" strokeWidth={thumb ? 1.2 : 2} />
             {play && (
-              <text x={Math.min(xIn + 9, W - R - 80)} y={y(t.entry) - 11} fontSize={12.5} fontWeight={700} fill="var(--ink)" stroke="var(--paper)" strokeWidth={4} paintOrder="stroke" className="num">
+              <HaloText x={Math.min(xIn + 9, W - R - 80)} y={y(t.entry) - 11} fontSize={12.5} fontWeight={700} fill="var(--ink)" halo={4} className="num">
                 {t.example ? 'In' : t.who === 'agent' ? 'It' : 'You'} · {px(t.entry)}
-              </text>
+              </HaloText>
             )}
           </g>
         )}
@@ -290,9 +290,9 @@ export function ReplayChart({
             style={{ cursor: 'ns-resize', outline: 'none' }}
             data-stop-handle
           >
-            <text x={W - 36} y={y(t.stop) + 4} textAnchor="end" fontSize={12} fontWeight={700} fill="var(--down)" stroke="var(--paper)" strokeWidth={4} paintOrder="stroke" className="num">
+            <HaloText x={W - 36} y={y(t.stop) + 4} textAnchor="end" fontSize={12} fontWeight={700} fill="var(--down)" halo={4} className="num">
               Stop {px(t.stop)}
-            </text>
+            </HaloText>
             <circle cx={W - 16} cy={y(t.stop)} r={14} fill="var(--paper)" stroke="var(--down)" strokeWidth={2} />
             <path d={`M${W - 21} ${y(t.stop) - 3} l5 -5 l5 5 M${W - 21} ${y(t.stop) + 3} l5 5 l5 -5`} fill="none" stroke="var(--down)" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" />
           </g>

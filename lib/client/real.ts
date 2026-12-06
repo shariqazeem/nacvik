@@ -114,9 +114,20 @@ export type RealView = {
   /** Your agent's proposals waiting for Place it or Skip this one (Ask me first), newest first. */
   proposals: RealProposal[]
   activity: RealActivity[]
+  /**
+   * Pacifica didn't answer this time: the account or the positions shown are the last good ones. A screen
+   * keeps what it had (never a $0.00 balance, never a trade that looks closed).
+   */
+  stale?: { account?: boolean; positions?: boolean }
 }
 
 export { sizeOut }
+
+/** What each order pays as a fraction of its size: the account's taker fee (0.04% until it's known), plus Nacvik's once approved. */
+export function feeRate(v: Pick<RealView, 'account' | 'builder'>): number {
+  const taker = v.account?.takerFee != null && v.account.takerFee > 0 ? v.account.takerFee : 0.0004
+  return taker + (v.builder?.approved ? v.builder.fee : 0)
+}
 export { MIN_DEPOSIT, MY_BOUNDS, MY_DEFAULTS, REAL_LIMITS, WITHDRAW_FEE_USD, leastMargin, lossAtStop, marginForRisk, stopOnTick, toStep }
 export type { MyLimits }
 
@@ -172,7 +183,8 @@ export function useReal(): UseQueryResult<RealView> {
     queryFn: getView,
     enabled: !session.isLoading,
     staleTime: 5_000,
-    refetchInterval: q => (q.state.data?.state === 'open' ? 10_000 : 60_000),
+    // Every 3 seconds while a trade is open (the server reads it from Pacifica's live stream), else every 10.
+    refetchInterval: q => (q.state.data?.state !== 'open' ? 60_000 : q.state.data.positions.length ? 3_000 : 10_000),
   })
 }
 

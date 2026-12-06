@@ -1,5 +1,7 @@
 import crypto from 'node:crypto'
+import { BusyError, mayCall, noteRate, priorityNow, refreshIn, waitTurn } from '@/lib/markets/pacbudget'
 import { backoffMs } from '@/lib/markets/pacifica'
+import { noteOpened, streamAccount } from '@/lib/markets/pacstream'
 import { signedRequest } from './sign'
 
 /**
@@ -36,15 +38,34 @@ async function page<T>(path: string): Promise<Page<T>> {
   return { rows: body?.data ?? [], next: body?.next_cursor == null ? null : String(body.next_cursor), more: Boolean(body?.has_more) }
 }
 
+/** When a signed body stops being valid: Pacifica refuses it after its timestamp plus its expiry window. */
+function validUntil(init?: RequestInit): number {
+  try {
+    const b = JSON.parse(String(init?.body ?? '')) as { timestamp?: number; expiry_window?: number }
+    return Number(b.timestamp) + Number(b.expiry_window)
+  } catch {
+    return 0
+  }
+}
+
 async function envelope<T>(path: string, init?: RequestInit): Promise<Envelope<T> | null> {
   const read = (init?.method ?? 'GET').toUpperCase() === 'GET'
+  // Reads take their turn in Pacifica's window: your history waits for room, a screen skips when it's nearly
+  // spent (and shows its last good answer). What you do, and every signed request, always goes.
+  const kind = read ? (priorityNow() ?? 'view') : 'user'
+  if (kind === 'background' && !(await waitTurn('background', 25_000))) throw new BusyError()
+  if (kind === 'view' && !mayCall('view')) throw new BusyError()
   let r: Response
   for (let attempt = 0; ; attempt++) {
     r = await fetch(`${API}${path}`, { ...init, signal: AbortSignal.timeout(12_000), cache: 'no-store', headers: { 'content-type': 'application/json', accept: 'application/json', ...(init?.headers ?? {}) } })
-    // A read that hit Pacifica's burst limit waits and tries again. A signed request (an order, leverage, a
-    // bind or a withdrawal) is never sent twice: it fails, and its caller says so or tries on its next look.
-    if (r.status === 429 && read && attempt < 2) {
-      await new Promise(res => setTimeout(res, backoffMs(r.headers.get('retry-after'), attempt)))
+    noteRate(r.headers, r.status)
+    if (r.status === 429 && attempt < 2) {
+      // A read waits and tries again. A signed request that hit the limit was turned away before Pacifica
+      // looked at it, so the same signed body goes once more, but only while its signature is still valid:
+      // approving trading (30 s) gets its retry; an order (5 s) only when the window clears in time.
+      const wait = read ? backoffMs(r.headers.get('retry-after'), attempt) : Math.max(400, Math.min(refreshIn(), 8_000))
+      if (!read && (attempt > 0 || Date.now() + wait > validUntil(init) - 1_500)) break
+      await new Promise(res => setTimeout(res, wait))
       continue
     }
     break
@@ -71,11 +92,24 @@ export type PacAccount = {
 }
 
 /** The account's balance and equity, or null if the address has never deposited. */
-export async function pacAccount(account: string): Promise<PacAccount | null> {
+const fees = new Map<string, { fee: string; at: number }>()
+
+/**
+ * The account's balance and equity, or null if the address has never deposited. From the live stream when
+ * it follows the account (its taker fee from the last read, kept an hour); `fresh` asks the API.
+ */
+export async function pacAccount(account: string, o: { fresh?: boolean } = {}): Promise<PacAccount | null> {
+  const live = o.fresh ? null : streamAccount(account)
+  const fee = fees.get(account)
+  if (live?.info && fee && Date.now() - fee.at < 3_600_000) return { ...live.info, taker_fee: fee.fee }
   try {
-    return await call<PacAccount>(`/account?account=${encodeURIComponent(account)}`)
+    const a = await call<PacAccount>(`/account?account=${encodeURIComponent(account)}`)
+    if (a?.taker_fee != null) fees.set(account, { fee: String(a.taker_fee), at: Date.now() })
+    return a
   } catch (e) {
     if (/not found|does not exist|no account/i.test(String(e))) return null
+    // The stream's balance beats no balance.
+    if (live?.info) return { ...live.info, taker_fee: fee?.fee ?? '0' }
     throw e
   }
 }
@@ -83,8 +117,21 @@ export async function pacAccount(account: string): Promise<PacAccount | null> {
 /** An open position. `amount` is in the market's base units; times are milliseconds; `margin` is 0 for cross. */
 export type PacPosition = { symbol: string; side: 'bid' | 'ask'; amount: string; entry_price: string; margin: string; funding: string; isolated: boolean; liquidation_price: string | null; created_at: number }
 
-export async function pacPositions(account: string): Promise<PacPosition[]> {
-  return (await call<PacPosition[]>(`/positions?account=${encodeURIComponent(account)}`)) ?? []
+/**
+ * The account's open positions: the live stream's latest snapshot when it follows the account, else a read.
+ * `fresh` asks the API (falling back to the stream if the API doesn't answer).
+ */
+export async function pacPositions(account: string, o: { fresh?: boolean } = {}): Promise<PacPosition[]> {
+  const live = streamAccount(account)
+  if (live && !o.fresh) return live.positions
+  try {
+    const rows = (await call<PacPosition[]>(`/positions?account=${encodeURIComponent(account)}`)) ?? []
+    noteOpened(account, rows)
+    return rows
+  } catch (e) {
+    if (live) return live.positions
+    throw e
+  }
 }
 
 /** An open order. A position's stop loss and take profit show here as reduce-only stop orders. */

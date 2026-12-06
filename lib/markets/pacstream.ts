@@ -1,0 +1,313 @@
+import type { PacPrice } from './pacifica'
+
+/**
+ * Pacifica's live stream (wss://ws.pacifica.fi/ws), so screens and the engine stop polling an API that
+ * allows an IP 100 credits a minute.
+ *
+ * - One connection carries every market's price; Pacifica sends them all every 3 seconds.
+ * - Each account someone has open gets its own connection, because Pacifica's account messages don't
+ *   name the account. It carries the balance, the positions as complete snapshots (an empty list means
+ *   flat, never a read that failed) and each fill the moment it happens, with its fee and PnL.
+ *
+ * Read only: nothing goes out but subscriptions and pings. An account nobody has asked about for three
+ * minutes is let go. Off in tests, or with PAC_STREAM=off, and then every caller asks the API as before.
+ */
+
+const URL = process.env.PACIFICA_WS ?? 'wss://ws.pacifica.fi/ws'
+const PING_MS = 25_000
+const IDLE_MS = 180_000
+/** Prices older than this aren't live any more, and callers go back to asking. */
+const PRICES_FRESH_MS = 9_000
+
+const enabled = () => (process.env.PAC_STREAM === 'on' || (process.env.PAC_STREAM !== 'off' && !process.env.NODE_TEST_CONTEXT)) && typeof WebSocket === 'function'
+
+/** An open position, in the REST API's shape. `created_at`: when it opened (ms). */
+export type StreamPosition = { symbol: string; side: 'bid' | 'ask'; amount: string; entry_price: string; margin: string; funding: string; isolated: boolean; liquidation_price: string | null; created_at: number }
+export type StreamInfo = { balance: string; account_equity: string; available_to_spend: string; available_to_withdraw: string; pending_balance: string; positions_count: number; at: number }
+/** A fill, in the shape of the API's trade history (history_id, order_id, side, amount, price, entry_price, fee, pnl net of the fee, cause, created_at). */
+export type StreamFill = { history_id: number; order_id: number | null; symbol: string; side: string; amount: string; price: string; entry_price: string; fee: string; pnl: string; cause: string; created_at: number }
+
+type Conn = { ws: WebSocket | null; open: boolean; retries: number; ping: ReturnType<typeof setInterval> | null; retry: ReturnType<typeof setTimeout> | null }
+type Account = Conn & {
+  wallet: string
+  wanted: number
+  pinnedUntil: number
+  info: StreamInfo | null
+  positions: StreamPosition[] | null
+  /** Pacifica's sequence number for the position set: an older snapshot never replaces a newer one. */
+  li: number
+  /** When each position opened, by symbol, side and Pacifica's position id. */
+  opened: Map<string, number>
+  /** Fills seen on this account: a count that screens use to know their open orders changed. */
+  fills: number
+  gone: boolean
+}
+type State = {
+  prices: Conn & { map: Map<string, PacPrice> | null; at: number }
+  accounts: Map<string, Account>
+  listeners: Set<(wallet: string, fills: StreamFill[]) => void>
+  sweep: ReturnType<typeof setInterval> | null
+}
+
+const g = globalThis as unknown as { __pacStream?: State }
+const st = (g.__pacStream ??= { prices: { ws: null, open: false, retries: 0, ping: null, retry: null, map: null, at: 0 }, accounts: new Map(), listeners: new Set(), sweep: null })
+
+const unref = <T>(t: T): T => {
+  ;(t as { unref?: () => void }).unref?.()
+  return t
+}
+
+function send(ws: WebSocket, msg: unknown) {
+  try {
+    if (ws.readyState === 1) ws.send(JSON.stringify(msg))
+  } catch {
+    // The close handler reconnects.
+  }
+}
+
+/** Opens a connection and keeps it open while `wanted()` says so: pings every 25 s, reconnects after 1, 2, 4… 30 s. */
+function connect(c: Conn, onOpen: (ws: WebSocket) => void, onMessage: (m: { channel?: string; data?: unknown; li?: number }) => void, wanted: () => boolean) {
+  if (c.ws || c.retry || !enabled()) return
+  const again = () => {
+    if (c.retry || !wanted()) return
+    const ms = Math.min(30_000, 1_000 * 2 ** c.retries++)
+    c.retry = unref(
+      setTimeout(() => {
+        c.retry = null
+        if (wanted()) connect(c, onOpen, onMessage, wanted)
+      }, ms),
+    )
+  }
+  let ws: WebSocket
+  try {
+    ws = new WebSocket(URL)
+  } catch {
+    again()
+    return
+  }
+  c.ws = ws
+  ws.onopen = () => {
+    c.open = true
+    c.retries = 0
+    onOpen(ws)
+    c.ping = unref(setInterval(() => send(ws, { method: 'ping' }), PING_MS))
+  }
+  ws.onmessage = ev => {
+    if (typeof ev.data !== 'string') return
+    let m: { channel?: string; data?: unknown; li?: number }
+    try {
+      m = JSON.parse(ev.data)
+    } catch {
+      return
+    }
+    try {
+      onMessage(m)
+    } catch (e) {
+      console.error('pacifica stream', e instanceof Error ? e.message : e)
+    }
+  }
+  ws.onerror = () => {
+    // The close that follows reconnects.
+  }
+  ws.onclose = () => {
+    if (c.ping) clearInterval(c.ping)
+    c.ping = null
+    c.ws = null
+    c.open = false
+    again()
+  }
+}
+
+// ---- prices ----
+
+const num = (v: unknown) => Number(v ?? NaN)
+
+function onPrices(m: { channel?: string; data?: unknown }) {
+  if (m.channel !== 'prices' || !Array.isArray(m.data)) return
+  const map = new Map<string, PacPrice>()
+  for (const r of m.data as Record<string, string | number>[]) {
+    map.set(String(r.symbol), {
+      symbol: String(r.symbol),
+      mark: num(r.mark),
+      mid: num(r.mid),
+      oracle: num(r.oracle),
+      funding: num(r.funding),
+      openInterest: num(r.open_interest),
+      volume24h: num(r.volume_24h),
+      yesterday: num(r.yesterday_price),
+      at: num(r.timestamp),
+    })
+  }
+  // Pacifica sends every market each time; a short list is a partial message, merged into the last.
+  st.prices.map = map.size >= 20 || !st.prices.map ? map : new Map([...st.prices.map, ...map])
+  st.prices.at = Date.now()
+}
+
+/** Every market's live price from the stream, or null when it isn't flowing (the caller asks the API instead). */
+export function streamPrices(): Map<string, PacPrice> | null {
+  if (!enabled()) return null
+  const p = st.prices
+  if (!p.ws && !p.retry) connect(p, ws => send(ws, { method: 'subscribe', params: { source: 'prices' } }), onPrices, () => true)
+  return p.open && p.map && Date.now() - p.at < PRICES_FRESH_MS ? p.map : null
+}
+
+// ---- accounts ----
+
+function onAccount(a: Account, m: { channel?: string; data?: unknown; li?: number }) {
+  if (m.channel === 'account_positions' && Array.isArray(m.data)) {
+    const li = Number(m.li ?? 0)
+    if (a.positions && li && li < a.li) return
+    if (li) a.li = li
+    const now = new Set<string>()
+    const first = a.positions == null
+    a.positions = (m.data as Record<string, unknown>[]).map(r => {
+      const key = `${r.s}:${r.d}:${r.I ?? ''}`
+      now.add(key)
+      // A position in the first snapshot keeps the time a REST read gives it (noteOpened); one that
+      // appears later opened at its first message.
+      if (!a.opened.has(key)) a.opened.set(key, first ? -Number(r.t ?? Date.now()) : Number(r.t ?? Date.now()))
+      return {
+        symbol: String(r.s),
+        side: r.d === 'ask' ? 'ask' : 'bid',
+        amount: String(r.a),
+        entry_price: String(r.p),
+        margin: String(r.m ?? '0'),
+        funding: String(r.f ?? '0'),
+        isolated: Boolean(r.i),
+        liquidation_price: r.l == null ? null : String(r.l),
+        created_at: Math.abs(a.opened.get(key)!),
+      }
+    })
+    for (const k of [...a.opened.keys()]) if (!now.has(k)) a.opened.delete(k)
+    return
+  }
+  if (m.channel === 'account_info' && m.data && typeof m.data === 'object') {
+    const d = m.data as Record<string, unknown>
+    if (d.code != null || d.ae == null) return
+    a.info = {
+      balance: String(d.b),
+      account_equity: String(d.ae),
+      available_to_spend: String(d.as),
+      available_to_withdraw: String(d.aw),
+      pending_balance: String(d.pb ?? '0'),
+      positions_count: Number(d.pc ?? 0),
+      at: Number(d.t ?? Date.now()),
+    }
+    return
+  }
+  if (m.channel === 'account_trades' && Array.isArray(m.data)) {
+    const fills = (m.data as Record<string, unknown>[])
+      .filter(r => r.h != null && r.s != null)
+      .map(
+        (r): StreamFill => ({
+          history_id: Number(r.h),
+          order_id: r.i == null ? null : Number(r.i),
+          symbol: String(r.s),
+          side: String(r.ts),
+          amount: String(r.a),
+          price: String(r.p),
+          entry_price: String(r.o),
+          fee: String(r.f ?? '0'),
+          pnl: String(r.n ?? '0'),
+          cause: String(r.tc ?? 'normal'),
+          created_at: Number(r.t),
+        }),
+      )
+    if (!fills.length) return
+    a.fills += fills.length
+    for (const fn of st.listeners) {
+      try {
+        fn(a.wallet, fills)
+      } catch (e) {
+        console.error('pacifica stream fills', e instanceof Error ? e.message : e)
+      }
+    }
+  }
+}
+
+function sweep() {
+  const t = Date.now()
+  for (const [w, a] of st.accounts) {
+    if (t - a.wanted < IDLE_MS || t < a.pinnedUntil) continue
+    a.gone = true
+    st.accounts.delete(w)
+    if (a.retry) clearTimeout(a.retry)
+    try {
+      a.ws?.close()
+    } catch {}
+  }
+}
+
+/**
+ * Follows an account on the stream: its balance, positions and fills. Call it whenever someone looks at
+ * the account (or the engine needs it); `pinMs` keeps it followed that long even with no one looking.
+ */
+export function watchAccount(wallet: string, pinMs = 0) {
+  if (!enabled() || !wallet || wallet.startsWith('guest')) return
+  let a = st.accounts.get(wallet)
+  if (!a) {
+    a = { ws: null, open: false, retries: 0, ping: null, retry: null, wallet, wanted: 0, pinnedUntil: 0, info: null, positions: null, li: 0, opened: new Map(), fills: 0, gone: false }
+    st.accounts.set(wallet, a)
+  }
+  const acc = a
+  acc.wanted = Date.now()
+  if (pinMs) acc.pinnedUntil = Math.max(acc.pinnedUntil, Date.now() + pinMs)
+  connect(
+    acc,
+    ws => {
+      // A new connection starts from a new snapshot.
+      acc.positions = null
+      acc.li = 0
+      for (const source of ['account_info', 'account_positions', 'account_trades']) send(ws, { method: 'subscribe', params: { source, account: wallet } })
+    },
+    m => onAccount(acc, m),
+    () => !acc.gone,
+  )
+  st.sweep ??= unref(setInterval(sweep, 30_000))
+}
+
+/**
+ * The account as the stream has it, or null until its first positions snapshot on an open connection.
+ * `info` stays null for an account that has never deposited.
+ */
+export function streamAccount(wallet: string): { info: StreamInfo | null; positions: StreamPosition[]; fills: number } | null {
+  const a = st.accounts.get(wallet)
+  if (!a || !a.open || !a.positions) return null
+  return { info: a.info, positions: a.positions, fills: a.fills }
+}
+
+/** A REST read of the positions says when each one opened; the stream's first snapshot doesn't. */
+export function noteOpened(wallet: string, positions: { symbol: string; side: string; created_at: number }[]) {
+  const a = st.accounts.get(wallet)
+  if (!a?.positions) return
+  for (const [key, at] of a.opened) {
+    if (at >= 0) continue
+    const [symbol, side] = key.split(':')
+    const p = positions.find(x => x.symbol === symbol && x.side === side)
+    if (p?.created_at) {
+      a.opened.set(key, p.created_at)
+      for (const q of a.positions) if (q.symbol === symbol && q.side === side) q.created_at = p.created_at
+    }
+  }
+}
+
+/** Whether a position in the stream's first snapshot still waits for its opening time from a REST read. */
+export function needsOpened(wallet: string): boolean {
+  const a = st.accounts.get(wallet)
+  return Boolean(a && [...a.opened.values()].some(v => v < 0))
+}
+
+/** Called with every fill the stream sees, for any account it follows. */
+export function onStreamFills(fn: (wallet: string, fills: StreamFill[]) => void) {
+  st.listeners.add(fn)
+}
+
+/** For the health line. */
+export function streamStatus(): { prices: boolean; pricesAgeMs: number | null; accounts: number; open: number } {
+  return {
+    prices: st.prices.open,
+    pricesAgeMs: st.prices.at ? Date.now() - st.prices.at : null,
+    accounts: st.accounts.size,
+    open: [...st.accounts.values()].filter(a => a.open).length,
+  }
+}

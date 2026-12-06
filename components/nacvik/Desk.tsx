@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from 'framer-motion'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { compact, held, pct, px, usd } from '@/lib/client/format'
 import { useSteps } from '@/lib/client/agent'
+import { feeRate } from '@/lib/client/real'
 import { TokenIcon, useNow } from '@/components/kit'
 import { tell } from '@/components/venue/bits'
 import type { Closed, Pos } from '@/components/venue/store'
@@ -238,7 +239,7 @@ function Position({ p }: { p: Pos }) {
   const mark = p.real.mark ?? v.price
   const pnl = p.real.upnl ?? livePnl(p, mark)
   const long = p.side === 'long'
-  const fees = p.margin * p.lev * 0.0004 * 2
+  const fees = p.margin * p.lev * feeRate(v.real) * 2
   const worst = worstOf(p, fees)
   const best = p.target != null ? livePnl(p, p.target, fees) : null
   const its = p.by === 'agent'
@@ -247,7 +248,7 @@ function Position({ p }: { p: Pos }) {
     setClosing(true)
     try {
       await v.money.close(p.symbol)
-      tell(`Closed: about ${signed(pnl)}.`, 'ok')
+      tell(`Closed: about ${signed(pnl - fees)} after fees.`, 'ok')
     } catch (e) {
       tell(e instanceof Error ? e.message : 'Couldn’t close the trade.', 'error')
     } finally {
@@ -324,7 +325,8 @@ type DebriefShown = {
   final: boolean
   /** "Long SOL at 3× · $70.54 to $69.13 · fees $0.05". */
   line: string
-  agent: 'reading' | 'watch' | 'learned'
+  /** 'late': the exchange hasn't sent the fill after half a minute; said plainly, never a spinner that hangs. */
+  agent: 'reading' | 'late' | 'watch' | 'learned'
   lines: string[]
   read: number
   onWatch: () => void
@@ -350,6 +352,10 @@ function DebriefBody({ s }: { s: DebriefShown }) {
           <div className="mt-2 grid gap-2">
             <Voice size={17}>Closed. I’m reading the fill.</Voice>
             <span className="skel block h-[3px] w-[96px]" />
+          </div>
+        ) : s.agent === 'late' ? (
+          <div className="mt-2">
+            <Voice size={17}>The exchange hasn’t sent this fill yet. It joins your record, and your replay, the moment it does.</Voice>
           </div>
         ) : s.agent === 'watch' ? (
           <div className="mt-2">
@@ -412,6 +418,7 @@ function Debrief({ c }: { c: Closed }) {
   const h = useHx()
   const { v } = h
   const lesson = v.lessonOf(c)
+  const now = useNow()
   const offer = useAskOffer()
   const id = lesson?.id ?? null
   const [watched, setWatched] = useState(() => id != null && playedBefore(id))
@@ -430,8 +437,8 @@ function Debrief({ c }: { c: Closed }) {
     how: lesson ? `${how} after ${held(Math.max(0, (lesson.closed_at ?? lesson.opened_at) - lesson.opened_at))}` : how,
     pnl: lesson?.pnl ?? c.pnl,
     final: Boolean(lesson),
-    line: `${c.side === 'long' ? 'Long' : 'Short'} ${c.symbol} at ${lesson?.leverage ?? c.lev}× · ${lesson ? `${px(lesson.entry)} to ${lesson.exit != null ? px(lesson.exit) : px(c.entry)} · fees ${usd((lesson.fee_open ?? 0) + (lesson.fee_close ?? 0))}` : `in at ${px(c.entry)} · reading the fill`}`,
-    agent: !lesson ? 'reading' : watched ? 'learned' : 'watch',
+    line: `${c.side === 'long' ? 'Long' : 'Short'} ${c.symbol} at ${lesson?.leverage ?? c.lev}× · ${lesson ? `${px(lesson.entry)} to ${lesson.exit != null ? px(lesson.exit) : px(c.entry)} · fees ${usd((lesson.fee_open ?? 0) + (lesson.fee_close ?? 0))}` : `in at ${px(c.entry)} · estimate, fees in`}`,
+    agent: !lesson ? (now - c.at > 30 ? 'late' : 'reading') : watched ? 'learned' : 'watch',
     lines: lesson?.note ? [...lesson.note.bad, ...lesson.note.good].slice(0, 2) : [],
     read: h.learned?.trades ?? v.me?.you.stats.trades ?? 0,
     onWatch: () => watch(!watched),

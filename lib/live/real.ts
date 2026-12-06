@@ -12,6 +12,8 @@ import type { Meter, Proposal } from '@/lib/client/agent'
 import { decide } from '@/lib/agent/decide'
 import { readMarket } from '@/lib/agent/read'
 import { pacMarkets, pacPrices, type PacMarket } from '@/lib/markets/pacifica'
+import { needsOpened, streamAccount } from '@/lib/markets/pacstream'
+import { followAccount } from './streamfills'
 import { cleanDraft, type Because } from '@/lib/practice/draft'
 import { TAKER_FEE } from '@/lib/practice/math'
 import type { RealActivity, RealOrder, RealPosition, RealProposal, RealView } from '@/lib/client/real'
@@ -36,6 +38,7 @@ import {
   PacificaError,
   requestWithdrawal,
   updateLeverage,
+  type PacAccount,
   type PacBalanceEvent,
   type PacOrder,
   type PacPosition,
@@ -135,6 +138,8 @@ function cached<T>(key: string, ms: number, fn: () => Promise<T>): Promise<T> {
 }
 
 const lastReconcile = new Map<string, number>()
+/** Each wallet's last account and positions read in full, for a moment when Pacifica doesn't answer. */
+const lastGood = new Map<string, { account: PacAccount | null; positions: PacPosition[]; at: number }>()
 
 /** After anything you do, the next look reads Pacifica fresh. */
 export function forgetReads(wallet: string) {
@@ -1029,21 +1034,41 @@ export async function realView(id: string | null): Promise<RealView> {
   view.declaredAt = r?.declared_at ?? null
   view.agentMode = modeOf(r?.status)
   view.orders = rows.map(o => orderOut(o, t))
-  // Every wallet's Pacifica account is read: an account opened on Pacifica's own app counts too.
+  // Every wallet's Pacifica account is read: an account opened on Pacifica's own app counts too. While someone
+  // looks, the live stream follows it (balance, positions, fills); only open orders and leverage are asked for.
+  followAccount(wallet)
+  const live = streamAccount(wallet)
+  if (live && needsOpened(wallet)) void cached(`opened:${wallet}`, 60_000, () => pacPositions(wallet, { fresh: true })).catch(() => {})
   const [account, positions, orders, leverages, prices] = await Promise.allSettled([
-    cached(`acct:${wallet}`, 5_000, () => pacAccount(wallet)),
-    cached(`pos:${wallet}`, 4_000, () => pacPositions(wallet)),
-    cached(`ord:${wallet}`, 4_000, () => pacOpenOrders(wallet)),
+    live?.info ? pacAccount(wallet) : cached(`acct:${wallet}`, 5_000, () => pacAccount(wallet)),
+    live ? pacPositions(wallet) : cached(`pos:${wallet}`, 4_000, () => pacPositions(wallet)),
+    cached(`ord:${wallet}:${live?.fills ?? 0}`, live ? 10_000 : 4_000, () => pacOpenOrders(wallet)),
     cached(`lev:${wallet}`, 30_000, () => pacLeverages(wallet)),
     pacPrices(3_000),
   ])
-  const acct = settled(account)
+  // A read that failed never shows as an empty account or a closed trade: the last good answer stands in,
+  // marked stale, so the screen keeps what it had.
+  const kept = lastGood.get(wallet)
+  const fresh = Date.now() - (kept?.at ?? 0) < 180_000 ? kept : undefined
+  let acct = settled(account)
+  let pos = settled(positions)
+  const ords = settled(orders)
+  if (account.status === 'rejected') {
+    acct = fresh?.account ?? null
+    view.stale = { ...view.stale, account: true }
+  }
+  if (positions.status === 'rejected') {
+    pos = fresh?.positions ?? []
+    view.stale = { ...view.stale, positions: true }
+  }
+  if (account.status === 'fulfilled' && positions.status === 'fulfilled') lastGood.set(wallet, { account: acct, positions: pos ?? [], at: Date.now() })
+  if (lastGood.size > 2_000) for (const [k, v] of lastGood) if (Date.now() - v.at > 600_000) lastGood.delete(k)
   if (acct) {
     view.account = { balance: Number(acct.balance), equity: Number(acct.account_equity), available: Number(acct.available_to_spend), withdrawable: Number(acct.available_to_withdraw), ...(Number(acct.taker_fee) > 0 ? { takerFee: Number(acct.taker_fee) } : {}) }
   }
   const markOf = (s: string) => settled(prices)?.get(s)?.mark ?? null
   const levs = settled(leverages)
-  view.positions = (settled(positions) ?? []).map(p => positionOut(p, markOf(p.symbol), levs?.get(p.symbol)?.leverage ?? null, settled(orders), rows))
+  view.positions = (pos ?? []).map(p => positionOut(p, markOf(p.symbol), levs?.get(p.symbol)?.leverage ?? null, ords, rows))
 
   await reconcile(wallet).catch(() => {})
   const today = await todayOf(wallet, r, acct ? Number(acct.account_equity) : null)
@@ -1209,6 +1234,8 @@ export async function liveTick(): Promise<{ placed: number; proposed: number }> 
       const mode = allowedMode(r.wallet, modeOf(r.status))
       if (mode === 'off') continue
       const { strategy: s, maxMarginUsd, rules } = coached(r.wallet, learnedStrategy, 'real')
+      // An agent that's on is followed on the live stream, so its looks read no balance or positions from the API.
+      followAccount(r.wallet, 10 * 60_000)
       const acct = await pacAccount(r.wallet)
       if (!acct) continue
       const equity = Number(acct.account_equity)

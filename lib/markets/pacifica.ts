@@ -1,3 +1,5 @@
+import { mayCall, noteRate, waitTurn, type Priority } from './pacbudget'
+import { streamPrices } from './pacstream'
 import type { Candle, Category, Tf } from './types'
 
 /**
@@ -43,9 +45,13 @@ export class MarketDataError extends Error {
   }
 }
 
-async function get<T>(path: string): Promise<T> {
+async function get<T>(path: string, kind: Priority = 'view'): Promise<T> {
+  // Background reads wait for room in Pacifica's window; a screen's read goes unless the window is nearly spent.
+  if (kind === 'background' && !(await waitTurn('background', 20_000))) throw new MarketDataError('Pacifica is busy; read later')
+  if (kind === 'view' && !mayCall('view')) throw new MarketDataError('Pacifica is busy for a moment')
   for (let attempt = 0; ; attempt++) {
     const r = await fetch(`${PACIFICA_API}${path}`, { signal: AbortSignal.timeout(10_000), cache: 'no-store' })
+    noteRate(r.headers, r.status)
     // Pacifica limits bursts, as when every cache asks at once after a restart: wait and try again, twice at most.
     if (r.status === 429 && attempt < 2) {
       await new Promise(res => setTimeout(res, backoffMs(r.headers.get('retry-after'), attempt)))
@@ -97,6 +103,9 @@ export const PRICES_FALLBACK_MS = 10_000
 
 /** Live mark prices, funding and 24h numbers for every market, at most `maxAgeMs` old. */
 export async function pacPrices(maxAgeMs = 2_000): Promise<Map<string, PacPrice>> {
+  // Pacifica's live stream sends every market's price every few seconds: no request needed while it flows.
+  const live = streamPrices()
+  if (live) return live
   if (pricesCache && Date.now() - pricesCache.at < maxAgeMs) return pricesCache.map
   pricesLoading ??= get<Record<string, string | number>[]>('/info/prices')
     .then(rows => {
@@ -150,9 +159,10 @@ export async function pacCandles(symbol: string, tf: Tf, limit = 200): Promise<C
 }
 
 /** A market's candles between two times, oldest first: the chart as it stood when an old trade opened. */
-export async function pacCandlesBetween(symbol: string, tf: Tf, startMs: number, endMs: number): Promise<Candle[]> {
+export async function pacCandlesBetween(symbol: string, tf: Tf, startMs: number, endMs: number, kind: Priority = 'view'): Promise<Candle[]> {
   const rows = await get<{ t: number; o: string; h: string; l: string; c: string; v: string }[]>(
     `/kline?symbol=${encodeURIComponent(symbol)}&interval=${TF_PAC[tf]}&start_time=${Math.floor(startMs)}&end_time=${Math.floor(endMs)}`,
+    kind,
   )
   return (rows ?? []).map(k => ({ ts: k.t, o: Number(k.o), h: Number(k.h), l: Number(k.l), c: Number(k.c), v: Number(k.v) })).sort((a, b) => a.ts - b.ts)
 }

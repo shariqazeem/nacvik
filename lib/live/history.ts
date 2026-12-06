@@ -112,16 +112,24 @@ function claim(wallet: string): boolean {
 
 const wait = (ms: number) => new Promise(r => setTimeout(r, ms))
 
-function keepFills(wallet: string, rows: PacFillRow[]): number {
+/**
+ * Keeps fills by Pacifica's history id. From the live stream they're added if new; from a history read
+ * (`replace`) they're written over, so the history read stays the record. Returns how many were new.
+ */
+export function keepFills(wallet: string, rows: PacFillRow[], o: { replace?: boolean } = {}): number {
+  ensure()
+  const has = db().prepare('SELECT 1 FROM pac_fills WHERE id = ?')
   const put = db().prepare(
-    'INSERT OR IGNORE INTO pac_fills (id, wallet, order_id, symbol, side, amount, price, entry, fee, pnl, cause, at) VALUES (@id, @wallet, @orderId, @symbol, @side, @amount, @price, @entry, @fee, @pnl, @cause, @at)',
+    `INSERT OR ${o.replace ? 'REPLACE' : 'IGNORE'} INTO pac_fills (id, wallet, order_id, symbol, side, amount, price, entry, fee, pnl, cause, at) VALUES (@id, @wallet, @orderId, @symbol, @side, @amount, @price, @entry, @fee, @pnl, @cause, @at)`,
   )
   let added = 0
   db().transaction(() => {
     for (const r of rows) {
       const f = fillFromPacifica(r)
       if (!f) continue
-      added += put.run({ ...f, wallet }).changes
+      const fresh = !has.get(f.id)
+      put.run({ ...f, wallet })
+      if (fresh) added++
     }
   })()
   return added
@@ -181,7 +189,9 @@ export async function syncHistory(wallet: string): Promise<SyncResult> {
     for (let i = 0; i < (first ? FIRST_PAGES : NEXT_PAGES); i++) {
       if (i > 0) await wait(GAP_MS)
       const p = await pacFillsPage(wallet, cursor)
-      added += keepFills(wallet, p.rows)
+      keepFills(wallet, p.rows, { replace: true })
+      // New to this read, even when the live stream kept it a moment ago: its orders still need reading.
+      added += first ? p.rows.length : p.rows.filter(r => Number(r.history_id) > (before.newest_fill ?? 0)).length
       for (const r of p.rows) newestFill = Math.max(newestFill ?? 0, Number(r.history_id))
       const reachedKnown = !first && p.rows.some(r => before.newest_fill != null && Number(r.history_id) <= before.newest_fill)
       if (!p.more) {
@@ -211,7 +221,8 @@ export async function syncHistory(wallet: string): Promise<SyncResult> {
 
     // The account's size over time (so each trade's risk is measured against what was there when it
     // opened), and its leverage per market (Pacifica's fills don't carry it).
-    for (const range of ['7d', '30d', 'all'] as const) {
+    // The whole curve once; after that the last week is enough for a new trade.
+    for (const range of first ? (['7d', '30d', 'all'] as const) : (['7d'] as const)) {
       await wait(GAP_MS)
       keepEquity(wallet, await pacEquityRange(wallet, range).catch(() => []))
     }

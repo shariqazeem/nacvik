@@ -1,7 +1,7 @@
 'use client'
 
 import { motion } from 'framer-motion'
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode, type SVGProps } from 'react'
 import { JOBS, type JobKey, type Who } from './state'
 
 export const cx = (...p: (string | false | null | undefined)[]) => p.filter(Boolean).join(' ')
@@ -95,7 +95,32 @@ export function Skel({ w, h = 14, className = '' }: { w: number | string; h?: nu
   return <span aria-hidden className={cx('skel inline-block align-middle', className)} style={{ width: w, height: h }} />
 }
 
-export const signed = (n: number) => `${n > 0 ? '+' : n < 0 ? '−' : ''}$${Math.abs(n).toFixed(2)}`
+/**
+ * SVG text on a paper halo, so a label reads over lines and candles. The halo is its own layer underneath,
+ * never `paint-order`: Safari paints that glyph by glyph, and each letter's halo erases part of the one
+ * before it ("L'qu'dat'cn").
+ */
+export function HaloText({ halo = 4, paper = 'var(--paper)', children, style, ...p }: SVGProps<SVGTextElement> & { halo?: number; paper?: string }) {
+  const under: Record<string, unknown> = {}
+  for (const [k, val] of Object.entries(p)) if (!k.startsWith('data-') && k !== 'id') under[k] = val
+  const { fill: _f, ...shape } = (style ?? {}) as CSSProperties & { fill?: string }
+  return (
+    <>
+      <text {...under} style={shape} aria-hidden fill={paper} stroke={paper} strokeWidth={halo} strokeLinejoin="round">
+        {children}
+      </text>
+      <text {...p} style={style}>
+        {children}
+      </text>
+    </>
+  )
+}
+
+/** Money with its sign, to the cent. Anything that rounds to zero is $0.00: never +$0.00 or −$0.00. */
+export const signed = (n: number) => {
+  const c = Math.round(n * 100) / 100
+  return `${c > 0 ? '+' : c < 0 ? '−' : ''}$${Math.abs(c).toFixed(2)}`
+}
 export const tone = (n: number | null | undefined) => (n == null || Math.abs(n) < 0.005 ? 'var(--ink)' : n > 0 ? 'var(--up)' : 'var(--down)')
 
 export function clock(sec: number) {

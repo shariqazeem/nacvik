@@ -4,14 +4,17 @@ import bs58 from 'bs58'
 import nacl from 'tweetnacl'
 
 /**
- * Pacifica limits bursts (a 429), as when every cache asks at once after a deploy. A read waits and tries
- * again, twice at most; a signed request (an order, leverage, a bind, a withdrawal) is never sent twice.
- * Pacifica is answered here; nothing leaves this process.
+ * Pacifica limits each IP to 100 credits a minute and says how many are left on every answer (the
+ * `ratelimit` header). A read waits and tries again; your history waits for room; a screen's read skips
+ * when the window is nearly spent; a signed request goes once more only while its signature is still
+ * valid. Pacifica is answered here; nothing leaves this process.
  */
 
 let limited = 0
+let header: string | null = null
 const asked: { method: string; path: string }[] = []
-const ok = (data: unknown) => new Response(JSON.stringify({ success: true, data, error: null, code: null }), { headers: { 'content-type': 'application/json' } })
+const ok = (data: unknown) =>
+  new Response(JSON.stringify({ success: true, data, error: null, code: null }), { headers: { 'content-type': 'application/json', ...(header ? { ratelimit: header } : {}) } })
 globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
   const url = String(input instanceof Request ? input.url : input)
   if (!url.startsWith('https://api.pacifica.fi/')) throw new Error(`blocked ${url}`)
@@ -19,16 +22,25 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
   asked.push({ method, path: new URL(url).pathname })
   if (limited > 0) {
     limited--
-    return new Response('rate limited', { status: 429, headers: { 'retry-after': '0' } })
+    return new Response('rate limited', { status: 429, headers: { 'retry-after': '0', ...(header ? { ratelimit: header } : {}) } })
   }
   if (url.includes('/info/prices')) return ok([{ symbol: 'SOL', mark: '70', mid: '70', oracle: '70', funding: '0', open_interest: '1', volume_24h: '1', yesterday_price: '69', timestamp: Date.now() }])
   if (url.includes('/account?')) return ok({ balance: '25', account_equity: '25', available_to_spend: '25', available_to_withdraw: '25', taker_fee: '0.0004', positions_count: 0 })
   if (url.includes('/account/leverage')) return ok({})
+  if (url.includes('/agent/bind')) return ok({})
   throw new Error(`blocked ${url}`)
 }) as typeof fetch
 
 const { backoffMs, pacPrices } = await import('../lib/markets/pacifica')
-const { pacAccount, updateLeverage } = await import('../lib/live/pacifica')
+const { pacAccount, updateLeverage, bindAgent } = await import('../lib/live/pacifica')
+const { budgetNow, mayCall, noteRate, resetBudget, waitTurn, withPriority } = await import('../lib/markets/pacbudget')
+
+const fresh = () => {
+  resetBudget()
+  header = null
+  limited = 0
+  asked.length = 0
+}
 
 test('the wait: as long as Pacifica says, up to 3 s, or a moment that grows', () => {
   assert.equal(backoffMs('2', 0), 2_000)
@@ -41,13 +53,45 @@ test('the wait: as long as Pacifica says, up to 3 s, or a moment that grows', ()
   assert.ok(b >= 1_400 && b <= 1_700)
 })
 
+test('the count is Pacifica’s own: credits left (r is ten times) and seconds to the next window', () => {
+  fresh()
+  noteRate(new Headers({ ratelimit: '"credits";r=990;t=59' }), 200)
+  assert.equal(budgetNow().left, 99)
+  assert.ok(budgetNow().refreshInMs > 58_000)
+  // Plenty left: everyone goes.
+  assert.ok(mayCall('background') && mayCall('view') && mayCall('user'))
+  // 30 left: your history waits, screens and you go.
+  noteRate(new Headers({ ratelimit: '"credits";r=300;t=20' }), 200)
+  assert.equal(mayCall('background'), false)
+  assert.ok(mayCall('view') && mayCall('user'))
+  // 5 left: only what you do goes.
+  noteRate(new Headers({ ratelimit: '"credits";r=50;t=20' }), 200)
+  assert.equal(mayCall('view'), false)
+  assert.ok(mayCall('user'))
+  // A 429 spends the window.
+  noteRate(new Headers(), 429)
+  assert.equal(budgetNow().left, 0)
+  assert.ok(mayCall('user'))
+})
+
+test('your history waits for the next window instead of taking your credits', async () => {
+  fresh()
+  noteRate(new Headers({ ratelimit: '"credits";r=100;t=1' }), 200)
+  const t0 = Date.now()
+  assert.equal(await waitTurn('background', 3_000), true)
+  assert.ok(Date.now() - t0 >= 900, 'waited for the window')
+  fresh()
+  noteRate(new Headers({ ratelimit: '"credits";r=100;t=30' }), 200)
+  assert.equal(await waitTurn('background', 200), false, 'gives up after its own limit')
+})
+
 test('market data: one 429 is waited out, and three in a row fail plainly', async () => {
-  asked.length = 0
+  fresh()
   limited = 1
   assert.equal((await pacPrices(0)).get('SOL')?.mark, 70)
   assert.equal(asked.length, 2)
   // Three in a row: two tries more, then the caller hears it (and the cache's last good answer stands in).
-  asked.length = 0
+  fresh()
   limited = 3
   const realNow = Date.now
   Date.now = () => realNow() + 60_000
@@ -57,22 +101,51 @@ test('market data: one 429 is waited out, and three in a row fail plainly', asyn
     Date.now = realNow
   }
   assert.equal(asked.length, 3)
-  limited = 0
 })
 
-test('real money: a read waits out a 429; a signed request is never sent twice', async () => {
+test('real money: a read waits out a 429; a screen’s read skips when the window is nearly spent, yours never does', async () => {
   const owner = nacl.sign.keyPair()
-  const agent = nacl.sign.keyPair()
   const account = bs58.encode(owner.publicKey)
-  asked.length = 0
+  fresh()
   limited = 1
   assert.equal((await pacAccount(account))?.balance, '25')
   assert.deepEqual(asked.map(a => a.method), ['GET', 'GET'])
 
-  asked.length = 0
+  fresh()
+  noteRate(new Headers({ ratelimit: '"credits";r=40;t=30' }), 200)
+  await assert.rejects(pacAccount(account), /busy/)
+  assert.equal(asked.length, 0, 'nothing was asked')
+  assert.equal((await withPriority('user', () => pacAccount(account)))?.balance, '25', 'the checks before your trade go')
+})
+
+test('a signed request goes once more only while its signature is valid: approving trading gets its retry, a stale order doesn’t', async () => {
+  const owner = nacl.sign.keyPair()
+  const agent = nacl.sign.keyPair()
+  const account = bs58.encode(owner.publicKey)
+
+  // Approving trading: signed for 30 seconds, and the window clears in one. The same signed body goes again.
+  fresh()
   limited = 1
+  header = '"credits";r=0;t=1'
+  await bindAgent({ account, agentWallet: bs58.encode(agent.publicKey), signature: 'sig', timestamp: Date.now(), expiryWindow: 30_000 })
+  assert.deepEqual(
+    asked.map(a => a.path),
+    ['/api/v1/agent/bind', '/api/v1/agent/bind'],
+  )
+
+  // Leverage signed for 5 seconds while the window needs 20 more: it fails, sent once.
+  fresh()
+  limited = 1
+  header = '"credits";r=0;t=20'
   const s = { account, agentWallet: bs58.encode(agent.publicKey), secretKey: agent.secretKey }
   await assert.rejects(updateLeverage(s, 'SOL', 3), /rate limited/)
   assert.deepEqual(asked, [{ method: 'POST', path: '/api/v1/account/leverage' }])
-  limited = 0
+
+  // Twice limited: never a third send.
+  fresh()
+  limited = 2
+  header = '"credits";r=0;t=1'
+  await assert.rejects(bindAgent({ account, agentWallet: bs58.encode(agent.publicKey), signature: 'sig', timestamp: Date.now(), expiryWindow: 30_000 }), /rate limited/)
+  assert.equal(asked.length, 2)
+  fresh()
 })

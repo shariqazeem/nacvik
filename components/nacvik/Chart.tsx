@@ -5,6 +5,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { Tf } from '@/lib/markets/types'
 import { px } from '@/lib/client/format'
 import { useCandles } from '@/components/venue/Chart'
+import { HaloText } from './bits'
 
 /**
  * The shared chart. Ink is you: the candles, your entry, your stop and your liquidation, in your own
@@ -132,9 +133,9 @@ export function Chart({ market, tf, live, levels = [], agent = [], marks = [], a
                       return x == null || x < 6 ? null : <circle key={j} cx={x} cy={yy} r={3.8} strokeWidth={2} className="hx-pop" style={{ fill: V.paper, stroke: V.agent, animationDelay: `${0.9 + k * 0.25 + j * 0.07}s` }} />
                     })}
                     {!quiet && !clash && (
-                      <text x={18} y={below ? yy + 16 : yy - 8} fontSize={12} fontWeight={700} className="num hx-pop" style={{ fill: V.agent, animationDelay: `${1.2 + k * 0.25}s`, paintOrder: 'stroke', stroke: V.paper, strokeWidth: 4, strokeLinejoin: 'round' }}>
+                      <HaloText x={18} y={below ? yy + 16 : yy - 8} fontSize={12} fontWeight={700} className="num hx-pop" halo={4} paper={V.paper} style={{ fill: V.agent, animationDelay: `${1.2 + k * 0.25}s` }}>
                         {a.label}
-                      </text>
+                      </HaloText>
                     )}
                   </g>
                 )
@@ -152,9 +153,9 @@ export function Chart({ market, tf, live, levels = [], agent = [], marks = [], a
               <motion.g key={`${l.tone}${k}`} initial={false} animate={{ y: yy }} transition={{ type: 'spring', stiffness: 240, damping: 30 }}>
                 <line x1={inView ? 0 : f.plotW - 28} x2={f.plotW} y1={0} y2={0} strokeWidth={l.tone === 'liq' ? 1.8 : 1.4} strokeDasharray={l.tone === 'stop' || l.tone === 'target' ? '6 4' : undefined} style={{ stroke: col }} />
                 {text && (
-                  <text x={inView ? 8 : f.plotW - 34} textAnchor={inView ? 'start' : 'end'} y={inView ? ty : 4} fontSize={12} fontWeight={700} className="num" style={{ fill: col, paintOrder: 'stroke', stroke: V.paper, strokeWidth: 5, strokeLinejoin: 'round' }}>
+                  <HaloText x={inView ? 8 : f.plotW - 34} textAnchor={inView ? 'start' : 'end'} y={inView ? ty : 4} fontSize={12} fontWeight={700} className="num" halo={5} paper={V.paper} style={{ fill: col }}>
                     {text}
-                  </text>
+                  </HaloText>
                 )}
                 {!quiet && (
                   <g transform={`translate(${f.plotW + 5} ${(lay?.pill.get(`l${k}`) ?? yy) - yy})`}>

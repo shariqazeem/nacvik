@@ -1,0 +1,89 @@
+/**
+ * Pacifica's rate limit, as Pacifica itself reports it. Every answer carries a `ratelimit` header
+ * ("credits";r=990;t=59: r is the credits left, times ten, and t the seconds until the window refreshes).
+ * The limit is per IP, so this server's web app and engine share it. What you do (approving trading,
+ * placing or closing a trade) always goes; screens keep a small reserve; background reads (your history,
+ * equity curves, old charts) wait while the window is low, so they never take the credits your next tap
+ * needs.
+ */
+
+import { AsyncLocalStorage } from 'node:async_hooks'
+
+export type Priority = 'user' | 'view' | 'background'
+
+const lane = new AsyncLocalStorage<Priority>()
+
+/** Runs `fn` with every Pacifica request inside it at this priority (a trade's checks: 'user'; history: 'background'). */
+export function withPriority<T>(kind: Priority, fn: () => Promise<T>): Promise<T> {
+  return lane.run(kind, fn)
+}
+
+/** The priority of the request being made now, if a caller set one. */
+export function priorityNow(): Priority | undefined {
+  return lane.getStore()
+}
+
+/** Credits each kind leaves untouched for the kinds above it. */
+const RESERVE: Record<Priority, number> = { user: 0, view: 12, background: 40 }
+
+type State = { left: number | null; until: number; limited: number }
+const g = globalThis as unknown as { __pacBudget?: State }
+const s = (g.__pacBudget ??= { left: null, until: 0, limited: 0 })
+
+/** Reads Pacifica's own count from an answer's headers. */
+export function noteRate(h: Headers, status: number) {
+  const m = /r=(\d+(?:\.\d+)?)\s*;\s*t=(\d+)/.exec(h.get('ratelimit') ?? '')
+  if (m) {
+    s.left = Number(m[1]) / 10
+    s.until = Date.now() + Number(m[2]) * 1000
+  }
+  if (status === 429) {
+    s.left = 0
+    s.limited = Date.now()
+    // No header: assume a few seconds, the way a short burst clears.
+    if (!m) s.until = Date.now() + 5_000
+  }
+}
+
+/** Whether a request of this kind may go now. */
+export function mayCall(kind: Priority, cost = 1): boolean {
+  if (kind === 'user') return true
+  if (s.left == null || Date.now() >= s.until) return true
+  return s.left - cost >= RESERVE[kind]
+}
+
+/** Milliseconds until the window refreshes (0 when it's open). */
+export function refreshIn(): number {
+  return Math.max(0, s.until - Date.now())
+}
+
+/** Waits until a request of this kind may go, up to `maxMs`. False when it still may not. */
+export async function waitTurn(kind: Priority, maxMs: number, cost = 1): Promise<boolean> {
+  const end = Date.now() + maxMs
+  while (!mayCall(kind, cost)) {
+    const wait = Math.min(refreshIn() + 250, end - Date.now())
+    if (wait <= 0) return false
+    await new Promise(r => setTimeout(r, wait))
+  }
+  return true
+}
+
+/** A fresh window, as after a restart (for the tests). */
+export function resetBudget() {
+  s.left = null
+  s.until = 0
+  s.limited = 0
+}
+
+/** For the health line and the tests. */
+export function budgetNow(): { left: number | null; refreshInMs: number; limitedAgoMs: number | null } {
+  return { left: s.left, refreshInMs: refreshIn(), limitedAgoMs: s.limited ? Date.now() - s.limited : null }
+}
+
+/** Pacifica is busy for screens: a read that would dip into the reserve is skipped, and the last good answer shown. */
+export class BusyError extends Error {
+  constructor() {
+    super('Pacifica is busy for a moment')
+    this.name = 'BusyError'
+  }
+}

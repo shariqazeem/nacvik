@@ -10,7 +10,7 @@ import type { Side } from '@/lib/practice/math'
 import type { PositionView } from '@/lib/views'
 import { readFillsNow, useMarket, useMarkets, useMe, usePrices, useSession, type Me, type Prices } from '@/lib/client/hooks'
 import * as realApi from '@/lib/client/real'
-import { MY_DEFAULTS, REAL_LIMITS, sizeOut, useReal, type MyLimits, type RealPosition, type RealView } from '@/lib/client/real'
+import { MY_DEFAULTS, REAL_LIMITS, feeRate, sizeOut, useReal, type MyLimits, type RealPosition, type RealView } from '@/lib/client/real'
 import { useSignIn } from '@/components/wallet/Wallet'
 import { habitsOf, isDeclared, notedCount, type Habit, type Tab } from './lib'
 import { EXAMPLE_TX, EXAMPLE_WALLET_USDC, exampleReal, readPreview, type Preview } from './preview'
@@ -205,9 +205,15 @@ export function VenueProvider({ children }: { children: ReactNode }) {
   const guest = Boolean(session.data?.guest)
   const signedIn = Boolean(wallet)
 
+  // The last balance Pacifica gave: a moment when it doesn't answer never shows $0.00.
+  const keptAccount = useRef<RealView['account']>(null)
   const real: RealView = useMemo(() => {
     if (pv) return pv
-    if (live.data) return live.data
+    if (live.data) {
+      if (live.data.account) keptAccount.current = live.data.account
+      else if (live.data.stale?.account && keptAccount.current) return { ...live.data, account: keptAccount.current }
+      return live.data
+    }
     // Until the account answers, say only what the session itself proves.
     return {
       declaredAt: null,
@@ -269,6 +275,8 @@ export function VenueProvider({ children }: { children: ReactNode }) {
   const realReady = Boolean(pv || live.data)
   useEffect(() => {
     if (!realReady) return
+    // Positions Pacifica didn't send this time prove nothing: a trade only closes on a read that answered.
+    if (!pv && live.data?.stale?.positions) return
     const now = new Map(real.positions.filter(p => (p.who ?? 'you') === 'you').map(p => [p.symbol, p]))
     const was = seen.current
     seen.current = now
@@ -278,12 +286,14 @@ export function VenueProvider({ children }: { children: ReactNode }) {
     for (const [sym, p] of was) {
       if (now.has(sym)) continue
       const lev = p.leverage ?? 1
-      setClosed({ symbol: sym, marketId: `pac-${sym}`, side: p.side, margin: p.marginUsd ?? (p.amount * p.entry) / Math.max(1, lev), lev, entry: p.entry, at: nowS(), pnl: p.upnl ?? 0, how: closing.current.has(sym) ? 'you' : 'order' })
+      // Until the fill is read, the estimate counts the fees both ways, as the fill will.
+      const fees = p.amount * (p.entry + (p.mark ?? p.entry)) * feeRate(real)
+      setClosed({ symbol: sym, marketId: `pac-${sym}`, side: p.side, margin: p.marginUsd ?? (p.amount * p.entry) / Math.max(1, lev), lev, entry: p.entry, at: nowS(), pnl: (p.upnl ?? 0) - fees, how: closing.current.has(sym) ? 'you' : 'order' })
       closing.current.delete(sym)
       // The fill goes to your agent now, not at its next round.
       if (!pv) void readFillsNow().then(() => qc.invalidateQueries({ queryKey: ['me'] }))
     }
-  }, [real.positions, realReady, pv, qc])
+  }, [real.positions, realReady, pv, qc, live.data?.stale?.positions]) // eslint-disable-line react-hooks/exhaustive-deps
   const lessonOf = useCallback((c: Closed): PositionView | null => lessons.find(p => p.symbol === c.symbol && p.side === c.side && (p.closed_at ?? 0) >= c.at - 300) ?? null, [lessons])
 
   // ---- getting around ------------------------------------------------------------------------------

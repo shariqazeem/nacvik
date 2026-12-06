@@ -3,6 +3,7 @@ import { realCloseText, step } from '@/lib/agent/steps'
 import { closeNotice, notify } from '@/lib/push/notify'
 import { pacPositions, pacTrades, type PacTrade } from './pacifica'
 import { ensure, type OrderRow } from './store'
+import { followAccount } from './streamfills'
 
 /**
  * Your agent's real trades, watched until they close. Pacifica runs each trade's stop loss and take profit
@@ -100,6 +101,8 @@ export async function watchReal(): Promise<number> {
     let closed = 0
     for (const [wallet, orders] of byWallet) {
       try {
+        // Followed on the live stream while its trade is open: the positions below cost no request.
+        followAccount(wallet, 10 * 60_000)
         const open = new Set((await pacPositions(wallet)).map(p => p.symbol))
         for (const o of orders) {
           if (open.has(o.symbol)) continue

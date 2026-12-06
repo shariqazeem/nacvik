@@ -165,7 +165,7 @@ function MeetAgent() {
           ))}
         </ol>
         <p className="text-[12.5px] text-ink-3 mt-2.5 leading-snug num">
-          Its limits: {v.real.size.words.size}, {REAL_LIMITS.maxLeverage}×, −${v.real.today.agentStopUsd} a day to start, always inside yours. Its size grows only with its own real record. Taking it back is one tap.
+          Its limits: {v.real.size.words.size}, {REAL_LIMITS.maxLeverage}×, −{usd(v.real.today.agentStopUsd)} a day to start, always inside yours. Its size grows only with its own real record. Taking it back is one tap.
         </p>
         {v.funded ? (
           <Btn className="w-full mt-4" onClick={() => finish('ticket')}>
@@ -261,7 +261,7 @@ function LimitsSheet() {
       <div className="mt-3 rounded-[16px] bg-paper-2 px-4 py-3 flex items-start gap-2.5 text-[13.5px] leading-snug num">
         <Ring size={13} className="mt-[3px] shrink-0" />
         <span>
-          Your agent: {v.real.size.words.size}, {v.real.limits.maxLeverage}×, −${v.real.today.agentStopUsd} a day, always inside yours.
+          Your agent: {v.real.size.words.size}, {v.real.limits.maxLeverage}×, −{usd(v.real.today.agentStopUsd)} a day, always inside yours.
         </span>
       </div>
       {(v.signedIn && !v.guest) || v.preview ? (
@@ -607,7 +607,7 @@ function ApproveTrading() {
       <ul className="mt-4 grid gap-2 text-[14px] leading-snug">
         {[
           `Your trades: at most ${pct(v.real.mine.now.riskPct, { dp: v.real.mine.now.riskPct < 0.01 ? 1 : 0 })} of the account at the stop, ${v.real.mine.now.maxLeverage}× at most`,
-          `Your agent’s: up to ${v.real.size.words.size}, ${v.real.limits.maxLeverage}×, −$${v.real.today.agentStopUsd} a day`,
+          `Your agent’s: up to ${v.real.size.words.size}, ${v.real.limits.maxLeverage}×, −${usd(v.real.today.agentStopUsd)} a day`,
           'A stop on every order',
           `The account stops for the day at −${pct(v.real.mine.now.dailyPct, { dp: 0 })}`,
           'Withdrawals go to your own wallet.',

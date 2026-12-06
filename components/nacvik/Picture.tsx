@@ -5,7 +5,7 @@ import type { Tf } from '@/lib/markets/types'
 import { px, usd } from '@/lib/client/format'
 import { useCandles } from '@/components/venue/Chart'
 import type { AgentRead } from '@/components/venue/lib'
-import { signed } from './bits'
+import { HaloText, signed } from './bits'
 
 /**
  * The picture of a trade. Time runs left to right and stops at NOW. Left of now is what the market did:
@@ -272,9 +272,9 @@ export function Picture({
                       return cx == null ? null : <circle key={ts} cx={cx} cy={yy} r={3.4} fill={PAPER} stroke={AG} strokeWidth={1.8} className="hx-pop" style={{ animationDelay: `${0.5 + k * 0.25 + j * 0.07}s` }} />
                     })}
                     {!quiet && (
-                      <text x={spot.x} y={spot.y} fill="var(--agent)" fontSize={12.5} fontWeight={600} className="num" data-level-label style={{ paintOrder: 'stroke', stroke: PAPER, strokeWidth: 4 }}>
+                      <HaloText x={spot.x} y={spot.y} fill="var(--agent)" fontSize={12.5} fontWeight={600} className="num" data-level-label halo={4} paper={PAPER}>
                         {spot.label}
-                      </text>
+                      </HaloText>
                     )}
                   </g>
                 )
@@ -342,12 +342,12 @@ export function Picture({
                           <line x1={f.nowX} x2={xe} y1={y0} y2={yT} stroke={UP} strokeWidth={1.8} strokeLinecap="round" style={{ transition: t }} />
                           <g style={{ transform: `translateY(${yT}px)`, transition: tt }}>
                             <line x1={xe - 22} x2={xe} y1={0} y2={0} stroke={UP} strokeWidth={1.8} />
-                            <text x={tx(Boolean(onDragTarget))} y={l.usd} textAnchor="end" fill={UP} className="wide num" fontSize={big} data-target-usd style={{ paintOrder: 'stroke', stroke: PAPER, strokeWidth: 5 }}>
+                            <HaloText x={tx(Boolean(onDragTarget))} y={l.usd} textAnchor="end" fill={UP} className="wide num" fontSize={big} data-target-usd halo={5} paper={PAPER}>
                               {signed(fan.targetUsd!)}
-                            </text>
-                            <text x={tx(Boolean(onDragTarget))} y={l.cap} textAnchor="end" fill={UP} className="num" fontSize={11} fontWeight={600} style={{ paintOrder: 'stroke', stroke: PAPER, strokeWidth: 4 }}>
+                            </HaloText>
+                            <HaloText x={tx(Boolean(onDragTarget))} y={l.cap} textAnchor="end" fill={UP} className="num" fontSize={11} fontWeight={600} halo={4} paper={PAPER}>
                               Take profit {px(fan.target!)}
-                            </text>
+                            </HaloText>
                             {onDragTarget && (
                               <g
                                 data-handle="target"
@@ -373,10 +373,10 @@ export function Picture({
                     <g style={{ transform: `translateY(${yL}px)`, transition: drag ? 'none' : `transform .55s ${EASE}` }}>
                       <line x1={f.nowX} x2={xe} y1={0} y2={0} stroke={DOWN} strokeWidth={1.2} />
                       <line x1={f.nowX} x2={xe} y1={3.5} y2={3.5} stroke={DOWN} strokeWidth={1.2} />
-                      <text x={liqX} y={liqTop + 11 - yL} textAnchor="end" fill={DOWN} className="num" fontSize={11} fontWeight={600} style={{ paintOrder: 'stroke', stroke: PAPER, strokeWidth: 5 }}>
+                      <HaloText x={liqX} y={liqTop + 11 - yL} textAnchor="end" fill={DOWN} className="num" fontSize={11} fontWeight={600} halo={5} paper={PAPER}>
                         Liquidation {px(fan.liq!)} · all {short(fan.margin)}
                         {f.liqIn ? '' : long ? ' ↓' : ' ↑'}
-                      </text>
+                      </HaloText>
                     </g>
                   )}
                   {yS != null &&
@@ -387,12 +387,12 @@ export function Picture({
                           <line x1={f.nowX} x2={xe} y1={y0} y2={yS} stroke={DOWN} strokeWidth={1.8} strokeLinecap="round" style={{ transition: t }} />
                           <g style={{ transform: `translateY(${yS}px)`, transition: tt }}>
                             <line x1={xe - 22} x2={xe} y1={0} y2={0} stroke={DOWN} strokeWidth={1.8} />
-                            <text x={tx(Boolean(onDragStop))} y={l.usd} textAnchor="end" fill={DOWN} className="wide num" fontSize={big} data-stop-usd style={{ paintOrder: 'stroke', stroke: PAPER, strokeWidth: 5 }}>
+                            <HaloText x={tx(Boolean(onDragStop))} y={l.usd} textAnchor="end" fill={DOWN} className="wide num" fontSize={big} data-stop-usd halo={5} paper={PAPER}>
                               {signed(-fan.stopUsd)}
-                            </text>
-                            <text x={tx(Boolean(onDragStop))} y={l.cap} textAnchor="end" fill={DOWN} className="num" fontSize={11} fontWeight={600} style={{ paintOrder: 'stroke', stroke: PAPER, strokeWidth: 4 }}>
+                            </HaloText>
+                            <HaloText x={tx(Boolean(onDragStop))} y={l.cap} textAnchor="end" fill={DOWN} className="num" fontSize={11} fontWeight={600} halo={4} paper={PAPER}>
                               Stop {px(fan.stop!)}
-                            </text>
+                            </HaloText>
                             {onDragStop && (
                               <g
                                 data-handle="stop"

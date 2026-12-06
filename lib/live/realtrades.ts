@@ -201,9 +201,9 @@ export async function readEntries(wallet: string, max = 60, gapMs = Number(proce
   let misses = 0
   for (const t of todo) {
     try {
-      const m15 = await pacCandlesBetween(t.symbol, '15m', t.openedAt - 50 * 3_600_000, t.openedAt)
+      const m15 = await pacCandlesBetween(t.symbol, '15m', t.openedAt - 50 * 3_600_000, t.openedAt, 'background')
       await pause(gapMs)
-      const h1 = await pacCandlesBetween(t.symbol, '1h', t.openedAt - 200 * 3_600_000, t.openedAt)
+      const h1 = await pacCandlesBetween(t.symbol, '1h', t.openedAt - 200 * 3_600_000, t.openedAt, 'background')
       await pause(gapMs)
       keepRead(wallet, t.key, m15.length >= 20 && h1.length >= 20 ? JSON.stringify(readCandles(m15, h1, t.entry, 15)) : null)
       done++

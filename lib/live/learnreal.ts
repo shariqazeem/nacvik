@@ -1,5 +1,6 @@
 import { db } from '@/lib/db'
 import { relearn } from '@/lib/agent/trader'
+import { withPriority } from '@/lib/markets/pacbudget'
 import { syncHistory, syncState, syncedWallets, type SyncState } from './history'
 import { readEntries, realTrades } from './realtrades'
 import { ensure as liveTables } from './store'
@@ -34,7 +35,8 @@ export async function historyRound(force = false): Promise<{ wallets: number; ad
   try {
     for (const w of wallets) {
       try {
-        const r = await syncHistory(w)
+        // Background: it waits for room in Pacifica's window, so it never takes what your next tap needs.
+        const r = await withPriority('background', () => syncHistory(w))
         if (r.skipped) continue
         const reads = await readEntries(w, 10)
         if (r.added > 0 || reads > 0) relearn(w)
@@ -76,7 +78,8 @@ export function importHistory(wallet: string): Promise<void> {
   if (running) return running
   const p = (async () => {
     try {
-      await syncHistory(wallet)
+      // Background too: on your first sign-in this read is long, and approving trading must never wait behind it.
+      await withPriority('background', () => syncHistory(wallet))
       relearn(wallet)
       // The chart at each entry makes the agent's read of your entries possible; it relearns as they land.
       for (let left = 60; left > 0; left -= 15) {
