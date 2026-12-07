@@ -258,9 +258,10 @@ Live since 7 December 2026: builder code `NACVIK`, registered by Pacifica at 0.0
 
 ## Tests
 
-`npm test` runs 206 tests in 30 files with `tsx --test`. They cover:
+`npm test` runs 212 tests in 31 files with `tsx --test`. They cover:
 - the trade math: fees, funding and liquidation;
 - the run-back: a trade too short for a path says so, the worst point read off the path for a long and a short, a stop or a take profit named in the line, readings before the entry kept as context only, the move a trade needed before it made anything, and the price kept every two seconds for an hour;
+- the example close: two hours by the clock even when Pacifica skipped a quiet five-minute candle, the stop filling inside the candle that reached it, never the candle still forming, fees and funding adding up to the result, no example for a market too quiet to draw, and its lessons read by the same code as a real trade's;
 - the replay: the five moves and their verdicts, the two lessons, what holding without the stop would be worth, and lessons found on real candles (a stop example never reaches its target first, a chase example never recovers); your agent's calls in its own voice, with no money and never a profit line;
 - the learner, and the words for the agent's levels (what price did there, never where price is now);
 - the agent's mind;
