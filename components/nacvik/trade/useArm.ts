@@ -39,7 +39,17 @@ export type ArmDraft = { side: 'long' | 'short'; stop: number; stopUsd: number; 
 export function useMachineRef(): Machine {
   const ref = useRef<Machine | null>(null)
   if (!ref.current) ref.current = new Machine()
-  return ref.current
+  const m = ref.current
+  // Reduced motion: every move lands at once. What it draws and says stays the same.
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return
+    const q = window.matchMedia('(prefers-reduced-motion: reduce)')
+    const set = () => void (m.still = q.matches)
+    set()
+    q.addEventListener?.('change', set)
+    return () => q.removeEventListener?.('change', set)
+  }, [m])
+  return m
 }
 
 export function useArm({

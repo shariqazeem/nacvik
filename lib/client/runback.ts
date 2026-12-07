@@ -27,8 +27,10 @@ export const MIN_POINTS = 10
 const BARELY = 0.0005
 
 const pctOf = (f: number) => {
-  const x = Math.abs(f) * 100
-  return `${x < 0.1 ? x.toFixed(2) : x < 10 ? x.toFixed(1) : x.toFixed(0)}%`.replace(/\.0%$/, '%')
+  // Rounded first, so float noise (0.0999…) never reads as "0.10%"; trailing zeros go.
+  const x = Math.round(Math.abs(f) * 1e6) / 1e4
+  const s = x < 0.1 ? x.toFixed(2) : x < 10 ? x.toFixed(1) : x.toFixed(0)
+  return `${s.includes('.') ? s.replace(/0+$/, '').replace(/\.$/, '') : s}%`
 }
 
 export function heldWords(ms: number): string {
