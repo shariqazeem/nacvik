@@ -288,6 +288,7 @@ html[data-night='1'] {
 }
 
 /* A graduation inked on the machine's rail: it grows up from the rail, once. */
-@keyframes hx-ink { from { transform: scaleY(0); } to { transform: scaleY(1); } }
-.hx-ink { transform-box: fill-box; transform-origin: 50% 100%; animation: hx-ink .38s cubic-bezier(.3, .7, .2, 1) both; }
-@media (prefers-reduced-motion: reduce) { .hx-ink { animation: none; } }
+/* A graduation on the agent's rail inking in: it drops into its place, the way a mark lands on the agent page. */
+@keyframes hx-inkmark { from { transform: scale(2.3); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+.hx-inkmark { transform-box: fill-box; transform-origin: 50% 50%; animation: hx-inkmark .5s cubic-bezier(.2, .8, .2, 1) both; }
+@media (prefers-reduced-motion: reduce) { .hx-inkmark { animation: none; } }

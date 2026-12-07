@@ -80,4 +80,14 @@ Read again in full, in order. What they asked for, in their words, and whether a
   to fit; − and + beside the chart; "Now" when you've moved away; hover or press and hold for a crosshair with
   open, high, low, close and time. The rail and the machine stay put while the candles move. Checked by hand at
   390×844 and 1440×900: wheel zoom 76 → 35 candles with no page scroll, drag back shows Now, Now returns.
-- P2 to P4: not started.
+- **P2 done (7 Dec).** The agent page opens on the mode in one big word, one sentence, the track (the chart's
+  rail and carriage, parked over the next graduation it needs, the four modes named under their groups) and one
+  button that changes with the step: Connect wallet, Make a trade, Watch it work, See its calls, Let it trade on its
+  own, Take it back. Then what it says now, the six skills as tiles with a meter each, its limits as four tiles
+  ($25 a trade, 3×, a stop on every order, −$10 ends its day), and every other section folded to a row that opens
+  in place. Nothing removed: the record, the line trade by trade, the strategy and rules, today's log, Ask, In
+  public and the chart it reads are each one tap away.
+- **P3 done (7 Dec).** One track everywhere: the agent page, the handover page and the chart's own rail now draw the
+  same graduations (dots for your trades, rings for its calls, a dot and a ring for your yeses). The rail's inking
+  moment had been drawn white on white (the animation shared a class name with the inverted page); fixed.
+- P4: not started.

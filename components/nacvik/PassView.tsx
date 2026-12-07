@@ -10,7 +10,7 @@ import { useSignIn } from '@/components/wallet/Wallet'
 import { Limits } from './Desk'
 import { Money } from './Money'
 import { TellMe } from './Push'
-import { ReadyLine } from './Ready'
+import { AgentTrack } from './Ready'
 import { ReplayChart, useLessons, useReplayData } from './Replay'
 import { cx, Dot, Ex, Ring, signed, SPRING, tone, Voice } from './bits'
 import { useHx, type Record2, type Seat } from './state'
@@ -144,7 +144,7 @@ export function PassView() {
         </span>
         {h.example && <Ex />}
       </div>
-      <ReadyLine className="mt-3" here />
+      <AgentTrack className="mt-4" />
       <AnimatePresence mode="wait" initial={false}>
         <motion.div key={`${h.step}-${callsN}`} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }}>
           <h1 className="wide text-[34px] lg:text-[46px] leading-[1.02] mt-5 [text-wrap:balance]" data-seat-title>

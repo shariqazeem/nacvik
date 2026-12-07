@@ -4,6 +4,7 @@ import { motion, useReducedMotion } from 'framer-motion'
 import { useEffect, useRef, useState } from 'react'
 import { cx, Dot, Ring, signed, tone } from './bits'
 import { MODES, MODE_VERB, useHx, type Ready, type StepN } from './state'
+import { REAL_LIMITS } from '@/lib/live/limits'
 
 /**
  * How ready your agent is, as one object on every screen: thirteen marks in three groups, drawn with the two
@@ -137,6 +138,167 @@ function ReadyLink({ r, className = '' }: { r: Ready; className?: string }) {
       </svg>
     </button>
   )
+}
+
+/** The width of an element, kept in step with it, so a drawing made in pixels keeps its text sharp. */
+export function useWidth<T extends HTMLElement>(fallback: number) {
+  const ref = useRef<T>(null)
+  const [w, setW] = useState(fallback)
+  useEffect(() => {
+    const el = ref.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(es => {
+      const cw = Math.round(es[0]?.contentRect.width ?? 0)
+      if (cw > 0) setW(cw)
+    })
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+  return [ref, w] as const
+}
+
+const TRACK_H = 120
+
+/**
+ * Your agent on its track: the rail and carriage from the chart, parked. Under the rail, its thirteen
+ * graduations in three groups (5 of your trades, 5 of its calls, 3 of your yeses) and, at the end, the place
+ * where it trades on its own. The carriage stands over the next graduation it needs, its ring hanging over it;
+ * when one lands, the ring presses, the mark inks, and the carriage moves on. The rail is inked up to it, and
+ * the four modes are named under their groups, the one it is in, in ink.
+ */
+export function Track({ r, dock, className = '' }: { r: { you: number; calls: number; yes: number; step: StepN }; dock?: string; className?: string }) {
+  const [ref, w] = useWidth<HTMLDivElement>(343)
+  const still = useReducedMotion()
+  const fresh = useFresh(r)
+  const [stamp, setStamp] = useState(false)
+  useEffect(() => {
+    if (!fresh || still) return
+    setStamp(true)
+    const t = setTimeout(() => setStamp(false), 650)
+    return () => clearTimeout(t)
+  }, [fresh, still])
+  const small = w < 560
+  // The rail starts in a little, so the carriage parked at the first graduation still sits on it. Each group
+  // gets the room its name needs; the last holds only the place it trades on its own.
+  const x0 = 12
+  const x1 = w - 2
+  const span = x1 - x0
+  const FR = [0.26, 0.29, 0.25, 0.2]
+  const zs = FR.map((_, k) => x0 + span * FR.slice(0, k).reduce((a, b) => a + b, 0))
+  const zw = FR.map(f => span * f)
+  const RAIL = 16
+  const HEAD = 43
+  const MARK = 70
+  const NAME = 99
+  const COUNT = 115
+  const dotR = small ? 5.5 : 6.5
+  const ringR = small ? 6.5 : 7.5
+  const at = (i: number) => {
+    if (i >= 13) return zs[3] + zw[3] / 2
+    const k = i < 5 ? 0 : i < 10 ? 1 : 2
+    const j = k === 0 ? i : k === 1 ? i - 5 : i - 10
+    return zs[k] + (zw[k] * (j + 0.5)) / (k === 2 ? 3 : 5)
+  }
+  const got = (i: number) => (i < 5 ? i < r.you : i < 10 ? i - 5 < r.calls : i - 10 < r.yes)
+  let next = 13
+  if (r.step < 3)
+    for (let i = 0; i < 13; i++)
+      if (!got(i)) {
+        next = i
+        break
+      }
+  const hx = at(next)
+  const head = r.step === 3 ? MARK : HEAD
+  const isFresh = (i: number) => Boolean(fresh && !still && (i < 5 ? i < r.you && i >= fresh.you : i < 10 ? i - 5 < r.calls && i - 5 >= fresh.calls : i - 10 < r.yes && i - 10 >= fresh.yes))
+  const ticks: number[] = []
+  for (let x = x0 + 8; x < x1 - 4; x += 12) ticks.push(Math.round(x) + 0.5)
+  const move = { duration: still ? 0 : 0.9, ease: [0.2, 0.8, 0.2, 1] as const, delay: fresh && !still ? 0.65 : 0.15 }
+  const counts = [`${r.you} of 5`, `${r.calls} of 5`, `${r.yes} of 3`, dock ?? '']
+  const mark = (i: number) => {
+    const on = got(i)
+    const up = i === next
+    const x = at(i)
+    const sw = up ? 1.7 : 1.4
+    const off = up ? 'var(--ink-2)' : EMPTY
+    const k = i < 5 ? 0 : i < 10 ? 1 : 2
+    if (k === 0) return on ? <circle cx={x} cy={MARK} r={dotR} fill="var(--ink)" /> : <circle cx={x} cy={MARK} r={dotR - sw / 2} fill="none" stroke={off} strokeWidth={sw} />
+    if (k === 1) {
+      const s = on ? Math.max(2, ringR * 0.44) : sw
+      return <circle cx={x} cy={MARK} r={ringR - s / 2} fill="none" stroke={on ? 'var(--agent)' : off} strokeWidth={s} strokeDasharray={on ? undefined : `${sw * 0.9} ${sw * 1.55}`} strokeLinecap={on ? undefined : 'round'} />
+    }
+    const pd = dotR * 0.82
+    const pr = ringR * 0.86
+    const left = x - (2 * pd + 2 + 2 * pr) / 2
+    const s = on ? Math.max(1.8, pr * 0.44) : sw
+    return (
+      <>
+        {on ? <circle cx={left + pd} cy={MARK} r={pd} fill="var(--ink)" /> : <circle cx={left + pd} cy={MARK} r={pd - sw / 2} fill="none" stroke={off} strokeWidth={sw} />}
+        <circle cx={left + 2 * pd + 2 + pr} cy={MARK} r={pr - s / 2} fill="none" stroke={on ? 'var(--agent)' : off} strokeWidth={s} strokeDasharray={on ? undefined : `${sw * 0.9} ${sw * 1.55}`} strokeLinecap={on ? undefined : 'round'} />
+      </>
+    )
+  }
+  const said = `${MODES[r.step]}. ${r.you} of 5 of your trades, ${r.calls} of 5 of its calls, ${r.yes} of 3 of your yeses.`
+  return (
+    <div ref={ref} className={cx('min-w-0', className)} data-track data-step={r.step} data-next={next}>
+      <svg width={w} height={TRACK_H} viewBox={`0 0 ${w} ${TRACK_H}`} role="img" aria-label={said} className="block overflow-visible">
+        {ticks.map(x => (
+          <line key={x} x1={x} x2={x} y1={RAIL - 3.5} y2={RAIL} stroke="var(--ink)" strokeWidth={1} opacity={0.2} />
+        ))}
+        <line x1={x0} x2={x1} y1={RAIL} y2={RAIL} stroke="var(--ink)" strokeWidth={1} opacity={0.4} />
+        <motion.line x1={x0} y1={RAIL} y2={RAIL} stroke="var(--ink)" strokeWidth={2.2} initial={{ x2: still ? hx : x0 }} animate={{ x2: hx }} transition={move} data-rail-inked />
+        <line x1={x0 + 0.5} x2={x0 + 0.5} y1={RAIL - 5} y2={RAIL + 5} stroke="var(--ink)" strokeWidth={1.5} />
+        <line x1={x1 - 0.5} x2={x1 - 0.5} y1={RAIL - 5} y2={RAIL + 5} stroke="var(--ink)" strokeWidth={1.5} />
+        {[1, 2, 3].map(k => (
+          <line key={k} x1={Math.round(zs[k]) + 0.5} x2={Math.round(zs[k]) + 0.5} y1={MARK - 15} y2={COUNT + 3} stroke="var(--line)" strokeWidth={1} />
+        ))}
+        {Array.from({ length: 13 }, (_, i) =>
+          isFresh(i) ? (
+            <motion.g key={`${i}-in`} initial={{ scale: 2.4, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ duration: 0.55, ease: [0.2, 0.8, 0.2, 1] }} style={{ transformBox: 'fill-box', transformOrigin: 'center' }} data-mark-fresh>
+              {mark(i)}
+            </motion.g>
+          ) : (
+            <g key={i} data-grad={got(i) ? 'ink' : 'pencil'}>
+              {mark(i)}
+            </g>
+          ),
+        )}
+        {r.step < 3 && <circle cx={at(13)} cy={MARK} r={9.4} fill="none" stroke={next === 13 ? 'var(--ink-2)' : EMPTY} strokeWidth={1.4} strokeDasharray="1.6 2.6" strokeLinecap="round" data-dock />}
+        {MODES.map((m, k) => {
+          const live = k === r.step
+          const x = zs[k] + zw[k] / 2
+          return (
+            <g key={m} data-track-mode={k} aria-hidden>
+              <text x={x} y={NAME} textAnchor="middle" fontSize={small ? 12 : 14.5} fontWeight={live ? 760 : 600} fill={k > r.step ? 'var(--ink-3)' : 'var(--ink)'}>
+                {m}
+              </text>
+              <text x={x} y={COUNT} textAnchor="middle" fontSize={small ? 11 : 13} fontWeight={500} fill="var(--ink-3)" className="num">
+                {counts[k]}
+              </text>
+            </g>
+          )
+        })}
+        <motion.g initial={{ x: still ? hx : x0 + 18 }} animate={{ x: hx }} transition={move} data-carriage>
+          <rect x={-17} y={RAIL - 7} width={34} height={14} rx={3} fill="var(--ink)" />
+          <rect x={-10} y={RAIL - 1.5} width={20} height={3} rx={1.5} fill="var(--paper)" opacity={0.9} />
+          <rect x={-3.2} y={RAIL + 7} width={6.4} height={6.5} fill="var(--ink)" />
+          {/* On its own, the arm reaches all the way down: the ring sits in its place, pen down. */}
+          <motion.line x1={0} x2={0} y1={RAIL + 13.5} initial={false} animate={{ y2: head - 9.5 }} transition={{ duration: still ? 0 : 0.5, ease: [0.2, 0.8, 0.2, 1] }} stroke="var(--ink-3)" strokeWidth={1.2} />
+          <motion.circle cx={0} r={8.6} initial={false} animate={{ cy: head }} transition={{ duration: still ? 0 : 0.5, ease: [0.2, 0.8, 0.2, 1] }} fill="var(--paper)" stroke="var(--agent)" strokeWidth={stamp || r.step === 3 ? 5 : 3.6} style={{ transition: 'stroke-width .18s ease' }} />
+          {(stamp || r.step === 3) && <motion.circle cx={0} r={2.6} initial={false} animate={{ cy: head }} transition={{ duration: still ? 0 : 0.5 }} fill="var(--agent)" />}
+        </motion.g>
+      </svg>
+    </div>
+  )
+}
+
+/** The track on any screen: your agent's marks from the shared state, and its size at the place it trades on its own. */
+export function AgentTrack({ className = '' }: { className?: string }) {
+  const h = useHx()
+  const { v } = h
+  const stranger = !h.example && !v.preview && (!v.signedIn || v.guest)
+  const per = stranger || h.example ? REAL_LIMITS.perTradeUsd : v.real.size.perTradeUsd
+  const lev = Math.min(v.real.limits.maxLeverage, v.real.mine.now.maxLeverage)
+  return <Track r={h.ready} dock={`${per != null ? `$${per}` : 'Your size'} · ${lev}×`} className={className} />
 }
 
 /** One tap switches your agent off, from any screen. It only shows while your agent holds some of the trading. */

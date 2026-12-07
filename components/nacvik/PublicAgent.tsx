@@ -353,7 +353,7 @@ export function SeeReal({ className = '' }: { className?: string }) {
 }
 
 /** The owner's switch: a name, public on or off, and whether the wallet shows. Then the link, to copy. */
-export function PublicSwitch() {
+export function PublicSwitch({ bare = false }: { bare?: boolean } = {}) {
   const h = useHx()
   const { v } = h
   const set = useSetPublic()
@@ -370,7 +370,7 @@ export function PublicSwitch() {
   const link = cur?.url ?? ''
   return (
     <div data-public-owner>
-      <h2 className="sent text-[22px] lg:text-[24px] leading-none">Your agent in public</h2>
+      {!bare && <h2 className="sent text-[22px] lg:text-[24px] leading-none">Your agent in public</h2>}
       {guest ? (
         <p className="text-[15px] leading-snug mt-3" style={{ color: 'var(--ink-2)' }} data-public-guest>
           Connect your Solana wallet to make your agent public.

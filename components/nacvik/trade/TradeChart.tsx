@@ -782,9 +782,14 @@ function Pills({ g, laid }: { g: Geom; laid: (Pill & { at: number })[] }) {
  * The machine: a rail with ticks along the top, a heavy carriage on it, the arm hanging from the carriage's
  * sleeve, and the agent's ring at the end. Pen down fills the ring's centre.
  */
-/** The thirteen graduations at the start of the rail, 5 · 5 · 3: your trades, its calls, your yeses. */
+/**
+ * The thirteen graduations at the start of the rail, 5 · 5 · 3, drawn with the marks the agent page draws: a dot
+ * for each of your trades, a ring for each of its calls, a dot and a ring for each of your yeses.
+ */
 export type Marks = { you: number; calls: number; yes: number }
-const markX = (g: Geom, i: number) => g.fxToX(0) - 6 + 10 + i * 9 + (i >= 10 ? 16 : i >= 5 ? 8 : 0)
+const markX = (g: Geom, i: number) => g.fxToX(0) + 4 + (i < 5 ? i * 9 : i < 10 ? 8 + i * 9 : 106 + (i - 10) * 13)
+/** An empty graduation: the pencil grey the agent page uses. */
+const PENCIL = '#A3A39E'
 const earned = (marks: Marks | null, i: number) => (marks ? (i < 5 ? i < marks.you : i < 10 ? i - 5 < marks.calls : i - 10 < marks.yes) : false)
 
 function Arm({ g, m, marks }: { g: Geom; m: MState; marks: Marks | null }) {
@@ -806,12 +811,19 @@ function Arm({ g, m, marks }: { g: Geom; m: MState; marks: Marks | null }) {
       {/* pencil until earned, ink after, never removed; a loss inks the same */}
       <g data-graduations>
         {Array.from({ length: 13 }, (_, i) => {
-          const x = Math.round(markX(g, i)) + 0.5
+          const x = markX(g, i)
           const on = earned(marks, i)
-          return on ? (
-            <line key={i} x1={x} x2={x} y1={RAIL_Y - 8} y2={RAIL_Y} stroke={INK} strokeWidth={1.8} className={m.ink === i ? 'hx-ink' : undefined} data-mark="ink" />
-          ) : (
-            <line key={i} x1={x} x2={x} y1={RAIL_Y - 8} y2={RAIL_Y} stroke={INK3} strokeWidth={1} opacity={0.5} data-mark="pencil" />
+          const cy = RAIL_Y - 6
+          const cls = on && m.ink === i ? 'hx-inkmark' : undefined
+          const kind = on ? 'ink' : 'pencil'
+          if (i < 5) return on ? <circle key={i} cx={x} cy={cy} r={2.7} fill={INK} className={cls} data-mark={kind} /> : <circle key={i} cx={x} cy={cy} r={2.3} fill="none" stroke={PENCIL} strokeWidth={1} data-mark={kind} />
+          if (i < 10)
+            return on ? <circle key={i} cx={x} cy={cy} r={2.55} fill="none" stroke={AG} strokeWidth={1.5} className={cls} data-mark={kind} /> : <circle key={i} cx={x} cy={cy} r={2.6} fill="none" stroke={PENCIL} strokeWidth={1} strokeDasharray="1 1.3" data-mark={kind} />
+          return (
+            <g key={i} className={cls} data-mark={kind}>
+              {on ? <circle cx={x - 3.1} cy={cy} r={2.2} fill={INK} /> : <circle cx={x - 3.1} cy={cy} r={1.9} fill="none" stroke={PENCIL} strokeWidth={1} />}
+              {on ? <circle cx={x + 2.7} cy={cy} r={2.15} fill="none" stroke={AG} strokeWidth={1.3} /> : <circle cx={x + 2.7} cy={cy} r={2.3} fill="none" stroke={PENCIL} strokeWidth={1} strokeDasharray="1 1.3" />}
+            </g>
           )
         })}
       </g>
