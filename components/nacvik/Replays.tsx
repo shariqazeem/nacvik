@@ -6,7 +6,6 @@ import { fromView, lessonOf, money, type ReplayTrade } from '@/lib/client/replay
 import type { PositionView } from '@/lib/views'
 import { useWide } from '@/components/venue/lib'
 import { Ex, signed, tone } from './bits'
-import { Tabs } from './Frame'
 import { ReplayChart, useLessons, useReplayData } from './Replay'
 import { useHx } from './state'
 
@@ -23,7 +22,6 @@ const day = (sec: number) => new Date(sec * 1000).toLocaleDateString('en-US', { 
 export function ReplaysView() {
   const h = useHx()
   const { v } = h
-  const wide = useWide()
   const loadingMe = !h.example && v.signedIn && !v.guest && !v.me
   const real = useMemo(() => (h.example ? [] : (v.me?.you.closed ?? []).filter(p => p.closed_at != null && p.exit != null)), [h.example, v.me])
   const L = useLessons(true)
@@ -39,12 +37,6 @@ export function ReplaysView() {
   const stranger = !h.example && !v.preview && (!v.signedIn || v.guest)
   return (
     <div className="mx-auto w-full max-w-[880px] px-4 lg:px-0" data-replays>
-      {!wide && (
-        <div className="-mx-4 px-4 -mt-3 mb-4 h-[48px] flex items-center justify-between gap-3" style={{ borderBottom: '1px solid var(--line)' }}>
-          <span className="text-[15px] font-semibold truncate">Your trades, played back</span>
-          <Tabs />
-        </div>
-      )}
       <header className="pt-1 lg:pt-2" data-replays-head>
         {loadingMe ? (
           <div className="grid gap-3">

@@ -4,7 +4,7 @@ import { useSearchParams } from 'next/navigation'
 import { AnimatePresence, motion } from 'framer-motion'
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import toast, { useToasterStore } from 'react-hot-toast'
-import { pct, usd } from '@/lib/client/format'
+import { pct, px, usd } from '@/lib/client/format'
 import { useWide } from '@/components/venue/lib'
 import { Sheets } from '@/components/venue/Sheets'
 import { AccountButton } from '@/components/wallet/Wallet'
@@ -20,16 +20,18 @@ import { MarketSheet } from './MarketSheet'
 import { TellMe } from './Push'
 import { cx, Dot, Ex, Ring, signed, Skel, SOFT, SPRING, tone } from './bits'
 import { HxProvider, useHx, type StepN, type Who } from './state'
-import { AgentSheet, Tabs } from './Frame'
+import { AgentSheet, BottomTabs, Tabs } from './Frame'
+import { marketIntent } from './MarketSheet'
+import { TokenIcon } from '@/components/kit'
+import { fundingText, venueName } from '@/components/venue/lib'
 import { ReplayOverlay } from './Replay'
 import { LessonOne } from './LessonOne'
 import { ReadyHero } from './Ready'
 import { DoorLine, Doors, ProExample, ReadExample, ReadLive, useDoor } from './Read'
 
 /**
- * The frame every screen shares. On top: the mark, the two places (Trade, Replays) and three readouts (you
- * have, at risk now, today). How you and your agent relate is said in words on the screens themselves
- * ("You trade. Your agent calls."), and its sheet opens from any of them.
+ * The frame every screen shares. On top: the mark, the market you are on and what you have (tap it for your
+ * account). The three places (Trade, Agent, Replays) are tabs at the foot of a phone and in a desktop's top bar.
  */
 export function Shell({ children, looked = false }: { children: ReactNode; looked?: boolean }) {
   return (
@@ -66,6 +68,7 @@ function Frame({ children, looked }: { children: ReactNode; looked: boolean }) {
       <Top />
       <main className={cx('pt-[calc(57px+var(--top-x)+env(safe-area-inset-top))] pb-[calc(var(--bar-h)+28px+env(safe-area-inset-bottom))]', h.view === 'desk' ? 'lg:pt-[64px] lg:pb-0' : 'mx-auto max-w-[1320px] lg:px-10 lg:pt-[100px] lg:pb-14 pt-[calc(72px+var(--top-x)+env(safe-area-inset-top))]')}>{children}</main>
       </div>
+      {!wide && !first && <BottomTabs />}
       <Said said={said} wide={wide} />
       <AnimatePresence>{first && <First key="first" onLook={look} />}</AnimatePresence>
       <AnimatePresence>{h.demo === 'night' && h.view === 'desk' && <DayView key="day" />}</AnimatePresence>
@@ -95,40 +98,6 @@ export function Logo({ size = 19, word = true }: { size?: number; word?: boolean
   )
 }
 
-/** You have · At risk now · Today, on your Pacifica account. Signed out, the place is the way in. */
-function Readouts({ onClick, big = false }: { onClick?: () => void; big?: boolean }) {
-  const h = useHx()
-  const { v } = h
-  const wait = v.loading && !h.demo
-  if (!wait && !h.demo && !v.preview && (!v.signedIn || v.guest))
-    return big ? null : (
-      <button onClick={v.connect} data-readouts-connect className="press h-10 px-4 rounded-full text-[14px] font-semibold flex items-center gap-2" style={{ background: 'var(--ink)', color: 'var(--on-ink)' }}>
-        <span className="inline-block w-2 h-2 rounded-full" style={{ background: 'var(--on-ink)' }} /> Connect wallet
-      </button>
-    )
-  const items: { k: string; n: string; c?: string; w: number }[] = [
-    { k: 'You have', n: usd(h.balance), w: 64 },
-    { k: 'At risk now', n: h.atRisk > 0.004 ? usd(h.atRisk) : '$0', w: 40 },
-    { k: 'Today', n: Math.abs(h.today) < 0.005 ? '$0' : signed(h.today), c: tone(h.today), w: 44 },
-  ]
-  const C = onClick ? 'button' : 'div'
-  return (
-    <C onClick={onClick} data-readouts className={cx('flex items-center text-left', big ? 'gap-6' : 'gap-3.5', onClick && 'press')} aria-label={onClick ? 'Your account' : undefined}>
-      {items.map(i => (
-        <span key={i.k} className="block leading-none whitespace-nowrap">
-          <span className="block text-[11px] font-medium" style={{ color: 'var(--ink-3)' }}>
-            {i.k}
-          </span>
-          <span className={cx('block num mt-[5px] font-semibold', big ? 'text-[16px] h-[16px]' : 'text-[14.5px] h-[15px]')} style={{ color: i.c }}>
-            {wait ? <Skel w={i.w} h={12} /> : i.n}
-          </span>
-        </span>
-      ))}
-      {h.example && !onClick && <Ex />}
-    </C>
-  )
-}
-
 function NightButton() {
   const h = useHx()
   return (
@@ -153,14 +122,17 @@ function Top() {
   const h = useHx()
   const { v } = h
   const wide = useWide()
+  const trade = h.view === 'desk'
   if (!wide)
     return (
       <header className="fixed top-0 inset-x-0 z-40 pt-[env(safe-area-inset-top)]" style={{ background: 'var(--paper)', borderBottom: '1px solid var(--line)' }}>
-        <div className="h-[56px] px-4 flex items-center justify-between gap-3">
-          <button onClick={() => h.go('desk')} className="press shrink-0" aria-label="Nacvik, your desk">
-            <Logo size={18} />
+        <div className="h-[56px] px-4 flex items-center gap-3">
+          <button onClick={() => h.go('desk')} className="press shrink-0 h-10 flex items-center" aria-label="Nacvik, trade">
+            <Logo size={18} word={!trade} />
           </button>
-          <Readouts onClick={() => h.setSheet('account')} />
+          {trade && <MarketPill />}
+          <span className="flex-1" />
+          <Balance hideConnect={trade} />
         </div>
         {v.preview && (
           <div className="h-[24px] flex items-center justify-center" style={{ background: 'var(--line-2)' }}>
@@ -172,16 +144,17 @@ function Top() {
   return (
     <header className="fixed top-0 inset-x-0 z-40" style={{ background: 'var(--paper)', borderBottom: '1px solid var(--line)' }}>
       <div className="px-6 h-[64px] flex items-center gap-6">
-        <div className="flex items-center gap-10 shrink-0 min-w-[252px]">
+        <div className="flex items-center gap-9 shrink-0">
           <button onClick={() => h.go('desk')} className="press" aria-label="Nacvik, trade">
             <Logo size={22} />
           </button>
           <Tabs big />
         </div>
-        <div className="flex-1" />
-        <div className="flex items-center gap-5 shrink-0">
+        {trade ? <MarketLine /> : <span className="flex-1" />}
+        <div className="flex items-center gap-4 shrink-0">
           {v.preview && <Preview />}
-          <Readouts big={!h.example} />
+          {trade && <LimitsLine />}
+          <Balance big />
           <span className="flex items-center gap-2">
             <NightButton />
             <AccountButton />
@@ -189,6 +162,100 @@ function Top() {
         </div>
       </div>
     </header>
+  )
+}
+
+/** The market you are on, as a pill: tap it for every market. */
+function MarketPill() {
+  const { v } = useHx()
+  const m = v.market
+  const sym = m?.symbol ?? 'SOL'
+  return (
+    <button type="button" onClick={() => ((marketIntent.tab = 'all'), v.open('market'))} className="press h-10 pl-1.5 pr-3 rounded-full flex items-center gap-2 min-w-0" style={{ boxShadow: 'inset 0 0 0 1px var(--line)' }} aria-label={`Market ${sym}. Change market`} data-market-pill>
+      {m ? <TokenIcon src={m.icon} symbol={sym} size={26} /> : <span aria-hidden className="skel inline-block shrink-0 !rounded-full" style={{ width: 26, height: 26 }} />}
+      <span className="text-[15px] font-bold truncate">{m ? venueName(m) : 'SOL-PERP'}</span>
+      <svg width="10" height="7" viewBox="0 0 10 7" aria-hidden className="shrink-0">
+        <path d="M1.5 1.5 5 5l3.5-3.5" fill="none" stroke="var(--ink-3)" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    </button>
+  )
+}
+
+/** The desktop's market line: the market, its price, the day's change, funding and how far it goes. */
+function MarketLine() {
+  const { v } = useHx()
+  const m = v.market
+  const ch = v.change
+  const funding = m ? (v.prices?.[m.id]?.funding ?? m.funding ?? null) : null
+  const item = (k: string, n: ReactNode, c?: string) => (
+    <span className="block leading-none whitespace-nowrap">
+      <span className="block text-[11px] font-medium" style={{ color: 'var(--ink-3)' }}>
+        {k}
+      </span>
+      <span className="block num mt-[5px] text-[14px] font-semibold" style={{ color: c }}>
+        {n}
+      </span>
+    </span>
+  )
+  return (
+    <div className="flex-1 min-w-0 flex items-center gap-6 overflow-hidden" data-market-line>
+      <span className="flex items-center gap-2.5 shrink-0">
+        {m ? <TokenIcon src={m.icon} symbol={m.symbol} size={28} /> : <span aria-hidden className="skel inline-block !rounded-full" style={{ width: 28, height: 28 }} />}
+        <span className="text-[17px] font-bold">{m ? venueName(m) : 'SOL-PERP'}</span>
+      </span>
+      <span className="wide num text-[22px] leading-none shrink-0" data-top-price>
+        {v.price != null ? px(v.price) : <Skel w={96} h={18} />}
+      </span>
+      {item('24h', ch != null ? pct(ch, { sign: true }) : '…', ch != null ? tone(ch) : undefined)}
+      {item('Funding', `${fundingText(funding)}/h`)}
+      <span className="hidden xl:block">{item('Up to', m ? `${m.maxLeverage}×` : '…')}</span>
+    </div>
+  )
+}
+
+/** Your limits, the rules every real trade is sized by: tap to change them. */
+function LimitsLine() {
+  const h = useHx()
+  const { v } = h
+  if (!h.example && !v.preview && (!v.signedIn || v.guest)) return null
+  const n = v.real.mine.now
+  return (
+    <button type="button" onClick={() => v.open('limits')} className="press hidden 2xl:flex flex-col items-start leading-none whitespace-nowrap text-left" data-limits-line aria-label="Your limits. Change them">
+      <span className="block text-[11px] font-medium" style={{ color: 'var(--ink-3)' }}>
+        Your limits
+      </span>
+      <span className="block num mt-[5px] text-[14px] font-semibold">
+        {pct(n.riskPct, { dp: n.riskPct < 0.01 ? 1 : 0 })} a trade · {n.maxLeverage}× · −{pct(n.dailyPct, { dp: 0 })} a day
+      </span>
+    </button>
+  )
+}
+
+/** What you have, one number. Tap it for your account: add, withdraw, your limits, your wallet. */
+function Balance({ big = false, hideConnect = false }: { big?: boolean; hideConnect?: boolean }) {
+  const h = useHx()
+  const { v } = h
+  const wait = v.loading && !h.demo
+  if (!wait && !h.demo && !v.preview && (!v.signedIn || v.guest))
+    return big || hideConnect ? null : (
+      <button onClick={v.connect} data-balance-connect className="press h-10 px-4 rounded-full text-[14px] font-semibold flex items-center gap-2" style={{ background: 'var(--ink)', color: 'var(--on-ink)' }}>
+        <span className="inline-block w-2 h-2 rounded-full" style={{ background: 'var(--on-ink)' }} /> Connect
+      </button>
+    )
+  return (
+    <span className="flex items-center gap-3">
+      <button type="button" onClick={() => h.setSheet('account')} data-balance className="press block leading-none whitespace-nowrap text-right" aria-label="Your account">
+        <span className="block text-[11px] font-medium" style={{ color: 'var(--ink-3)' }}>
+          You have {h.example && <Ex />}
+        </span>
+        <span className={cx('block num mt-[5px] font-semibold', big ? 'text-[16px] h-[16px]' : 'text-[15px] h-[15px]')}>{wait ? <Skel w={60} h={12} /> : usd(h.balance)}</span>
+      </button>
+      {big && (
+        <button type="button" onClick={() => v.open('deposit')} className="press h-10 px-4 rounded-full text-[14px] font-semibold" style={{ boxShadow: 'inset 0 0 0 1.5px var(--ink)' }} data-top-add>
+          Add USDC
+        </button>
+      )}
+    </span>
   )
 }
 

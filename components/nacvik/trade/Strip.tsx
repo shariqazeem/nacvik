@@ -1,0 +1,117 @@
+'use client'
+
+import { AnimatePresence, motion } from 'framer-motion'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useNow } from '@/components/kit'
+import { cx, Ring } from '../bits'
+import { useHx } from '../state'
+import { IDLE, type Machine, type MState, type Verb } from './machine'
+
+/**
+ * The strip under the chart: your agent's ring, the mode it is in with its count, and one line about what it
+ * just did on the chart, on your numbers. A line stays at least two seconds; with nothing true to say, the
+ * last one stays with its time. Tap it for your agent.
+ */
+
+const DONE: Record<Verb, string> = { Reads: 'Read', Draws: 'Drew', Measures: 'Measured', Checks: 'Checked', Notes: 'Noted', 'Runs it back': 'Ran it back' }
+const DOING: Record<Verb, string> = { Reads: 'Reading', Draws: 'Drawing', Measures: 'Measuring', Checks: 'Checking', Notes: 'Noting', 'Runs it back': 'Running it back' }
+
+const NONE = () => () => {}
+export function useMachineState(m: Machine | null): MState {
+  return useSyncExternalStore(m ? fn => m.subscribe(fn) : NONE, () => (m ? m.s : IDLE), () => IDLE)
+}
+
+const ago = (s: number) => (s < 5 ? 'now' : s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m` : `${Math.floor(s / 3600)}h`)
+
+export function Strip({ machine, onOpen, className = '', wide = false }: { machine: Machine; onOpen: () => void; className?: string; wide?: boolean }) {
+  const h = useHx()
+  const m = useMachineState(machine)
+  const now = useNow()
+  // A line stays up at least two seconds; a faster one waits its turn.
+  const [shown, setShown] = useState<{ line: string; at: number; verb: Verb | null } | null>(null)
+  const shownAt = useRef(0)
+  useEffect(() => {
+    if (!m.line) return
+    if (shown && shown.line === m.line) return
+    const wait = Math.max(0, shownAt.current + 2000 - Date.now())
+    const t = setTimeout(() => {
+      shownAt.current = Date.now()
+      setShown({ line: m.line!, at: m.lineAt, verb: m.verb })
+    }, wait)
+    return () => clearTimeout(t)
+  }, [m.line]) // eslint-disable-line react-hooks/exhaustive-deps
+  const r = h.ready
+  const stranger = !h.example && !h.v.preview && (!h.v.signedIn || h.v.guest)
+  const count = stranger ? 'connect to start' : r.step === 3 ? 'inside your limits' : r.countBrief.replace(' · no money', '')
+  const verbWord = m.busy && m.verb ? DOING[m.verb] : shown?.verb ? DONE[shown.verb] : null
+  const since = shown ? Math.max(0, Math.floor((Date.now() - shown.at) / 1000)) : 0
+  void now
+  return (
+    <button type="button" onClick={onOpen} className={cx('press block w-full text-left', className)} aria-label="Your agent. Open it" data-strip>
+      <div className="flex items-center justify-between gap-3">
+        <span className="flex items-center gap-2 min-w-0 text-[13.5px]">
+          <Ring size={13} />
+          <span className="font-semibold" style={{ color: 'var(--agent)' }}>
+            {r.mode}
+          </span>
+          <span className="num truncate" style={{ color: 'var(--ink-3)' }}>
+            · {count}
+          </span>
+        </span>
+        <span className="flex items-center gap-1.5 text-[12px] num font-medium shrink-0" style={{ color: 'var(--ink-3)' }}>
+          {verbWord && <span className="cap tracking-[.05em]">{verbWord}</span>}
+          {shown && !m.busy && <span>· {ago(since)}</span>}
+          <svg width="7" height="11" viewBox="0 0 8 12" aria-hidden className="ml-0.5">
+            <path d="M2 1.5 6.5 6 2 10.5" fill="none" stroke="var(--ink-3)" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        </span>
+      </div>
+      <div className={cx('mt-1 relative', wide ? 'min-h-[44px]' : 'min-h-[40px]')}>
+        <AnimatePresence mode="wait" initial={false}>
+          <motion.p key={shown?.line ?? 'none'} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -3 }} transition={{ duration: 0.18 }} className={cx('leading-snug num [text-wrap:pretty]', wide ? 'text-[15.5px]' : 'text-[14.5px]')} style={{ color: 'var(--ink)' }} data-strip-line>
+            {shown?.line ?? (m.busy && m.line ? m.line : <span className="skel inline-block h-[14px] w-[78%] align-middle" />)}
+          </motion.p>
+        </AnimatePresence>
+      </div>
+    </button>
+  )
+}
+
+/** The machine's log, newest first: every line is something it drew, measured or checked, with the time. */
+export function ArmLog({ machine, limit = 8 }: { machine: Machine; limit?: number }) {
+  const m = useMachineState(machine)
+  const clock = (ms: number) => new Date(ms).toLocaleTimeString('en-US', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' })
+  return (
+    <div data-arm-log>
+      <div className="flex items-center justify-between gap-3">
+        <span className="text-[13.5px] font-semibold flex items-center gap-2">
+          <Ring size={11} /> What your agent is doing
+        </span>
+        <span className="text-[11.5px]" style={{ color: 'var(--ink-3)' }}>
+          every line is a move on the chart
+        </span>
+      </div>
+      <div className="mt-2 grid">
+        {m.log.length ? (
+          m.log.slice(0, limit).map(l => (
+            <div key={`${l.at}-${l.line}`} className="grid grid-cols-[62px_74px_1fr] gap-2 py-1.5 text-[13px] leading-snug" style={{ borderTop: '1px solid var(--line-2)' }}>
+              <span className="num" style={{ color: 'var(--ink-3)' }}>
+                {clock(l.at)}
+              </span>
+              <span className="font-semibold" style={{ color: 'var(--agent)' }}>
+                {DONE[l.verb]}
+              </span>
+              <span className="num" style={{ color: 'var(--ink-2)' }}>
+                {l.line}
+              </span>
+            </div>
+          ))
+        ) : (
+          <p className="text-[13px] py-1.5" style={{ color: 'var(--ink-3)' }}>
+            It starts by reading this chart.
+          </p>
+        )}
+      </div>
+    </div>
+  )
+}

@@ -467,12 +467,19 @@ export function HxProvider({ children }: { children: ReactNode }) {
     } catch {}
   }, [])
   const [back, setBack] = useState(demo === 'back')
-  const [sheet, setSheet] = useState<Hx['sheet']>(view === 'agent' ? 'agent' : null)
+  const [sheetNow, setSheetNow] = useState<Hx['sheet']>(null)
   const [replay, setReplay] = useState<ReplayRef | null>(null)
-  // /agent is the desk with your agent's sheet open over it, so a link (or a push) lands on the sheet.
-  useEffect(() => {
-    if (view === 'agent') setSheet('agent')
-  }, [view])
+  // Your agent is a place now (the Agent tab, /agent), so anything that opened its sheet goes there instead.
+  const setSheet = useCallback(
+    (s: Hx['sheet']) => {
+      if (s === 'agent') {
+        setSheetNow(null)
+        go('agent')
+      } else setSheetNow(s)
+    },
+    [go],
+  )
+  const sheet = sheetNow
 
   const h: Hx = {
     v,

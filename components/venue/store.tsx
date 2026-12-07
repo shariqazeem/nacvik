@@ -54,6 +54,12 @@ export type Closed = {
   pnl: number
   /** You pressed Close; otherwise its stop or take profit filled on Pacifica. */
   how: 'you' | 'order'
+  /** The last price seen while it was open: the exit, until the fill says. */
+  exit: number | null
+  /** When it opened (Unix seconds), when known. */
+  openedAt: number | null
+  stop: number | null
+  target: number | null
 }
 export type Noticed = { id: number; text: string }
 export type SheetName = null | 'onboard' | 'deposit' | 'withdraw' | 'approve' | 'key' | 'limits' | 'market' | 'everything'
@@ -287,8 +293,12 @@ export function VenueProvider({ children }: { children: ReactNode }) {
       if (now.has(sym)) continue
       const lev = p.leverage ?? 1
       // Until the fill is read, the estimate counts the fees both ways, as the fill will.
-      const fees = p.amount * (p.entry + (p.mark ?? p.entry)) * feeRate(real)
-      setClosed({ symbol: sym, marketId: `pac-${sym}`, side: p.side, margin: p.marginUsd ?? (p.amount * p.entry) / Math.max(1, lev), lev, entry: p.entry, at: nowS(), pnl: (p.upnl ?? 0) - fees, how: closing.current.has(sym) ? 'you' : 'order' })
+      const last = prices.data?.[`pac-${sym}`]?.price ?? p.mark ?? null
+      const fees = p.amount * (p.entry + (last ?? p.entry)) * feeRate(real)
+      // The estimate is the move to the price it closed near, minus the fees both ways: the same numbers the
+      // result's rows show, so the sign is right from the first frame. The fill replaces it within seconds.
+      const move = last != null ? (p.side === 'long' ? 1 : -1) * (last - p.entry) * p.amount : (p.upnl ?? 0)
+      setClosed({ symbol: sym, marketId: `pac-${sym}`, side: p.side, margin: p.marginUsd ?? (p.amount * p.entry) / Math.max(1, lev), lev, entry: p.entry, at: nowS(), pnl: move - fees, how: closing.current.has(sym) ? 'you' : 'order', exit: last, openedAt: p.openedAt != null && p.openedAt > 0 ? p.openedAt : null, stop: p.stop, target: p.target })
       closing.current.delete(sym)
       // The fill goes to your agent now, not at its next round.
       if (!pv) void readFillsNow().then(() => qc.invalidateQueries({ queryKey: ['me'] }))

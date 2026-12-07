@@ -56,7 +56,7 @@ const Plain = ({ children }: { children: ReactNode }) => (
   </p>
 )
 
-export function AgentPanel({ onClose }: { onClose: () => void }) {
+export function AgentPanel({ onClose }: { onClose?: () => void }) {
   const h = useHx()
   const { v } = h
   const wide = useWide()
@@ -101,9 +101,11 @@ export function AgentPanel({ onClose }: { onClose: () => void }) {
         <span className="flex items-center gap-2.5 text-[22px] lg:text-[26px] strong" style={{ color: 'var(--agent)' }}>
           <Ring size={wide ? 24 : 21} live /> Your agent {h.example && <Ex />}
         </span>
-        <button type="button" onClick={onClose} className="press h-10 px-3 -mr-3 text-[15px] font-medium" style={{ color: 'var(--ink-2)' }} data-sheet-close>
-          Close
-        </button>
+        {onClose && (
+          <button type="button" onClick={onClose} className="press h-10 px-3 -mr-3 text-[15px] font-medium" style={{ color: 'var(--ink-2)' }} data-sheet-close>
+            Close
+          </button>
+        )}
       </div>
       <Ladder className="mt-5" big />
       <SizeLine className="mt-4" />

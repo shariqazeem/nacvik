@@ -1,0 +1,213 @@
+'use client'
+
+import { useEffect, useMemo, useRef } from 'react'
+import { Machine, type Job, type MLevel } from './machine'
+
+/**
+ * The machine's work, from what is true now. A new market or candle size: it reads the chart and draws its
+ * levels. Price coming up to one of them: it measures the gap. A trade opens: it checks the price it was
+ * placed at and measures your stop in dollars. You let go of a stop you dragged: it measures what that stop
+ * costs. A trade closes: it runs it back. Nothing true to do: it retracts to the rail and stays quiet.
+ */
+
+const pctText = (f: number) => {
+  const x = Math.abs(f) * 100
+  return `${x < 0.1 ? x.toFixed(2) : x < 10 ? x.toFixed(1) : x.toFixed(0)}%`.replace(/\.0%$/, '%')
+}
+const times = (n: number) => (n === 1 ? 'once' : n === 2 ? 'twice' : `${n} times`)
+const did = (l: MLevel) => (l.was === 'held' ? `held ${times(l.touches)}` : l.was === 'turned down' ? `turned price down ${times(l.touches)}` : `turned price ${times(l.touches)}`)
+const money = (n: number) => {
+  const a = Math.abs(n)
+  return `$${a < 0.1 && a > 0 ? a.toFixed(3) : a.toFixed(2)}`
+}
+
+export type ArmTrade = {
+  key: string
+  side: 'long' | 'short'
+  entry: number
+  stop: number | null
+  target: number | null
+  /** What the trade loses at the stop, fees in (positive dollars). */
+  stopUsd: number | null
+  targetUsd: number | null
+  /** Its size in dollars, for funding. */
+  size: number
+  check: { pacifica: number; coingecko: number | null } | null
+}
+export type ArmDraft = { side: 'long' | 'short'; stop: number; stopUsd: number; target: number | null; targetUsd: number | null; seq: number } | null
+
+export function useMachineRef(): Machine {
+  const ref = useRef<Machine | null>(null)
+  if (!ref.current) ref.current = new Machine()
+  return ref.current
+}
+
+export function useArm({
+  machine,
+  marketId,
+  symbol,
+  tf,
+  levels,
+  days,
+  price,
+  funding,
+  fmt,
+  trade,
+  draft,
+  trace,
+  quiet = false,
+}: {
+  machine: Machine
+  marketId: string
+  symbol: string
+  tf: string
+  levels: MLevel[]
+  /** How many days of hourly candles the levels come from. */
+  days: number | null
+  price: number | null
+  /** The market's hourly funding rate (a fraction; positive: longs pay). */
+  funding: number | null
+  fmt: (p: number) => string
+  trade: ArmTrade | null
+  draft: ArmDraft
+  /** A closed trade to run back: its key and the line it ends on. */
+  trace: { key: string; line: string } | null
+  /** Held still: no moves (a sheet covers the chart). */
+  quiet?: boolean
+}) {
+  const levelKey = levels.map(l => l.key).join('|')
+  const ready = price != null
+  const priceRef = useRef(price)
+  priceRef.current = price
+  const near = useRef<{ key: string; at: number } | null>(null)
+  const tradeSaid = useRef<Record<string, number>>({})
+  const levelsRef = useRef(levels)
+  levelsRef.current = levels
+  // The reading in progress, if any: a trade that was already open waits for it instead of cutting it short.
+  const reading = useRef<Promise<boolean> | null>(null)
+  // After a job that cut in (your drag, a fresh order), any level left half drawn is drawn again.
+  const resume = (ok: boolean) => {
+    if (!ok) return
+    const miss = levelsRef.current.filter(l => (machine.s.drawn[l.key] ?? 0) < 1)
+    if (!miss.length) return
+    void machine.run([...miss.map(l => ({ kind: 'draw' as const, key: `draw:${l.key}`, level: l, line: `${fmt(l.price)} ${did(l)}. I marked it.` })), { kind: 'park', key: 'park' }])
+  }
+
+  // 1. Read the chart and draw the levels, whenever the market, the candle size or the levels change.
+  useEffect(() => {
+    if (!ready || quiet) return
+    const p = priceRef.current!
+    machine.reset()
+    const jobs: Job[] = [
+      {
+        kind: 'read',
+        key: `read:${marketId}:${tf}`,
+        doing: `Reading ${symbol} · ${tf === '1h' ? 'hourly' : tf} candles`,
+        line: levels.length ? `Read ${days && days > 1 ? `${days} days of ` : ''}${symbol} on the hour. ${levels.length === 1 ? 'One level' : 'Two levels'} it respected.` : `Read ${symbol} on the hour. No level it respected twice yet. I keep reading.`,
+      },
+    ]
+    for (const l of levels) jobs.push({ kind: 'draw', key: `draw:${l.key}`, level: l, line: `${fmt(l.price)} ${did(l)}. I marked it.` })
+    const r = levels.find(l => l.role === 'resistance')
+    const s = levels.find(l => l.role === 'support')
+    if (r && s) jobs.push({ kind: 'measure', key: `gap:${levelKey}`, a: r.price, b: s.price, fx: 0.86, label: `${pctText((r.price - s.price) / s.price)} apart`, tone: 'agent', line: `${symbol} is between ${fmt(s.price)} and ${fmt(r.price)}, ${pctText((r.price - s.price) / s.price)} apart. Between them is where I’d trade it.` })
+    else if (r || s) {
+      const l = (r ?? s)!
+      jobs.push({ kind: 'measure', key: `to:${l.key}`, a: p, b: l.price, fx: 0.94, label: `${pctText((l.price - p) / p)} away`, tone: 'agent', line: `${symbol} is ${pctText((l.price - p) / p)} ${l.price > p ? 'under' : 'over'} ${fmt(l.price)}, where it ${did(l).replace(' price', '')}.` })
+    }
+    jobs.push({ kind: 'park', key: 'park' })
+    const run = machine.run(jobs)
+    reading.current = run
+    void run.then(() => {
+      if (reading.current === run) reading.current = null
+    })
+  }, [marketId, tf, levelKey, ready, quiet]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // 2. Price comes up to a level: measure the gap, at most once every half minute per level.
+  useEffect(() => {
+    if (price == null || quiet || machine.s.busy || trade) return
+    for (const l of levels) {
+      if ((machine.s.drawn[l.key] ?? 0) < 1) continue
+      const gap = Math.abs(l.price - price) / price
+      if (gap > 0.004) continue
+      const t = Date.now()
+      if (near.current && near.current.key === l.key && t - near.current.at < 30_000) return
+      near.current = { key: l.key, at: t }
+      void machine.run([
+        { kind: 'measure', key: `near:${l.key}:${Math.round(t / 30_000)}`, a: price, b: l.price, fx: 0.97, label: `${pctText(gap)}`, tone: 'agent', line: `${symbol} is ${pctText(gap)} ${l.price > price ? 'under' : 'over'} ${fmt(l.price)}, where it ${did(l).replace(' price', '')}.` },
+        { kind: 'park', key: 'park' },
+      ])
+      return
+    }
+  }, [price, levelKey, quiet, trade]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // 3. A trade opens: the price check, then the stop measured in dollars.
+  const tradeKey = trade?.key ?? null
+  useEffect(() => {
+    if (!trade || price == null || quiet) return
+    if (tradeSaid.current[trade.key]) return
+    tradeSaid.current[trade.key] = Date.now()
+    const jobs: Job[] = []
+    if (trade.check?.coingecko != null) {
+      const off = Math.abs(trade.check.pacifica - trade.check.coingecko) / trade.check.coingecko
+      jobs.push({ kind: 'check', key: `check:${trade.key}`, p: trade.check.pacifica, label: `${fmt(trade.check.coingecko)} on CoinGecko`, line: `Checked before your order: ${fmt(trade.check.pacifica)} here, ${fmt(trade.check.coingecko)} on CoinGecko, ${pctText(off)} apart.` })
+    }
+    if (trade.stop != null) {
+      const away = Math.abs(price - trade.stop) / price
+      jobs.push({ kind: 'measure', key: `stop:${trade.key}`, a: price, b: trade.stop, fx: 1, label: `${pctText(away)} to your stop`, tone: 'down', line: `Your stop is ${pctText(away)} away. If price gets there, the trade closes at −${money(trade.stopUsd ?? 0)}, fees in.` })
+    } else jobs.push({ kind: 'say', key: `nostop:${trade.key}`, line: 'No stop on this one. Only liquidation would close it.' })
+    jobs.push({ kind: 'park', key: 'park' })
+    const wait = reading.current
+    if (wait) void wait.then(() => machine.run(jobs)).then(resume)
+    else void machine.run(jobs).then(resume)
+  }, [tradeKey, price != null, quiet]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // 4. While a trade is open: one true measurement every 20 seconds, only when the number changed.
+  const lastMeasure = useRef<{ key: string; v: string } | null>(null)
+  useEffect(() => {
+    if (!trade || quiet) return
+    const id = setInterval(() => {
+      const p = priceRef.current
+      if (p == null || machine.s.busy) return
+      const options: Job[] = []
+      if (trade.stop != null) {
+        const away = Math.abs(p - trade.stop) / p
+        options.push({ kind: 'measure', key: `stop:${trade.key}:${pctText(away)}`, a: p, b: trade.stop, fx: 1, label: `${pctText(away)} to your stop`, tone: 'down', line: `Your stop is ${pctText(away)} away now. Hit there, the trade closes at −${money(trade.stopUsd ?? 0)}, fees in.` })
+      }
+      if (trade.target != null) {
+        const away = Math.abs(trade.target - p) / p
+        options.push({ kind: 'measure', key: `tp:${trade.key}:${pctText(away)}`, a: p, b: trade.target, fx: 1, label: `${pctText(away)} to take profit`, tone: 'up', line: `Take profit is ${pctText(away)} away: +${money(trade.targetUsd ?? 0)} if it fills, fees in.` })
+      }
+      if (funding != null && Math.abs(funding) > 0) {
+        const perHour = trade.size * funding * (trade.side === 'long' ? 1 : -1)
+        options.push({ kind: 'say', key: `funding:${trade.key}`, line: perHour >= 0 ? `Funding costs this trade ${money(perHour)} an hour at today’s rate.` : `Funding pays this trade ${money(-perHour)} an hour at today’s rate.` })
+      }
+      const pick = options.find(o => o.key !== lastMeasure.current?.key && !(o.kind === 'say' && machine.s.last === o.key))
+      if (!pick) return
+      lastMeasure.current = { key: pick.key, v: pick.key }
+      void machine.run(pick.kind === 'say' ? [pick] : [pick, { kind: 'park', key: 'park' }])
+    }, 20_000)
+    return () => clearInterval(id)
+  }, [tradeKey, quiet, funding]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // 5. You let go of a stop or take profit you dragged: it measures what it costs, on your numbers.
+  const draftSeq = draft?.seq ?? 0
+  useEffect(() => {
+    if (!draft || !draftSeq || price == null) return
+    const away = Math.abs(price - draft.stop) / price
+    void machine
+      .run([
+        { kind: 'measure', key: `draft:${draftSeq}`, a: price, b: draft.stop, fx: 1, label: `${pctText(away)} · −${money(draft.stopUsd)}`, tone: 'down', line: `A ${pctText(away)} stop costs you ${money(draft.stopUsd)} if it’s hit. Closer costs less, and gets hit more often.` },
+        { kind: 'park', key: 'park' },
+      ])
+      .then(resume)
+  }, [draftSeq]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // 6. A trade closed: run it back.
+  const traceKey = trace?.key ?? null
+  useEffect(() => {
+    if (!trace) return
+    void machine.run([{ kind: 'trace', key: `trace:${trace.key}`, line: trace.line, ms: 1600 }])
+  }, [traceKey]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  return useMemo(() => ({ machine }), [machine])
+}

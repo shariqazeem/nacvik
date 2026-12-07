@@ -1,6 +1,6 @@
-import { Desk } from '@/components/nacvik/Desk'
+import { TradeScreen } from '@/components/nacvik/trade/TradeScreen'
 
-/** Your desk: your trade and your agent's work, side by side. */
+/** Trade: the market, one chart with your agent's machine working on it, and one panel that changes job. */
 export default function Page() {
-  return <Desk />
+  return <TradeScreen />
 }

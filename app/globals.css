@@ -52,9 +52,10 @@
   --up: #12805A;
   --down: #C8401C;
   --on-ink: #FFFFFF;
-  /* No bottom bar: the two places are tabs at the top. Kept as a variable for what sits above the fold's foot. */
-  --bar-h: 0px;
+  /* The phone's three places sit in a bar at the foot (56 px); a desktop has them in the top bar. */
+  --bar-h: 56px;
 }
+@media (min-width: 1024px) { :root { --bar-h: 0px; } }
 /* Night: today's ink stage. Neutral, no washes. */
 html[data-night='1'] {
   --paper: #0E0E11;
@@ -267,4 +268,21 @@ html[data-night='1'] {
   .hx-desk [data-sentence] { font-size: 27px; }
   .hx-pic { min-height: 0; height: clamp(200px, calc(100dvh - 89px - var(--head-h, 76px) - var(--you-h, 174px) - var(--ctl-h, 107px)), 660px); }
   .hx-desk > [data-area='controls'] { padding-top: 8px; padding-bottom: 8px; }
+}
+
+/* The trade screen. Phone: the price, one chart with the machine on it, candle sizes, the strip, then one panel
+   that changes job (Long or Short, your open trade, its result). */
+.tr-phone { padding: 0 16px; }
+.tr-phone .tr-chart-box { height: clamp(236px, 45dvh, 460px); margin: 4px -16px 0 -4px; transition: height .25s ease; }
+.tr-phone .tr-chart-box.tr-chart-short { height: clamp(196px, 31dvh, 330px); }
+.tr-boot { padding: 0 16px; }
+/* Wide: a venue. The market list, the chart with your trades under it, and the ticket with your agent's log. */
+.tr-wide { display: grid; grid-template-columns: 288px minmax(0, 1fr) 392px; min-height: calc(100dvh - 64px); }
+.tr-list { position: sticky; top: 64px; height: calc(100dvh - 64px); border-right: 1px solid var(--line); overflow: hidden; align-self: start; }
+.tr-center { padding: 14px 28px 40px; }
+.tr-wide .tr-chart-box { height: clamp(340px, calc(100dvh - 64px - 236px), 680px); }
+.tr-side { position: sticky; top: 64px; height: calc(100dvh - 64px); overflow-y: auto; overscroll-behavior: contain; border-left: 1px solid var(--line); padding: 22px 22px 32px; align-self: start; }
+@media (min-width: 1024px) and (max-width: 1279px) {
+  .tr-wide { grid-template-columns: 248px minmax(0, 1fr) 356px; }
+  .tr-center { padding: 12px 20px 32px; }
 }
