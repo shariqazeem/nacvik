@@ -110,6 +110,8 @@ export function useArm({
   const priceRef = useRef(price)
   priceRef.current = price
   const near = useRef<{ key: string; at: number } | null>(null)
+  // When it last finished a measure of yours (your stop, your leverage): its own routine waits, so your line stays read.
+  const mine = useRef(0)
   const tradeSaid = useRef<Record<string, number>>({})
   const levelsRef = useRef(levels)
   levelsRef.current = levels
@@ -154,7 +156,7 @@ export function useArm({
 
   // 2. Price comes up to a level: measure the gap, at most once every half minute per level.
   useEffect(() => {
-    if (price == null || quiet || machine.s.busy || trade) return
+    if (price == null || quiet || machine.s.busy || trade || Date.now() - mine.current < 8000) return
     for (const l of levels) {
       if ((machine.s.drawn[l.key] ?? 0) < 1) continue
       const gap = Math.abs(l.price - price) / price
@@ -235,7 +237,10 @@ export function useArm({
         { kind: 'measure', key: `draft:${draftSeq}`, a: price, b: draft.stop, fx: 1, label: `${pctText(away)} · −${money(draft.stopUsd)}`, tone: 'down', line },
         { kind: 'park', key: 'park' },
       ])
-      .then(resume)
+      .then(ok => {
+        mine.current = Date.now()
+        resume(ok)
+      })
   }, [draftSeq]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // 9. You open the ticket or change the leverage: it measures where that leverage closes you out, so 3× means
@@ -271,6 +276,7 @@ export function useArm({
         { kind: 'park', key: 'park' },
       ])
       setLiqShown(liqKey)
+      mine.current = Date.now()
       resume(ok)
     }, 650)
     return () => {
