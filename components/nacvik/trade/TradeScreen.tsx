@@ -135,6 +135,7 @@ export function TradeScreen() {
     trade: armTrade,
     draft,
     trace: runback && traceKey ? { key: traceKey, line: runback.rb.line } : null,
+    ask: asked && pr ? { key: `${pr.id}:${pr.marginUsd}:${pr.leverage}`, stop: pr.stop, target: pr.target, worstUsd: pr.worstUsd, bestUsd: pr.bestUsd, why: pr.why } : null,
     marks: stranger ? null : { you: h.ready.you, calls: h.ready.calls, yes: h.ready.yes },
   })
 
@@ -144,13 +145,17 @@ export function TradeScreen() {
     if (holding) {
       out.push({ k: 'entry', price: holding.entry, label: `In ${px(holding.entry).replace('$', '')}` })
       if (holding.stop != null && armTrade?.stopUsd != null) out.push({ k: 'stop', price: holding.stop, label: `Stop ${signed(-armTrade.stopUsd)}` })
-      if (holding.target != null && armTrade?.targetUsd != null) out.push({ k: 'target', price: holding.target, label: `Take profit ${signed(armTrade.targetUsd)}${levels.some(l => Math.abs(l.price - holding.target!) / holding.target! < 0.0015) ? ' · its level' : ''}` })
+      if (holding.target != null && armTrade?.targetUsd != null) out.push({ k: 'target', price: holding.target, label: `Take profit ${signed(armTrade.targetUsd)}${levels.some(l => Math.abs(l.price - holding.target!) / holding.target! < 0.0004) ? ' · its level' : ''}` })
+    } else if (asked && pr) {
+      // What it asks you to take, drawn before you answer: its stop and its target, in dollars, fees in.
+      out.push({ k: 'stop', price: pr.stop, label: `Its stop ${signed(-pr.worstUsd)}` })
+      if (pr.target != null && pr.bestUsd != null) out.push({ k: 'target', price: pr.target, label: `Its target ${signed(pr.bestUsd)}` })
     } else if ((ticket || wide) && t.n && !asked && !closed) {
       out.push({ k: 'stop', price: t.n.stop, label: `Stop ${signed(-t.n.risk)}`, drag: true })
       if (t.n.target != null && t.n.win != null) out.push({ k: 'target', price: t.n.target, label: `Take profit ${signed(t.n.win)}${t.offer?.on ? ' · its level' : ''}`, drag: true })
     }
     return out
-  }, [holding?.key, holding?.stop, holding?.target, holding?.entry, armTrade, ticket, wide, t.n, t.offer?.on, asked, closed, levels])
+  }, [holding?.key, holding?.stop, holding?.target, holding?.entry, armTrade, ticket, wide, t.n, t.offer?.on, asked, pr, closed, levels])
 
   const onDrag = useCallback((k: 'stop' | 'target' | 'entry', p: number) => (k === 'stop' ? t.dragStop(p) : k === 'target' ? t.dragTarget(p) : undefined), [t])
   const replayId = lesson?.id ?? null

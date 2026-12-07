@@ -220,7 +220,8 @@ export function MarketPane() {
           <IconSearch size={15} className="text-ink-3" />
           <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search markets" className="w-full outline-none text-[14px] bg-transparent" aria-label="Search markets" />
         </label>
-        <div className="mt-2.5 flex gap-0.5 overflow-x-auto no-sb">
+        {/* Narrower than 1280px the last group runs off the edge: it fades there, so the row reads as one that scrolls. */}
+        <div className="mt-2.5 flex gap-0.5 overflow-x-auto no-sb max-xl:pr-6 max-xl:[mask-image:linear-gradient(to_right,#000_84%,transparent)]">
           {PANE_GROUPS.map(g => (
             <button key={g.key} onClick={() => setGroup(g.key)} className={cx('h-7 px-1.5 rounded-full text-[12.5px] font-semibold press shrink-0 whitespace-nowrap', group === g.key ? 'bg-ink text-white' : 'text-ink-3 hover:text-ink')}>
               {g.label}

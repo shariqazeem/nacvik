@@ -310,8 +310,25 @@ function Grid({ g, avoid }: { g: Geom; avoid: number[] }) {
 /** A line of yours sitting on one of its levels: the level gives way (one pill, one label). */
 const onLine = (lines: ChartLine[], p: number) => lines.some(l => l.k !== 'entry' && Math.abs(l.price - p) / p < 0.0004)
 
+/** Where each line's label sits (its baseline): at the left above its line, or below it when another label is in the way. */
+function lineLabelYs(g: Geom, lines: ChartLine[]): number[] {
+  const placed: number[] = []
+  return lines.map(l => {
+    const yy = g.y(l.price)
+    let ly = yy - 6
+    if (placed.some(p => Math.abs(p - ly) < 13) || ly < g.top + 2) ly = yy + 14
+    placed.push(ly)
+    return ly
+  })
+}
+
 function Levels({ g, levels, m, lines }: { g: Geom; levels: MLevel[]; m: MState; lines: ChartLine[] }) {
   const xs = g.fxToX(0)
+  // A level's word ("turned 2×") never sits on a line's label or under a line: it moves to the other side of its
+  // own line, and when both sides are taken it gives way (its pill on the right still says the price).
+  const lys = lineLabelYs(g, lines)
+  const lineYs = lines.map(l => g.y(l.price))
+  const clash = (ty: number) => lys.some(y => Math.abs(y - ty) < 13) || lineYs.some(y => y > ty - 12 && y < ty + 4)
   return (
     <g data-levels>
       {levels.map((l, k) => {
@@ -323,14 +340,17 @@ function Levels({ g, levels, m, lines }: { g: Geom; levels: MLevel[]; m: MState;
         const touch = l.at.map(ts => g.tsToFx(ts)).filter((f): f is number => f != null && f <= d)
         const word = l.was === 'held' ? 'held' : l.was === 'turned down' ? 'turned down' : 'turned'
         const above = l.role === 'resistance' || (k === 0 && levels.length > 1)
+        const first = above ? yy - 6 : yy + 14
+        const other = above ? yy + 14 : yy - 6
+        const ty = !clash(first) ? first : !clash(other) ? other : null
         return (
           <g key={l.key}>
             <line x1={xs - 4} x2={xe} y1={yy} y2={yy} stroke={AG} strokeWidth={1.5} strokeDasharray="2 3.5" strokeLinecap="round" />
             {touch.map(f => (
               <circle key={f} cx={g.fxToX(f)} cy={yy} r={3.6} fill={PAPER} stroke={AG} strokeWidth={1.8} className="hx-pop" />
             ))}
-            {d >= 1 && !onLine(lines, l.price) && (
-              <HaloText x={6} y={above ? yy - 6 : yy + 14} fill={AG} fontSize={11.5} fontWeight={600} className="num" halo={4} data-level-label>
+            {d >= 1 && ty != null && !onLine(lines, l.price) && (
+              <HaloText x={6} y={ty} fill={AG} fontSize={11.5} fontWeight={600} className="num" halo={4} data-level-label>
                 {word} {l.touches}×
               </HaloText>
             )}
@@ -344,16 +364,13 @@ function Levels({ g, levels, m, lines }: { g: Geom; levels: MLevel[]; m: MState;
 const LINE_TONE: Record<LineKey, string> = { stop: DOWN, target: UP, entry: INK }
 
 function Lines({ g, lines, drag, grab, keys }: { g: Geom; lines: ChartLine[]; drag: LineKey | null; grab: (k: LineKey) => (e: React.PointerEvent) => void; keys: (k: LineKey, at: number) => object }) {
-  // Labels sit at the left above their line, or below it when another label is in the way.
-  const placed: number[] = []
+  const lys = lineLabelYs(g, lines)
   return (
     <g data-lines>
-      {lines.map(l => {
+      {lines.map((l, i) => {
         const yy = g.y(l.price)
         const c = LINE_TONE[l.k]
-        let ly = yy - 6
-        if (placed.some(p => Math.abs(p - ly) < 13) || ly < g.top + 2) ly = yy + 14
-        placed.push(ly)
+        const ly = lys[i]
         return (
           <g key={l.k} data-line={l.k}>
             <line x1={0} x2={g.axisX} y1={yy} y2={yy} stroke={c} strokeWidth={l.k === 'entry' ? 1 : 1.5} strokeDasharray={l.k === 'entry' ? undefined : '5 4'} style={{ transition: drag ? 'none' : 'all .35s cubic-bezier(.3,.7,.2,1)' }} />

@@ -35,6 +35,8 @@ export type ArmTrade = {
   check: { pacifica: number; coingecko: number | null } | null
 }
 export type ArmDraft = { side: 'long' | 'short'; stop: number; stopUsd: number; target: number | null; targetUsd: number | null; seq: number } | null
+/** A trade your agent is asking you to take: it draws its own stop and target before you answer. */
+export type ArmAsk = { key: string; stop: number; target: number | null; worstUsd: number; bestUsd: number | null; why: string } | null
 
 export function useMachineRef(): Machine {
   const ref = useRef<Machine | null>(null)
@@ -65,6 +67,7 @@ export function useArm({
   trade,
   draft,
   trace,
+  ask = null,
   quiet = false,
   marks = null,
 }: {
@@ -83,6 +86,8 @@ export function useArm({
   draft: ArmDraft
   /** A closed trade to run back: its key and the line it ends on. */
   trace: { key: string; line: string } | null
+  /** What your agent is asking you to take, if anything. */
+  ask?: ArmAsk
   /** Held still: no moves (a sheet covers the chart). */
   quiet?: boolean
   /** Your agent's thirteen marks so far; when one is earned, it inks it on the rail. */
@@ -227,6 +232,23 @@ export function useArm({
     if (!trace) return
     void machine.run([{ kind: 'trace', key: `trace:${trace.key}`, line: trace.line, ms: 1600 }])
   }, [traceKey]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // 8. It asks first: before you answer, it measures its own stop and target on the chart, in dollars, with its reason.
+  const askKey = ask?.key ?? null
+  useEffect(() => {
+    if (!ask || price == null) return
+    const p = price
+    const jobs: Job[] = [
+      { kind: 'measure', key: `ask-stop:${ask.key}`, a: p, b: ask.stop, fx: 1, label: `−${money(ask.worstUsd)} at its stop`, tone: 'down', line: ask.why },
+    ]
+    if (ask.target != null && ask.bestUsd != null)
+      jobs.push({ kind: 'measure', key: `ask-target:${ask.key}`, a: p, b: ask.target, fx: 0.94, label: `+${money(ask.bestUsd)} at the target`, tone: 'up', line: `I’m asking first: −${money(ask.worstUsd)} at my stop, +${money(ask.bestUsd)} at the target, fees in. Nothing is placed until you say yes.` })
+    else jobs.push({ kind: 'say', key: `ask-say:${ask.key}`, line: `I’m asking first: −${money(ask.worstUsd)} at my stop, fees in. Nothing is placed until you say yes.` })
+    jobs.push({ kind: 'park', key: 'park' })
+    const wait = reading.current
+    if (wait) void wait.then(() => machine.run(jobs)).then(resume)
+    else void machine.run(jobs).then(resume)
+  }, [askKey, price != null]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // 7. A trade, a call or a yes counted: it slides to that graduation on its rail and inks it.
   const seenMarks = useRef<{ you: number; calls: number; yes: number } | null>(null)

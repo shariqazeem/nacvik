@@ -1,7 +1,7 @@
 'use client'
 
 import { AnimatePresence, motion } from 'framer-motion'
-import { useEffect, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react'
 import toast, { useToasterStore } from 'react-hot-toast'
 import { pct, px, usd } from '@/lib/client/format'
 import { useWide } from '@/components/venue/lib'
@@ -81,10 +81,10 @@ export function Logo({ size = 19, word = true }: { size?: number; word?: boolean
   )
 }
 
-function NightButton() {
+function NightButton({ bar = false }: { bar?: boolean }) {
   const h = useHx()
   return (
-    <button onClick={() => h.setNight(!h.night)} aria-label={h.night ? 'Day colours' : 'Night colours'} aria-pressed={h.night} data-night-toggle className="press w-10 h-10 rounded-full flex items-center justify-center shrink-0" style={{ boxShadow: 'inset 0 0 0 1px var(--line)' }}>
+    <button onClick={() => h.setNight(!h.night)} aria-label={h.night ? 'Day colours' : 'Night colours'} aria-pressed={h.night} data-night-toggle className={cx('press w-10 h-10 rounded-full items-center justify-center shrink-0', bar ? 'hidden xl:flex' : 'flex')} style={{ boxShadow: 'inset 0 0 0 1px var(--line)' }}>
       <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden>
         <path d="M13.5 9.6A6 6 0 0 1 6.4 2.5a6 6 0 1 0 7.1 7.1Z" fill={h.night ? 'var(--ink)' : 'none'} stroke="var(--ink)" strokeWidth="1.5" strokeLinejoin="round" />
       </svg>
@@ -127,7 +127,7 @@ function Top() {
   return (
     <header className="fixed top-0 inset-x-0 z-40" style={{ background: 'var(--paper)', borderBottom: '1px solid var(--line)' }}>
       <div className="px-6 h-[64px] flex items-center gap-6">
-        <div className="flex items-center gap-9 shrink-0">
+        <div className="flex items-center gap-6 xl:gap-9 shrink-0">
           <button onClick={() => h.go('desk')} className="press" aria-label="Nacvik, trade">
             <Logo size={22} />
           </button>
@@ -139,7 +139,8 @@ function Top() {
           {trade && <LimitsLine />}
           <Balance big />
           <span className="flex items-center gap-2">
-            <NightButton />
+            {/* In the bar from 1280px; narrower, it is in your account sheet. */}
+            <NightButton bar />
             <AccountButton />
           </span>
         </div>
@@ -170,8 +171,23 @@ function MarketLine() {
   const m = v.market
   const ch = v.change
   const funding = m ? (v.prices?.[m.id]?.funding ?? m.funding ?? null) : null
+  // The bar shows as many of 24h, funding and leverage as fit, in that order, and never cuts one in half.
+  const box = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const el = box.current
+    if (!el) return
+    const fit = () => {
+      const opt = [...el.querySelectorAll<HTMLElement>('[data-opt]')]
+      opt.forEach(o => (o.style.display = ''))
+      for (let n = opt.length - 1; n >= 0 && el.scrollWidth > el.clientWidth + 1; n--) opt[n].style.display = 'none'
+    }
+    fit()
+    const ro = new ResizeObserver(fit)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [m?.id, v.price == null, ch == null])
   const item = (k: string, n: ReactNode, c?: string) => (
-    <span className="block leading-none whitespace-nowrap">
+    <span className="block leading-none whitespace-nowrap" data-opt>
       <span className="block text-[11px] font-medium" style={{ color: 'var(--ink-3)' }}>
         {k}
       </span>
@@ -181,17 +197,19 @@ function MarketLine() {
     </span>
   )
   return (
-    <div className="flex-1 min-w-0 flex items-center gap-6 overflow-hidden" data-market-line>
+    <div ref={box} className="flex-1 min-w-0 flex items-center gap-6 overflow-hidden" data-market-line>
       <span className="flex items-center gap-2.5 shrink-0">
         {m ? <TokenIcon src={m.icon} symbol={m.symbol} size={28} /> : <span aria-hidden className="skel inline-block !rounded-full" style={{ width: 28, height: 28 }} />}
-        <span className="text-[17px] font-bold">{m ? venueName(m) : 'SOL-PERP'}</span>
+        <span className="text-[17px] font-bold whitespace-nowrap" data-opt>
+          {m ? venueName(m) : 'SOL-PERP'}
+        </span>
       </span>
       <span className="wide num text-[22px] leading-none shrink-0" data-top-price>
         {v.price != null ? px(v.price) : <Skel w={96} h={18} />}
       </span>
       {item('24h', ch != null ? pct(ch, { sign: true }) : '…', ch != null ? tone(ch) : undefined)}
       {item('Funding', `${fundingText(funding)}/h`)}
-      <span className="hidden xl:block">{item('Up to', m ? `${m.maxLeverage}×` : '…')}</span>
+      {item('Up to', m ? `${m.maxLeverage}×` : '…')}
     </div>
   )
 }
@@ -234,7 +252,7 @@ function Balance({ big = false, hideConnect = false }: { big?: boolean; hideConn
         <span className={cx('block num mt-[5px] font-semibold', big ? 'text-[16px] h-[16px]' : 'text-[15px] h-[15px]')}>{wait ? <Skel w={60} h={12} /> : usd(h.balance)}</span>
       </button>
       {big && (
-        <button type="button" onClick={() => v.open('deposit')} className="press h-10 px-4 rounded-full text-[14px] font-semibold" style={{ boxShadow: 'inset 0 0 0 1.5px var(--ink)' }} data-top-add>
+        <button type="button" onClick={() => v.open('deposit')} className="press hidden xl:block h-10 px-4 rounded-full text-[14px] font-semibold" style={{ boxShadow: 'inset 0 0 0 1.5px var(--ink)' }} data-top-add>
           Add USDC
         </button>
       )}
