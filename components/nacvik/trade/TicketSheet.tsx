@@ -30,7 +30,7 @@ function Choice({ on, onClick, children, k }: { on: boolean; onClick: () => void
   )
 }
 
-export function TicketBody({ t, onPlaced, big = false }: { t: TicketState; onPlaced?: () => void; big?: boolean }) {
+export function TicketBody({ t, onPlaced, big = false, sides = false }: { t: TicketState; onPlaced?: () => void; big?: boolean; sides?: boolean }) {
   const { v, d, set, n, sym, market, lev, maxLev, active, setActive, offer } = t
   const [typing, setTyping] = useState(false)
   const [typed, setTyped] = useState('')
@@ -166,6 +166,20 @@ export function TicketBody({ t, onPlaced, big = false }: { t: TicketState; onPla
   )
   return (
     <div data-ticket className="min-w-0">
+      {/* On a desktop the ticket is always open, so Long and Short sit above it as two plain halves, as on every
+          venue; on a phone the two buttons under the chart already chose. */}
+      {sides && (
+        <div className="grid grid-cols-2 gap-1 p-1 rounded-[16px] mb-3.5" style={{ background: 'var(--panel)' }} role="radiogroup" aria-label="Long or short" data-side-switch>
+          {(['long', 'short'] as const).map(k => {
+            const on = d.side === k
+            return (
+              <button key={k} type="button" role="radio" aria-checked={on} data-side-pick={k} onClick={() => (setActive(null), set({ side: k }))} className="press h-10 rounded-[12px] text-[15.5px] font-semibold" style={on ? { background: k === 'long' ? 'var(--up)' : 'var(--down)', color: '#fff' } : { color: 'var(--ink-2)' }}>
+                {k === 'long' ? 'Long' : 'Short'}
+              </button>
+            )
+          })}
+        </div>
+      )}
       <h2 className={cx('sent leading-[1.42]', big ? 'text-[30px]' : 'text-[25px]')} data-sentence>
         {word('side', <span style={{ color: long ? 'var(--up)' : 'var(--down)' }}>{long ? 'Long' : 'Short'}</span>, `Side: ${d.side}`)}{' '}
         <button

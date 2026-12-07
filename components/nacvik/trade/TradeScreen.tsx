@@ -238,7 +238,7 @@ export function TradeScreen() {
   ) : closed ? (
     <ResultCard c={closed} lesson={lesson} onNext={next} onReplay={replayId != null ? () => h.setReplay({ kind: 'trade', id: replayId, fresh: false }) : null} line={null} />
   ) : wide ? (
-    <TicketBody t={t} big={false} />
+    <TicketBody t={t} big={false} sides />
   ) : (
     <Sides t={t} onPick={side => (t.set({ side }), setTicket(true))} />
   )
