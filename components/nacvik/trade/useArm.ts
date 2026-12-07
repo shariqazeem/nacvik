@@ -36,7 +36,17 @@ export type ArmTrade = {
   /** Your agent placed it: it speaks of its own stop. */
   agents?: boolean
 }
-export type ArmDraft = { side: 'long' | 'short'; stop: number; stopUsd: number; target: number | null; targetUsd: number | null; seq: number } | null
+export type ArmDraft = {
+  side: 'long' | 'short'
+  stop: number
+  stopUsd: number
+  target: number | null
+  targetUsd: number | null
+  seq: number
+  /** The leverage you picked, and where it closes you out at today's price. */
+  lev: number
+  liq: number
+} | null
 /** A trade your agent is asking you to take: it draws its own stop and target before you answer. */
 export type ArmAsk = { key: string; stop: number; target: number | null; worstUsd: number; bestUsd: number | null; why: string } | null
 
@@ -227,6 +237,44 @@ export function useArm({
       ])
       .then(resume)
   }, [draftSeq]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // 9. You open the ticket or change the leverage: it measures where that leverage closes you out, so 3× means
+  //    something before the first trade. Once for each market, side and leverage on this page; never over a read.
+  const liqKey = draft && price != null ? `${marketId}:${draft.side}:${draft.lev}` : ''
+  const liqSaid = useRef<Set<string>>(new Set())
+  const draftRef = useRef(draft)
+  draftRef.current = draft
+  useEffect(() => {
+    if (!liqKey || quiet || liqSaid.current.has(liqKey)) return
+    let gone = false
+    const id = setTimeout(async () => {
+      while (reading.current) await reading.current
+      const d = draftRef.current
+      const p = priceRef.current
+      if (gone || !d || p == null || `${marketId}:${d.side}:${d.lev}` !== liqKey) return
+      liqSaid.current.add(liqKey)
+      const long = d.side === 'long'
+      const dist = Math.abs(p - d.liq) / p
+      // Past the edge of the scale (most of the time below 10×), the ruler runs to the edge and ends in an arrow.
+      const geo = machine.geo
+      const edge = geo.bot != null && geo.top != null ? geo.inv(long ? geo.bot - 6 : geo.top + 6) : null
+      const past = edge != null && (long ? d.liq < edge : d.liq > edge)
+      // One decimal, as the ticket says it, so the two never disagree.
+      const far = `${(dist * 100).toFixed(1)}%`
+      const an = /^(8|1[18](\.|%))/.test(far) ? 'an' : 'a'
+      const line = `At ${d.lev}×, ${an} ${far} ${long ? 'fall' : 'rise'} to ${fmt(d.liq)} liquidates you. Your stop at ${fmt(d.stop)} closes it first, at −${money(d.stopUsd)}.`
+      resume(
+        await machine.run([
+          { kind: 'measure', key: `liq:${liqKey}`, a: p, b: past ? edge! : d.liq, fx: 0.9, label: `${far} to liquidation`, tone: 'down', line, hold: 1400, open: past },
+          { kind: 'park', key: 'park' },
+        ]),
+      )
+    }, 650)
+    return () => {
+      gone = true
+      clearTimeout(id)
+    }
+  }, [liqKey, quiet]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // 6. A trade closed: run it back.
   const traceKey = trace?.key ?? null

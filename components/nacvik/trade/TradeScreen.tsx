@@ -15,7 +15,7 @@ import { SeeReal } from '../PublicAgent'
 import { cx, Dot, Ex, priceChecks, Ring, signed, tone } from '../bits'
 import { useNow } from '@/components/kit'
 import { useHx } from '../state'
-import { TradeChart, levelsOf, type ChartLine, type RunbackView } from './TradeChart'
+import { TradeChart, levelsOf, type ChartLine, type LiqMark, type RunbackView } from './TradeChart'
 import { useArm, useMachineRef, type ArmDraft, type ArmTrade } from './useArm'
 import { useTicket } from './useTicket'
 import { TicketBody, TicketSheet } from './TicketSheet'
@@ -130,7 +130,14 @@ export function TradeScreen() {
     return { key: holding.key, side: holding.side, entry: holding.entry, stop: holding.stop, target: holding.target, stopUsd, targetUsd, size, check: priceChecks.get(holding.marketId) ?? null, agents: holding.by === 'agent' }
   }, [holding?.key, holding?.stop, holding?.target]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const draft: ArmDraft = (ticket || wide) && !holding && t.n ? { side: t.d.side, stop: t.n.stop, stopUsd: t.n.risk, target: t.n.target, targetUsd: t.n.win, seq: t.dragSeq } : null
+  const deciding = (ticket || wide) && !holding && !asked && !closed && !!t.n
+  const draft: ArmDraft = (ticket || wide) && !holding && t.n ? { side: t.d.side, stop: t.n.stop, stopUsd: t.n.risk, target: t.n.target, targetUsd: t.n.win, seq: t.dragSeq, lev: t.lev, liq: t.n.liq } : null
+  // Where your leverage closes you out: while you decide, and while your trade is open.
+  const liq: LiqMark | null = deciding && t.n
+    ? { price: t.n.liq, lev: t.lev, side: t.d.side, dist: t.n.liqDist }
+    : holding && holding.liq != null && v.price != null && !closed
+      ? { price: holding.liq, lev: holding.lev, side: holding.side, dist: Math.abs(v.price - holding.liq) / v.price }
+      : null
   const traceKey = closed ? `${closed.symbol}:${closed.at}` : null
   useArm({
     machine,
@@ -189,6 +196,8 @@ export function TradeScreen() {
       onDragEnd={t.dragEnd}
       fmt={x => px(x).replace('$', '')}
       marks={stranger ? null : { you: h.ready.you, calls: h.ready.calls, yes: h.ready.yes }}
+      liq={liq}
+      sheet={!wide && ticket && !holding}
       className="h-full"
     />
   )

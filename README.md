@@ -1,6 +1,6 @@
 # Nacvik
 
-**Train the agent that trades for you.** Perps on Solana with real USDC, from $10. Your agent works on the chart in front of you: a small machine on a rail reads the candles, draws the levels price respected, measures your stop against them, and runs every closed trade back second by second. It learns how you trade from every trade you close, and earns each step toward trading for you on evidence you can check. One tap takes it back. Live on Solana mainnet at **[parallaxpay.xyz](https://parallaxpay.xyz)**.
+**Train the agent that trades for you.** Perps on Solana with real USDC, from $10. Your agent works on the chart in front of you: a small machine on a rail reads the candles, draws the levels price respected, measures your stop against them, and runs every closed trade back second by second. It learns how you trade from every trade you close, and earns each step toward trading for you on evidence you can check. One tap takes it back. Live on Solana mainnet at **[nacvik.xyz](https://nacvik.xyz)**.
 
 <p align="center"><img src="docs/screens/machine.gif" width="390" alt="Your agent at work on the live SOL chart: the carriage sweeps the candles, the arm draws the two levels price turned at, then measures the 7% between them, and each step is one line under the chart"></p>
 
@@ -25,13 +25,15 @@ Your agent is a machine you can watch: a rail along the top of the chart, a carr
 | --- | --- | --- |
 | **Reads** | The carriage sweeps the candles, oldest to live. | "Read 5 days of SOL on the hour. Two levels it respected." |
 | **Draws** | Each level, drawn across the chart, with the candles that touched it ringed and what price did there ("turned 4×"). | "62.49 turned price 4 times. I marked it." |
-| **Measures** | A ruler between two prices: between its levels, from the price to a level, or to the stop you just let go of. | "SOL is between 58.38 and 62.49, 7% apart. Between them is where I'd trade it." |
+| **Measures** | A ruler between two prices: between its levels, from the price to a level, to the stop you just let go of, or to where your leverage liquidates you. | "SOL is between 58.38 and 62.49, 7% apart. Between them is where I'd trade it." |
 | **Checks** | Before your order, the price beside CoinGecko's. | "Checked before your order: (price) here, (price) on CoinGecko, (gap) apart." |
 | **Notes** | One of the thirteen graduations on its rail, inked from pencil when a trade, a call or a yes counts. | "Your trade 3 of 5, inked on my rail. 2 more, then I write your strategy." |
 | **Runs it back** | The path price took while you were in, with the worst point and how it ended. | "0.07% against you at worst, then out by hand." |
 
 - **Its levels are real.** They are the read the agent makes when it trades: levels price respected at least twice on the market's hourly candles, the nearest below and above (`lib/ta/structure`, `agentRead` in `components/venue/lib.ts`).
 - **Your stop against its levels.** Let go of a stop just inside one of its levels, and it says a plain test of that level would hit it first. Anywhere else, it says what the stop costs and the trade-off ("Closer costs less, and gets hit more often."). A take profit goes on its level in one tap ("Take profit at its level, $62.49: +$1.85 if it fills.").
+- **Leverage, measured before you trade.** Open the ticket or change the leverage, and it measures on the chart where that leverage liquidates you, then says it beside your stop: "At 3×, a 30.8% fall to 42.68 liquidates you. Your stop at 60.47 closes it first, at −$0.47." The liquidation price stays on the chart while you decide and while a trade is open: a dotted red line when it's in view, or an arrow at the edge with its distance when it's past the scale ("Liquidation 42.68 · 30.8% below"). The percentage is the ticket's own, to one decimal (`Liq` in `components/nacvik/trade/TradeChart.tsx`, job 9 in `useArm.ts`).
+- **A chart you can move.** Green and red candles, 500 of them loaded. Drag to go back in time; pinch, scroll or tap − and + to zoom; double-tap to fit, and Now to come back; hover, or press and hold on a phone, for a crosshair with the candle's open, high, low, close and time. On a phone the price scale fits the part above the ticket, so your price, your stop and your liquidation never sit under it. The machine's rail stays put while the candles move.
 - **With a trade open,** the result moves with the live price (to the fraction of a cent on a small account), and the machine measures how far the stop and the take profit are, in dollars, and what funding costs the trade an hour.
 - **When it asks,** it reads the chart first, then measures its own stop and target on it in dollars, with its reason ("SOL is back near $58.38, a level it has held. My stop goes just under it."), and only then says it is asking: "Nothing is placed until you say yes." Its stop and target stay drawn while you decide; coach it and it measures the new size.
 - **The robot's rules.** One axis at a time. Between jobs the arm rises to the rail and the carriage parks over the live candle, with no motion of its own. A line stays at least two seconds, and the same job never plays twice in a row. A newer job stops the one in hand where it is; what it drew stays, and levels a trade cut short are drawn after. It works in the chart's own terms (a fraction across the candles, and a price), so what it drew stays right when the scale moves. With reduced motion on, every move lands at once (`components/nacvik/trade/machine.ts`, `useArm.ts`).
@@ -57,7 +59,8 @@ Thirteen marks in three groups say how ready your agent is. On the chart they ar
 - **Where it shows:**
   - on the chart: the thirteen marks are graduations on the machine's rail, in pencil until they're earned, and the machine inks each one as it counts;
   - in the strip under the chart: the mode and its count ("Supervised · 0 of 3 yeses");
-  - on the Agent tab: the ladder with its earned size, and "The line, trade by trade", every inked mark with the trade or the call behind it, each opening its replay;
+  - on the Agent tab: the same track, big. The rail and the carriage parked over the next mark it needs, the four modes named under their marks, one sentence for where it is, and one button that changes with the step (Connect wallet, Make a trade, Watch it work, See its calls, Let it trade on its own, Take it back). Under it, its six skills as tiles with a meter each, its limits as four tiles, and every other section one tap away: its trades and calls, its strategy, today's steps, Ask your agent, In public and the chart it reads; "The line, trade by trade" shows every inked mark with the trade or the call behind it, each opening its replay;
+  - on the handover page: the same track, small;
   - in the read after connect;
   - at the end of every replay: "One close closer." when that close counted.
 - **Mode changes:** on the Agent tab, a hairline box sits around the mode word for five seconds, the way a flight deck shows a mode change (`components/nacvik/Ready.tsx`).
@@ -195,7 +198,7 @@ Your agent's size grows only with its own real record (`lib/live/earned.ts`, che
 
 **Who can use it:** Nacvik is real money only. Its first step asks for one declaration: "I'm 18 or older, and I don't live in the US or anywhere else Pacifica isn't available." The server keeps when it was given, and Approve trading won't proceed without it. Pacifica's own terms bar some countries, and Nacvik places orders from its server, so it must not become a way around that.
 
-**Risks and data, in plain words:** [`/risks`](https://parallaxpay.xyz/risks) says what can go wrong, with you or your agent trading, and [`/privacy`](https://parallaxpay.xyz/privacy) lists everything the server keeps and who else sees what. Both are linked from the declaration and from your limits.
+**Risks and data, in plain words:** [`/risks`](https://nacvik.xyz/risks) says what can go wrong, with you or your agent trading, and [`/privacy`](https://nacvik.xyz/privacy) lists everything the server keeps and who else sees what. Both are linked from the declaration and from your limits.
 
 ## How Nacvik earns
 
@@ -313,6 +316,7 @@ The hackathon opened on 1 December 2026, and the repository's first commit is fr
 - **Ready** (5 December): "Train the agent that trades for you." The ready line with its four modes, the two doors on the first screen, the read of your history after connect, the beat after every close, and the share card.
 - **Your size, your agent's size, Nacvik's fee** (6 December): any amount your balance and limits allow, your agent's size earned on its real record, and Nacvik's fee through Pacifica's builder program.
 - **Your agent on the chart** (7 December), after our first real-money test on a phone: the trade screen as the first screen, with a ticket you can try before connecting; the machine on the rail that reads, draws, measures, checks, notes and runs it back; your stop measured against its levels; the close run back second by second from prices recorded every two seconds, with the result counted from the fill; the thirteen marks as graduations the machine inks; Trade, Agent and Replays as three tabs; the desktop as a venue with every market, the chart and a log of the machine's moves; and fixes for false closes and stuck fills (Pacifica's live stream, and a rate limit that puts your taps first).
+- **Clarity** (7 December): a chart you can move (drag, zoom, crosshair, green and red candles), one track for your agent on the chart, the Agent tab and the handover page, and leverage measured on the chart before you trade.
 - **The Nacvik name and design.**
 - **Most of the 30 test files.**
 

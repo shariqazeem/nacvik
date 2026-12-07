@@ -16,7 +16,7 @@ export type MLevel = { key: string; price: number; touches: number; was: string;
 export type Job =
   | { kind: 'read'; key: string; doing: string; line: string }
   | { kind: 'draw'; key: string; level: MLevel; line: string }
-  | { kind: 'measure'; key: string; a: number; b: number; fx: number; label: string; tone: Tone; line: string; /** ms the ruler stays up after, so its label can be read */ hold?: number }
+  | { kind: 'measure'; key: string; a: number; b: number; fx: number; label: string; tone: Tone; line: string; /** ms the ruler stays up after, so its label can be read */ hold?: number; /** b is only where the chart ends: what it measures lies past the edge, so the ruler ends in an arrow */ open?: boolean }
   | { kind: 'check'; key: string; p: number; label: string; line: string }
   | { kind: 'park'; key: string }
   | { kind: 'say'; key: string; line: string }
@@ -24,7 +24,7 @@ export type Job =
   /** Inks one of the thirteen graduations on its rail (a trade, a call or a yes that counted). */
   | { kind: 'ink'; key: string; at: number; line: string }
 
-export type Ruler = { a: number; b: number; fx: number; label: string; tone: Tone; k: number }
+export type Ruler = { a: number; b: number; fx: number; label: string; tone: Tone; k: number; key?: string; open?: boolean }
 
 export type MState = {
   /** The head: a fraction across the candles, and a price (null: the arm is up, just under the rail). */
@@ -53,7 +53,7 @@ export type MState = {
 }
 
 /** What the machine needs from the chart: how wide the candles are, and where a price sits, in pixels. */
-export type Geo = { w: number; y: (p: number) => number; inv: (y: number) => number; railY: number; markFx?: (i: number) => number }
+export type Geo = { w: number; y: (p: number) => number; inv: (y: number) => number; railY: number; markFx?: (i: number) => number; /** The price scale's ends, in pixels. */ top?: number; bot?: number }
 
 /** Where the ring hangs under the rail with the arm up, in pixels below the rail. */
 export const RAISED = 19
@@ -227,8 +227,9 @@ export class Machine {
     if (j.kind === 'measure') {
       this.set({ verb: 'Measures', tag: null, ruler: null })
       if (!(await this.to(j.fx, j.a, g, this.s.p != null))) return
-      this.set({ pen: true, ruler: { a: j.a, b: j.a, fx: j.fx, label: j.label, tone: j.tone, k: 0 } })
-      if (!(await this.tween(420, k => this.set({ p: j.a + (j.b - j.a) * k, ruler: { a: j.a, b: j.a + (j.b - j.a) * k, fx: j.fx, label: j.label, tone: j.tone, k } }), g))) return
+      const r = { fx: j.fx, label: j.label, tone: j.tone, key: j.key, open: j.open }
+      this.set({ pen: true, ruler: { ...r, a: j.a, b: j.a, k: 0 } })
+      if (!(await this.tween(420, k => this.set({ p: j.a + (j.b - j.a) * k, ruler: { ...r, a: j.a, b: j.a + (j.b - j.a) * k, k } }), g))) return
       this.done('Measures', j.line, j.key, { pen: false, tag: j.label })
       if (j.hold) await this.wait(j.hold, g)
       return

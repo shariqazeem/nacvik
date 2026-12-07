@@ -90,4 +90,10 @@ Read again in full, in order. What they asked for, in their words, and whether a
 - **P3 done (7 Dec).** One track everywhere: the agent page, the handover page and the chart's own rail now draw the
   same graduations (dots for your trades, rings for its calls, a dot and a ring for your yeses). The rail's inking
   moment had been drawn white on white (the animation shared a class name with the inverted page); fixed.
-- P4: not started.
+- **P4 done (7 Dec).** Open the ticket or change the leverage, and the machine measures where that leverage liquidates
+  you: a ruler from the price to the liquidation price, or to the edge with an arrow when it lies past the scale, and
+  one line beside your stop ("At 3×, a 30.8% fall to 42.68 liquidates you. Your stop at 60.47 closes it first, at
+  −$0.47."). The chart keeps it while you decide and while a trade is open: a dotted red line with an outlined axis
+  pill in view, an arrow and its distance at the edge past it. Found on the way: on a phone the ticket covered the
+  chart's lower part, so a falling market could hide your price and your stop under the sheet. The price scale now
+  fits the part above the sheet. Checked at 390×844 (long 3× and 5×, short 3×) and 1440×900 (ZEC daily at 5×, in view).

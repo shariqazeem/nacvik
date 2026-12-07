@@ -23,6 +23,8 @@ import { IDLE, RAISED, type Machine, type MLevel, type MState } from './machine'
 export type LineKey = 'stop' | 'target' | 'entry'
 export type ChartLine = { k: LineKey; price: number; label: string; drag?: boolean }
 export type YouMark = { price: number; ts: number | null }
+/** Where this leverage closes you out: drawn while you decide, and while a trade is open. */
+export type LiqMark = { price: number; lev: number; side: 'long' | 'short'; dist: number }
 export type RunbackView = { rb: Runback; side: 'long' | 'short'; entry: number; exit: number; stop: number | null; openedAt: number; closedAt: number }
 
 const AG = 'var(--agent)'
@@ -121,6 +123,42 @@ function useSize() {
   return { box, sz }
 }
 
+/**
+ * How much of the chart a sheet covers from below (the phone's ticket), in pixels: the price scale fits the part
+ * you can see, so your price, your stop and where you'd be liquidated never sit under the sheet. Read from the
+ * sheet's resting place (its offsetTop ignores the slide-in), again when its content or the window resizes.
+ */
+function useCovered(box: React.RefObject<HTMLDivElement | null>, on: boolean, h: number) {
+  const [hid, setHid] = useState(0)
+  useEffect(() => {
+    if (!on) {
+      setHid(0)
+      return
+    }
+    const sheet = () => document.querySelector<HTMLElement>('[data-ticket-sheet]')
+    const measure = () => {
+      const el = sheet()
+      const b = box.current?.getBoundingClientRect()
+      if (!el || !b) return
+      const v = Math.max(0, Math.round(b.bottom - el.offsetTop))
+      setHid(x => (Math.abs(x - v) < 2 ? x : v))
+    }
+    measure()
+    const id = setTimeout(measure, 60)
+    const el = sheet()
+    const ro = el && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null
+    if (el) ro?.observe(el)
+    window.addEventListener('resize', measure)
+    return () => {
+      clearTimeout(id)
+      ro?.disconnect()
+      window.removeEventListener('resize', measure)
+    }
+  }, [on, box])
+  // Never so much that the candles have no room: at least 150 px stay.
+  return Math.max(0, Math.min(hid, h - 150))
+}
+
 const NONE = () => () => {}
 function useMachine(m: Machine | null): MState {
   return useSyncExternalStore(
@@ -180,9 +218,14 @@ export function TradeChart({
   onDragEnd,
   fmt,
   marks = null,
+  liq = null,
+  sheet = false,
   className = '',
 }: {
   marks?: Marks | null
+  liq?: LiqMark | null
+  /** A sheet is open over the chart's lower part (the phone's ticket). */
+  sheet?: boolean
   marketId: string
   tf: Tf
   live: number | null
@@ -197,6 +240,7 @@ export function TradeChart({
   className?: string
 }) {
   const { box, sz } = useSize()
+  const hid = useCovered(box, sheet && !runback, sz?.h ?? 0)
   const q = useCandles(marketId, tf, 30_000, true)
   const m = useMachine(machine)
   const [drag, setDrag] = useState<LineKey | null>(null)
@@ -251,7 +295,7 @@ export function TradeChart({
     hi += pad
     if (frozen.current) ({ lo, hi } = frozen.current)
     const top = 34
-    const bot = h - 22
+    const bot = hid > 0 ? h - hid - 12 : h - 22
     const y = (p: number) => top + ((hi - p) / (hi - lo)) * (bot - top)
     const inv = (yy: number) => hi - ((yy - top) / (bot - top)) * (hi - lo)
     const fxToX = (fx: number) => x0 + fx * frame
@@ -263,7 +307,7 @@ export function TradeChart({
     }
     const lastX = b === total - 1 ? gx(total - 1) : null
     return { w, h, cs, a, top, bot, axisX, x0, nowX, lastX, step, lo, hi, y, inv, x, fxToX, tsToFx, last, small, tf, n, off, total, atNow }
-  }, [q.data, sz, live, linePrices, levelPrices, drag, view, tf]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [q.data, sz, live, linePrices, levelPrices, drag, view, tf, hid]) // eslint-disable-line react-hooks/exhaustive-deps
   const gRef = useRef(g)
   gRef.current = g
   const rbRef = useRef(runback)
@@ -271,7 +315,7 @@ export function TradeChart({
 
   // The machine reads the chart's scale for its timing and its moves.
   useEffect(() => {
-    if (machine && g) machine.geo = { w: g.nowX - g.fxToX(0), y: g.y, inv: g.inv, railY: RAIL_Y, markFx: i => (markX(g, i) - g.fxToX(0)) / Math.max(1, g.fxToX(1) - g.fxToX(0)) }
+    if (machine && g) machine.geo = { w: g.nowX - g.fxToX(0), y: g.y, inv: g.inv, railY: RAIL_Y, top: g.top, bot: g.bot, markFx: i => (markX(g, i) - g.fxToX(0)) / Math.max(1, g.fxToX(1) - g.fxToX(0)) }
   }, [machine, g])
 
   /** Zoom to `n2` candles across. At now the latest stays at the right; back in time, the candle under `xp` stays put. */
@@ -461,7 +505,7 @@ export function TradeChart({
     },
   })
 
-  const laid = g && !runback ? layPills(g, levels, m, lines) : []
+  const laid = g && !runback ? layPills(g, levels, m, lines, liq) : []
   return (
     <div ref={box} data-trade-chart className={`relative w-full select-none ${className}`}>
       {g && !runback && (
@@ -492,6 +536,7 @@ export function TradeChart({
           </g>
           <Levels g={g} levels={levels} m={m} lines={lines} />
           <Lines g={g} lines={lines} levels={levels} drag={drag} grab={grab} keys={keys} />
+          {liq && <Liq g={g} liq={liq} busy={!!m.ruler?.key?.startsWith('liq:')} />}
           <LivePrice g={g} />
           <Pills g={g} laid={laid} />
           <Arm g={g} m={m} marks={marks ?? null} />
@@ -499,7 +544,7 @@ export function TradeChart({
         </svg>
       )}
       {g && !runback && (
-        <div className="absolute flex items-center gap-1.5" style={{ left: 4, bottom: 24 }} data-chart-zoom>
+        <div className="absolute flex items-center gap-1.5" style={{ left: 4, bottom: hid > 0 ? hid + 8 : 24 }} data-chart-zoom>
           <ZoomButton label="Zoom out" onClick={() => zoomTo(g.n * 1.5, null)}>
             <path d="M3 7h8" />
           </ZoomButton>
@@ -513,7 +558,7 @@ export function TradeChart({
           type="button"
           onClick={() => setView(v => ({ n: v.n, off: 0 }))}
           className="press absolute h-8 pl-3 pr-2 rounded-full text-[13px] font-semibold flex items-center gap-1 shadow-[0_2px_10px_rgba(11,11,12,.16)]"
-          style={{ right: g.w - g.axisX + 6, bottom: 24, background: 'var(--ink)', color: 'var(--on-ink)' }}
+          style={{ right: g.w - g.axisX + 6, bottom: hid > 0 ? hid + 8 : 24, background: 'var(--ink)', color: 'var(--on-ink)' }}
           data-chart-now
         >
           Now
@@ -733,6 +778,47 @@ function LivePrice({ g }: { g: Geom }) {
   return <line x1={x1} x2={g.axisX} y1={yy} y2={yy} stroke={INK} strokeWidth={1} strokeDasharray="1.2 3" />
 }
 
+const liqInView = (g: Geom, l: LiqMark) => {
+  const yy = g.y(l.price)
+  return yy >= g.top && yy <= g.bot
+}
+
+/**
+ * Where this leverage closes you out. In view: a dotted red line, named at the right. Past the edge of the scale
+ * (most of the time, below 10×): an arrow at that edge with the price and how far it is. While the machine
+ * measures it, the words step aside for its ruler.
+ */
+function Liq({ g, liq, busy }: { g: Geom; liq: LiqMark; busy: boolean }) {
+  const long = liq.side === 'long'
+  const yy = g.y(liq.price)
+  const pctTxt = `${(liq.dist * 100).toFixed(1)}%`
+  const x = g.axisX - 8
+  if (liqInView(g, liq))
+    return (
+      <g data-liq="line">
+        <line x1={0} x2={g.axisX} y1={yy} y2={yy} stroke={DOWN} strokeWidth={1.3} strokeDasharray="1 3.2" strokeLinecap="round" />
+        {!busy && (
+          <HaloText x={x} y={long ? yy + 14 : yy - 6} textAnchor="end" fill={DOWN} fontSize={11.5} fontWeight={700} className="num" halo={4}>
+            Liquidation at {liq.lev}×
+          </HaloText>
+        )}
+      </g>
+    )
+  if (busy) return null
+  // The edge it lies past: the bottom for a long, clear of the Now button when it shows; the top for a short, left
+  // of where the machine's ring hangs when it's parked.
+  const ey = long ? g.bot - 10 - (g.atNow ? 0 : 40) : g.top + 10
+  const ax = long ? x - 4 : g.nowX - 20
+  return (
+    <g data-liq="edge">
+      <HaloText x={ax - 10} y={ey + 4} textAnchor="end" fill={DOWN} fontSize={11.5} fontWeight={700} className="num" halo={4}>
+        {g.small ? 'Liquidation' : `At ${liq.lev}×, liquidation`} {axisPx(liq.price)} · {pctTxt} {long ? 'below' : 'above'}
+      </HaloText>
+      <path d={long ? `M${ax - 4} ${ey - 3}l4 5 4-5M${ax} ${ey - 7}v12` : `M${ax - 4} ${ey + 3}l4-5 4 5M${ax} ${ey + 7}v-12`} fill="none" stroke={DOWN} strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" />
+    </g>
+  )
+}
+
 function YouDot({ g, you }: { g: Geom; you: YouMark }) {
   const f = you.ts != null ? g.cs.findIndex((c, i) => c.ts <= you.ts! && (g.cs[i + 1]?.ts ?? Infinity) > you.ts!) : -1
   const cx = f >= 0 ? g.x(f) : g.atNow ? (g.lastX ?? g.nowX) : null
@@ -744,8 +830,9 @@ type Pill = { k: string; y: number; text: string; fill: string; stroke: string; 
 const PILL_H = 18
 
 /** Where each pill sits on the price scale: the live price fixed, the rest stacked clear of each other. */
-function layPills(g: Geom, levels: MLevel[], m: MState, lines: ChartLine[]) {
+function layPills(g: Geom, levels: MLevel[], m: MState, lines: ChartLine[], liq: LiqMark | null = null) {
   const items: Pill[] = [{ k: 'live', y: g.y(g.last), text: axisPx(g.last), fill: INK, stroke: INK, color: 'var(--on-ink)', fixed: true }]
+  if (liq && liqInView(g, liq)) items.push({ k: 'liq', y: g.y(liq.price), text: axisPx(liq.price), fill: PAPER, stroke: DOWN, color: DOWN })
   for (const l of lines) {
     if (l.k === 'entry') continue
     items.push({ k: l.k, y: g.y(l.price), text: axisPx(l.price), fill: l.k === 'stop' ? DOWN : UP, stroke: l.k === 'stop' ? DOWN : UP, color: '#fff' })
@@ -837,8 +924,9 @@ function Arm({ g, m, marks }: { g: Geom; m: MState; marks: Marks | null }) {
             return (
               <>
                 <line x1={rx - 5} x2={rx + 5} y1={ya} y2={ya} stroke={c} strokeWidth={1.4} />
-                <line x1={rx} x2={rx} y1={ya} y2={yb} stroke={c} strokeWidth={1.4} />
-                {ruler.k >= 1 && <line x1={rx - 5} x2={rx + 5} y1={yb} y2={yb} stroke={c} strokeWidth={1.4} />}
+                <line x1={rx} x2={rx} y1={ya} y2={yb} stroke={c} strokeWidth={1.4} strokeDasharray={ruler.open ? '4 3' : undefined} />
+                {ruler.k >= 1 && !ruler.open && <line x1={rx - 5} x2={rx + 5} y1={yb} y2={yb} stroke={c} strokeWidth={1.4} />}
+                {ruler.k >= 1 && ruler.open && <path d={yb > ya ? `M${rx - 5} ${yb - 6}l5 6 5-6` : `M${rx - 5} ${yb + 6}l5-6 5 6`} fill="none" stroke={c} strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" />}
               </>
             )
           })()}
