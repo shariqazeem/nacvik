@@ -744,7 +744,7 @@ export function SkillTiles() {
               </span>
               <span className="flex items-center gap-1.5 text-[11.5px] num font-medium mt-1.5 min-w-0" style={{ color: on ? 'var(--agent-ink)' : 'var(--ink-3)' }}>
                 {on && <Ring size={9} />}
-                <span className="truncate">{on ? 'learned' : stranger ? `${total} trades` : `${filled} of ${total}`}</span>
+                <span className="truncate">{on ? 'learned' : stranger ? `after ${total} trades` : `${filled} of ${total}`}</span>
               </span>
             </button>
           )
