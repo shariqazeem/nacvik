@@ -15,7 +15,7 @@ import { ProposalCard, Rules, useCoaching } from './Proposal'
 import { clock, cx, Dot, Ex, Ring, signed, tone, Voice } from './bits'
 import { useHx } from './state'
 import { TakeBack } from './Frame'
-import { Ladder, SizeLine } from './Ready'
+import { Ladder, SizeLine, MarkList } from './Ready'
 import type { Skill } from '@/lib/agent/skills'
 
 /**
@@ -108,6 +108,7 @@ export function AgentPanel({ onClose }: { onClose?: () => void }) {
         )}
       </div>
       <Ladder className="mt-5" big />
+      <MarkList className="mt-4" />
       <SizeLine className="mt-4" />
       <h1 className="sent text-[21px] lg:text-[24px] leading-[1.22] mt-6 [text-wrap:balance]" data-agent-big>
         {big}

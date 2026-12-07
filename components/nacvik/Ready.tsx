@@ -2,7 +2,7 @@
 
 import { motion, useReducedMotion } from 'framer-motion'
 import { useEffect, useRef, useState } from 'react'
-import { cx, Dot, Ring } from './bits'
+import { cx, Dot, Ring, signed, tone } from './bits'
 import { MODES, MODE_VERB, useHx, type Ready, type StepN } from './state'
 
 /**
@@ -380,6 +380,66 @@ export function ReadyHero({ className = '', history = false, big = false }: { cl
           )
         })}
       </ol>
+    </section>
+  )
+}
+
+/**
+ * The line, trade by trade: every inked mark is a real trade (yours, or its no-money call), and each one opens
+ * its replay. It's a record, not a score.
+ */
+export function MarkList({ className = '' }: { className?: string }) {
+  const h = useHx()
+  const { v } = h
+  const r = h.ready
+  if (h.example) return null
+  const stranger = !v.preview && (!v.signedIn || v.guest)
+  const yours = [...(v.me?.you.closed ?? [])].reverse().slice(0, r.you)
+  const calls = [...(v.me?.agent.closed ?? [])].reverse().slice(0, r.calls)
+  const rows = [...yours.map((p, i) => ({ n: i + 1, who: 'Your trade', p })), ...calls.map((p, i) => ({ n: 6 + i, who: 'Its call · no money', p }))]
+  const day = (s: number | null | undefined) => (s ? new Date(s * 1000).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : '')
+  return (
+    <section className={cx('min-w-0', className)} data-mark-list>
+      <div className="flex items-baseline justify-between gap-3">
+        <span className="text-[14px] strong">The line, trade by trade</span>
+        <span className="text-[12.5px] num" style={{ color: 'var(--ink-3)' }}>
+          {rows.length ? `${rows.length} of 13 inked` : '13 to ink'}
+        </span>
+      </div>
+      {rows.length ? (
+        <ol className="mt-1.5">
+          {rows.map(row => (
+            <li key={`${row.n}-${row.p.id}`}>
+              <button type="button" onClick={() => h.setReplay({ kind: 'trade', id: row.p.id })} className="press w-full flex items-center gap-3 py-2.5 text-left" style={{ borderTop: '1px solid var(--line)' }} data-mark-row={row.n}>
+                <span className="w-6 shrink-0 num text-[13px] font-semibold" style={{ color: 'var(--ink-3)' }}>
+                  {row.n}
+                </span>
+                <span className="min-w-0 flex-1 leading-snug">
+                  <span className="block text-[14px] font-semibold truncate">
+                    {row.p.side === 'long' ? 'Long' : 'Short'} {row.p.symbol} {row.p.leverage}×
+                  </span>
+                  <span className="block text-[12.5px]" style={{ color: 'var(--ink-3)' }}>
+                    {row.who} · {day(row.p.closed_at)}
+                  </span>
+                </span>
+                <span className="num text-[14px] font-semibold shrink-0" style={{ color: tone(row.p.pnl ?? 0) }}>
+                  {signed(row.p.pnl ?? 0)}
+                </span>
+                <span className="text-[13px] font-semibold shrink-0 flex items-center gap-1" style={{ color: 'var(--ink-2)' }}>
+                  Replay
+                  <svg width="7" height="11" viewBox="0 0 8 12" aria-hidden>
+                    <path d="M2 1.5 6.5 6 2 10.5" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                </span>
+              </button>
+            </li>
+          ))}
+        </ol>
+      ) : (
+        <p className="mt-1.5 text-[13px] leading-snug" style={{ color: 'var(--ink-3)' }}>
+          {stranger ? 'Each mark is a real trade. Connect, and your first closed trade inks mark 1.' : 'Each mark is a real trade. Your next closed trade inks mark 1, and its replay opens from here.'}
+        </p>
+      )}
     </section>
   )
 }
