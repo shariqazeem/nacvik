@@ -201,6 +201,8 @@ Your agent's size grows only with its own real record (`lib/live/earned.ts`, che
 
 Nacvik earns through Pacifica's builder program: a small fee on the orders it places, added to Pacifica's own fee and paid to Nacvik by Pacifica (`lib/live/builder.ts`).
 
+Live since 7 December 2026: builder code `NACVIK`, registered by Pacifica at 0.03% (`fee_rate` 0.0003 in `GET /api/v1/builder/overview`).
+
 - **Approved once, by your wallet:** one more signature in Approve trading (no transaction), for exactly the rate shown and never more. Pacifica refuses an order whose code charges more than the wallet approved.
 - **In dollars, before you sign:** the approval says the rate and what it is on a $1,000 order, and the ticket's fee line shows Nacvik's part of every order. Account shows it and whether you approved it.
 - **In every worst case:** once approved, the fee counts in the stop's worst case, the most the ticket offers, your agent's sizes and calls, and the server's checks.
