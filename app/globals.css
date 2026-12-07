@@ -286,3 +286,8 @@ html[data-night='1'] {
   .tr-wide { grid-template-columns: 248px minmax(0, 1fr) 356px; }
   .tr-center { padding: 12px 20px 32px; }
 }
+
+/* A graduation inked on the machine's rail: it grows up from the rail, once. */
+@keyframes hx-ink { from { transform: scaleY(0); } to { transform: scaleY(1); } }
+.hx-ink { transform-box: fill-box; transform-origin: 50% 100%; animation: hx-ink .38s cubic-bezier(.3, .7, .2, 1) both; }
+@media (prefers-reduced-motion: reduce) { .hx-ink { animation: none; } }

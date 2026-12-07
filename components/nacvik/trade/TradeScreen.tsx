@@ -10,14 +10,16 @@ import { fundingText } from '@/components/venue/lib'
 import { MarketPane } from '@/components/venue/Markets'
 import type { Pos } from '@/components/venue/store'
 import { ProposalActions, ProposalCard, useCoaching } from '../Proposal'
+import { SeeReal } from '../PublicAgent'
 import { cx, Dot, Ex, priceChecks, Ring, signed, tone } from '../bits'
+import { useNow } from '@/components/kit'
 import { useHx } from '../state'
 import { TradeChart, levelsOf, type ChartLine, type RunbackView } from './TradeChart'
 import { useArm, useMachineRef, type ArmDraft, type ArmTrade } from './useArm'
 import { useTicket } from './useTicket'
 import { TicketBody, TicketSheet } from './TicketSheet'
 import { CloseSheet, livePnl, PositionCard, ResultCard } from './Cards'
-import { ArmLog, Strip } from './Strip'
+import { ArmLog, MachineLine, Strip } from './Strip'
 
 /**
  * The trade screen. On a phone: the market and its price, one chart with your agent's machine working on it,
@@ -62,6 +64,10 @@ export function TradeScreen() {
   const [closeOpen, setCloseOpen] = useState(false)
   const t = useTicket()
   const machine = useMachineRef()
+  // Development only: the machine on window, to play a job by hand while building.
+  useEffect(() => {
+    if (process.env.NODE_ENV === 'development') (window as unknown as { __machine?: unknown }).__machine = machine
+  }, [machine])
   const c = useCoaching()
 
   // The price this browser sees, every two seconds and on every change, kept for an hour: what a short trade's
@@ -77,6 +83,7 @@ export function TradeScreen() {
   }, [v.marketId])
 
   const ex = h.example
+  const stranger = !ex && !v.preview && !v.loading && (!v.signedIn || v.guest)
   const open = v.positions().filter(p => p.marketId === v.marketId)
   const mine = ex ? null : (open.find(p => p.by === 'you') ?? null)
   const its = ex ? null : (open.find(p => p.by === 'agent') ?? null)
@@ -128,6 +135,7 @@ export function TradeScreen() {
     trade: armTrade,
     draft,
     trace: runback && traceKey ? { key: traceKey, line: runback.rb.line } : null,
+    marks: stranger ? null : { you: h.ready.you, calls: h.ready.calls, yes: h.ready.yes },
   })
 
   // What the chart draws besides the candles: your draft's stop and take profit while you write it, or the open trade's lines.
@@ -164,6 +172,7 @@ export function TradeScreen() {
       onDrag={onDrag}
       onDragEnd={t.dragEnd}
       fmt={x => px(x).replace('$', '')}
+      marks={stranger ? null : { you: h.ready.you, calls: h.ready.calls, yes: h.ready.yes }}
       className="h-full"
     />
   )
@@ -224,6 +233,12 @@ export function TradeScreen() {
           <BelowChart holding={holding} />
         </section>
         <aside className="tr-side min-w-0">
+          {stranger && (
+            <div className="mb-6 pb-5" style={{ borderBottom: '1px solid var(--line)' }}>
+              <Intro big />
+              <SeeReal className="mt-3" />
+            </div>
+          )}
           <div className="min-w-0">{panel}</div>
           <div className="mt-6 pt-5" style={{ borderTop: '1px solid var(--line)' }}>
             <ArmLog machine={machine} />
@@ -235,6 +250,7 @@ export function TradeScreen() {
 
   return (
     <div className="tr-phone" data-trade-screen data-open={holding ? '1' : undefined} data-closed={closed ? '1' : undefined}>
+      {stranger && <Intro />}
       <PriceBlock />
       <div className={cx('tr-chart-box', (holding || closed) && 'tr-chart-short')}>{chart}</div>
       {tfRow}
@@ -242,7 +258,7 @@ export function TradeScreen() {
         {strip}
       </div>
       <div className="pt-3">{panel}</div>
-      <TicketSheet open={ticket && !holding} onClose={() => setTicket(false)} t={t} />
+      <TicketSheet open={ticket && !holding} onClose={() => setTicket(false)} t={t} top={<MachineLine machine={machine} className="mb-2.5 pr-8 min-h-[36px]" />} />
       <CloseSheet p={holding} open={closeOpen} onDone={() => setCloseOpen(false)} onCancel={() => setCloseOpen(false)} />
     </div>
   )
@@ -251,18 +267,9 @@ export function TradeScreen() {
 /** The phone's two money buttons, or the one step that comes before them. */
 function Sides({ t, onPick }: { t: ReturnType<typeof useTicket>; onPick: (s: 'long' | 'short') => void }) {
   const { v } = useHx()
-  if (!t.connected)
-    return (
-      <div>
-        <button data-cta onClick={v.connect} className="press w-full h-[56px] rounded-[18px] text-[17px] font-semibold flex items-center justify-center gap-2.5" style={{ background: 'var(--ink)', color: 'var(--on-ink)' }}>
-          <span className="inline-block w-2.5 h-2.5 rounded-full" style={{ background: 'var(--on-ink)' }} /> Connect your Solana wallet
-        </button>
-        <p className="mt-1.5 text-center text-[12.5px]" style={{ color: 'var(--ink-3)' }}>
-          Real USDC from $10. You can lose what you put in.
-        </p>
-      </div>
-    )
-  if (!v.funded && !v.loading)
+  const coming = t.connected && !v.funded ? (v.real.activity ?? []).find(a => a.kind === 'deposit' && a.status === 'pending') : null
+  if (coming) return <OnItsWay amount={coming.amount} at={coming.at} />
+  if (t.connected && !v.funded && !v.loading)
     return (
       <div>
         <button data-cta onClick={() => v.open('deposit')} className="press w-full h-[56px] rounded-[18px] text-[17px] font-semibold" style={{ background: 'var(--ink)', color: 'var(--on-ink)' }}>
@@ -273,7 +280,7 @@ function Sides({ t, onPick }: { t: ReturnType<typeof useTicket>; onPick: (s: 'lo
         </p>
       </div>
     )
-  return (
+  const sides = (
     <div className="grid grid-cols-2 gap-2.5" data-sides>
       <button type="button" data-side="long" onClick={() => onPick('long')} className="press h-[56px] rounded-[18px] text-[17px] font-semibold" style={{ background: 'var(--up)', color: '#fff' }}>
         Long
@@ -282,6 +289,54 @@ function Sides({ t, onPick }: { t: ReturnType<typeof useTicket>; onPick: (s: 'lo
         Short
       </button>
     </div>
+  )
+  if (t.connected) return sides
+  // Signed out, the same two buttons open the real ticket on the live chart: drag the stop, see it in dollars,
+  // watch your agent measure it. Nothing is placed until you connect, add USDC and hold to place.
+  return (
+    <div data-try>
+      {sides}
+      <p className="mt-2 text-center text-[12.5px] leading-snug" style={{ color: 'var(--ink-3)' }}>
+        Try a trade on the live chart. Nothing is placed until you connect.
+      </p>
+      <div className="mt-2.5 text-center">
+        <SeeReal />
+      </div>
+    </div>
+  )
+}
+
+/** A deposit confirmed on Solana that your account doesn't show yet: counted, never a blank. */
+function OnItsWay({ amount, at }: { amount: number; at: number }) {
+  const now = useNow()
+  // useNow ticks in seconds, like the activity's own time.
+  const secs = Math.max(0, now - at)
+  return (
+    <div className="rounded-[18px] px-4 py-3.5" style={{ boxShadow: 'inset 0 0 0 1px var(--line)' }} data-on-its-way>
+      <div className="flex items-center justify-between gap-3">
+        <span className="text-[16px] font-semibold num">Your {usd(amount)} is on its way</span>
+        <span className="num text-[14px]" style={{ color: 'var(--ink-3)' }}>
+          {secs < 120 ? `${secs}s` : `${Math.floor(secs / 60)}m`}
+        </span>
+      </div>
+      <p className="mt-1 text-[13.5px] leading-snug" style={{ color: 'var(--ink-2)' }}>
+        Confirmed on Solana. Long and Short open here the moment your account shows it, usually within a minute.
+      </p>
+    </div>
+  )
+}
+
+/** Signed out, one line above the price says what this is. */
+function Intro({ big = false }: { big?: boolean }) {
+  return (
+    <p className={cx('strong leading-tight [text-wrap:balance]', big ? 'text-[24px]' : 'text-[19px] pt-2 pb-2')} data-intro>
+      Train the <span style={{ color: 'var(--agent)' }}>agent</span> that trades for you.
+      {big && (
+        <span className="block mt-2 text-[15px] font-medium leading-snug" style={{ color: 'var(--ink-2)' }}>
+          Perps on Solana with real USDC. It learns how you trade from every trade you close, then earns each step toward trading for you.
+        </span>
+      )}
+    </p>
   )
 }
 

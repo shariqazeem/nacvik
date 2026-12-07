@@ -115,3 +115,19 @@ export function ArmLog({ machine, limit = 8 }: { machine: Machine; limit?: numbe
     </div>
   )
 }
+
+/** The machine's last line, small, for where the strip is covered (the ticket sheet on a phone). */
+export function MachineLine({ machine, className = '' }: { machine: Machine; className?: string }) {
+  const m = useMachineState(machine)
+  if (!m.line) return null
+  return (
+    <div className={cx('flex items-start gap-2 text-[13.5px] leading-snug num', className)} data-machine-line>
+      <Ring size={11} className="mt-[3px] shrink-0" />
+      <AnimatePresence mode="wait" initial={false}>
+        <motion.span key={m.line} initial={{ opacity: 0, y: 3 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.16 }} style={{ color: 'var(--ink-2)' }}>
+          {m.line}
+        </motion.span>
+      </AnimatePresence>
+    </div>
+  )
+}

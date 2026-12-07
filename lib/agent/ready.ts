@@ -59,10 +59,12 @@ export type ReadyIn = {
 const more = (n: number, one: string, many: string) => `${n} more ${n === 1 ? one : many}`
 
 export function readyOf({ gates: g, strategy, needed, step, stranger, example = false }: ReadyIn): Ready {
-  const you = stranger ? 0 : strategy ? 5 : Math.max(0, Math.min(4, 5 - Math.max(1, g?.need ?? needed ?? 5)))
-  const calls = stranger ? 0 : Math.min(5, Math.max(0, g?.calls ?? 0))
+  const you = stranger ? 0 : strategy || step >= 1 ? 5 : Math.max(0, Math.min(4, 5 - Math.max(1, g?.need ?? needed ?? 5)))
+  // A step is only reached through the marks before it: asking first means five calls closed, trading on its own
+  // means three yeses too. So the line never shows fewer marks than the step it stands on.
+  const calls = stranger ? 0 : step >= 2 ? 5 : Math.min(5, Math.max(0, g?.calls ?? 0))
   // An example that hasn't been let ask yet has said yes to nothing; a real account keeps its yeses when it steps down.
-  const yes = stranger || (example && step < 2) ? 0 : Math.min(3, Math.max(0, g?.approved ?? 0))
+  const yes = stranger || (example && step < 2) ? 0 : step === 3 ? 3 : Math.min(3, Math.max(0, g?.approved ?? 0))
   const open: Ready['open'] = step === 1 && g?.canAsk ? 'ask' : step === 2 && g?.canAuto ? 'auto' : null
   const count = step === 0 ? `${you} of 5 trades closed` : step === 1 ? `${calls} of 5 calls closed · no money` : step === 2 ? `${yes} of 3 yeses closed` : 'Inside its limits and yours'
   const next =

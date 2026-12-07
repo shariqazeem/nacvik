@@ -263,7 +263,7 @@ export function TicketBody({ t, onPlaced, big = false }: { t: TicketState; onPla
 
       <div className="mt-3">{cta}</div>
       <p className="mt-1.5 text-center text-[12.5px] num min-h-[18px]" style={{ color: t.problem ? 'var(--ink-2)' : 'var(--ink-3)' }} data-note>
-        {t.note ?? (t.ready ? 'Real USDC. The stop goes on with the order.' : 'Real USDC, from $10 · a stop on every order')}
+        {t.note ?? (t.ready ? 'Real USDC. The stop goes on with the order.' : !t.connected ? 'Trying it places nothing. Connecting is read only.' : 'Real USDC, from $10 · a stop on every order')}
         {t.repair && (
           <>
             {' '}
@@ -278,7 +278,7 @@ export function TicketBody({ t, onPlaced, big = false }: { t: TicketState; onPla
 }
 
 /** The phone's ticket: a sheet that stops at half height, over a chart you can still see and drag on. */
-export function TicketSheet({ open, onClose, t }: { open: boolean; onClose: () => void; t: TicketState }) {
+export function TicketSheet({ open, onClose, t, top }: { open: boolean; onClose: () => void; t: TicketState; top?: ReactNode }) {
   useEffect(() => {
     if (!open) return
     const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
@@ -310,6 +310,7 @@ export function TicketSheet({ open, onClose, t }: { open: boolean; onClose: () =
           <button type="button" onClick={onClose} aria-label="Close the ticket" className="press absolute right-3 top-2.5 w-9 h-9 rounded-full flex items-center justify-center text-[18px]" style={{ color: 'var(--ink-3)' }}>
             ×
           </button>
+          {top}
           <TicketBody t={t} onPlaced={onClose} />
         </motion.div>
       )}

@@ -1,21 +1,14 @@
 'use client'
 
-import { useSearchParams } from 'next/navigation'
 import { AnimatePresence, motion } from 'framer-motion'
-import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { useEffect, type ReactNode } from 'react'
 import toast, { useToasterStore } from 'react-hot-toast'
 import { pct, px, usd } from '@/lib/client/format'
 import { useWide } from '@/components/venue/lib'
 import { Sheets } from '@/components/venue/Sheets'
 import { AccountButton } from '@/components/wallet/Wallet'
-import { liquidationPrice, TAKER_FEE } from '@/lib/practice/math'
-import { lossAtStop, marginForRisk } from '@/lib/client/real'
-import { useSession } from '@/lib/client/hooks'
-import { rememberLook } from '@/lib/look'
-import { Picture, type Fan } from './Picture'
 import { DayView } from './Moments'
 import { SinceExample, SinceLive } from './Since'
-import { SeeReal } from './PublicAgent'
 import { MarketSheet } from './MarketSheet'
 import { TellMe } from './Push'
 import { cx, Dot, Ex, Ring, signed, Skel, SOFT, SPRING, tone } from './bits'
@@ -25,9 +18,7 @@ import { marketIntent } from './MarketSheet'
 import { TokenIcon } from '@/components/kit'
 import { fundingText, venueName } from '@/components/venue/lib'
 import { ReplayOverlay } from './Replay'
-import { LessonOne } from './LessonOne'
-import { ReadyHero } from './Ready'
-import { DoorLine, Doors, ProExample, ReadExample, ReadLive, useDoor } from './Read'
+import { ReadExample, ReadLive } from './Read'
 
 /**
  * The frame every screen shares. On top: the mark, the market you are on and what you have (tap it for your
@@ -47,17 +38,10 @@ function Frame({ children, looked }: { children: ReactNode; looked: boolean }) {
   const h = useHx()
   const { v } = h
   const wide = useWide()
-  // Signed out, the first screen leads until you connect, or choose to look around first (this browser
-  // session only). The server knows both, so the page arrives as the right one, with nothing sliding away.
-  const [looking, setLooking] = useState(looked)
-  const look = useCallback(() => {
-    setLooking(true)
-    rememberLook()
-  }, [])
-  const session = useSession()
-  const previewQ = useSearchParams().get('preview')
-  // An old practice session (a guest) trades nothing now, so it meets the first screen like anyone signed out.
-  const first = !h.demo && session.data !== undefined && (!v.signedIn || v.guest) && !previewQ && !v.preview && h.view === 'desk' && !looking
+  // The trade screen is the first screen too: signed out, your agent is already reading the chart, and Long or
+  // Short opens the real ticket to try. Nothing slides over it.
+  void looked
+  const first = false
   // One line when your agent's step changes: up when it earns the next one, down when you take it back.
   const c = h.crossed
   const said: Said | null = c ? { id: c.id, to: c.to, text: stepText(c.step, c.to) } : null
@@ -70,7 +54,6 @@ function Frame({ children, looked }: { children: ReactNode; looked: boolean }) {
       </div>
       {!wide && !first && <BottomTabs />}
       <Said said={said} wide={wide} />
-      <AnimatePresence>{first && <First key="first" onLook={look} />}</AnimatePresence>
       <AnimatePresence>{h.demo === 'night' && h.view === 'desk' && <DayView key="day" />}</AnimatePresence>
       <AnimatePresence>{h.back && h.demo === 'back' && h.view === 'desk' && <SinceExample key="since-ex" />}</AnimatePresence>
       {!h.demo && v.signedIn && !v.guest && h.view === 'desk' && <SinceLive />}
@@ -132,7 +115,7 @@ function Top() {
           </button>
           {trade && <MarketPill />}
           <span className="flex-1" />
-          <Balance hideConnect={trade} />
+          <Balance />
         </div>
         {v.preview && (
           <div className="h-[24px] flex items-center justify-center" style={{ background: 'var(--line-2)' }}>
@@ -348,133 +331,4 @@ function OneToast() {
       .forEach(t => toast.dismiss(t.id))
   }, [toasts])
   return null
-}
-
-/**
- * The first ten seconds, signed out. The line says what it is: train the agent that trades for you. Under it, how
- * an agent gets ready (four modes, thirteen marks, played once, then resting on yours). Then two doors: someone
- * new gets lesson one on real candles and starts with $10; someone who already trades sees what the read of their
- * history looks like. One way in, your wallet, and connecting is read only.
- */
-function First({ onLook }: { onLook: () => void }) {
-  const h = useHx()
-  const { v } = h
-  const wide = useWide()
-  const [door, setDoor] = useDoor()
-  const start = (
-    <>
-      <button data-start onClick={v.connect} className="press w-full h-[58px] lg:h-[72px] rounded-[20px] lg:rounded-[24px] text-[17.5px] lg:text-[21px] font-semibold flex items-center justify-center gap-2.5" style={{ background: 'var(--ink)', color: 'var(--on-ink)' }}>
-        <span className="inline-block w-2.5 h-2.5 rounded-full" style={{ background: 'var(--on-ink)' }} />
-        {door === 'pro' ? 'Connect and bring your history' : 'Connect your Solana wallet'}
-      </button>
-      <p className="text-[13px] lg:text-[14px] mt-2 lg:mt-3 text-center lg:text-left font-medium leading-snug" style={{ color: 'var(--ink-3)' }} data-cost-line>
-        Connecting is read only. Trades use real USDC, and you can lose what you put in.
-      </p>
-    </>
-  )
-  return (
-    <motion.section exit={{ y: '-100%' }} transition={{ duration: 0.6, ease: [0.7, 0, 0.2, 1] }} className="fixed inset-0 z-[60] overflow-y-auto" style={{ background: 'var(--paper)' }} data-first data-door={door}>
-      <div className="mx-auto max-w-[1400px] min-h-full px-5 lg:px-10 pt-4 lg:pt-8 pb-4 lg:pb-10 flex flex-col">
-        <div className="flex items-center justify-between">
-          <Logo size={wide ? 22 : 19} />
-          <button onClick={onLook} data-look className="press h-10 px-4 rounded-full text-[14px] font-medium" style={{ boxShadow: 'inset 0 0 0 1px var(--line)' }}>
-            Look around first
-          </button>
-        </div>
-
-        <div className="flex-1 grid lg:grid-cols-[minmax(0,0.95fr)_minmax(0,1.1fr)] lg:gap-16 lg:items-center content-start lg:py-6">
-          <div className="min-w-0">
-            <h1 className="wide text-[33px] lg:text-[66px] leading-[1.0] mt-4 lg:mt-0 [text-wrap:balance]" data-first-headline>
-              Train the <span style={{ color: 'var(--agent)' }}>agent</span> that trades for you.
-            </h1>
-            <p className="text-[15.5px] lg:text-[20px] leading-snug font-medium mt-2.5 lg:mt-5 lg:max-w-[560px] [text-wrap:pretty]" style={{ color: 'var(--ink-2)' }} data-answer-line>
-              Perps on Solana, real USDC from $10. Every trade you close teaches you something and gets your agent closer to ready.{wide && ' It earns each step. One tap takes it back.'}
-            </p>
-            <ReadyHero history={door === 'pro'} big={wide} className="mt-5 lg:mt-9 lg:max-w-[560px]" />
-            {wide && (
-              <div className="mt-9 max-w-[560px]">
-                {start}
-                <div className="mt-4">
-                  <SeeReal />
-                </div>
-              </div>
-            )}
-          </div>
-
-          <div className="min-w-0 mt-6 lg:mt-0" data-first-door>
-            <Doors door={door} onDoor={setDoor} />
-            <DoorLine door={door} className="mt-2.5 lg:mt-3.5 min-h-[40px] lg:min-h-[48px]" />
-            <div className="lg:mt-4">{door === 'new' ? <LessonOne fallback={<Drill />} delay={wide ? 3300 : 400} /> : <ProExample className="mt-4 lg:mt-0" />}</div>
-          </div>
-        </div>
-
-        {/* On a phone the start button waits at the foot of the screen, over a fade of paper. */}
-        {!wide && (
-          <>
-            <div className="sticky bottom-0 z-10 -mx-5 px-5 pt-4 mt-1 pb-[calc(8px+env(safe-area-inset-bottom))] bg-[linear-gradient(to_top,var(--paper)_80%,transparent)]" data-start-bar>
-              {start}
-            </div>
-            <div className="mt-2 text-center">
-              <SeeReal />
-            </div>
-          </>
-        )}
-      </div>
-    </motion.section>
-  )
-}
-
-/**
- * The first touch: drag the stop on the live chart and the loss follows your finger, in dollars. After that,
- * the limit that sizes every real trade: on a $100 account a stop may cost at most $2. Nothing is opened;
- * it is the same picture the desk uses.
- */
-function Drill() {
-  const h = useHx()
-  const { v } = h
-  const [stopPct, setStop] = useState(0.02)
-  const [dragged, setDragged] = useState(false)
-  const price = v.price
-  const amount = 20
-  const lev = 3
-  const account = 100
-  const cap = 2
-  const size = amount * lev
-  const liq = price != null ? liquidationPrice(price, 'long', lev, v.market?.maxLeverage ?? 20) : null
-  // What it loses at the stop, the way every real order is checked: a fill that slipped, and the fee both ways.
-  const risk = Math.min(amount, lossAtStop(size, stopPct, TAKER_FEE))
-  const fitted = marginForRisk({ riskUsd: cap, stopPct, leverage: lev, fee: TAKER_FEE })
-  const fan: Fan | null = price != null ? { who: 'you', side: 'long', from: price, stop: price * (1 - stopPct), stopUsd: risk, target: null, targetUsd: null, liq, margin: amount, holding: false } : null
-  const drag = (p: number) => {
-    if (price == null || liq == null) return
-    const max = ((price - liq) / price) * 0.94
-    setStop(Math.round(Math.max(0.003, Math.min(max, (price - p) / price)) * 1000) / 1000)
-  }
-  return (
-    <div className="mt-5 lg:mt-0 min-w-0" data-drill>
-      <div className="flex items-baseline justify-between gap-3">
-        <span className="text-[15px] lg:text-[17px] strong">Try it: drag the stop.</span>
-        <span className="text-[13px] font-medium num" style={{ color: 'var(--ink-3)' }}>
-          Long SOL · $20 at 3× · live
-        </span>
-      </div>
-      <Picture marketId="pac-SOL" live={price} read={h.read} fan={fan} onDragStop={drag} onDragEnd={() => setDragged(true)} invite className="h-[200px] lg:h-[380px] mt-2" />
-      <p className="wide num text-[21px] lg:text-[32px] leading-[1.1] mt-2" data-drill-line>
-        <span style={{ color: 'var(--down)' }}>{signed(-risk)}</span>, not your $20.
-      </p>
-      <p className="text-[14.5px] lg:text-[17px] leading-snug mt-1 num min-h-[40px]" style={{ color: 'var(--ink-2)' }}>
-        {!dragged ? (
-          <>That is what a stop loss does: it ends a losing trade at a loss you chose.</>
-        ) : risk <= cap + 0.005 ? (
-          <>
-            On a ${account} account that’s <b className="font-semibold" style={{ color: 'var(--ink)' }}>{pct(risk / account, { dp: 1 })}</b>. Your limit keeps any one trade under 2% at its stop.
-          </>
-        ) : (
-          <>
-            On a ${account} account that’s {pct(risk / account, { dp: 1 })}, over the 2% limit. Nacvik would make it <b className="font-semibold" style={{ color: 'var(--ink)' }}>{usd(fitted)}</b>, so the stop costs ${cap}.
-          </>
-        )}
-      </p>
-    </div>
-  )
 }

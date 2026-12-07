@@ -154,8 +154,10 @@ export function TradeChart({
   onDrag,
   onDragEnd,
   fmt,
+  marks = null,
   className = '',
 }: {
+  marks?: Marks | null
   marketId: string
   tf: Tf
   live: number | null
@@ -217,7 +219,7 @@ export function TradeChart({
 
   // The machine reads the chart's scale for its timing and its moves.
   useEffect(() => {
-    if (machine && g) machine.geo = { w: g.nowX - g.fxToX(0), y: g.y, inv: g.inv, railY: RAIL_Y }
+    if (machine && g) machine.geo = { w: g.nowX - g.fxToX(0), y: g.y, inv: g.inv, railY: RAIL_Y, markFx: i => (markX(g, i) - g.fxToX(0)) / Math.max(1, g.fxToX(1) - g.fxToX(0)) }
   }, [machine, g])
 
   const move = (e: React.PointerEvent) => {
@@ -262,7 +264,7 @@ export function TradeChart({
           <LivePrice g={g} />
           {you && <YouDot g={g} you={you} />}
           <Pills g={g} laid={laid} />
-          <Arm g={g} m={m} />
+          <Arm g={g} m={m} marks={marks ?? null} />
         </svg>
       )}
       {g && runback && <RunbackChart w={g.w} h={g.h} small={g.small} v={runback} m={m} fmt={fmt} />}
@@ -436,21 +438,39 @@ function Pills({ g, laid }: { g: Geom; laid: (Pill & { at: number })[] }) {
  * The machine: a rail with ticks along the top, a heavy carriage on it, the arm hanging from the carriage's
  * sleeve, and the agent's ring at the end. Pen down fills the ring's centre.
  */
-function Arm({ g, m }: { g: Geom; m: MState }) {
-  const hx = g.fxToX(Math.max(0, Math.min(1, m.fx)))
+/** The thirteen graduations at the start of the rail, 5 · 5 · 3: your trades, its calls, your yeses. */
+export type Marks = { you: number; calls: number; yes: number }
+const markX = (g: Geom, i: number) => g.fxToX(0) - 6 + 10 + i * 9 + (i >= 10 ? 16 : i >= 5 ? 8 : 0)
+const earned = (marks: Marks | null, i: number) => (marks ? (i < 5 ? i < marks.you : i < 10 ? i - 5 < marks.calls : i - 10 < marks.yes) : false)
+
+function Arm({ g, m, marks }: { g: Geom; m: MState; marks: Marks | null }) {
+  const hx = g.fxToX(Math.max(-0.2, Math.min(1, m.fx)))
   const hy = m.p == null ? RAIL_Y + RAISED : g.y(m.p)
   const x0 = g.fxToX(0) - 6
   const x1 = g.axisX - 2
+  const gradEnd = markX(g, 12) + 12
   const ticks: number[] = []
-  for (let x = x0; x <= x1; x += 12) ticks.push(x)
+  for (let x = gradEnd + 12; x <= x1; x += 12) ticks.push(x)
   const ruler = m.ruler
   const tagLeft = hx > g.axisX - 120
   return (
     <g data-arm aria-hidden>
       <line x1={x0} x2={x1} y1={RAIL_Y} y2={RAIL_Y} stroke={INK} strokeWidth={1} />
-      {ticks.map((x, i) => (
-        <line key={x} x1={x + 0.5} x2={x + 0.5} y1={RAIL_Y - (i % 5 === 0 ? 5 : 3)} y2={RAIL_Y} stroke={INK} strokeWidth={1} opacity={i % 5 === 0 ? 0.9 : 0.35} />
+      {ticks.map(x => (
+        <line key={x} x1={x + 0.5} x2={x + 0.5} y1={RAIL_Y - 3} y2={RAIL_Y} stroke={INK} strokeWidth={1} opacity={0.22} />
       ))}
+      {/* pencil until earned, ink after, never removed; a loss inks the same */}
+      <g data-graduations>
+        {Array.from({ length: 13 }, (_, i) => {
+          const x = Math.round(markX(g, i)) + 0.5
+          const on = earned(marks, i)
+          return on ? (
+            <line key={i} x1={x} x2={x} y1={RAIL_Y - 8} y2={RAIL_Y} stroke={INK} strokeWidth={1.8} className={m.ink === i ? 'hx-ink' : undefined} data-mark="ink" />
+          ) : (
+            <line key={i} x1={x} x2={x} y1={RAIL_Y - 8} y2={RAIL_Y} stroke={INK3} strokeWidth={1} opacity={0.5} data-mark="pencil" />
+          )
+        })}
+      </g>
       {ruler && (
         <g data-ruler>
           {(() => {

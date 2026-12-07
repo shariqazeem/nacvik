@@ -56,6 +56,7 @@ export function useArm({
   draft,
   trace,
   quiet = false,
+  marks = null,
 }: {
   machine: Machine
   marketId: string
@@ -74,6 +75,8 @@ export function useArm({
   trace: { key: string; line: string } | null
   /** Held still: no moves (a sheet covers the chart). */
   quiet?: boolean
+  /** Your agent's thirteen marks so far; when one is earned, it inks it on the rail. */
+  marks?: { you: number; calls: number; yes: number } | null
 }) {
   const levelKey = levels.map(l => l.key).join('|')
   const ready = price != null
@@ -194,9 +197,15 @@ export function useArm({
   useEffect(() => {
     if (!draft || !draftSeq || price == null) return
     const away = Math.abs(price - draft.stop) / price
+    // A stop just inside one of its levels gets hit by a plain test of that level; past it, the level has room.
+    const long = draft.side === 'long'
+    const guard = levelsRef.current.find(l => (long ? l.price < price && draft.stop > l.price : l.price > price && draft.stop < l.price) && Math.abs(draft.stop - l.price) / l.price < 0.006)
+    const line = guard
+      ? `Your stop is ${pctText(Math.abs(draft.stop - guard.price) / guard.price)} ${long ? 'above' : 'under'} ${fmt(guard.price)}, where price ${did(guard).replace(' price', '')}. A test of that level would hit it first.`
+      : `A ${pctText(away)} stop costs you ${money(draft.stopUsd)} if it’s hit. Closer costs less, and gets hit more often.`
     void machine
       .run([
-        { kind: 'measure', key: `draft:${draftSeq}`, a: price, b: draft.stop, fx: 1, label: `${pctText(away)} · −${money(draft.stopUsd)}`, tone: 'down', line: `A ${pctText(away)} stop costs you ${money(draft.stopUsd)} if it’s hit. Closer costs less, and gets hit more often.` },
+        { kind: 'measure', key: `draft:${draftSeq}`, a: price, b: draft.stop, fx: 1, label: `${pctText(away)} · −${money(draft.stopUsd)}`, tone: 'down', line },
         { kind: 'park', key: 'park' },
       ])
       .then(resume)
@@ -208,6 +217,25 @@ export function useArm({
     if (!trace) return
     void machine.run([{ kind: 'trace', key: `trace:${trace.key}`, line: trace.line, ms: 1600 }])
   }, [traceKey]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // 7. A trade, a call or a yes counted: it slides to that graduation on its rail and inks it.
+  const seenMarks = useRef<{ you: number; calls: number; yes: number } | null>(null)
+  const marksKey = marks ? `${marks.you}:${marks.calls}:${marks.yes}` : ''
+  useEffect(() => {
+    if (!marks) return
+    const was = seenMarks.current
+    seenMarks.current = marks
+    if (!was) return
+    let job: Job | null = null
+    if (marks.you > was.you) job = { kind: 'ink', key: `ink:you:${marks.you}`, at: marks.you - 1, line: marks.you < 5 ? `Your trade ${marks.you} of 5, inked on my rail. ${5 - marks.you} more, then I write your strategy.` : 'Your fifth trade, inked on my rail. Next I write your strategy.' }
+    else if (marks.calls > was.calls) job = { kind: 'ink', key: `ink:calls:${marks.calls}`, at: 4 + marks.calls, line: marks.calls < 5 ? `Call ${marks.calls} of 5 closed, inked. ${5 - marks.calls} more, then I can ask you first.` : 'Five calls closed, inked. I can ask you first now.' }
+    else if (marks.yes > was.yes) job = { kind: 'ink', key: `ink:yes:${marks.yes}`, at: 9 + marks.yes, line: marks.yes < 3 ? `Yes ${marks.yes} of 3, inked. ${3 - marks.yes} more, then I can trade on my own, inside your limits.` : 'Three yeses, inked. I can trade on my own now, inside your limits.' }
+    if (!job) return
+    const jobs: Job[] = [job, { kind: 'park', key: 'park' }]
+    // After the run-back, never over it.
+    const after = machine.s.busy ? new Promise<void>(res => setTimeout(res, 2200)) : Promise.resolve()
+    void after.then(() => machine.run(jobs)).then(resume)
+  }, [marksKey]) // eslint-disable-line react-hooks/exhaustive-deps
 
   return useMemo(() => ({ machine }), [machine])
 }

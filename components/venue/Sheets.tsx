@@ -355,7 +355,14 @@ function AddUsdc() {
   const open = v.sheet === 'deposit'
   const [amount, setAmount] = useState(25)
   const [custom, setCustom] = useState<string | null>(null)
-  const [step, setStep] = useState<null | 'approve' | 'confirming' | 'done'>(null)
+  const [step, setStepRaw] = useState<null | 'approve' | 'confirming' | 'done'>(null)
+  // Every wait is counted: the seconds on the step in hand, from the moment it started.
+  const [stepAt, setStepAt] = useState(0)
+  const setStep = (s: null | 'approve' | 'confirming' | 'done') => {
+    setStepRaw(s)
+    setStepAt(Date.now())
+  }
+  const [, tick] = useState(0)
   const [tx, setTx] = useState<string | null>(null)
   const [sent, setSent] = useState(false)
   const [bal, setBal] = useState<number | null>(null)
@@ -403,6 +410,12 @@ function AddUsdc() {
     }
   }
   const at = step ? STEPS.findIndex(s => s[0] === step) : -1
+  useEffect(() => {
+    if (!step || step === 'done') return
+    const id = setInterval(() => tick(n => n + 1), 1000)
+    return () => clearInterval(id)
+  }, [step])
+  const secs = stepAt ? Math.max(0, Math.floor((Date.now() - stepAt) / 1000)) : 0
   return (
     <Sheet open={open} onClose={v.close} z={80} title={<Title example={v.money.example}>Add USDC</Title>}>
       <Rows>
@@ -459,6 +472,9 @@ function AddUsdc() {
                 <li key={k} className="flex items-center gap-3 h-11 text-[15px]">
                   <span className={cx('w-[22px] h-[22px] rounded-full grid place-items-center shrink-0 transition-colors', done ? 'bg-ink text-white' : 'border-[1.5px] border-line')}>{done ? <IcCheck size={12} /> : now ? <span className="w-3 h-3 rounded-full border-2 border-ink/20 border-t-ink animate-spin" /> : null}</span>
                   <span className={cx('font-semibold', !done && !now && 'text-ink-3')}>{label}</span>
+                  {now && k !== 'approve' && <span className="ml-auto num text-[13.5px] text-ink-3">{secs}s</span>}
+                  {now && k === 'approve' && <span className="ml-auto text-[13px] text-ink-3">waiting for you</span>}
+                  {k === 'done' && !done && sent && <span className="ml-auto num text-[13.5px] text-ink-3">{secs}s</span>}
                   {k === 'done' && done && <span className="ml-auto num font-semibold">+{usd(value)}</span>}
                 </li>
               )
@@ -466,7 +482,7 @@ function AddUsdc() {
           </ol>
           {(step === 'done' || sent) && (
             <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }}>
-              {step !== 'done' && <p className="mt-1 text-[13px] text-ink-2 leading-snug">Sent. It hasn’t landed yet; it reads as pending in Account until it does.</p>}
+              {step !== 'done' && <p className="mt-1 text-[13px] text-ink-2 leading-snug">Confirmed on Solana. Your account shows it the moment it lands, usually within a minute; you can close this, it keeps counting on the trade screen.</p>}
               {tx && (
                 <a href={solscanTx(tx)} target="_blank" rel="noreferrer" className="mt-2 block text-[13px] text-ink-2 num underline underline-offset-[3px] decoration-line">
                   tx {shortAddr(tx, 6, 6)} on Solscan

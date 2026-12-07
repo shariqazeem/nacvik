@@ -21,6 +21,8 @@ export type Job =
   | { kind: 'park'; key: string }
   | { kind: 'say'; key: string; line: string }
   | { kind: 'trace'; key: string; line: string; ms?: number }
+  /** Inks one of the thirteen graduations on its rail (a trade, a call or a yes that counted). */
+  | { kind: 'ink'; key: string; at: number; line: string }
 
 export type Ruler = { a: number; b: number; fx: number; label: string; tone: Tone; k: number }
 
@@ -46,10 +48,12 @@ export type MState = {
   busy: boolean
   /** Everything it did, newest first, with the time: the desktop's log. */
   log: { verb: Verb; line: string; at: number }[]
+  /** The graduation it is inking right now, 0–12. */
+  ink: number | null
 }
 
 /** What the machine needs from the chart: how wide the candles are, and where a price sits, in pixels. */
-export type Geo = { w: number; y: (p: number) => number; inv: (y: number) => number; railY: number }
+export type Geo = { w: number; y: (p: number) => number; inv: (y: number) => number; railY: number; markFx?: (i: number) => number }
 
 /** Where the ring hangs under the rail with the arm up, in pixels below the rail. */
 export const RAISED = 19
@@ -57,7 +61,7 @@ export const RAISED = 19
 const io = (k: number) => (k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2)
 const lin = (k: number) => k
 
-export const IDLE: MState = { fx: 1, p: null, pen: false, tag: null, drawn: {}, ruler: null, trace: null, verb: null, line: null, lineAt: 0, last: null, busy: false, log: [] }
+export const IDLE: MState = { fx: 1, p: null, pen: false, tag: null, drawn: {}, ruler: null, trace: null, verb: null, line: null, lineAt: 0, last: null, busy: false, log: [], ink: null }
 
 export class Machine {
   s: MState = { ...IDLE, drawn: {} }
@@ -222,6 +226,19 @@ export class Machine {
     }
     if (j.kind === 'say') {
       this.done('Notes', j.line, j.key)
+      return
+    }
+    if (j.kind === 'ink') {
+      // Along the rail to the graduation, arm up; the ring presses under it and the mark goes from pencil to ink.
+      const fx = this.geo.markFx ? this.geo.markFx(j.at) : 0
+      this.set({ verb: 'Notes', tag: null, ruler: null })
+      if (this.s.p != null && !(await this.to(this.s.fx, null, g))) return
+      if (!(await this.to(fx, null, g))) return
+      this.set({ pen: true, ink: j.at })
+      if (!(await this.wait(650, g))) return
+      this.done('Notes', j.line, j.key, { pen: false })
+      if (!(await this.wait(900, g))) return
+      this.set({ ink: null })
       return
     }
     if (j.kind === 'trace') {
