@@ -246,6 +246,11 @@ export function TradeChart({
   const [drag, setDrag] = useState<LineKey | null>(null)
   const [view, setView] = useState<View>({ n: null, off: 0 })
   const [cross, setCross] = useState<{ x: number; y: number } | null>(null)
+  // Hover brings the crosshair only where a pointer can hover; a finger holds for it instead.
+  const hover = useRef(true)
+  useEffect(() => {
+    hover.current = typeof window === 'undefined' || !window.matchMedia || window.matchMedia('(hover: hover)').matches
+  }, [])
   const [panning, setPanning] = useState(false)
   const frozen = useRef<{ lo: number; hi: number } | null>(null)
   const svg = useRef<SVGSVGElement>(null)
@@ -425,7 +430,7 @@ export function TradeChart({
     if (ptrs.current.has(e.pointerId)) ptrs.current.set(e.pointerId, p)
     const s = gest.current
     if (!s) {
-      if (e.pointerType === 'mouse') setCross(p)
+      if (e.pointerType === 'mouse' && hover.current) setCross(p)
       return
     }
     if (s.kind === 'pinch') {

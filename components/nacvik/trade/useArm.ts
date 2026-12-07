@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Machine, type Job, type MLevel } from './machine'
 
 /**
@@ -242,10 +242,13 @@ export function useArm({
   //    something before the first trade. Once for each market, side and leverage on this page; never over a read.
   const liqKey = draft && price != null ? `${marketId}:${draft.side}:${draft.lev}` : ''
   const liqSaid = useRef<Set<string>>(new Set())
+  // The chart shows the liquidation mark once it has measured it (or when it already did, earlier on this page).
+  const [liqShown, setLiqShown] = useState('')
   const draftRef = useRef(draft)
   draftRef.current = draft
   useEffect(() => {
-    if (!liqKey || quiet || liqSaid.current.has(liqKey)) return
+    if (!liqKey) return
+    if (quiet || liqSaid.current.has(liqKey)) return void setLiqShown(liqKey)
     let gone = false
     const id = setTimeout(async () => {
       while (reading.current) await reading.current
@@ -263,12 +266,12 @@ export function useArm({
       const far = `${(dist * 100).toFixed(1)}%`
       const an = /^(8|1[18](\.|%))/.test(far) ? 'an' : 'a'
       const line = `At ${d.lev}×, ${an} ${far} ${long ? 'fall' : 'rise'} to ${fmt(d.liq)} liquidates you. Your stop at ${fmt(d.stop)} closes it first, at −${money(d.stopUsd)}.`
-      resume(
-        await machine.run([
-          { kind: 'measure', key: `liq:${liqKey}`, a: p, b: past ? edge! : d.liq, fx: 0.9, label: `${far} to liquidation`, tone: 'down', line, hold: 1400, open: past },
-          { kind: 'park', key: 'park' },
-        ]),
-      )
+      const ok = await machine.run([
+        { kind: 'measure', key: `liq:${liqKey}`, a: p, b: past ? edge! : d.liq, fx: 0.9, label: `${far} to liquidation`, tone: 'down', line, hold: 1400, open: past },
+        { kind: 'park', key: 'park' },
+      ])
+      setLiqShown(liqKey)
+      resume(ok)
     }, 650)
     return () => {
       gone = true
@@ -332,5 +335,6 @@ export function useArm({
     void machine.idle().then(() => machine.run(jobs)).then(resume)
   }, [marksKey]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  return useMemo(() => ({ machine }), [machine])
+  const liqReady = Boolean(liqKey) && liqShown === liqKey
+  return useMemo(() => ({ machine, liqReady }), [machine, liqReady])
 }

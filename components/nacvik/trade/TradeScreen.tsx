@@ -132,14 +132,8 @@ export function TradeScreen() {
 
   const deciding = (ticket || wide) && !holding && !asked && !closed && !!t.n
   const draft: ArmDraft = (ticket || wide) && !holding && t.n ? { side: t.d.side, stop: t.n.stop, stopUsd: t.n.risk, target: t.n.target, targetUsd: t.n.win, seq: t.dragSeq, lev: t.lev, liq: t.n.liq } : null
-  // Where your leverage closes you out: while you decide, and while your trade is open.
-  const liq: LiqMark | null = deciding && t.n
-    ? { price: t.n.liq, lev: t.lev, side: t.d.side, dist: t.n.liqDist }
-    : holding && holding.liq != null && v.price != null && !closed
-      ? { price: holding.liq, lev: holding.lev, side: holding.side, dist: Math.abs(v.price - holding.liq) / v.price }
-      : null
   const traceKey = closed ? `${closed.symbol}:${closed.at}` : null
-  useArm({
+  const arm = useArm({
     machine,
     marketId: v.marketId,
     symbol: sym,
@@ -155,6 +149,14 @@ export function TradeScreen() {
     ask: asked && pr ? { key: `${pr.id}:${pr.marginUsd}:${pr.leverage}`, stop: pr.stop, target: pr.target, worstUsd: pr.worstUsd, bestUsd: pr.bestUsd, why: pr.why } : null,
     marks: stranger ? null : { you: h.ready.you, calls: h.ready.calls, yes: h.ready.yes },
   })
+  // Where your leverage closes you out: while you decide (once your agent has measured it), and while your trade is open.
+  const liq: LiqMark | null = deciding && t.n
+    ? arm.liqReady
+      ? { price: t.n.liq, lev: t.lev, side: t.d.side, dist: t.n.liqDist }
+      : null
+    : holding && holding.liq != null && v.price != null && !closed
+      ? { price: holding.liq, lev: holding.lev, side: holding.side, dist: Math.abs(v.price - holding.liq) / v.price }
+      : null
 
   // What the chart draws besides the candles: your draft's stop and take profit while you write it, or the open trade's lines.
   const lines: ChartLine[] = useMemo(() => {
