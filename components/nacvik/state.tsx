@@ -198,7 +198,16 @@ export function HxProvider({ children }: { children: ReactNode }) {
   const realLearned = v.me?.agent.learned ?? null
   const learned = demo ? EX_LEARNED : realLearned
   // The read example ends where a trader who just connected stands: strategy written, no calls yet.
-  const gates: Gates | null = demo === 'read' ? { ...EX_GATES, calls: 0, approved: 0, canAsk: false, canAuto: false } : demo ? EX_GATES : (v.me?.gates ?? null)
+  // The example's own answer, kept here so its yes counts on the line: it asks with two yeses closed, and yours is the third.
+  const [answered, setAnswered] = useState<null | 'place' | 'skip'>(null)
+  const gates: Gates | null =
+    demo === 'read'
+      ? { ...EX_GATES, calls: 0, approved: 0, canAsk: false, canAuto: false }
+      : demo === 'ask'
+        ? { ...EX_GATES, approved: answered === 'place' ? 3 : 2, canAuto: answered === 'place' }
+        : demo
+          ? EX_GATES
+          : (v.me?.gates ?? null)
 
   // Each step is earned in order: a strategy, its calls, then real trades you said yes to. Then your money
   // has to be ready for it: USDC in the account, trading approved, and the day not stopped.
@@ -306,7 +315,6 @@ export function HxProvider({ children }: { children: ReactNode }) {
   const base = useRef<{ p: number; t: number } | null>(null)
   if (demo && sol != null && !base.current) base.current = { p: sol, t: nowS() }
   const b = base.current
-  const [answered, setAnswered] = useState<null | 'place' | 'skip'>(null)
   const exReal = mode != null && mode !== 'beside'
   const realMoney = exReal
   const hasSup = Boolean(read?.support)

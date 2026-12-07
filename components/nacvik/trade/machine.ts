@@ -95,6 +95,28 @@ export class Machine {
     this.emit()
   }
 
+  /**
+   * Resolves once the machine has nothing in hand (the job now, and whatever follows straight after it), or after
+   * `max` ms. A job that must not cut in (inking a mark) waits for this instead of a guess.
+   */
+  idle(max = 15000): Promise<void> {
+    if (!this.s.busy) return Promise.resolve()
+    return new Promise(res => {
+      let done = false
+      const finish = () => {
+        if (done) return
+        done = true
+        off()
+        clearTimeout(cap)
+        res()
+      }
+      const off = this.subscribe(() => {
+        if (!this.s.busy) finish()
+      })
+      const cap = setTimeout(finish, max)
+    })
+  }
+
   /** Stops the job in hand. What it drew stays. */
   cancel() {
     this.gen++

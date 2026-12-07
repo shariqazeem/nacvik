@@ -260,7 +260,7 @@ export function TradeChart({
           <Grid g={g} avoid={laid.map(q => q.at)} />
           <Candles g={g} />
           <Levels g={g} levels={levels} m={m} lines={lines} />
-          <Lines g={g} lines={lines} drag={drag} grab={grab} keys={keys} />
+          <Lines g={g} lines={lines} levels={levels} drag={drag} grab={grab} keys={keys} />
           <LivePrice g={g} />
           {you && <YouDot g={g} you={you} />}
           <Pills g={g} laid={laid} />
@@ -310,13 +310,24 @@ function Grid({ g, avoid }: { g: Geom; avoid: number[] }) {
 /** A line of yours sitting on one of its levels: the level gives way (one pill, one label). */
 const onLine = (lines: ChartLine[], p: number) => lines.some(l => l.k !== 'entry' && Math.abs(l.price - p) / p < 0.0004)
 
-/** Where each line's label sits (its baseline): at the left above its line, or below it when another label is in the way. */
-function lineLabelYs(g: Geom, lines: ChartLine[]): number[] {
+/**
+ * Where each line's label sits (its baseline): at the left above its line, or below it when another label, or one of
+ * its levels' lines, is in the way.
+ */
+function lineLabelYs(g: Geom, lines: ChartLine[], levels: number[] = []): number[] {
   const placed: number[] = []
+  const crossed = (ly: number) => levels.some(p => {
+    const y = g.y(p)
+    return y > ly - 12 && y < ly + 4
+  })
   return lines.map(l => {
     const yy = g.y(l.price)
     let ly = yy - 6
-    if (placed.some(p => Math.abs(p - ly) < 13) || ly < g.top + 2) ly = yy + 14
+    if (placed.some(p => Math.abs(p - ly) < 13) || ly < g.top + 2 || crossed(ly)) {
+      const below = yy + 14
+      if (!placed.some(p => Math.abs(p - below) < 13) && !crossed(below)) ly = below
+      else if (placed.some(p => Math.abs(p - ly) < 13) || ly < g.top + 2) ly = below
+    }
     placed.push(ly)
     return ly
   })
@@ -326,7 +337,7 @@ function Levels({ g, levels, m, lines }: { g: Geom; levels: MLevel[]; m: MState;
   const xs = g.fxToX(0)
   // A level's word ("turned 2×") never sits on a line's label or under a line: it moves to the other side of its
   // own line, and when both sides are taken it gives way (its pill on the right still says the price).
-  const lys = lineLabelYs(g, lines)
+  const lys = lineLabelYs(g, lines, levels.map(l => l.price))
   const lineYs = lines.map(l => g.y(l.price))
   const clash = (ty: number) => lys.some(y => Math.abs(y - ty) < 13) || lineYs.some(y => y > ty - 12 && y < ty + 4)
   return (
@@ -363,8 +374,8 @@ function Levels({ g, levels, m, lines }: { g: Geom; levels: MLevel[]; m: MState;
 
 const LINE_TONE: Record<LineKey, string> = { stop: DOWN, target: UP, entry: INK }
 
-function Lines({ g, lines, drag, grab, keys }: { g: Geom; lines: ChartLine[]; drag: LineKey | null; grab: (k: LineKey) => (e: React.PointerEvent) => void; keys: (k: LineKey, at: number) => object }) {
-  const lys = lineLabelYs(g, lines)
+function Lines({ g, lines, levels, drag, grab, keys }: { g: Geom; lines: ChartLine[]; levels: MLevel[]; drag: LineKey | null; grab: (k: LineKey) => (e: React.PointerEvent) => void; keys: (k: LineKey, at: number) => object }) {
+  const lys = lineLabelYs(g, lines, levels.map(l => l.price))
   return (
     <g data-lines>
       {lines.map((l, i) => {

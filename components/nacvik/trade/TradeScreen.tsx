@@ -8,6 +8,7 @@ import { runbackOf, type How } from '@/lib/client/runback'
 import { feeRate } from '@/lib/client/real'
 import { fundingText } from '@/components/venue/lib'
 import { MarketPane } from '@/components/venue/Markets'
+import { tell } from '@/components/venue/bits'
 import type { Pos } from '@/components/venue/store'
 import { ProposalActions, ProposalCard, useCoaching } from '../Proposal'
 import { SeeReal } from '../PublicAgent'
@@ -86,7 +87,16 @@ export function TradeScreen() {
   const stranger = !ex && !v.preview && !v.loading && (!v.signedIn || v.guest)
   const open = v.positions().filter(p => p.marketId === v.marketId)
   const mine = ex ? null : (open.find(p => p.by === 'you') ?? null)
-  const its = ex ? null : (open.find(p => p.by === 'agent') ?? null)
+  // In the example, the trade your agent placed when you said yes: on the chart like a real one, labelled EXAMPLE.
+  const ap = h.agentPos
+  const exIts = useMemo<Pos | null>(
+    () =>
+      ex && ap && v.market
+        ? { key: `ex-agent:${ap.openedAt}`, by: 'agent', marketId: v.marketId, symbol: v.market.symbol, icon: v.market.icon ?? null, side: ap.side, lev: ap.lev, margin: ap.margin, entry: ap.entry, liq: null, stop: ap.stop, target: ap.target, openedAt: ap.openedAt, real: { mark: null, upnl: null } as unknown as Pos['real'] }
+        : null,
+    [ex, ap, v.market, v.marketId],
+  )
+  const its = ex ? exIts : (open.find(p => p.by === 'agent') ?? null)
   const holding: Pos | null = mine ?? its
   const pr = h.proposal
   const asked = pr != null && !holding && pr.marketId === v.marketId
@@ -117,7 +127,7 @@ export function TradeScreen() {
     const fees = size * feeRate(v.real) * 2
     const stopUsd = holding.stop != null ? Math.max(0, -(livePnl(holding, holding.stop) - fees)) : null
     const targetUsd = holding.target != null ? livePnl(holding, holding.target) - fees : null
-    return { key: holding.key, side: holding.side, entry: holding.entry, stop: holding.stop, target: holding.target, stopUsd, targetUsd, size, check: priceChecks.get(holding.marketId) ?? null }
+    return { key: holding.key, side: holding.side, entry: holding.entry, stop: holding.stop, target: holding.target, stopUsd, targetUsd, size, check: priceChecks.get(holding.marketId) ?? null, agents: holding.by === 'agent' }
   }, [holding?.key, holding?.stop, holding?.target]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const draft: ArmDraft = (ticket || wide) && !holding && t.n ? { side: t.d.side, stop: t.n.stop, stopUsd: t.n.risk, target: t.n.target, targetUsd: t.n.win, seq: t.dragSeq } : null
@@ -212,7 +222,7 @@ export function TradeScreen() {
       <ProposalActions p={pr} c={c} className="mt-3" />
     </div>
   ) : holding ? (
-    <PositionCard p={holding} onClose={() => setCloseOpen(true)} />
+    <PositionCard p={holding} onClose={() => (holding.key.startsWith('ex-') ? tell('This one is an example. A real trade closes from here.') : setCloseOpen(true))} />
   ) : closed ? (
     <ResultCard c={closed} lesson={lesson} onNext={next} onReplay={replayId != null ? () => h.setReplay({ kind: 'trade', id: replayId, fresh: false }) : null} line={null} />
   ) : wide ? (

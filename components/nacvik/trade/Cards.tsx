@@ -65,7 +65,7 @@ export function PositionCard({ p, onClose }: { p: Pos; onClose: () => void }) {
           <span className="truncate">
             {its ? 'Your agent’s trade' : 'Your trade'} <span style={{ color: 'var(--ink-3)', fontWeight: 500 }}>· {p.side === 'long' ? 'Long' : 'Short'} {p.symbol} {p.lev}×</span>
           </span>
-          {v.money.example && <Ex />}
+          {(v.money.example || p.key.startsWith('ex-')) && <Ex />}
         </span>
         <span className="text-[12.5px] num font-medium shrink-0" style={{ color: 'var(--ink-3)' }}>
           open {p.openedAt ? held(Math.max(0, now - p.openedAt)) : ''}

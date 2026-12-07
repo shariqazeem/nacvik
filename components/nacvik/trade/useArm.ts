@@ -33,6 +33,8 @@ export type ArmTrade = {
   /** Its size in dollars, for funding. */
   size: number
   check: { pacifica: number; coingecko: number | null } | null
+  /** Your agent placed it: it speaks of its own stop. */
+  agents?: boolean
 }
 export type ArmDraft = { side: 'long' | 'short'; stop: number; stopUsd: number; target: number | null; targetUsd: number | null; seq: number } | null
 /** A trade your agent is asking you to take: it draws its own stop and target before you answer. */
@@ -167,11 +169,11 @@ export function useArm({
     const jobs: Job[] = []
     if (trade.check?.coingecko != null) {
       const off = Math.abs(trade.check.pacifica - trade.check.coingecko) / trade.check.coingecko
-      jobs.push({ kind: 'check', key: `check:${trade.key}`, p: trade.check.pacifica, label: `${fmt(trade.check.coingecko)} on CoinGecko`, line: `Checked before your order: ${fmt(trade.check.pacifica)} here, ${fmt(trade.check.coingecko)} on CoinGecko, ${pctText(off)} apart.` })
+      jobs.push({ kind: 'check', key: `check:${trade.key}`, p: trade.check.pacifica, label: `${fmt(trade.check.coingecko)} on CoinGecko`, line: `Checked before ${trade.agents ? 'my' : 'your'} order: ${fmt(trade.check.pacifica)} here, ${fmt(trade.check.coingecko)} on CoinGecko, ${pctText(off)} apart.` })
     }
     if (trade.stop != null) {
       const away = Math.abs(price - trade.stop) / price
-      jobs.push({ kind: 'measure', key: `stop:${trade.key}`, a: price, b: trade.stop, fx: 1, label: `${pctText(away)} to your stop`, tone: 'down', line: `Your stop is ${pctText(away)} away. If price gets there, the trade closes at −${money(trade.stopUsd ?? 0)}, fees in.` })
+      jobs.push({ kind: 'measure', key: `stop:${trade.key}`, a: price, b: trade.stop, fx: 1, label: `${pctText(away)} to ${trade.agents ? 'its' : 'your'} stop`, tone: 'down', line: `${trade.agents ? 'My' : 'Your'} stop is ${pctText(away)} away. If price gets there, the trade closes at −${money(trade.stopUsd ?? 0)}, fees in.` })
     } else jobs.push({ kind: 'say', key: `nostop:${trade.key}`, line: 'No stop on this one. Only liquidation would close it.' })
     jobs.push({ kind: 'park', key: 'park' })
     const wait = reading.current
@@ -189,7 +191,7 @@ export function useArm({
       const options: Job[] = []
       if (trade.stop != null) {
         const away = Math.abs(p - trade.stop) / p
-        options.push({ kind: 'measure', key: `stop:${trade.key}:${pctText(away)}`, a: p, b: trade.stop, fx: 1, label: `${pctText(away)} to your stop`, tone: 'down', line: `Your stop is ${pctText(away)} away now. Hit there, the trade closes at −${money(trade.stopUsd ?? 0)}, fees in.` })
+        options.push({ kind: 'measure', key: `stop:${trade.key}:${pctText(away)}`, a: p, b: trade.stop, fx: 1, label: `${pctText(away)} to ${trade.agents ? 'its' : 'your'} stop`, tone: 'down', line: `${trade.agents ? 'My' : 'Your'} stop is ${pctText(away)} away now. Hit there, the trade closes at −${money(trade.stopUsd ?? 0)}, fees in.` })
       }
       if (trade.target != null) {
         const away = Math.abs(trade.target - p) / p
@@ -264,9 +266,8 @@ export function useArm({
     else if (marks.yes > was.yes) job = { kind: 'ink', key: `ink:yes:${marks.yes}`, at: 9 + marks.yes, line: marks.yes < 3 ? `Yes ${marks.yes} of 3, inked. ${3 - marks.yes} more, then I can trade on my own, inside your limits.` : 'Three yeses, inked. I can trade on my own now, inside your limits.' }
     if (!job) return
     const jobs: Job[] = [job, { kind: 'park', key: 'park' }]
-    // After the run-back, never over it.
-    const after = machine.s.busy ? new Promise<void>(res => setTimeout(res, 2200)) : Promise.resolve()
-    void after.then(() => machine.run(jobs)).then(resume)
+    // After whatever it is doing (the run-back, a trade's first measurements, a level it is redrawing), never over it.
+    void machine.idle().then(() => machine.run(jobs)).then(resume)
   }, [marksKey]) // eslint-disable-line react-hooks/exhaustive-deps
 
   return useMemo(() => ({ machine }), [machine])
