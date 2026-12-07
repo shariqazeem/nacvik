@@ -1,8 +1,10 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { ImageResponse } from 'next/og'
-import { AGENT, INK, INK_2, INK_3, LINE, LOSS, OG_SIZE, OgDot, OgLogo, OgRing, PANEL, PAPER, ogFonts } from '@/lib/og/card'
+import { AGENT, INK, INK_2, INK_3, LINE, OG_SIZE, OgDot, OgLogo, OgRing, PANEL, PAPER, ogFonts } from '@/lib/og/card'
 
 export const alt =
-  'Nacvik. Train the agent that trades for you. Perps on Solana, real USDC from $10. How your agent gets ready: watching, shadow mode, supervised, on its own. Lesson one, on real SOL candles: a long with $20 at 3× and a 2% stop ends at its stop for −$1.25, not your $20.'
+  'Nacvik. Train the agent that trades for you. Perps on Solana, real USDC from $10. How your agent gets ready: watching, shadow mode, supervised, on its own. Your agent on the hourly SOL chart: the rail, the two levels it drew, your stop, and its line: at 3×, a 30.8% fall liquidates you; your stop closes it first, at −$1.55.'
 export const size = OG_SIZE
 export const contentType = 'image/png'
 export const runtime = 'nodejs'
@@ -62,27 +64,30 @@ function Mode({ name, need, kind, n, on, live = false }: { name: string; need: s
   )
 }
 
+/** Your agent at work on the live SOL chart, cut from a production capture on 8 December 2026: the rail and the machine, the two levels it drew, your stop. */
+let machine: string | null = null
+const machineSrc = () => (machine ??= `data:image/png;base64,${readFileSync(join(process.cwd(), 'lib/og/machine.png')).toString('base64')}`)
+
 /**
  * The card a nacvik.xyz link shows on X, Telegram and Discord: the first screen's line, how an agent gets
- * ready (the four modes and their marks, drawn part of the way, as an illustration), and lesson one as the first
- * screen plays it (a long on real SOL candles, its stop, the loss in dollars). The −$1.25 is the trade's
- * arithmetic, not a pick: $20 at 3× with a 2% stop, plus fees, at its stop.
+ * ready (the four modes and their marks, drawn part of the way, as an illustration), and your agent on the live
+ * chart as the trade screen shows it, with the line it said there (a real capture, not a pick).
  */
 export default function OpenGraphImage() {
   return new ImageResponse(
     (
       <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', background: PAPER, padding: '50px 64px 44px', fontFamily: 'Archivo', color: INK }}>
         <div style={{ display: 'flex', flex: 1 }}>
-          <div style={{ display: 'flex', flexDirection: 'column', width: 640 }}>
+          <div style={{ display: 'flex', flexDirection: 'column', width: 584 }}>
             <OgLogo size={32} />
             <div style={{ display: 'flex', flexDirection: 'column', marginTop: 30, fontSize: 48, lineHeight: 1.04, ...WIDE }}>
               <Line words={['Train', 'the', '*agent']} />
               <Line words={['that', 'trades', 'for', 'you.']} />
             </div>
-            <div style={{ display: 'flex', marginTop: 16, fontSize: 22, fontWeight: 500, lineHeight: 1.3, color: INK_2, width: 600 }}>
+            <div style={{ display: 'flex', marginTop: 16, fontSize: 22, fontWeight: 500, lineHeight: 1.3, color: INK_2, width: 560 }}>
               Perps on Solana, real USDC from $10. Every trade you close teaches you something and gets your agent closer to ready.
             </div>
-            <div style={{ display: 'flex', flexDirection: 'column', marginTop: 24, width: 610 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', marginTop: 24, width: 560 }}>
               <div style={{ display: 'flex', fontSize: 17, fontWeight: 800, color: INK, marginBottom: 6 }}>Trained the way robots are</div>
               <Mode name="Watching" need="5 of your trades" kind="dot" n={5} on={5} />
               <Mode name="Shadow mode" need="5 calls, no money" kind="ring" n={5} on={3} live />
@@ -91,31 +96,30 @@ export default function OpenGraphImage() {
             </div>
           </div>
 
-          <div style={{ display: 'flex', flexDirection: 'column', flex: 1, marginLeft: 28, padding: '30px 30px 28px', background: PANEL, borderRadius: 28, border: `1px solid ${LINE}` }}>
+          <div style={{ display: 'flex', flexDirection: 'column', flex: 1, marginLeft: 28, padding: '26px 26px 24px', background: PANEL, borderRadius: 28, border: `1px solid ${LINE}` }}>
             <div style={{ display: 'flex', alignItems: 'center', fontSize: 17, fontWeight: 800, color: INK }}>
-              <OgDot size={10} />
-              <div style={{ display: 'flex', marginLeft: 10 }}>Lesson one</div>
-              <div style={{ display: 'flex', marginLeft: 8, fontWeight: 500, color: INK_3 }}>· real SOL candles</div>
+              <OgRing size={14} />
+              <div style={{ display: 'flex', marginLeft: 10 }}>Your agent, on the chart</div>
+              <div style={{ display: 'flex', marginLeft: 8, fontWeight: 500, color: INK_3 }}>· SOL 1h</div>
             </div>
-            <div style={{ display: 'flex', flexDirection: 'column', marginTop: 16, fontSize: 30, fontWeight: 800, lineHeight: 1.22, letterSpacing: -0.8 }}>
-              <div style={{ display: 'flex' }}>Long SOL with $20</div>
-              <div style={{ display: 'flex' }}>at 3×, stop 2%</div>
+            <div style={{ display: 'flex', marginTop: 14, borderRadius: 16, overflow: 'hidden', border: `1px solid ${LINE}`, background: PAPER }}>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={machineSrc()} width={408} height={282} style={{ width: 408, height: 282, objectFit: 'cover', objectPosition: 'left top' }} alt="" />
             </div>
-            <div style={{ display: 'flex', alignItems: 'center', marginTop: 26 }}>
-              <div style={{ display: 'flex', flex: 1, height: 0, borderTop: `3px dashed ${LOSS}` }} />
-              <div style={{ display: 'flex', marginLeft: 12, fontSize: 17, fontWeight: 800, color: LOSS }}>STOP FILLED</div>
+            <div style={{ display: 'flex', alignItems: 'center', marginTop: 16, fontSize: 14, fontWeight: 800, letterSpacing: 1.2, color: INK_3 }}>
+              <div style={{ display: 'flex', color: AGENT }}>MEASURED</div>
+              <div style={{ display: 'flex', marginLeft: 6 }}>· YOUR STOP</div>
             </div>
-            <div style={{ display: 'flex', marginTop: 16, fontSize: 68, lineHeight: 1, color: LOSS, ...WIDE }}>−$1.25</div>
-            <div style={{ display: 'flex', marginTop: 8, fontSize: 27, fontWeight: 800, letterSpacing: -0.6 }}>not your $20.</div>
-            <div style={{ display: 'flex', marginTop: 'auto', fontSize: 19, fontWeight: 500, lineHeight: 1.3, color: INK_2 }}>
-              Then the stop is yours to drag, on the same candles.
+            <div style={{ display: 'flex', flexDirection: 'column', marginTop: 6, fontSize: 21, fontWeight: 500, lineHeight: 1.3, color: INK }}>
+              <div style={{ display: 'flex' }}>At 3×, a 30.8% fall liquidates you.</div>
+              <div style={{ display: 'flex' }}>Your stop closes it first, at −$1.55.</div>
             </div>
           </div>
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 28, paddingTop: 20, borderTop: `1px solid ${LINE}` }}>
           <div style={{ display: 'flex', fontSize: 22, fontWeight: 800, letterSpacing: -0.4 }}>nacvik.xyz</div>
-          <div style={{ display: 'flex', fontSize: 19, fontWeight: 500, color: INK_3 }}>Live on Solana · Claude · CoinGecko</div>
+          <div style={{ display: 'flex', fontSize: 19, fontWeight: 500, color: INK_3 }}>Live on Solana mainnet</div>
         </div>
       </div>
     ),
