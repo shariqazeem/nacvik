@@ -3,6 +3,7 @@
 import { useState, type ReactNode } from 'react'
 import { usePathname } from 'next/navigation'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { MotionConfig } from 'framer-motion'
 import { Toaster } from 'react-hot-toast'
 import { RenderedAt } from './kit'
 import { Shell } from './nacvik/Shell'
@@ -22,6 +23,8 @@ export function Providers({ children, now, session, looked = false }: { children
   const bare = /^\/(r\/|risks|privacy)/.test(usePathname() ?? '/')
   return (
     <RenderedAt.Provider value={now}>
+      {/* Springs and slides follow the device's reduce-motion setting too, like the CSS animations. */}
+      <MotionConfig reducedMotion="user">
       <QueryClientProvider client={qc}>
         <WalletProviders>
           <VenueProvider>
@@ -39,6 +42,7 @@ export function Providers({ children, now, session, looked = false }: { children
           />
         </WalletProviders>
       </QueryClientProvider>
+      </MotionConfig>
     </RenderedAt.Provider>
   )
 }

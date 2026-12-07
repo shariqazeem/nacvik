@@ -1,5 +1,3 @@
-import type { Candle } from '@/lib/markets/types'
-
 /**
  * CoinGecko API (pro, server-side only: the key never reaches the browser): market context for your
  * agent's reads, and a second price before a real order goes out.
@@ -27,34 +25,10 @@ async function get<T>(path: string, params: Record<string, string | number>): Pr
   throw new Error(`CoinGecko ${path}: rate limited`)
 }
 
-/** Hourly candles for a coin between two unix seconds, fetched in 31-day pieces, oldest first. */
-export async function hourly(coinId: string, from: number, to: number): Promise<Candle[]> {
-  const out = new Map<number, Candle>()
-  const span = 31 * 86_400
-  for (let a = from; a < to; a += span) {
-    const b = Math.min(to, a + span)
-    const rows = await get<[number, number, number, number, number][]>(`/coins/${coinId}/ohlc/range`, { vs_currency: 'usd', from: a, to: b, interval: 'hourly' })
-    for (const [ts, o, h, l, c] of rows) out.set(ts, { ts, o, h, l, c, v: 0 })
-  }
-  return [...out.values()].sort((x, y) => x.ts - y.ts)
-}
-
 /** Spot prices in USD for CoinGecko ids. */
 export async function simplePrice(ids: string[]): Promise<Record<string, number>> {
   const r = await get<Record<string, { usd?: number }>>('/simple/price', { ids: ids.join(','), vs_currencies: 'usd' })
   return Object.fromEntries(Object.entries(r).flatMap(([id, v]) => (v.usd != null ? [[id, v.usd]] : [])))
-}
-
-export type Mover = { id: string; symbol: string; name: string; change: number; rank: number }
-
-/** The biggest 24-hour movers among the top 1,000 coins, up or down, biggest first. */
-export async function topMovers(): Promise<Mover[]> {
-  type Row = { id: string; symbol: string; name: string; usd_24h_change: number; market_cap_rank: number }
-  const r = await get<{ top_gainers?: Row[]; top_losers?: Row[] }>('/coins/top_gainers_losers', { vs_currency: 'usd', duration: '24h', top_coins: 1000 })
-  return [...(r.top_gainers ?? []), ...(r.top_losers ?? [])]
-    .filter(c => Number.isFinite(c.usd_24h_change))
-    .map(c => ({ id: c.id, symbol: c.symbol, name: c.name, change: c.usd_24h_change / 100, rank: c.market_cap_rank }))
-    .sort((a, b) => Math.abs(b.change) - Math.abs(a.change))
 }
 
 /**
@@ -156,20 +130,6 @@ export async function spotPrice(symbol: string): Promise<number | null> {
 
 /** For tests: forget every CoinGecko price, so the next check asks again. */
 export const forgetSpotPrices = () => spotCache.clear()
-
-/**
- * Each coin's logo on CoinGecko's image CDN, by CoinGecko id: one /coins/markets call for up to 250 ids. Used
- * where a perp's own logo lives on a gateway the browser can't load (IPFS, Arweave). Empty on any error.
- */
-export async function coinImages(ids: string[]): Promise<Record<string, string>> {
-  if (!ids.length || !process.env.COINGECKO_API_KEY) return {}
-  try {
-    const rows = await get<{ id: string; image?: string | null }[]>('/coins/markets', { vs_currency: 'usd', ids: ids.slice(0, 250).join(','), per_page: 250 })
-    return Object.fromEntries(rows.filter(r => r.image && /^https:\/\/(coin-images|assets)\.coingecko\.com\//.test(r.image)).map(r => [r.id, r.image as string]))
-  } catch {
-    return {}
-  }
-}
 
 export type MarketContext = { id: string; rank: number | null; marketCapUsd: number | null; volume24hUsd: number | null; change24h: number | null; change7d: number | null; athDrawdown: number | null }
 

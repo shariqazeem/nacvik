@@ -1,8 +1,6 @@
 'use client'
 
-import { motion } from 'framer-motion'
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode, type SVGProps } from 'react'
-import { JOBS, type JobKey, type Who } from './state'
 
 export const cx = (...p: (string | false | null | undefined)[]) => p.filter(Boolean).join(' ')
 export const SPRING = { type: 'spring', stiffness: 380, damping: 32 } as const
@@ -35,57 +33,6 @@ export function Ex({ className = '' }: { className?: string }) {
   return (
     <span className={cx('cap inline-block rounded-[5px] px-1.5 py-[2px] align-middle', className)} style={{ fontSize: 11, letterSpacing: '.06em', color: 'var(--ink-3)', border: '1px solid var(--line)' }}>
       Example
-    </span>
-  )
-}
-
-/**
- * The wire: trading's eight jobs as eight beads between you and your agent. A job in your hands is an
- * ink dot on your side; a job your agent has taken is a magenta ring on its side. Beads only ever cross
- * one at a time, so the gap tells you at a glance how much of the work has changed hands.
- */
-export function Wire({ jobs, bead = 10, gap = 5, className = '', hot = null, line = true, onBead, hit = 36 }: { jobs: Record<JobKey, Who>; bead?: number; gap?: number; className?: string; hot?: JobKey | null; line?: boolean; onBead?: (k: JobKey) => void; hit?: number }) {
-  const yours = JOBS.filter(j => jobs[j.key] === 'you')
-  const its = JOBS.filter(j => jobs[j.key] === 'agent')
-  // The eight jobs sit in four pairs: reading and noticing, learning and finding, placing and managing, closing and debriefing.
-  const Bead = (j: (typeof JOBS)[number], who: Who, first: boolean) => {
-    const pairGap = !first && JOBS.indexOf(j) % 2 === 0 ? gap * 0.9 : 0
-    const dot = (
-      <motion.span
-        className="relative block rounded-full shrink-0"
-        style={{ width: bead, height: bead }}
-        initial={false}
-        transition={{ backgroundColor: { duration: 0.3 }, boxShadow: { duration: 0.3 }, scale: { duration: 0.6, ease: 'easeOut' } }}
-        animate={{ backgroundColor: who === 'you' ? 'var(--ink)' : 'var(--paper)', boxShadow: who === 'you' ? 'inset 0 0 0 0px var(--agent)' : `inset 0 0 0 ${Math.max(2, bead * 0.27)}px var(--agent)`, scale: hot === j.key ? [1, 1.7, 1] : 1 }}
-      />
-    )
-    const label = who === 'you' ? j.yours : j.agents
-    return onBead ? (
-      <motion.button
-        key={j.key}
-        layout
-        transition={{ layout: SOFT }}
-        type="button"
-        data-bead={j.key}
-        aria-label={label}
-        onClick={e => (e.stopPropagation(), onBead(j.key))}
-        className="relative shrink-0 flex items-center justify-center"
-        style={{ zIndex: 1, marginLeft: pairGap, height: Math.max(hit, bead), paddingInline: gap / 2, marginInline: -gap / 2 + (pairGap ? 0 : 0) }}
-      >
-        {dot}
-      </motion.button>
-    ) : (
-      <motion.span key={j.key} layout transition={{ layout: SOFT }} title={label} className="relative shrink-0 block" style={{ zIndex: 1, marginLeft: pairGap }}>
-        {dot}
-      </motion.span>
-    )
-  }
-  return (
-    <span className={cx('relative flex items-center', className)} style={{ gap }} role={onBead ? 'group' : 'img'} aria-label={`Your agent does ${its.length} of the 8 jobs in a trade; you do ${yours.length}.`}>
-      {line && <span aria-hidden className="absolute left-0 right-0 top-1/2 h-px" style={{ background: 'var(--line)' }} />}
-      {yours.map((j, i) => Bead(j, 'you', i === 0))}
-      <motion.span layout transition={SOFT} className="flex-1" style={{ minWidth: bead }} />
-      {its.map((j, i) => Bead(j, 'agent', i === 0))}
     </span>
   )
 }

@@ -7,7 +7,6 @@ import { px, usd } from '@/lib/client/format'
 import { levels } from '@/lib/ta/structure'
 import { type Candle, type Tf } from '@/lib/markets/types'
 import { fromView, heldWithoutStop, indexAt, lessonOf, money, movesOf, pickTf, realChartLessons, summaryOf, windowOf, type Move, type ReplayTrade } from '@/lib/client/replay'
-import type { PositionView } from '@/lib/views'
 import { useWide } from '@/components/venue/lib'
 import { Dot, Ex, HaloText, Ring, signed, tone } from './bits'
 import { useHx } from './state'
@@ -31,9 +30,6 @@ const stamp = (ms: number, tf: Tf) => {
   const m = tf === '5m' || tf === '15m' ? `:${String(d.getMinutes()).padStart(2, '0')}` : ''
   return `${d.toLocaleDateString('en-US', { weekday: 'short' })} ${h % 12 || 12}${m} ${h < 12 ? 'AM' : 'PM'}`
 }
-
-/** A closed trade of yours, as the replay reads it. */
-export const replayOf = (p: PositionView) => fromView(p)
 
 /**
  * Lessons on real SOL charts: trades on the last 24 days of real hourly candles, labelled Example, with no

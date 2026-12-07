@@ -1,11 +1,8 @@
 'use client'
 
-import { AnimatePresence, motion } from 'framer-motion'
-import { useEffect } from 'react'
-import { useWide } from '@/components/venue/lib'
+import { motion } from 'framer-motion'
 import { cx, SPRING } from './bits'
 import { useHx } from './state'
-import { AgentPanel } from './AgentView'
 import { TakeBack } from './Ready'
 
 export { TakeBack }
@@ -100,53 +97,5 @@ function TabIcon({ k, on }: { k: Place; on: boolean }) {
       <rect x="4.8" y="6.5" width="4.4" height="9" rx="1" fill={on ? 'currentColor' : 'none'} />
       <rect x="12.8" y="8.5" width="4.4" height="5" rx="1" />
     </svg>
-  )
-}
-
-/**
- * Your agent's sheet: on a phone it rises from the bottom over the desk; on a desktop it slides in from the
- * right. Its steps, what it has learned, its strategy, today and Ask. Escape or the dimmed page closes it.
- */
-export function AgentSheet() {
-  const h = useHx()
-  const wide = useWide()
-  const open = h.sheet === 'agent'
-  const close = () => {
-    h.setSheet(null)
-    if (h.view === 'agent') h.go('desk')
-  }
-  useEffect(() => {
-    if (!open) return
-    const k = (e: KeyboardEvent) => e.key === 'Escape' && close()
-    window.addEventListener('keydown', k)
-    const was = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
-    return () => {
-      window.removeEventListener('keydown', k)
-      document.body.style.overflow = was
-    }
-  }) // eslint-disable-line react-hooks/exhaustive-deps
-  return (
-    <AnimatePresence>
-      {open && (
-        <motion.div key="agent-sheet" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.18 }} className="fixed inset-0 z-[65]" style={{ background: 'rgba(11,11,12,.38)' }} onClick={close} data-agent-sheet>
-          <motion.div
-            role="dialog"
-            aria-modal
-            aria-label="Your agent"
-            onClick={e => e.stopPropagation()}
-            initial={wide ? { x: 60, opacity: 0 } : { y: 80 }}
-            animate={wide ? { x: 0, opacity: 1 } : { y: 0 }}
-            exit={wide ? { x: 60, opacity: 0 } : { y: 80, opacity: 0 }}
-            transition={SPRING}
-            className={cx('absolute overflow-y-auto overscroll-contain', wide ? 'right-0 top-0 bottom-0 w-[520px]' : 'left-0 right-0 bottom-0 top-[max(28px,env(safe-area-inset-top))] rounded-t-[28px]')}
-            style={{ background: 'var(--paper)', boxShadow: wide ? '-24px 0 60px rgba(11,11,12,.12)' : undefined }}
-          >
-            {!wide && <span aria-hidden className="block mx-auto mt-2.5 w-10 h-[5px] rounded-full" style={{ background: 'var(--line)' }} />}
-            <AgentPanel onClose={close} />
-          </motion.div>
-        </motion.div>
-      )}
-    </AnimatePresence>
   )
 }

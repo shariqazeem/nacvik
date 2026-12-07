@@ -18,9 +18,6 @@ export function fundingText(f: number | null | undefined): string {
   return `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(4)}%`
 }
 
-/** What a position pays or earns in funding over an hour, in dollars (positive = it pays). */
-export const fundingHour = (side: 'long' | 'short', size: number, rate: number | null | undefined) => (side === 'long' ? 1 : -1) * size * (rate ?? 0)
-
 /** True on a desktop-width window. Phones first: false until the browser says otherwise. */
 export function useWide(min = 1024): boolean {
   const [wide, setWide] = useState(false)
@@ -69,24 +66,6 @@ export function readLine(symbol: string, r: AgentRead | null, fmt: (n: number) =
   const did = (l: AgentLevel) => (l.was === 'held' ? `held ${fmt(l.price)}` : `${l.was} at ${fmt(l.price)}`) + ` ${times(l.touches)}`
   if (r.support && r.resistance) return `${symbol} ${did(r.support)} and ${did(r.resistance)} ${span}. Between them is where I’d trade it.`
   return `${symbol} ${did((r.support ?? r.resistance)!)} ${span}. That’s the level I’m watching.`
-}
-
-/**
- * The trade your agent would bring you on the real account: at whichever level is nearest the price
- * (long off support, short under resistance), with the stop just past that level. Risk is what the stop
- * would cost, fees in.
- */
-export function agentIdea(r: AgentRead | null, price: number | null, margin = 20, lev = 3) {
-  if (price == null) return null
-  const dSup = r?.support ? (price - r.support.price) / price : Infinity
-  const dRes = r?.resistance ? (r.resistance.price - price) / price : Infinity
-  const side: 'long' | 'short' = dSup <= dRes ? 'long' : 'short'
-  const level = side === 'long' ? (r?.support ?? null) : (r?.resistance ?? null)
-  const stop = level ? (side === 'long' ? level.price * 0.994 : level.price * 1.006) : side === 'long' ? price * 0.98 : price * 1.02
-  const size = margin * lev
-  const risk = (size * Math.abs(price - stop)) / price + size * 0.0004 * 2
-  const target = side === 'long' ? price + 2 * (price - stop) : price - 2 * (stop - price)
-  return { side, level, stop, target, risk, size, margin, lev }
 }
 
 // ---- what the agent has noticed about you, from your real trades ---------------------------------------

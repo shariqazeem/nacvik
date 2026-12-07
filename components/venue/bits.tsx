@@ -1,42 +1,14 @@
 'use client'
 
 import { AnimatePresence, motion } from 'framer-motion'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, type ReactNode } from 'react'
 import toast from 'react-hot-toast'
-import { AgentRing } from '@/components/agent/AgentMarks'
 import { IconX } from '@/components/icons'
-import { RollingNumber, useFlash } from '@/components/motion'
 import { cx } from '@/components/ui'
-
-/** A live price that rolls to each new value. Its tick is a soft paper flash, never green or red: those mean money. */
-export function LiveInk({ value, format, className = '' }: { value: number; format: (n: number) => string; className?: string }) {
-  const flash = useFlash(value)
-  return (
-    <span className={cx('rounded-[6px] px-0.5 -mx-0.5 transition-colors duration-500', flash ? 'bg-[#EDEDEA]' : 'bg-transparent', className)}>
-      <RollingNumber value={format(value)} />
-    </span>
-  )
-}
 
 /** The quiet stamp on numbers that aren't real yet. */
 export function Example({ className = '', dark = false }: { className?: string; dark?: boolean }) {
   return <span className={cx('label inline-flex items-center h-[18px] px-1.5 rounded-[5px] !text-[9.5px] !tracking-[0.1em] align-middle', dark ? 'bg-white/12 text-white/60' : 'bg-paper-2 text-ink-3', className)}>Example</span>
-}
-
-/** Your agent speaking: its ring, then one or two short lines in its own voice. */
-export function AgentSays({ children, by, className = '', size = 'md', live = false }: { children: ReactNode; by?: ReactNode; className?: string; size?: 'sm' | 'md' | 'lg'; live?: boolean }) {
-  return (
-    <div className={cx('flex gap-3 items-start', className)}>
-      <span className="relative mt-[3px] shrink-0 grid place-items-center" style={{ width: size === 'lg' ? 22 : 18, height: size === 'lg' ? 22 : 18 }}>
-        {live && <span className="absolute inset-0 rounded-full border-2 border-agent dr-breathe" />}
-        <AgentRing size={size === 'lg' ? 22 : size === 'sm' ? 15 : 18} />
-      </span>
-      <div className="min-w-0">
-        <div className={cx('text-ink leading-snug', size === 'lg' ? 'text-[18px] font-semibold' : size === 'sm' ? 'text-[13.5px]' : 'text-[15px]')}>{children}</div>
-        {by && <div className="text-[12px] text-ink-3 mt-1">{by}</div>}
-      </div>
-    </div>
-  )
 }
 
 /**
@@ -141,42 +113,8 @@ export function Change({ value, className = '', suffix = '' }: { value: number |
   )
 }
 
-/** One calm number with its label above it, the venue's stat strip in paper. */
-export function Stat({ label, children, className = '' }: { label: ReactNode; children: ReactNode; className?: string }) {
-  return (
-    <div className={cx('min-w-0', className)}>
-      <div className="text-[11.5px] font-medium text-ink-3 whitespace-nowrap">{label}</div>
-      <div className="num text-[14.5px] font-semibold text-ink mt-0.5 whitespace-nowrap">{children}</div>
-    </div>
-  )
-}
-
 // ---- tab icons, on the app's 24px grid ----------------------------------------------------------------
 type I = { size?: number; className?: string }
-export const IcMarkets = ({ size = 22, className = '' }: I) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" className={className} aria-hidden>
-    <path d="M4 6h10M4 12h16M4 18h7" />
-    <circle cx="18" cy="6" r="1.6" fill="currentColor" stroke="none" />
-    <circle cx="15" cy="18" r="1.6" fill="currentColor" stroke="none" />
-  </svg>
-)
-export const IcTrade = ({ size = 22, className = '' }: I) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden>
-    <path d="M7 3v3M7 16v5M17 3v5M17 18v3" />
-    <rect x="4.5" y="6" width="5" height="10" rx="1.2" />
-    <rect x="14.5" y="8" width="5" height="10" rx="1.2" fill="currentColor" />
-  </svg>
-)
-export const IcAgent = ({ size = 22, className = '', on = false }: I & { on?: boolean }) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} aria-hidden>
-    <circle cx="12" cy="12" r="6.2" stroke={on ? '#D21DBE' : 'currentColor'} strokeWidth={on ? 3.4 : 2.6} />
-  </svg>
-)
-export const IcAccount = ({ size = 22, className = '' }: I) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" className={className} aria-hidden>
-    <circle cx="12" cy="12" r="7.6" fill="currentColor" />
-  </svg>
-)
 export const IcWallet = ({ size = 20, className = '' }: I) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden>
     <path d="M19 7V5.5A1.5 1.5 0 0 0 17.5 4h-12A2.5 2.5 0 0 0 3 6.5v11A2.5 2.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V15" />
@@ -186,11 +124,6 @@ export const IcWallet = ({ size = 20, className = '' }: I) => (
 export const IcCheck = ({ size = 16, className = '' }: I) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden>
     <path d="M5 12.5 10 17 19 7.5" />
-  </svg>
-)
-export const IcArrow = ({ size = 16, className = '', dir = 'up' }: I & { dir?: 'up' | 'down' }) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden style={{ transform: dir === 'down' ? 'scaleY(-1)' : undefined }}>
-    <path d="M7 17 17 7M9 7h8v8" />
   </svg>
 )
 

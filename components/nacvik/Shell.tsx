@@ -11,9 +11,9 @@ import { DayView } from './Moments'
 import { SinceExample, SinceLive } from './Since'
 import { MarketSheet } from './MarketSheet'
 import { TellMe } from './Push'
-import { cx, Dot, Ex, Ring, signed, Skel, SOFT, SPRING, tone } from './bits'
+import { cx, Dot, Ex, Ring, Skel, SOFT, SPRING, tone } from './bits'
 import { HxProvider, useHx, type StepN, type Who } from './state'
-import { AgentSheet, BottomTabs, Tabs } from './Frame'
+import { BottomTabs, Tabs } from './Frame'
 import { marketIntent } from './MarketSheet'
 import { TokenIcon } from '@/components/kit'
 import { fundingText, venueName } from '@/components/venue/lib'
@@ -61,7 +61,6 @@ function Frame({ children, looked }: { children: ReactNode; looked: boolean }) {
       {h.demo === 'read' && <ReadExample />}
       <MarketSheet />
       <AccountSheet />
-      <AgentSheet />
       <ReplayOverlay />
       <Sheets />
       <OneToast />
@@ -81,10 +80,10 @@ export function Logo({ size = 19, word = true }: { size?: number; word?: boolean
   )
 }
 
-function NightButton({ bar = false }: { bar?: boolean }) {
+function NightButton() {
   const h = useHx()
   return (
-    <button onClick={() => h.setNight(!h.night)} aria-label={h.night ? 'Day colours' : 'Night colours'} aria-pressed={h.night} data-night-toggle className={cx('press w-10 h-10 rounded-full items-center justify-center shrink-0', bar ? 'hidden xl:flex' : 'flex')} style={{ boxShadow: 'inset 0 0 0 1px var(--line)' }}>
+    <button onClick={() => h.setNight(!h.night)} aria-label={h.night ? 'Day colours' : 'Night colours'} aria-pressed={h.night} data-night-toggle className="press w-10 h-10 rounded-full flex items-center justify-center shrink-0" style={{ boxShadow: 'inset 0 0 0 1px var(--line)' }}>
       <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden>
         <path d="M13.5 9.6A6 6 0 0 1 6.4 2.5a6 6 0 1 0 7.1 7.1Z" fill={h.night ? 'var(--ink)' : 'none'} stroke="var(--ink)" strokeWidth="1.5" strokeLinejoin="round" />
       </svg>
@@ -139,8 +138,8 @@ function Top() {
           {trade && <LimitsLine />}
           <Balance big />
           <span className="flex items-center gap-2">
-            {/* In the bar from 1280px; narrower, it is in your account sheet. */}
-            <NightButton bar />
+            {/* In the bar at every desktop width; on a phone, in your account sheet. */}
+            <NightButton />
             <AccountButton />
           </span>
         </div>

@@ -37,6 +37,3 @@ export type Market = {
   tick?: number | null
   lot?: number | null
 }
-
-export const isPerpId = (id: string) => id.startsWith('pac-')
-export const isTokenId = (id: string) => id.startsWith('sol-')

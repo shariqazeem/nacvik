@@ -1,6 +1,5 @@
 'use client'
 
-import Link from 'next/link'
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { IconX } from './icons'
@@ -24,43 +23,6 @@ export function useNow(everyMs = 1000): number {
     return () => clearInterval(t)
   }, [everyMs])
   return now
-}
-
-export function ActionButton({
-  children,
-  onClick,
-  href,
-  tone = 'black',
-  disabled,
-  className = '',
-}: {
-  children: ReactNode
-  onClick?: () => void
-  href?: string
-  tone?: 'black' | 'white' | 'up' | 'down'
-  disabled?: boolean
-  className?: string
-}) {
-  const cls = cx(
-    'h-[54px] w-full rounded-[14px] font-semibold text-[16px] grid place-items-center px-5 transition-all active:scale-[0.99]',
-    tone === 'black' && 'bg-ink text-white hover:bg-[#26262A]',
-    tone === 'white' && 'bg-white text-ink border border-line hover:border-ink',
-    tone === 'up' && 'bg-up text-white hover:brightness-105',
-    tone === 'down' && 'bg-down text-white hover:brightness-105',
-    disabled && 'opacity-40 pointer-events-none',
-    className,
-  )
-  if (href)
-    return (
-      <Link href={href} className={cls}>
-        <span>{children}</span>
-      </Link>
-    )
-  return (
-    <button onClick={onClick} disabled={disabled} className={cls}>
-      <span>{children}</span>
-    </button>
-  )
 }
 
 /** A bottom sheet on phones, a centred card on desktop. */
@@ -104,10 +66,6 @@ export function Sheet({ open, onClose, title, children, wide = false }: { open: 
       ) : null}
     </AnimatePresence>
   )
-}
-
-export function Eyebrow({ children, className = '' }: { children: ReactNode; className?: string }) {
-  return <div className={cx('text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-3', className)}>{children}</div>
 }
 
 /** A token's icon, or its first letters on a plain disc when it has none. */

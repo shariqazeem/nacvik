@@ -1,9 +1,9 @@
 'use client'
 
 import { AnimatePresence, motion } from 'framer-motion'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { Finding } from '@/lib/agent/learn'
-import { cx, Dot, Ex, Ring, SPRING, tone } from './bits'
+import { cx, Ex, Ring, SPRING, tone } from './bits'
 import { useHx, type StepN } from './state'
 import { Marks, ModeWord } from './Ready'
 
@@ -25,66 +25,6 @@ export function readDoor(): Door | null {
   } catch {
     return null
   }
-}
-
-/** The door you chose, kept in this browser, so the read after connect knows what you came for. */
-export function useDoor(): [Door, (d: Door) => void] {
-  const [door, setDoor] = useState<Door>('new')
-  useEffect(() => {
-    const d = readDoor()
-    if (d) setDoor(d)
-  }, [])
-  const choose = useCallback((d: Door) => {
-    setDoor(d)
-    try {
-      localStorage.setItem(DOOR_KEY, d)
-    } catch {
-      // Private mode: the choice lasts the visit.
-    }
-  }, [])
-  return [door, choose]
-}
-
-export function Doors({ door, onDoor, className = '' }: { door: Door; onDoor: (d: Door) => void; className?: string }) {
-  return (
-    <div role="tablist" aria-label="Where you start" className={cx('grid grid-cols-2 p-1 rounded-[16px]', className)} style={{ background: 'var(--panel)' }} data-doors>
-      {(['new', 'pro'] as const).map(k => {
-        const on = door === k
-        return (
-          <button
-            key={k}
-            type="button"
-            role="tab"
-            aria-selected={on}
-            onClick={() => onDoor(k)}
-            className="press h-11 lg:h-12 rounded-[12px] text-[15px] lg:text-[16px] font-semibold flex items-center justify-center gap-2"
-            style={on ? { background: 'var(--paper)', boxShadow: 'inset 0 0 0 1px var(--line)', color: 'var(--ink)' } : { color: 'var(--ink-3)' }}
-            data-door={k}
-          >
-            {k === 'new' ? <Dot size={7} style={{ opacity: on ? 1 : 0.45 }} /> : <Ring size={9} style={{ opacity: on ? 1 : 0.45 }} />}
-            {k === 'new' ? 'I’m new to perps' : 'I already trade'}
-          </button>
-        )
-      })}
-    </div>
-  )
-}
-
-/** What each door gets, in one line under the switch. */
-export function DoorLine({ door, className = '' }: { door: Door; className?: string }) {
-  return (
-    <p className={cx('text-[14px] lg:text-[16px] leading-snug font-medium num', className)} style={{ color: 'var(--ink-2)' }} data-door-line>
-      {door === 'new' ? (
-        <>
-          <b className="strong" style={{ color: 'var(--ink)' }}>Start with $10.</b> On $10, your limits keep a trade’s worst case to $0.20.
-        </>
-      ) : (
-        <>
-          <b className="strong" style={{ color: 'var(--ink)' }}>Bring your history.</b> It reads up to 2,000 of your past fills and writes your strategy from them.
-        </>
-      )}
-    </p>
-  )
 }
 
 type Row = { title: string; usd: number; trades: number }
@@ -151,34 +91,6 @@ function ReadBody({ sentence, edge, leaks, net, trades, big = false }: { sentenc
         </span>
       </div>
     </>
-  )
-}
-
-/** The second door, before connecting: what the read looks like, on example numbers. */
-export function ProExample({ className = '' }: { className?: string }) {
-  const edge: Row[] = [
-    { title: 'You win with the trend', usd: 3412, trades: 86 },
-    { title: 'Good entries at levels that held', usd: 1180, trades: 41 },
-  ]
-  const leaks: Row[] = [
-    { title: 'Jumping back in after a loss', usd: -2140, trades: 41 },
-    { title: 'Moving your stop further away', usd: -964, trades: 23 },
-  ]
-  return (
-    <div className={cx('min-w-0', className)} data-pro-example>
-      <div className="flex items-center justify-between gap-3 h-9">
-        <span className="text-[14px] lg:text-[16px] font-semibold flex items-center gap-2 min-w-0">
-          <Ring size={10} />
-          <span className="whitespace-nowrap">What 1,240 fills say</span>
-        </span>
-        <Ex />
-      </div>
-      <ReadBody sentence="You make your money with the trend and give part of it back right after a loss." edge={edge} leaks={leaks} net={1912} trades={384} />
-      <div className="mt-3.5 flex items-center gap-3 flex-wrap" data-pro-example-line>
-        <Marks r={{ you: 5, calls: 0, yes: 0 }} size="sm" />
-        <span className="text-[13.5px] font-semibold">Strategy written. Its calls start now. No money.</span>
-      </div>
-    </div>
   )
 }
 

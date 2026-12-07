@@ -646,7 +646,7 @@ function ApproveTrading() {
         )}
       </Btn>
       <p className="text-[12px] text-ink-3 mt-3 leading-snug text-center">
-        {busy ? 'Your wallet is asking. Sign within 30 seconds.' : fee ? 'Two signatures: the trading key, then Nacvik’s fee. No transaction, nothing to pay now.' : 'One signature, no transaction and no fee.'} You can take the key back at any time, in Account or Agent.
+        {busy ? 'Your wallet is asking. Sign within 30 seconds.' : fee ? 'Two signatures: the trading key, then Nacvik’s fee. No transaction, nothing to pay now.' : 'One signature, no transaction and no fee.'} You can take the key back at any time, in Account.
       </p>
     </Sheet>
   )

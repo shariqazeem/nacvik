@@ -139,8 +139,8 @@ type Hx = {
   setNight: (n: boolean) => void
   back: boolean
   endBack: () => void
-  sheet: null | 'markets' | 'account' | 'agent'
-  setSheet: (s: null | 'markets' | 'account' | 'agent') => void
+  sheet: null | 'markets' | 'account'
+  setSheet: (s: null | 'markets' | 'account') => void
   /** The step your agent is on: 0 watches, 1 calls, 2 asks first, 3 trades. */
   step: StepN
   relation: Relation
@@ -483,16 +483,7 @@ export function HxProvider({ children }: { children: ReactNode }) {
   const [back, setBack] = useState(demo === 'back')
   const [sheetNow, setSheetNow] = useState<Hx['sheet']>(null)
   const [replay, setReplay] = useState<ReplayRef | null>(null)
-  // Your agent is a place now (the Agent tab, /agent), so anything that opened its sheet goes there instead.
-  const setSheet = useCallback(
-    (s: Hx['sheet']) => {
-      if (s === 'agent') {
-        setSheetNow(null)
-        go('agent')
-      } else setSheetNow(s)
-    },
-    [go],
-  )
+  const setSheet = useCallback((s: Hx['sheet']) => setSheetNow(s), [])
   const sheet = sheetNow
 
   const h: Hx = {
