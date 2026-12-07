@@ -410,15 +410,21 @@ export function HxProvider({ children }: { children: ReactNode }) {
   const holding = (mode === 'ask' && answered === 'place') || mode === 'auto'
   const agentPos = useMemo(() => {
     if (!b || !holding) return null
-    const entry = demo === 'auto' ? b.p * 0.9958 : b.p * 1.0002
-    const stop = Math.min(sup * 0.994, entry * 0.985)
-    return { side: 'long' as const, entry, stop, target: entry + 2 * (entry - stop), margin: 20, lev: 3, openedAt: demo === 'auto' ? b.t - 2520 : b.t }
-  }, [b, holding, demo, sup])
-  const upnl = agentPos && sol != null ? (60 / agentPos.entry) * (sol - agentPos.entry) - 0.05 : 0
+    if (demo === 'auto') {
+      const entry = b.p * 0.9958
+      const stop = Math.min(sup * 0.994, entry * 0.985)
+      return { side: 'long' as const, entry, stop, target: entry + 2 * (entry - stop), margin: 20, lev: 3, openedAt: b.t - 2520 }
+    }
+    // The trade it asked about, as you answered it: its stop and target, at the size after your corrections.
+    const stop = sup * 0.994
+    return { side: 'long' as const, entry: b.p * 1.0002, stop, target: b.p + 2 * (b.p - stop), margin: exFix.marginUsd, lev: exFix.leverage, openedAt: b.t }
+  }, [b, holding, demo, sup, exFix.marginUsd, exFix.leverage])
+  const exSize = agentPos ? agentPos.margin * agentPos.lev : 0
+  const upnl = agentPos && sol != null ? (exSize / agentPos.entry) * (sol - agentPos.entry) - exSize * 0.0008 : 0
   // ---- the three readouts: you have, at risk now, today ------------------------------------------------
   const open = v.positions()
   const risk = useMemo(() => open.reduce((s, p) => s + (p.stop != null ? Math.min(p.margin, (p.margin * p.lev * Math.abs(p.entry - p.stop)) / p.entry) : p.margin), 0), [open])
-  const exRisk = agentPos ? (60 * (agentPos.entry - agentPos.stop)) / agentPos.entry : 0
+  const exRisk = agentPos ? (exSize * (agentPos.entry - agentPos.stop)) / agentPos.entry : 0
   const today = exReal ? (demo === 'back' ? 1.18 : demo === 'night' ? 1.52 : upnl) : v.real.today.pnl
   const balance = exReal ? 25 + (demo === 'back' ? 1.18 : demo === 'night' ? 1.52 : 0) : (v.real.account?.equity ?? 0)
   const atRisk = exReal ? exRisk : risk

@@ -24,7 +24,15 @@ export const metadata: Metadata = {
   openGraph: { title: 'Nacvik: train the agent that trades for you.', description, siteName: 'Nacvik', type: 'website' },
   twitter: { card: 'summary_large_image', title: 'Nacvik: train the agent that trades for you.', description, site: '@nacvik' },
   appleWebApp: { capable: true, title: 'Nacvik', statusBarStyle: 'default' },
-  icons: { apple: '/apple-touch-icon.png' },
+  // Listing icons here replaces the app/icon.svg convention, so the tab icons are named in full.
+  icons: {
+    icon: [
+      { url: '/icon.svg', type: 'image/svg+xml' },
+      { url: '/icon-192.png', sizes: '192x192', type: 'image/png' },
+    ],
+    shortcut: '/favicon.ico',
+    apple: '/apple-touch-icon.png',
+  },
 }
 
 export const viewport: Viewport = { themeColor: '#FFFFFF', width: 'device-width', initialScale: 1, viewportFit: 'cover' }
