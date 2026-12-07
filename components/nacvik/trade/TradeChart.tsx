@@ -1,8 +1,7 @@
 'use client'
 
-import { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import type { Tf } from '@/lib/markets/types'
-import type { Candle } from '@/lib/markets/types'
+import { memo, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { TF_MS, type Candle, type Tf } from '@/lib/markets/types'
 import { useCandles } from '@/components/venue/Chart'
 import type { AgentRead } from '@/components/venue/lib'
 import type { Runback } from '@/lib/client/runback'
@@ -15,6 +14,10 @@ import { IDLE, RAISED, type Machine, type MLevel, type MState } from './machine'
  * for each. Your agent's machine works on top of it: the levels are there because it drew them.
  *
  * When a trade closes, the same chart becomes that trade, point by point, and the machine traces it back.
+ *
+ * You move it as on any venue: drag (or one finger sideways) to go back in time, pinch or the wheel to zoom,
+ * double-tap to fit, hover or press and hold for a crosshair. The machine rides a rail fixed to the chart, so it
+ * stays where it is while the candles move under it.
  */
 
 export type LineKey = 'stop' | 'target' | 'entry'
@@ -70,22 +73,35 @@ function stack<T extends { y: number; fixed?: boolean }>(items: T[], h: number, 
 type Geom = {
   w: number
   h: number
+  /** The candles drawn: the ones in view, and one either side so a pan never shows a gap. */
   cs: Candle[]
+  /** Where cs[0] sits in the full list. */
+  a: number
   top: number
   bot: number
   axisX: number
   x0: number
+  /** The right end of the frame: where the latest candle sits when you're at now. */
   nowX: number
+  /** Where the latest candle is drawn, or null once you've moved back past it. */
+  lastX: number | null
   step: number
   lo: number
   hi: number
   y: (p: number) => number
   inv: (y: number) => number
   x: (i: number) => number
+  /** The machine's frame: 0 at the left of the chart, 1 at the right, wherever the candles have moved. */
   fxToX: (fx: number) => number
   tsToFx: (ts: number) => number | null
   last: number
   small: boolean
+  tf: Tf
+  /** The view: candles across, candles back from now, out of how many. */
+  n: number
+  off: number
+  total: number
+  atNow: boolean
 }
 
 function useSize() {
@@ -114,20 +130,22 @@ function useMachine(m: Machine | null): MState {
   )
 }
 
-/** The candles, drawn once per geometry: the machine's frames don't redraw them. */
+/** The candles, drawn once per geometry: the machine's frames don't redraw them. Green up, red down, as on every venue. */
 const Candles = memo(function Candles({ g }: { g: Geom }) {
-  const bw = Math.max(1.6, g.step * 0.62)
+  const bw = Math.max(1, Math.round(g.step * 0.68))
   return (
     <g data-candles>
       {g.cs.map((c, i) => {
-        const up = c.c >= c.o
         const x = g.x(i)
+        if (x < -g.step || x > g.axisX + g.step) return null
+        const col = c.c >= c.o ? UP : DOWN
+        const xr = Math.round(x) + 0.5
         const yo = g.y(Math.max(c.o, c.c))
         const yc = g.y(Math.min(c.o, c.c))
         return (
           <g key={c.ts}>
-            <line x1={x} x2={x} y1={g.y(c.h)} y2={g.y(c.l)} stroke={INK} strokeWidth={1} />
-            <rect x={x - bw / 2} y={yo} width={bw} height={Math.max(1, yc - yo)} fill={up ? PAPER : INK} stroke={INK} strokeWidth={1} />
+            <line x1={xr} x2={xr} y1={g.y(c.h)} y2={g.y(c.l)} stroke={col} strokeWidth={1} />
+            {g.step >= 2.2 && <rect x={Math.round(x - bw / 2)} y={yo} width={bw} height={Math.max(1, yc - yo)} fill={col} />}
           </g>
         )
       })}
@@ -141,6 +159,13 @@ export function levelsOf(read: AgentRead | null, marketId: string): MLevel[] {
   if (!read) return []
   return [levelOf(read.resistance, `${marketId}:r:${read.resistance?.price.toFixed(6)}`), levelOf(read.support, `${marketId}:s:${read.support?.price.toFixed(6)}`)].filter((x): x is MLevel => x != null)
 }
+
+type View = { n: number | null; off: number }
+type Gesture = { kind: 'pend' | 'pan' | 'cross'; x: number; y: number; off: number; moved: boolean; timer: number | null } | { kind: 'pinch'; d: number; n: number; anchor: number | null }
+const HOLD_MS = 420
+const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v))
+/** The fewest candles across, and the most: never thinner than 1.6 px a candle. */
+const nRange = (total: number, frame: number): [number, number] => [Math.min(12, total), Math.max(Math.min(12, total), Math.min(total, Math.floor(frame / 1.6)))]
 
 export function TradeChart({
   marketId,
@@ -172,11 +197,21 @@ export function TradeChart({
   className?: string
 }) {
   const { box, sz } = useSize()
-  const q = useCandles(marketId, tf)
+  const q = useCandles(marketId, tf, 30_000, true)
   const m = useMachine(machine)
   const [drag, setDrag] = useState<LineKey | null>(null)
+  const [view, setView] = useState<View>({ n: null, off: 0 })
+  const [cross, setCross] = useState<{ x: number; y: number } | null>(null)
+  const [panning, setPanning] = useState(false)
   const frozen = useRef<{ lo: number; hi: number } | null>(null)
   const svg = useRef<SVGSVGElement>(null)
+  const clip = `tc${useId().replace(/[^A-Za-z0-9]/g, '')}`
+
+  // A new market or timeframe opens at now, fitted.
+  useEffect(() => {
+    setView({ n: null, off: 0 })
+    setCross(null)
+  }, [marketId, tf])
 
   const linePrices = lines.map(l => l.price).join(',')
   const levelPrices = levels.map(l => l.price).join(',')
@@ -189,13 +224,27 @@ export function TradeChart({
     const axisX = w - axisW
     const nowX = axisX - (small ? 16 : 26)
     const x0 = 4
-    const n = Math.max(24, Math.min(raw.length, Math.floor((nowX - x0) / (small ? 6.2 : 8))))
-    const cs = raw.slice(-n)
-    const last = live ?? cs[cs.length - 1].c
-    let lo = Math.min(...cs.map(c => c.l), last)
-    let hi = Math.max(...cs.map(c => c.h), last)
+    const frame = nowX - x0
+    const total = raw.length
+    const [nMin, nMax] = nRange(total, frame)
+    const n = clamp(view.n ?? Math.floor(frame / (small ? 6.2 : 8)), nMin, nMax)
+    const off = clamp(view.off, 0, Math.max(0, total - n))
+    const step = frame / Math.max(1, n - 0.5)
+    const gx = (gi: number) => nowX - (total - 1 - off - gi) * step
+    const a = clamp(Math.floor(total - 1 - off - frame / step) - 1, 0, total - 1)
+    const b = clamp(Math.ceil(total - 1 - off + (axisX - nowX) / step) + 1, a, total - 1)
+    const cs = raw.slice(a, b + 1)
+    const x = (i: number) => gx(a + i)
+    const atNow = off < 0.5
+    const last = live ?? raw[total - 1].c
+    // The price scale fits the candles in view; at now it also keeps the live price and your lines in.
+    const seen = cs.filter((_, i) => x(i) >= x0 - step / 2 && x(i) <= axisX)
+    const fit = seen.length ? seen : cs
+    let lo = Math.min(...fit.map(c => c.l))
+    let hi = Math.max(...fit.map(c => c.h))
+    if (atNow) ((lo = Math.min(lo, last)), (hi = Math.max(hi, last)))
     const span0 = hi - lo || last * 0.01
-    for (const l of lines) ((lo = Math.min(lo, l.price)), (hi = Math.max(hi, l.price)))
+    if (atNow) for (const l of lines) ((lo = Math.min(lo, l.price)), (hi = Math.max(hi, l.price)))
     for (const l of levels) if (l.price > lo - span0 * 0.3 && l.price < hi + span0 * 0.3) ((lo = Math.min(lo, l.price)), (hi = Math.max(hi, l.price)))
     const pad = (hi - lo) * 0.09
     lo -= pad
@@ -205,40 +254,200 @@ export function TradeChart({
     const bot = h - 22
     const y = (p: number) => top + ((hi - p) / (hi - lo)) * (bot - top)
     const inv = (yy: number) => hi - ((yy - top) / (bot - top)) * (hi - lo)
-    const step = (nowX - x0) / (cs.length - 0.5)
-    const x = (i: number) => x0 + step * (i + 0.5)
-    const xFirst = x(0)
-    const xLast = x(cs.length - 1)
-    const fxToX = (fx: number) => xFirst + fx * (xLast - xFirst)
+    const fxToX = (fx: number) => x0 + fx * frame
     const tsToFx = (ts: number) => {
       const i = cs.findIndex(c => c.ts === ts)
-      return i < 0 ? null : cs.length > 1 ? i / (cs.length - 1) : 1
+      if (i < 0) return null
+      const f = (x(i) - x0) / frame
+      return f < -0.02 || f > 1.02 ? null : f
     }
-    return { w, h, cs, top, bot, axisX, x0, nowX: xLast, step, lo, hi, y, inv, x, fxToX, tsToFx, last, small }
-  }, [q.data, sz, live, linePrices, levelPrices, drag]) // eslint-disable-line react-hooks/exhaustive-deps
+    const lastX = b === total - 1 ? gx(total - 1) : null
+    return { w, h, cs, a, top, bot, axisX, x0, nowX, lastX, step, lo, hi, y, inv, x, fxToX, tsToFx, last, small, tf, n, off, total, atNow }
+  }, [q.data, sz, live, linePrices, levelPrices, drag, view, tf]) // eslint-disable-line react-hooks/exhaustive-deps
+  const gRef = useRef(g)
+  gRef.current = g
+  const rbRef = useRef(runback)
+  rbRef.current = runback
 
   // The machine reads the chart's scale for its timing and its moves.
   useEffect(() => {
     if (machine && g) machine.geo = { w: g.nowX - g.fxToX(0), y: g.y, inv: g.inv, railY: RAIL_Y, markFx: i => (markX(g, i) - g.fxToX(0)) / Math.max(1, g.fxToX(1) - g.fxToX(0)) }
   }, [machine, g])
 
-  const move = (e: React.PointerEvent) => {
-    if (!drag || !g || !svg.current || !onDrag) return
-    const r = svg.current.getBoundingClientRect()
-    onDrag(drag, g.inv(Math.max(g.top - 10, Math.min(g.bot + 10, e.clientY - r.top))))
+  /** Zoom to `n2` candles across. At now the latest stays at the right; back in time, the candle under `xp` stays put. */
+  const zoomTo = (n2: number, xp: number | null) => {
+    const g = gRef.current
+    if (!g) return
+    const frame = g.nowX - g.x0
+    const [nMin, nMax] = nRange(g.total, frame)
+    const n = clamp(n2, nMin, nMax)
+    if (g.atNow) return setView({ n, off: 0 })
+    const at = xp ?? (g.x0 + g.nowX) / 2
+    const gi = g.total - 1 - g.off - (g.nowX - at) / g.step
+    const step2 = frame / Math.max(1, n - 0.5)
+    setView({ n, off: clamp(g.total - 1 - gi - (g.nowX - at) / step2, 0, Math.max(0, g.total - n)) })
   }
-  const end = () => {
-    if (!drag) return
-    const was = drag
-    frozen.current = null
-    setDrag(null)
-    onDragEnd?.(was)
+  const zoomRef = useRef(zoomTo)
+  zoomRef.current = zoomTo
+
+  // The wheel and the trackpad: zoom (or move in time, sideways), as on a desktop venue. On a narrow screen whose
+  // page scrolls, a plain wheel scrolls the page, and ⌘, ctrl or a pinch zooms.
+  useEffect(() => {
+    const el = box.current
+    if (!el) return
+    const onWheel = (e: WheelEvent) => {
+      const g = gRef.current
+      if (!g || rbRef.current) return
+      const sideways = Math.abs(e.deltaX) > Math.abs(e.deltaY)
+      const pageScrolls = g.small && document.documentElement.scrollHeight > window.innerHeight + 2
+      if (!sideways && !e.ctrlKey && !e.metaKey && pageScrolls) return
+      e.preventDefault()
+      setCross(null)
+      if (sideways) return setView(v => ({ n: v.n, off: clamp(g.off - e.deltaX / g.step, 0, Math.max(0, g.total - g.n)) }))
+      const r = el.getBoundingClientRect()
+      zoomRef.current(g.n * Math.exp(e.deltaY * (e.ctrlKey ? 0.01 : 0.0016)), e.clientX - r.left)
+    }
+    el.addEventListener('wheel', onWheel, { passive: false })
+    return () => el.removeEventListener('wheel', onWheel)
+  }, [box])
+
+  const ptrs = useRef(new Map<number, { x: number; y: number }>())
+  const gest = useRef<Gesture | null>(null)
+  const lastTap = useRef<{ t: number; x: number; y: number } | null>(null)
+  const local = (e: { clientX: number; clientY: number }) => {
+    const r = svg.current!.getBoundingClientRect()
+    return { x: e.clientX - r.left, y: e.clientY - r.top }
   }
+  const stopHold = () => {
+    const s = gest.current
+    if (s && s.kind !== 'pinch' && s.timer != null) (window.clearTimeout(s.timer), (s.timer = null))
+  }
+  const fit = () => setView({ n: null, off: 0 })
+  /** Keep the pointer's moves coming here; a pointer already gone is simply not captured. */
+  const capture = (id: number) => {
+    try {
+      svg.current?.setPointerCapture(id)
+    } catch {}
+  }
+
+  const down = (e: React.PointerEvent<SVGSVGElement>) => {
+    const g = gRef.current
+    if (!g || drag) return
+    const p = local(e)
+    ptrs.current.set(e.pointerId, p)
+    if (ptrs.current.size === 2) {
+      // Two fingers: pinch, around the candle between them (at now, the latest stays at the right).
+      stopHold()
+      const [p1, p2] = [...ptrs.current.values()]
+      const mid = (p1.x + p2.x) / 2
+      gest.current = { kind: 'pinch', d: Math.max(24, Math.hypot(p1.x - p2.x, p1.y - p2.y)), n: g.n, anchor: g.atNow ? null : g.total - 1 - g.off - (g.nowX - mid) / g.step }
+      setCross(null)
+      setPanning(false)
+      return
+    }
+    if (ptrs.current.size > 2) return
+    if (e.pointerType === 'mouse') {
+      if (e.button !== 0) return
+      capture(e.pointerId)
+      gest.current = { kind: 'pan', x: p.x, y: p.y, off: g.off, moved: false, timer: null }
+      setPanning(true)
+      setCross(null)
+      e.preventDefault()
+      return
+    }
+    // A finger: a sideways move pans, a still hold brings the crosshair, a vertical move is the page's.
+    const timer = window.setTimeout(() => {
+      const s = gest.current
+      if (s && s.kind === 'pend' && !s.moved) {
+        s.kind = 'cross'
+        setCross({ x: s.x, y: s.y })
+        // A tick under the finger, once the page may vibrate (after a first tap), so nothing is blocked.
+        if ((navigator as Navigator & { userActivation?: { hasBeenActive: boolean } }).userActivation?.hasBeenActive) navigator.vibrate?.(8)
+      }
+    }, HOLD_MS)
+    gest.current = { kind: 'pend', x: p.x, y: p.y, off: g.off, moved: false, timer }
+  }
+
+  const move = (e: React.PointerEvent<SVGSVGElement>) => {
+    const g = gRef.current
+    if (!g) return
+    if (drag) {
+      if (!svg.current || !onDrag) return
+      const r = svg.current.getBoundingClientRect()
+      onDrag(drag, g.inv(Math.max(g.top - 10, Math.min(g.bot + 10, e.clientY - r.top))))
+      return
+    }
+    const p = local(e)
+    if (ptrs.current.has(e.pointerId)) ptrs.current.set(e.pointerId, p)
+    const s = gest.current
+    if (!s) {
+      if (e.pointerType === 'mouse') setCross(p)
+      return
+    }
+    if (s.kind === 'pinch') {
+      if (ptrs.current.size < 2) return
+      const [p1, p2] = [...ptrs.current.values()]
+      const frame = g.nowX - g.x0
+      const [nMin, nMax] = nRange(g.total, frame)
+      const n = clamp(s.n * (s.d / Math.max(24, Math.hypot(p1.x - p2.x, p1.y - p2.y))), nMin, nMax)
+      if (s.anchor == null) return setView({ n, off: 0 })
+      const step2 = frame / Math.max(1, n - 0.5)
+      setView({ n, off: clamp(g.total - 1 - s.anchor - (g.nowX - (p1.x + p2.x) / 2) / step2, 0, Math.max(0, g.total - n)) })
+      return
+    }
+    if (s.kind === 'pend') {
+      const dx = p.x - s.x
+      const dy = p.y - s.y
+      if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return
+      s.moved = true
+      stopHold()
+      if (Math.abs(dy) > Math.abs(dx)) return void (gest.current = null)
+      s.kind = 'pan'
+      setPanning(true)
+    }
+    if (s.kind === 'pan') {
+      if (Math.abs(p.x - s.x) > 3) s.moved = true
+      setView(v => ({ n: v.n, off: clamp(s.off + (p.x - s.x) / g.step, 0, Math.max(0, g.total - g.n)) }))
+      return
+    }
+    setCross(p)
+  }
+
+  const up = (e: React.PointerEvent<SVGSVGElement>) => {
+    if (drag) {
+      const was = drag
+      frozen.current = null
+      setDrag(null)
+      onDragEnd?.(was)
+      return
+    }
+    ptrs.current.delete(e.pointerId)
+    const s = gest.current
+    stopHold()
+    if (s?.kind === 'pinch') {
+      if (ptrs.current.size === 0) gest.current = null
+      return
+    }
+    if (s && s.kind === 'pend' && !s.moved && e.type === 'pointerup') {
+      // A tap; two quick taps fit the chart back to now.
+      const p = local(e)
+      const t = performance.now()
+      const lt = lastTap.current
+      if (lt && t - lt.t < 320 && Math.hypot(p.x - lt.x, p.y - lt.y) < 30) ((lastTap.current = null), fit())
+      else lastTap.current = { t, ...p }
+    }
+    if (s?.kind === 'cross' || e.pointerType !== 'mouse') setCross(null)
+    gest.current = null
+    setPanning(false)
+  }
+
   const grab = (k: LineKey) => (e: React.PointerEvent) => {
     if (!g) return
-    svg.current?.setPointerCapture(e.pointerId)
+    e.stopPropagation()
+    capture(e.pointerId)
     frozen.current = { lo: g.lo, hi: g.hi }
     setDrag(k)
+    setCross(null)
     e.preventDefault()
   }
   const keys = (k: LineKey, at: number) => ({
@@ -256,16 +465,62 @@ export function TradeChart({
   return (
     <div ref={box} data-trade-chart className={`relative w-full select-none ${className}`}>
       {g && !runback && (
-        <svg ref={svg} width={g.w} height={g.h} className="absolute inset-0 overflow-visible touch-pan-y" onPointerMove={move} onPointerUp={end} onPointerCancel={end} role="img" aria-label="Price chart with your agent's levels and your trade">
+        <svg
+          ref={svg}
+          width={g.w}
+          height={g.h}
+          className="absolute inset-0 overflow-visible touch-pan-y"
+          style={{ cursor: drag ? 'ns-resize' : panning ? 'grabbing' : 'crosshair' }}
+          onPointerDown={down}
+          onPointerMove={move}
+          onPointerUp={up}
+          onPointerCancel={up}
+          onPointerLeave={e => e.pointerType === 'mouse' && !gest.current && setCross(null)}
+          onDoubleClick={fit}
+          role="img"
+          aria-label="Price chart with your agent's levels and your trade. Drag to move back in time, pinch or scroll to zoom, double-tap to fit."
+        >
+          <defs>
+            <clipPath id={clip}>
+              <rect x={0} y={0} width={g.axisX - 1} height={g.h} />
+            </clipPath>
+          </defs>
           <Grid g={g} avoid={laid.map(q => q.at)} />
-          <Candles g={g} />
+          <g clipPath={`url(#${clip})`}>
+            <Candles g={g} />
+            {you && <YouDot g={g} you={you} />}
+          </g>
           <Levels g={g} levels={levels} m={m} lines={lines} />
           <Lines g={g} lines={lines} levels={levels} drag={drag} grab={grab} keys={keys} />
           <LivePrice g={g} />
-          {you && <YouDot g={g} you={you} />}
           <Pills g={g} laid={laid} />
           <Arm g={g} m={m} marks={marks ?? null} />
+          {cross && !drag && <Cross g={g} at={cross} />}
         </svg>
+      )}
+      {g && !runback && (
+        <div className="absolute flex items-center gap-1.5" style={{ left: 4, bottom: 24 }} data-chart-zoom>
+          <ZoomButton label="Zoom out" onClick={() => zoomTo(g.n * 1.5, null)}>
+            <path d="M3 7h8" />
+          </ZoomButton>
+          <ZoomButton label="Zoom in" onClick={() => zoomTo(g.n / 1.5, null)}>
+            <path d="M3 7h8M7 3v8" />
+          </ZoomButton>
+        </div>
+      )}
+      {g && !runback && !g.atNow && (
+        <button
+          type="button"
+          onClick={() => setView(v => ({ n: v.n, off: 0 }))}
+          className="press absolute h-8 pl-3 pr-2 rounded-full text-[13px] font-semibold flex items-center gap-1 shadow-[0_2px_10px_rgba(11,11,12,.16)]"
+          style={{ right: g.w - g.axisX + 6, bottom: 24, background: 'var(--ink)', color: 'var(--on-ink)' }}
+          data-chart-now
+        >
+          Now
+          <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+            <path d="M5 3l4 4-4 4" />
+          </svg>
+        </button>
       )}
       {g && runback && <RunbackChart w={g.w} h={g.h} small={g.small} v={runback} m={m} fmt={fmt} />}
       {!g && <ChartSkeleton />}
@@ -273,11 +528,75 @@ export function TradeChart({
   )
 }
 
+function ZoomButton({ label, onClick, children }: { label: string; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button type="button" onClick={onClick} aria-label={label} title={label} className="press w-8 h-8 rounded-full grid place-items-center" style={{ background: 'color-mix(in srgb, var(--paper) 88%, transparent)', boxShadow: 'inset 0 0 0 1px var(--line)', color: 'var(--ink)' }} data-zoom={label === 'Zoom in' ? 'in' : 'out'}>
+      <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" aria-hidden>
+        {children}
+      </svg>
+    </button>
+  )
+}
+
+/** When a candle was, in the words its size needs. */
+const whenOf = (tf: Tf, ts: number, spanMs: number) =>
+  new Date(ts).toLocaleString('en-US', tf === '1d' || spanMs > 6 * 86_400_000 ? { month: 'short', day: 'numeric' } : spanMs > 30 * 3_600_000 ? { weekday: 'short', hour: 'numeric' } : { hour: 'numeric', minute: '2-digit' })
+
+/** The crosshair: the candle under it, its open, high, low and close, and the price where you are. */
+function Cross({ g, at }: { g: Geom; at: { x: number; y: number } }) {
+  if (!g.cs.length) return null
+  const i = clamp(Math.round((at.x - g.x(0)) / g.step), 0, g.cs.length - 1)
+  const c = g.cs[i]
+  const cx = Math.round(g.x(i)) + 0.5
+  if (cx < 0 || cx > g.axisX) return null
+  const yy = clamp(at.y, g.top, g.bot)
+  const chg = (c.c - c.o) / c.o
+  const when = new Date(c.ts).toLocaleString('en-US', g.tf === '1d' ? { weekday: 'short', month: 'short', day: 'numeric' } : { weekday: 'short', hour: 'numeric', minute: '2-digit' })
+  const pw = g.w - g.axisX - 5
+  const tw = Math.max(70, when.length * 6.4 + 18)
+  const sp = ' '
+  const move = `${chg >= 0 ? '+' : '−'}${Math.abs(chg * 100).toFixed(2)}%`
+  const ohlc = `O ${axisPx(c.o)}${sp}H ${axisPx(c.h)}${sp}L ${axisPx(c.l)}${sp}C ${axisPx(c.c)}${sp}`
+  return (
+    <g data-cross pointerEvents="none">
+      <line x1={cx} x2={cx} y1={g.top - 8} y2={g.bot + 2} stroke={INK} strokeWidth={1} strokeDasharray="3 3" opacity={0.5} />
+      <line x1={0} x2={g.axisX} y1={yy} y2={yy} stroke={INK} strokeWidth={1} strokeDasharray="3 3" opacity={0.5} />
+      <g transform={`translate(${g.axisX + 3},${yy})`}>
+        <rect x={0} y={-PILL_H / 2} width={pw} height={PILL_H} rx={PILL_H / 2} fill={INK} />
+        <text x={pw / 2} y={4} textAnchor="middle" fontSize={11.5} fontWeight={700} fill="var(--on-ink)" className="num">
+          {axisPx(g.inv(yy))}
+        </text>
+      </g>
+      <g transform={`translate(${clamp(cx, tw / 2 + 2, g.axisX - tw / 2)},${g.h - 9})`}>
+        <rect x={-tw / 2} y={-9.5} width={tw} height={19} rx={9.5} fill={INK} />
+        <text y={4} textAnchor="middle" fontSize={11} fontWeight={600} fill="var(--on-ink)">
+          {when}
+        </text>
+      </g>
+      {/* on a plate, so it reads over the levels' words and your lines */}
+      <rect x={2} y={g.top - 4} width={Math.min(g.axisX - 6, ohlc.length * 6.55 + 14)} height={22} rx={7} fill={PAPER} stroke={LINE} strokeWidth={1} />
+      <text x={9} y={g.top + 11} fontSize={11.5} fontWeight={600} className="num" fill={INK} data-ohlc>
+        {ohlc}
+        <tspan fill={c.c >= c.o ? UP : DOWN}>{move}</tspan>
+      </text>
+    </g>
+  )
+}
+
 function Grid({ g, avoid }: { g: Geom; avoid: number[] }) {
   const step = niceStep(g.hi - g.lo, g.small ? 4 : 6)
   const ticks: number[] = []
   for (let p = Math.ceil(g.lo / step) * step; p <= g.hi; p += step) ticks.push(p)
-  const times = g.small ? [0.12, 0.5, 0.86] : [0.08, 0.3, 0.52, 0.74]
+  // Time labels on whole hours (or days), at least ~100 px apart, on the same candles as they move.
+  const tfMs = TF_MS[g.tf] ?? 3_600_000
+  const gap = Math.ceil((g.small ? 96 : 116) / g.step)
+  const k = [1, 2, 3, 4, 6, 8, 12, 24, 48, 72, 96, 168, 336, 720].find(n => n >= gap) ?? gap
+  const seenFirst = g.cs.find((_, i) => g.x(i) >= 0)?.ts ?? g.cs[0].ts
+  const span = g.cs[g.cs.length - 1].ts - seenFirst
+  const times = g.cs.flatMap((c, i) => {
+    const xx = g.x(i)
+    return Math.round(c.ts / tfMs) % k === 0 && xx > 22 && xx < g.axisX - 26 ? [{ i, c, xx }] : []
+  })
   return (
     <g data-grid>
       {ticks.map(p => (
@@ -290,18 +609,11 @@ function Grid({ g, avoid }: { g: Geom; avoid: number[] }) {
           )}
         </g>
       ))}
-      {times.map(fr => {
-        const i = Math.round(fr * (g.cs.length - 1))
-        const c = g.cs[i]
-        if (!c) return null
-        const span = g.cs[g.cs.length - 1].ts - g.cs[0].ts
-        const label = new Date(c.ts).toLocaleString('en-US', span > 6 * 86_400_000 ? { month: 'short', day: 'numeric' } : { weekday: 'short', hour: 'numeric' })
-        return (
-          <text key={fr} x={g.x(i)} y={g.h - 5} fontSize={11} fill={INK3} textAnchor="middle">
-            {label}
-          </text>
-        )
-      })}
+      {times.map(({ c, xx }) => (
+        <text key={c.ts} x={xx} y={g.h - 5} fontSize={11} fill={INK3} textAnchor="middle">
+          {whenOf(g.tf, c.ts, span)}
+        </text>
+      ))}
     </g>
   )
 }
@@ -413,14 +725,18 @@ function Lines({ g, lines, levels, drag, grab, keys }: { g: Geom; lines: ChartLi
   )
 }
 
+/** The live price across: from the latest candle at now, the whole width once you've moved back in time. */
 function LivePrice({ g }: { g: Geom }) {
   const yy = g.y(g.last)
-  return <line x1={g.nowX + g.step * 0.4} x2={g.axisX} y1={yy} y2={yy} stroke={INK} strokeWidth={1} strokeDasharray="1.2 3" style={{ transition: 'all .6s ease' }} />
+  if (yy < g.top - 8 || yy > g.bot + 8) return null
+  const x1 = g.lastX != null ? Math.min(g.axisX, g.lastX + g.step * 0.4) : 0
+  return <line x1={x1} x2={g.axisX} y1={yy} y2={yy} stroke={INK} strokeWidth={1} strokeDasharray="1.2 3" />
 }
 
 function YouDot({ g, you }: { g: Geom; you: YouMark }) {
   const f = you.ts != null ? g.cs.findIndex((c, i) => c.ts <= you.ts! && (g.cs[i + 1]?.ts ?? Infinity) > you.ts!) : -1
-  const cx = f >= 0 ? g.x(f) : g.nowX
+  const cx = f >= 0 ? g.x(f) : g.atNow ? (g.lastX ?? g.nowX) : null
+  if (cx == null) return null
   return <circle cx={cx} cy={g.y(you.price)} r={5.2} fill={INK} stroke={PAPER} strokeWidth={1.8} data-you-dot />
 }
 

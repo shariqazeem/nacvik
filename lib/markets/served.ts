@@ -74,7 +74,8 @@ export const DESK = { id: 'pac-SOL', tf: '1h' as Tf }
 
 /**
  * The desk's first look, loaded once when the server starts, so the first visitor after a start or a deploy
- * doesn't wait on Pacifica: every perp, SOL, and SOL's 1-hour candles. One line for the log; never throws.
+ * doesn't wait on Pacifica: every perp, SOL, and SOL's 1-hour candles (the last 200, and the 500 the chart
+ * you can move back in time loads). One line for the log; never throws.
  */
 export async function warmServed(): Promise<string> {
   const t0 = Date.now()
@@ -82,6 +83,7 @@ export async function warmServed(): Promise<string> {
     ['markets', () => marketsServed()],
     [DESK.id, () => marketServed(DESK.id)],
     [`${DESK.id} ${DESK.tf} candles`, () => candlesServed(DESK.id, DESK.tf)],
+    [`${DESK.id} ${DESK.tf} 500 candles`, () => candlesServed(DESK.id, DESK.tf, 500)],
   ]
   const done = await Promise.allSettled(jobs.map(([, run]) => run()))
   const secs = ((Date.now() - t0) / 1000).toFixed(1)

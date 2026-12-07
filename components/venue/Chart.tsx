@@ -36,24 +36,26 @@ function keep(market: string, tf: Tf, list: Candle[]) {
   } catch {}
 }
 
-export function useCandles(market: string, tf: Tf, refreshMs = 30_000) {
+/** `deep`: the 500 candles a chart you can move back in time needs, instead of the last 160. */
+export function useCandles(market: string, tf: Tf, refreshMs = 30_000, deep = false) {
+  const key = deep ? `${market}:deep` : market
   return useQuery({
-    queryKey: ['venue-candles', market, tf],
+    queryKey: ['venue-candles', market, tf, deep ? 'deep' : 'last'],
     queryFn: async () => {
       try {
-        const r = await fetch(`/api/candles?id=${encodeURIComponent(market)}&tf=${tf}`, { signal: AbortSignal.timeout(12_000) })
+        const r = await fetch(`/api/candles?id=${encodeURIComponent(market)}&tf=${tf}${deep ? '&all=1' : ''}`, { signal: AbortSignal.timeout(12_000) })
         if (!r.ok) throw new Error('No candles')
-        const list = ((await r.json()) as { candles: Candle[] }).candles.slice(-160)
-        if (list.length) keep(market, tf, list)
+        const list = ((await r.json()) as { candles: Candle[] }).candles.slice(deep ? -500 : -160)
+        if (list.length) keep(key, tf, list)
         return list
       } catch (e) {
         // The venue didn't answer: keep drawing the last candles and ask again quietly.
-        const last = lastGood(market, tf)
+        const last = lastGood(key, tf)
         if (last) return last
         throw e
       }
     },
-    placeholderData: () => lastGood(market, tf),
+    placeholderData: () => lastGood(key, tf) ?? (deep ? lastGood(market, tf) : undefined),
     // One upstream failure is at most four requests: now, then 1 s, 3 s and 9 s later. After that, every 30 s.
     retry: 3,
     retryDelay: n => 1000 * 3 ** n,

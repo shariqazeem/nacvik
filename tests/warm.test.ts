@@ -79,7 +79,7 @@ test('at start, the desk’s first look is loaded behind the server, a failed lo
   await register()
   await until(() => printed.length > 0)
   assert.deepEqual(printed.length, 1)
-  assert.match(printed[0], /^Market caches warm in \d+\.\d s: markets, pac-SOL, pac-SOL 1h candles\.$/)
+  assert.match(printed[0], /^Market caches warm in \d+\.\d s: markets, pac-SOL, pac-SOL 1h candles, pac-SOL 1h 500 candles\.$/)
   assert.equal(failNext, 0)
 
   // The routes answer from what the warm-up loaded, fresh, with no call to Pacifica.
