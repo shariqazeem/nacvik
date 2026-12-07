@@ -10,6 +10,7 @@ import { plain, shortAddr, solscanTx } from '@/components/venue/lib'
 import type { Pos } from '@/components/venue/store'
 import { cx, Dot, Ex, Ring, signed, tone, Voice } from './bits'
 import { useHx } from './state'
+import { markOf, pnlNow } from './trade/Cards'
 
 /**
  * Your money, on the handover page: your account on Pacifica, what is free and what is in trades, every
@@ -18,10 +19,7 @@ import { useHx } from './state'
 
 const money = (n: number) => usd(n).replace('.00', '')
 function pnlOf(v: ReturnType<typeof useHx>['v'], p: Pos): number | null {
-  if (p.real.upnl != null) return p.real.upnl
-  const mark = v.prices?.[p.marketId]?.price ?? p.real.mark ?? null
-  if (mark == null) return null
-  return ((p.side === 'long' ? 1 : -1) * (p.margin * p.lev * (mark - p.entry))) / p.entry
+  return markOf(v, p) == null && p.real.upnl == null ? null : pnlNow(v, p)
 }
 
 function H({ children, note }: { children: ReactNode; note?: ReactNode }) {

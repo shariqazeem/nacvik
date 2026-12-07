@@ -23,13 +23,25 @@ import { useHx } from '../state'
 /** Money to the cent, or to a tenth of a cent while it is under a cent, so a half-cent loss never shows as $0.00. */
 export function fine(n: number, sign = true) {
   const a = Math.abs(n)
-  if (a > 0 && a < 0.01) return `${sign ? (n > 0 ? '+' : '−') : n < 0 ? '−' : ''}$${a.toFixed(3)}`
+  if (a < 0.0005) return usd(0) // never "−$0.000"
+  if (a < 0.01) return `${sign ? (n > 0 ? '+' : '−') : n < 0 ? '−' : ''}$${a.toFixed(3)}`
   return sign ? signed(n) : usd(n)
 }
 
 export function livePnl(p: { side: 'long' | 'short'; entry: number; margin: number; lev: number }, mark: number | null) {
   if (mark == null) return 0
   return ((p.side === 'long' ? 1 : -1) * (p.margin * p.lev * (mark - p.entry))) / p.entry
+}
+
+type Marks = { prices?: Record<string, { price?: number | null } | undefined>; price: number | null; marketId: string }
+/** The price an open trade is marked at now: the live feed first, so its result ticks with the chart; the last account read only when there is no live price. */
+export function markOf(v: Marks, p: Pos): number | null {
+  return v.prices?.[p.marketId]?.price ?? (p.marketId === v.marketId ? v.price : null) ?? p.real.mark ?? null
+}
+/** Its result at that price, before fees. */
+export function pnlNow(v: Marks, p: Pos): number {
+  const mark = markOf(v, p)
+  return mark != null ? livePnl(p, mark) : (p.real.upnl ?? 0)
 }
 
 function Cell({ k, children, color }: { k: string; children: ReactNode; color?: string }) {
@@ -49,14 +61,15 @@ function Cell({ k, children, color }: { k: string; children: ReactNode; color?: 
 export function PositionCard({ p, onClose }: { p: Pos; onClose: () => void }) {
   const { v } = useHx()
   const now = useNow()
-  const mark = p.real.mark ?? v.price
-  const pnl = p.real.upnl ?? livePnl(p, mark)
+  const pnl = pnlNow(v, p)
   const size = p.margin * p.lev
   // Both fees: the opening one is already paid; closing pays the other. Funding so far is in Pacifica's result.
   const fees = size * feeRate(v.real) * 2
   const ifClose = pnl - fees
   const its = p.by === 'agent'
   const worst = p.stop == null ? -p.margin : Math.max(-p.margin, livePnl(p, p.stop) - fees)
+  // On a small account the result moves in fractions of a cent: it shows them, and takes its colour from the first one.
+  const shade = Math.abs(pnl) < 0.0005 ? 'var(--ink)' : pnl > 0 ? 'var(--up)' : 'var(--down)'
   return (
     <div data-position className="min-w-0">
       <div className="flex items-center justify-between gap-3">
@@ -72,10 +85,10 @@ export function PositionCard({ p, onClose }: { p: Pos; onClose: () => void }) {
         </span>
       </div>
       <div className="flex items-baseline gap-3 mt-1">
-        <span className="wide num text-[46px] leading-[1.02]" style={{ color: tone(pnl) }} data-pnl>
-          {signed(pnl)}
+        <span className="wide num text-[46px] leading-[1.02]" style={{ color: shade }} data-pnl>
+          {fine(pnl)}
         </span>
-        <span className="num text-[15px] font-semibold" style={{ color: tone(pnl) }}>
+        <span className="num text-[15px] font-semibold" style={{ color: shade }}>
           {p.margin > 0 ? `${pnl >= 0 ? '+' : '−'}${Math.abs((pnl / p.margin) * 100).toFixed(2)}%` : ''}
         </span>
       </div>
@@ -114,8 +127,7 @@ export function CloseSheet({ p, open, onDone, onCancel }: { p: Pos | null; open:
     window.addEventListener('keydown', k)
     return () => window.removeEventListener('keydown', k)
   }, [open, onCancel])
-  const mark = p ? (p.real.mark ?? v.price) : null
-  const pnl = p ? (p.real.upnl ?? livePnl(p, mark)) : 0
+  const pnl = p ? pnlNow(v, p) : 0
   const fees = p ? p.margin * p.lev * feeRate(v.real) * 2 : 0
   const close = async () => {
     if (!p) return

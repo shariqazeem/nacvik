@@ -19,7 +19,7 @@ import { TradeChart, levelsOf, type ChartLine, type RunbackView } from './TradeC
 import { useArm, useMachineRef, type ArmDraft, type ArmTrade } from './useArm'
 import { useTicket } from './useTicket'
 import { TicketBody, TicketSheet } from './TicketSheet'
-import { CloseSheet, livePnl, PositionCard, ResultCard } from './Cards'
+import { CloseSheet, fine, livePnl, pnlNow, PositionCard, ResultCard } from './Cards'
 import { ArmLog, MachineLine, Strip } from './Strip'
 
 /**
@@ -431,7 +431,7 @@ function BelowChart({ holding }: { holding: Pos | null }) {
             {tab === 'positions' &&
               (all.length ? (
                 all.map(p => {
-                  const pnl = p.real.upnl ?? livePnl(p, p.real.mark)
+                  const pnl = pnlNow(v, p)
                   return (
                     <tr key={p.key} style={{ borderTop: '1px solid var(--line-2)' }}>
                       <td className="py-2.5 font-semibold">
@@ -444,7 +444,7 @@ function BelowChart({ holding }: { holding: Pos | null }) {
                       <td>{px(p.entry)}</td>
                       <td>{p.real.mark != null ? px(p.real.mark) : '…'}</td>
                       <td className="font-semibold" style={{ color: tone(pnl) }}>
-                        {signed(pnl)}
+                        {fine(pnl)}
                       </td>
                       <td style={{ color: 'var(--down)' }}>{p.stop != null ? px(p.stop) : 'none'}</td>
                       <td style={{ color: p.target != null ? 'var(--up)' : 'var(--ink-3)' }}>{p.target != null ? px(p.target) : 'none'}</td>

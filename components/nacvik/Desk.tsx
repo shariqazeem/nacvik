@@ -22,6 +22,7 @@ import { Tabs } from './Frame'
 import { Ladder, ReadyLine } from './Ready'
 import { Six } from './AgentView'
 import { useLessons } from './Replay'
+import { pnlNow } from './trade/Cards'
 
 /**
  * The desk: your trade as a sentence, the picture of what it can do in dollars, and your agent's work
@@ -236,8 +237,7 @@ function Position({ p }: { p: Pos }) {
   const now = useNow()
   const [closing, setClosing] = useState(false)
   const checked = priceChecks.get(p.marketId) ?? null
-  const mark = p.real.mark ?? v.price
-  const pnl = p.real.upnl ?? livePnl(p, mark)
+  const pnl = pnlNow(v, p)
   const long = p.side === 'long'
   const fees = p.margin * p.lev * feeRate(v.real) * 2
   const worst = worstOf(p, fees)
@@ -722,7 +722,7 @@ export function useAgentNow(scope: 'market' | 'all' = 'market', said: string | n
   const note = v.noticed[0]?.text
   const deb = scope === 'market' ? v.closed : null
   const lesson = deb ? v.lessonOf(deb) : null
-  const itsPnl = its ? (its.real.upnl ?? livePnl(its, its.real.mark ?? v.price)) : 0
+  const itsPnl = its ? pnlNow(v, its) : 0
   const itsWorst = its ? worstOf(its) : 0
   const callPnl = call ? (call.upnl ?? 0) : 0
   const fresh = steps[0] && now - steps[0].at < 900 ? steps[0] : null
