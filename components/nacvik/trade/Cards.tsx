@@ -245,7 +245,7 @@ export function ResultCard({ c, lesson, onNext, onReplay, line, example = false 
           </p>
         )}
         <p className="text-[13.5px] leading-snug mt-2" style={{ color: 'var(--ink-2)' }}>
-          {n >= HABIT_TRADES ? 'Habits come from all your trades together, on its page.' : n <= 1 ? `One trade isn’t a habit. ${HABIT_TRADES - 1} more, then it writes your strategy.` : `${n} trades isn’t a habit yet. ${HABIT_TRADES - n} more, then it writes your strategy.`}
+          {example || n >= HABIT_TRADES ? 'Habits come from all your trades together, on its page.' : n <= 1 ? `One trade isn’t a habit. ${HABIT_TRADES - 1} more, then it writes your strategy.` : `${n} trades isn’t a habit yet. ${HABIT_TRADES - n} more, then it writes your strategy.`}
         </p>
       </div>
       <div className={cx('mt-3 grid gap-2', onReplay ? 'grid-cols-[1fr_auto]' : 'grid-cols-1')}>
