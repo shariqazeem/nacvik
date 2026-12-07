@@ -267,10 +267,12 @@ export function useArm({
       const geo = machine.geo
       const edge = geo.bot != null && geo.top != null ? geo.inv(long ? geo.bot - 6 : geo.top + 6) : null
       const past = edge != null && (long ? d.liq < edge : d.liq > edge)
-      // One decimal, as the ticket says it, so the two never disagree.
+      // One decimal, as the ticket says it, so the two never disagree. The line keeps to what holds while you
+      // decide: the distance is the leverage's own, and the stop's cost stays put. The prices move with the market,
+      // so the chart says them, live (the liquidation mark and the stop's pill), never a line that is seconds old.
       const far = `${(dist * 100).toFixed(1)}%`
       const an = /^(8|1[18](\.|%))/.test(far) ? 'an' : 'a'
-      const line = `At ${d.lev}×, ${an} ${far} ${long ? 'fall' : 'rise'} to ${fmt(d.liq)} liquidates you. Your stop at ${fmt(d.stop)} closes it first, at −${money(d.stopUsd)}.`
+      const line = `At ${d.lev}×, ${an} ${far} ${long ? 'fall' : 'rise'} liquidates you. Your stop closes it first, at −${money(d.stopUsd)}.`
       const ok = await machine.run([
         { kind: 'measure', key: `liq:${liqKey}`, a: p, b: past ? edge! : d.liq, fx: 0.9, label: `${far} to liquidation`, tone: 'down', line, hold: 1400, open: past },
         { kind: 'park', key: 'park' },

@@ -6,10 +6,21 @@
 
 Trained the way robots are: it watches you trade, it shadows you with calls that use no money, it trades while you supervise, then it trades on its own inside its limits and yours. The off switch is always yours.
 
-- **Try it before you connect.** The trade screen is the first screen. Long or Short opens the real ticket on the live chart, the stop and the take profit drag on the chart in dollars, and your agent measures your stop against its levels: "Your stop is 0.4% above 58.38, where price turned twice. A test of that level would hit it first." Nothing is placed until you connect, and connecting is read only. Start with $10: on $10, your limits keep a trade's worst case to $0.20.
+- **Try it before you connect.** The trade screen is the first screen. Long or Short opens the real ticket on the live chart (on a desktop the ticket sits open beside the chart, with Long and Short at its top), the stop and the take profit drag on the chart in dollars, and your agent measures your stop against its levels: "Your stop is 0.4% above 58.38, where price turned twice. A test of that level would hit it first." Nothing is placed until you connect, and connecting is read only. Start with $10: on $10, your limits keep a trade's worst case to $0.20.
 - **Already trading.** Connect, and your agent reads up to 2,000 of your past fills, prices your edge and your leaks in dollars with the trades behind each, and writes your strategy from them. Your history counts toward its first five trades: with five closed trades in it, your strategy is written on connect and its calls start within minutes. It follows your edge and never copies your leaks.
 
 Most people who try perps lose money, and most perps apps teach nothing: a chart, a ticket, a number going up or down. Nacvik makes every close count twice: once as a lesson for you, and once as evidence for your agent.
+
+## Two minutes with Nacvik
+
+1. **Open [nacvik.xyz](https://nacvik.xyz)** on a desktop or a phone. Your agent reads the live chart in front of you and draws the two levels price respected.
+2. **Try a trade.** Press Long or Short, drag the stop on the chart and change the leverage. Your agent measures the stop against its levels and draws where that leverage liquidates you. Nothing is placed until you connect, and connecting is read only.
+3. **See the steps that take real trades to reach**, each labelled EXAMPLE on screen:
+   - [the read of a trader's history](https://nacvik.xyz/?demo=read), right after connecting;
+   - [Shadow mode](https://nacvik.xyz/?demo=beside): its calls beside you, with no money;
+   - [Supervised](https://nacvik.xyz/?demo=ask): it asks first with its stop, target and reason, and you coach it ([its Agent tab](https://nacvik.xyz/agent?demo=ask));
+   - [On its own](https://nacvik.xyz/?demo=auto), and [what it did while you were away](https://nacvik.xyz/?demo=back).
+4. **Real money is live** on Solana mainnet: deposits from your wallet, orders with their stops on Pacifica, closes and withdrawals. Our own first real trade through Nacvik opened and closed on 7 December.
 
 ![On a phone: the trade screen signed out, with your agent's two levels and its line; the try ticket with its note on the stop; an open trade with its levels, stop and take profit; a closed trade run back second by second, with what it cost](docs/screens/phone.jpg)
 
@@ -32,7 +43,7 @@ Your agent is a machine you can watch: a rail along the top of the chart, a carr
 
 - **Its levels are real.** They are the read the agent makes when it trades: levels price respected at least twice on the market's hourly candles, the nearest below and above (`lib/ta/structure`, `agentRead` in `components/venue/lib.ts`).
 - **Your stop against its levels.** Let go of a stop just inside one of its levels, and it says a plain test of that level would hit it first. Anywhere else, it says what the stop costs and the trade-off ("Closer costs less, and gets hit more often."). A take profit goes on its level in one tap ("Take profit at its level, $62.49: +$1.85 if it fills.").
-- **Leverage, measured before you trade.** Open the ticket or change the leverage, and it measures on the chart where that leverage liquidates you, then says it beside your stop: "At 3×, a 30.8% fall to 42.68 liquidates you. Your stop at 60.47 closes it first, at −$0.47." The liquidation price stays on the chart while you decide and while a trade is open: a dotted red line when it's in view, or an arrow at the edge with its distance when it's past the scale ("Liquidation 42.68 · 30.8% below"). The percentage is the ticket's own, to one decimal (`Liq` in `components/nacvik/trade/TradeChart.tsx`, job 9 in `useArm.ts`).
+- **Leverage, measured before you trade.** Open the ticket or change the leverage, and it measures on the chart where that leverage liquidates you, then says it beside your stop: "At 3×, a 30.8% fall liquidates you. Your stop closes it first, at −$0.47." The line keeps to what holds while you decide; the prices move with the market, so the chart shows them live. The liquidation price stays on the chart while you decide and while a trade is open: a dotted red line when it's in view, or an arrow at the edge with its distance when it's past the scale ("Liquidation 42.68 · 30.8% below"). The percentage is the ticket's own, to one decimal (`Liq` in `components/nacvik/trade/TradeChart.tsx`, job 9 in `useArm.ts`).
 - **A chart you can move.** Green and red candles, 500 of them loaded. Drag to go back in time; pinch, scroll or tap − and + to zoom; double-tap to fit, and Now to come back; hover, or press and hold on a phone, for a crosshair with the candle's open, high, low, close and time. On a phone the price scale fits the part above the ticket, so your price, your stop and your liquidation never sit under it. The machine's rail stays put while the candles move.
 - **With a trade open,** the result moves with the live price (to the fraction of a cent on a small account), and the machine measures how far the stop and the take profit are, in dollars, and what funding costs the trade an hour.
 - **When it asks,** it reads the chart first, then measures its own stop and target on it in dollars, with its reason ("SOL is back near $58.38, a level it has held. My stop goes just under it."), and only then says it is asking: "Nothing is placed until you say yes." Its stop and target stay drawn while you decide; coach it and it measures the new size.
@@ -108,8 +119,10 @@ The strip under the chart always says which mode your agent is in and its count,
 
 ## How Solana is used
 
+**Why Solana:** a $10 account only works where a deposit settles in seconds and costs a fraction of a cent, and where real perps markets sit on the same chain as your wallet.
+
 - **Sign in with Solana:** your wallet signs a one-time message, and no transaction is sent. A signed cookie keeps you signed in for 30 days.
-- **Markets:** all 80 Pacifica perps (crypto, memes, stocks, gold and oil), live from Pacifica, the perps exchange on Solana.
+- **Markets:** all 80 Pacifica perps (crypto, memes, stocks, gold and oil), live from Pacifica, the perps exchange on Solana, each with its logo from Pacifica.
 - **Real money on Pacifica, Solana mainnet:**
   - **Deposit:**
     - Your wallet signs a USDC transfer into Pacifica's vault program (`PCFA5iYgmqK6MqPhWNKg7Yv7auX7VZ4Cx7T1eJyrAMH`).
@@ -125,7 +138,7 @@ The strip under the chart always says which mode your agent is in and its count,
     - Once your wallet approved Nacvik's fee, every order also carries Nacvik's builder code, signed with the order.
   - **Withdraw:** your wallet signs the withdrawal, and withdrawals go to your own wallet.
   - **Take the key back:** this deletes our only copy of the trading key.
-- **Your history:** fills and orders are read from Pacifica's public API by address (`lib/live/history.ts`), one page at a time, within Pacifica's rate limit.
+- **Your history:** fills and orders are read from Pacifica's public API by address (`lib/live/history.ts`), one page at a time, within Pacifica's rate limit. With `PACIFICA_API_KEY` set (a Pacifica API config key), market reads carry it as `PF-API-KEY`, for Pacifica's higher limit.
 - **The Phoenix lab** (`lib/phoenix`, `/live/lab`):
   - A private lab for trading on Phoenix, Solana's onchain order book.
   - Every transaction is simulated before a wallet sees it.
@@ -317,6 +330,7 @@ The hackathon opened on 1 December 2026, and the repository's first commit is fr
 - **Your size, your agent's size, Nacvik's fee** (6 December): any amount your balance and limits allow, your agent's size earned on its real record, and Nacvik's fee through Pacifica's builder program.
 - **Your agent on the chart** (7 December), after our first real-money test on a phone: the trade screen as the first screen, with a ticket you can try before connecting; the machine on the rail that reads, draws, measures, checks, notes and runs it back; your stop measured against its levels; the close run back second by second from prices recorded every two seconds, with the result counted from the fill; the thirteen marks as graduations the machine inks; Trade, Agent and Replays as three tabs; the desktop as a venue with every market, the chart and a log of the machine's moves; and fixes for false closes and stuck fills (Pacifica's live stream, and a rate limit that puts your taps first).
 - **Clarity** (7 December): a chart you can move (drag, zoom, crosshair, green and red candles), one track for your agent on the chart, the Agent tab and the handover page, and leverage measured on the chart before you trade.
+- **Details** (7 and 8 December): every market wears its logo from Pacifica, Long and Short sit plainly on the desktop ticket, each skill tile says when it is learned, and the leverage line keeps to numbers that hold while you decide.
 - **The Nacvik name and design.**
 - **Most of the 30 test files.**
 
