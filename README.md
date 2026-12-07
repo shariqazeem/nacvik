@@ -111,6 +111,7 @@ The strip under the chart always says which mode your agent is in and its count,
   - **Deposit:**
     - Your wallet signs a USDC transfer into Pacifica's vault program (`PCFA5iYgmqK6MqPhWNKg7Yv7auX7VZ4Cx7T1eJyrAMH`).
     - The transfer is built in the browser from Pacifica's published SDK (`lib/live/deposit.ts`). The minimum is 10 USDC.
+    - Its Solana calls go through the server to a Helius RPC (`app/api/solana/route.ts`). The route allows only the calls a deposit needs and limits each address per hour, so no RPC key reaches the browser.
   - **Approve trading:**
     - The server makes an ed25519 trading key for your account, and your wallet signs Pacifica's bind request.
     - The key is encrypted at rest with AES-256-GCM (`lib/live/keys.ts`).
