@@ -8,5 +8,5 @@ export const dynamic = 'force-dynamic'
 export async function GET(req: NextRequest) {
   const wallet = req.nextUrl.searchParams.get('wallet') ?? ''
   if (!isWallet(wallet)) return fail('That isn’t a Solana wallet address.')
-  return json(newChallenge(wallet, req.headers.get('host') ?? 'parallaxpay.xyz'))
+  return json(newChallenge(wallet, req.headers.get('host') ?? 'nacvik.xyz'))
 }

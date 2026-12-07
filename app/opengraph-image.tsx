@@ -63,7 +63,7 @@ function Mode({ name, need, kind, n, on, live = false }: { name: string; need: s
 }
 
 /**
- * The card a parallaxpay.xyz link shows on X, Telegram and Discord: the first screen's line, how an agent gets
+ * The card a nacvik.xyz link shows on X, Telegram and Discord: the first screen's line, how an agent gets
  * ready (the four modes and their marks, drawn part of the way, as an illustration), and lesson one as the first
  * screen plays it (a long on real SOL candles, its stop, the loss in dollars). The −$1.25 is the trade's
  * arithmetic, not a pick: $20 at 3× with a 2% stop, plus fees, at its stop.
@@ -114,7 +114,7 @@ export default function OpenGraphImage() {
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 28, paddingTop: 20, borderTop: `1px solid ${LINE}` }}>
-          <div style={{ display: 'flex', fontSize: 22, fontWeight: 800, letterSpacing: -0.4 }}>parallaxpay.xyz</div>
+          <div style={{ display: 'flex', fontSize: 22, fontWeight: 800, letterSpacing: -0.4 }}>nacvik.xyz</div>
           <div style={{ display: 'flex', fontSize: 19, fontWeight: 500, color: INK_3 }}>Live on Solana · Claude · CoinGecko</div>
         </div>
       </div>

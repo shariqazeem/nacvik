@@ -19,7 +19,7 @@ const priv = privateKey.export({ format: 'jwk' })
 const point = Buffer.concat([Buffer.from([4]), Buffer.from(pub.x, 'base64url'), Buffer.from(pub.y, 'base64url')]).toString('base64url')
 // Push services want an https (or mailto) subject; a local http address falls back to the public site.
 const own = (have.match(/^NEXT_PUBLIC_SITE_URL=(.+)$/m)?.[1] ?? '').trim()
-const site = own.startsWith('https://') ? own : 'https://parallaxpay.xyz'
+const site = own.startsWith('https://') ? own : 'https://nacvik.xyz'
 const lines = [`VAPID_PUBLIC_KEY=${point}`, `VAPID_PRIVATE_KEY=${priv.d}`, `NEXT_PUBLIC_VAPID_PUBLIC_KEY=${point}`, `VAPID_SUBJECT=${site}`]
 // Blank placeholders (from .env.example) go, so each key appears once.
 const kept = have.replace(/^(VAPID_PUBLIC_KEY|VAPID_PRIVATE_KEY|NEXT_PUBLIC_VAPID_PUBLIC_KEY|VAPID_SUBJECT)=[ \t]*\r?\n?/gm, '')

@@ -20,7 +20,7 @@ function vapid(): { subject: string; publicKey: string; privateKey: string } | n
   const publicKey = process.env.VAPID_PUBLIC_KEY
   const privateKey = process.env.VAPID_PRIVATE_KEY
   if (!publicKey || !privateKey) return null
-  return { subject: process.env.VAPID_SUBJECT || 'https://parallaxpay.xyz', publicKey, privateKey }
+  return { subject: process.env.VAPID_SUBJECT || 'https://nacvik.xyz', publicKey, privateKey }
 }
 
 type OutRow = { id: number; wallet: string; kind: string; key: string; title: string; body: string; url: string; tag: string | null; endpoint: string | null; tries: number; at: number; until: number }

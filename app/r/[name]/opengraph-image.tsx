@@ -56,7 +56,7 @@ export default async function Image({ params }: { params: Promise<{ name: string
         </div>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 28, paddingTop: 20, borderTop: `1px solid ${LINE}` }}>
           <div style={{ display: 'flex', flexShrink: 0, fontSize: 22, fontWeight: 800, letterSpacing: -0.4 }}>{n ? `${n} real ${n === 1 ? 'order' : 'orders'} on Solana, each with its stop` : 'No real orders yet'}</div>
-          <div style={{ display: 'flex', flexShrink: 0, fontSize: 19, fontWeight: 500, color: INK_3 }}>{`parallaxpay.xyz/r/${a.name}`}</div>
+          <div style={{ display: 'flex', flexShrink: 0, fontSize: 19, fontWeight: 500, color: INK_3 }}>{`nacvik.xyz/r/${a.name}`}</div>
         </div>
       </div>
     ),

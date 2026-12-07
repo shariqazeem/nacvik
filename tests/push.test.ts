@@ -24,7 +24,7 @@ const pub = pair.publicKey.export({ format: 'jwk' })
 const PUBLIC = Buffer.concat([Buffer.from([4]), Buffer.from(pub.x!, 'base64url'), Buffer.from(pub.y!, 'base64url')]).toString('base64url')
 process.env.VAPID_PUBLIC_KEY = PUBLIC
 process.env.VAPID_PRIVATE_KEY = pair.privateKey.export({ format: 'jwk' }).d!
-process.env.VAPID_SUBJECT = 'https://parallaxpay.xyz'
+process.env.VAPID_SUBJECT = 'https://nacvik.xyz'
 after(() => fs.rmSync(dir, { recursive: true, force: true }))
 
 const now = Date.now()
@@ -174,7 +174,7 @@ test('the engine sends: this server’s keys, the words, the urgency; one at a t
   assert.equal(deliveries.length, 1, 'the hello goes to the browser that just said yes, only')
   assert.equal(deliveries[0].endpoint, a.endpoint)
   assert.equal(deliveries[0].payload.title, 'Notifications are on')
-  assert.deepEqual(deliveries[0].options.vapidDetails, { subject: 'https://parallaxpay.xyz', publicKey: PUBLIC, privateKey: process.env.VAPID_PRIVATE_KEY })
+  assert.deepEqual(deliveries[0].options.vapidDetails, { subject: 'https://nacvik.xyz', publicKey: PUBLIC, privateKey: process.env.VAPID_PRIVATE_KEY })
 
   const b = browser(41)
   push.subscribe(w, b)
@@ -258,7 +258,7 @@ test('web-push signs with keys in the form scripts/vapid-keys.cjs writes them', 
         .map(l => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]),
     )
     assert.equal(env.VAPID_PUBLIC_KEY, env.NEXT_PUBLIC_VAPID_PUBLIC_KEY)
-    assert.equal(env.VAPID_SUBJECT, 'https://parallaxpay.xyz')
+    assert.equal(env.VAPID_SUBJECT, 'https://nacvik.xyz')
     const { generateRequestDetails } = (await import('web-push')) as unknown as { generateRequestDetails: (s: unknown, p: string, o: unknown) => { headers: Record<string, string>; body: Buffer } }
     const r = generateRequestDetails(browser(60), JSON.stringify({ title: 't' }), { vapidDetails: { subject: env.VAPID_SUBJECT, publicKey: env.VAPID_PUBLIC_KEY, privateKey: env.VAPID_PRIVATE_KEY }, TTL: 60 })
     assert.match(r.headers.Authorization, new RegExp(`^vapid t=[\\w-]+\\.[\\w-]+\\.[\\w-]+, k=${env.VAPID_PUBLIC_KEY}$`))
