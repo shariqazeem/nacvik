@@ -210,9 +210,9 @@ export function ResultCard({ c, lesson, onNext, onReplay, line }: { c: Closed; l
         </span>
       </div>
       <div className="mt-2.5 grid gap-1.5 text-[14px] num" data-fee-rows>
-        <Row k={`${c.symbol} ${px(lesson?.entry ?? c.entry)} → ${exit != null ? px(exit) : c.exit != null ? `about ${px(c.exit)}` : '…'}`} v={fine(move)} color={tone(move)} />
+        <Row k={`${c.symbol} ${px(lesson?.entry ?? c.entry)} → ${exit != null ? px(exit) : c.exit != null ? `about ${px(c.exit)}` : 'the fill'}`} v={fine(move)} color={tone(move)} />
         <Row k="Fees, open and close" v={fine(-fees)} color="var(--down)" />
-        <Row k={`Funding${heldS != null ? `, ${held(heldS)}` : ''}`} v={final ? (Math.abs(funding) < 0.001 ? 'under $0.001' : fine(funding)) : '…'} color={final && Math.abs(funding) >= 0.001 ? tone(funding) : 'var(--ink-3)'} />
+        <Row k={`Funding${heldS != null ? `, ${held(heldS)}` : ''}`} v={final ? (Math.abs(funding) < 0.001 ? 'under $0.001' : fine(funding)) : 'with the fill'} color={final && Math.abs(funding) >= 0.001 ? tone(funding) : 'var(--ink-3)'} />
       </div>
       <p className="mt-2.5 text-[14px] leading-snug num" style={{ color: 'var(--ink-2)' }} data-learned>
         <b className="font-semibold" style={{ color: 'var(--ink)' }}>You learned</b> {learnedLine}
