@@ -126,7 +126,7 @@ function iconUrl(src: string, size: number): string {
       const w = OPT_WIDTHS.find(x => x >= size * 2) ?? 256
       return `/_next/image?url=${encodeURIComponent(src)}&w=${w}&q=80`
     }
-    if (u.host === 'static.datapi.jup.ag' || u.origin === (typeof window !== 'undefined' ? window.location.origin : '')) return src
+    if (u.host === 'static.datapi.jup.ag' || u.host === 'app.pacifica.fi' || u.origin === (typeof window !== 'undefined' ? window.location.origin : '')) return src
     return `https://wsrv.nl/?url=${encodeURIComponent(src)}&w=${size * 2}&h=${size * 2}&fit=cover&output=webp`
   } catch {
     return src
