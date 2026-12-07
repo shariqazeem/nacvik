@@ -236,21 +236,35 @@ export function useArm({
   }, [traceKey]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // 8. It asks first: before you answer, it measures its own stop and target on the chart, in dollars, with its reason.
+  //    Never over the read: it waits until the chart is read (again, when the levels arrive late) and its hands are
+  //    free, then measures with the newest numbers and reason.
   const askKey = ask?.key ?? null
+  const askRef = useRef(ask)
+  askRef.current = ask
   useEffect(() => {
-    if (!ask || price == null) return
-    const p = price
-    const jobs: Job[] = [
-      { kind: 'measure', key: `ask-stop:${ask.key}`, a: p, b: ask.stop, fx: 1, label: `−${money(ask.worstUsd)} at its stop`, tone: 'down', line: ask.why },
-    ]
-    if (ask.target != null && ask.bestUsd != null)
-      jobs.push({ kind: 'measure', key: `ask-target:${ask.key}`, a: p, b: ask.target, fx: 0.94, label: `+${money(ask.bestUsd)} at the target`, tone: 'up', line: `I’m asking first: −${money(ask.worstUsd)} at my stop, +${money(ask.bestUsd)} at the target, fees in. Nothing is placed until you say yes.` })
-    else jobs.push({ kind: 'say', key: `ask-say:${ask.key}`, line: `I’m asking first: −${money(ask.worstUsd)} at my stop, fees in. Nothing is placed until you say yes.` })
-    jobs.push({ kind: 'park', key: 'park' })
-    const wait = reading.current
-    if (wait) void wait.then(() => machine.run(jobs)).then(resume)
-    else void machine.run(jobs).then(resume)
-  }, [askKey, price != null]) // eslint-disable-line react-hooks/exhaustive-deps
+    if (!askKey || price == null || quiet) return
+    let gone = false
+    void (async () => {
+      // A read can begin while the last one is waited out (the levels came in): that one goes first as well.
+      for (let i = 0; i < 4 && !gone; i++) {
+        while (reading.current) await reading.current
+        await machine.idle()
+        if (!reading.current && !machine.s.busy) break
+      }
+      const a = askRef.current
+      const p = priceRef.current
+      if (gone || !a || a.key !== askKey || p == null) return
+      const jobs: Job[] = [{ kind: 'measure', key: `ask-stop:${a.key}`, a: p, b: a.stop, fx: 1, label: `−${money(a.worstUsd)} at its stop`, tone: 'down', line: a.why, hold: 1600 }]
+      if (a.target != null && a.bestUsd != null)
+        jobs.push({ kind: 'measure', key: `ask-target:${a.key}`, a: p, b: a.target, fx: 0.94, label: `+${money(a.bestUsd)} at the target`, tone: 'up', hold: 1600, line: `I’m asking first: −${money(a.worstUsd)} at my stop, +${money(a.bestUsd)} at the target, fees in. Nothing is placed until you say yes.` })
+      else jobs.push({ kind: 'say', key: `ask-say:${a.key}`, line: `I’m asking first: −${money(a.worstUsd)} at my stop, fees in. Nothing is placed until you say yes.` })
+      jobs.push({ kind: 'park', key: 'park' })
+      resume(await machine.run(jobs))
+    })()
+    return () => {
+      gone = true
+    }
+  }, [askKey, price != null, quiet, levelKey]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // 7. A trade, a call or a yes counted: it slides to that graduation on its rail and inks it.
   const seenMarks = useRef<{ you: number; calls: number; yes: number } | null>(null)

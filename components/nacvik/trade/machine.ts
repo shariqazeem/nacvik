@@ -16,7 +16,7 @@ export type MLevel = { key: string; price: number; touches: number; was: string;
 export type Job =
   | { kind: 'read'; key: string; doing: string; line: string }
   | { kind: 'draw'; key: string; level: MLevel; line: string }
-  | { kind: 'measure'; key: string; a: number; b: number; fx: number; label: string; tone: Tone; line: string }
+  | { kind: 'measure'; key: string; a: number; b: number; fx: number; label: string; tone: Tone; line: string; /** ms the ruler stays up after, so its label can be read */ hold?: number }
   | { kind: 'check'; key: string; p: number; label: string; line: string }
   | { kind: 'park'; key: string }
   | { kind: 'say'; key: string; line: string }
@@ -230,6 +230,7 @@ export class Machine {
       this.set({ pen: true, ruler: { a: j.a, b: j.a, fx: j.fx, label: j.label, tone: j.tone, k: 0 } })
       if (!(await this.tween(420, k => this.set({ p: j.a + (j.b - j.a) * k, ruler: { a: j.a, b: j.a + (j.b - j.a) * k, fx: j.fx, label: j.label, tone: j.tone, k } }), g))) return
       this.done('Measures', j.line, j.key, { pen: false, tag: j.label })
+      if (j.hold) await this.wait(j.hold, g)
       return
     }
     if (j.kind === 'check') {
