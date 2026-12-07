@@ -170,7 +170,8 @@ export function CloseSheet({ p, open, onDone, onCancel }: { p: Pos | null; open:
  * an estimate; when the fill is read it is replaced in place by the fill's own numbers. Under it, one thing
  * you learned, on your numbers, and what your agent took from this trade.
  */
-export function ResultCard({ c, lesson, onNext, onReplay, line }: { c: Closed; lesson: PositionView | null; onNext: () => void; onReplay: (() => void) | null; line: string | null }) {
+/** `example`: the close shown under ?demo=closed, on real prices with no money; never mixed with your own trades. */
+export function ResultCard({ c, lesson, onNext, onReplay, line, example = false }: { c: Closed; lesson: PositionView | null; onNext: () => void; onReplay: (() => void) | null; line: string | null; example?: boolean }) {
   const h = useHx()
   const { v } = h
   const now = useNow()
@@ -188,7 +189,7 @@ export function ResultCard({ c, lesson, onNext, onReplay, line }: { c: Closed; l
   const heldS = lesson ? Math.max(0, (lesson.closed_at ?? lesson.opened_at) - lesson.opened_at) : null
   const how = lesson ? (lesson.reason === 'stop' ? 'Stop filled' : lesson.reason === 'target' ? 'Take profit filled' : lesson.reason === 'liquidated' ? 'Liquidated' : 'Closed by hand') : c.how === 'you' ? 'Closed by hand' : 'Closed'
   const be = breakEven({ side: c.side, symbol: c.symbol, size, fees })
-  const yours = v.me?.you.closed ?? []
+  const yours = example ? [] : (v.me?.you.closed ?? [])
   const all = lesson ? [lesson, ...yours.filter(x => x.id !== lesson.id)] : yours
   const facts = lesson ? factsOf(lesson, all).filter(f => f.key === 'entries' || f.key === 'size' || f.key === 'exits') : []
   const n = all.length
@@ -199,6 +200,7 @@ export function ResultCard({ c, lesson, onNext, onReplay, line }: { c: Closed; l
         <span className="text-[13.5px] font-semibold flex items-center gap-2">
           <Dot size={9} /> {how} <span style={{ color: 'var(--ink-3)', fontWeight: 500 }}>· {c.side} {c.symbol} {c.lev}×{heldS != null ? ` · ${held(heldS)}` : ''}</span>
         </span>
+        {example && <Ex />}
       </div>
       <div className="flex items-baseline gap-3 mt-1 flex-wrap">
         <motion.span key={final ? 'f' : 'e'} initial={{ opacity: 0.4, y: 4 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35 }} className="wide num text-[46px] leading-[1.02]" style={{ color: tone(result) }} data-result-usd>
@@ -206,7 +208,7 @@ export function ResultCard({ c, lesson, onNext, onReplay, line }: { c: Closed; l
           {fine(result)}
         </motion.span>
         <span className="text-[13.5px] font-medium" style={{ color: 'var(--ink-3)' }} data-result-label>
-          {final ? 'after fees · from the fill' : late ? 'estimate, fees in · the fill is on its way' : 'estimate, fees in'}
+          {final ? (example ? 'after fees · an example, no money' : 'after fees · from the fill') : late ? 'estimate, fees in · the fill is on its way' : 'estimate, fees in'}
         </span>
       </div>
       <div className="mt-2.5 grid gap-1.5 text-[14px] num" data-fee-rows>

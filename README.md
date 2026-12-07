@@ -16,6 +16,7 @@ Most people who try perps lose money, and most perps apps teach nothing: a chart
 1. **Open [nacvik.xyz](https://nacvik.xyz)** on a desktop or a phone. Your agent reads the live chart in front of you and draws the two levels price respected.
 2. **Try a trade.** Press Long or Short, drag the stop on the chart and change the leverage. Your agent measures the stop against its levels and draws where that leverage liquidates you. Nothing is placed until you connect, and connecting is read only.
 3. **See the steps that take real trades to reach**, each labelled EXAMPLE on screen:
+   - [a trade closing](https://nacvik.xyz/?demo=closed): your agent runs it back on the last two hours of real prices, then the result after fees and what it took from the trade;
    - [the read of a trader's history](https://nacvik.xyz/?demo=read), right after connecting;
    - [Shadow mode](https://nacvik.xyz/?demo=beside): its calls beside you, with no money;
    - [Supervised](https://nacvik.xyz/?demo=ask): it asks first with its stop, target and reason, and you coach it ([its Agent tab](https://nacvik.xyz/agent?demo=ask));

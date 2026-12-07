@@ -18,6 +18,7 @@ import { useHx } from '../state'
 import { TradeChart, levelsOf, type ChartLine, type LiqMark, type RunbackView } from './TradeChart'
 import { useArm, useMachineRef, type ArmDraft, type ArmTrade } from './useArm'
 import { useTicket } from './useTicket'
+import { useExampleClose } from './useExampleClose'
 import { TicketBody, TicketSheet } from './TicketSheet'
 import { CloseSheet, fine, livePnl, pnlNow, PositionCard, ResultCard } from './Cards'
 import { ArmLog, MachineLine, Strip } from './Strip'
@@ -100,11 +101,14 @@ export function TradeScreen() {
   const holding: Pos | null = mine ?? its
   const pr = h.proposal
   const asked = pr != null && !holding && pr.marketId === v.marketId
-  const closed = !ex && !holding && v.closed && v.closed.marketId === v.marketId ? v.closed : null
-  const lesson = closed ? v.lessonOf(closed) : null
   const sym = v.market?.symbol ?? 'SOL'
   const levels = useMemo(() => levelsOf(h.read, v.marketId), [h.read, v.marketId])
   const funding = v.market ? (v.prices?.[v.market.id]?.funding ?? v.market.funding ?? null) : null
+  // ?demo=closed: the ticket's first trade, opened two hours ago on this market's real prices and closed, labelled Example.
+  const [exDone, setExDone] = useState(false)
+  const exClose = useExampleClose({ on: h.demo === 'closed' && !exDone && !holding && !asked && v.market != null, marketId: v.marketId, symbol: sym, feeRate: feeRate(v.real), funding })
+  const closed = exClose ? exClose.closed : !ex && !holding && v.closed && v.closed.marketId === v.marketId ? v.closed : null
+  const lesson = exClose ? exClose.lesson : closed ? v.lessonOf(closed) : null
 
   // The run-back: the closed trade, point by point, from the prices recorded while it was open.
   const runback = useMemo<RunbackView | null>(() => {
@@ -115,10 +119,10 @@ export function TradeScreen() {
     const exit = lesson?.exit ?? closed.exit ?? closed.entry
     const how: How = lesson ? (lesson.reason === 'stop' ? 'stop' : lesson.reason === 'target' ? 'target' : lesson.reason === 'liquidated' ? 'liquidated' : 'hand') : closed.how === 'you' ? 'hand' : closed.stop != null && Math.abs(exit - closed.stop) < Math.abs(exit - (closed.target ?? Infinity)) ? 'stop' : 'target'
     const pad = Math.max(60_000, (closedAt - openedAt) * 0.6)
-    const samples = samplesBetween(closed.marketId, openedAt - pad, closedAt + 2000)
+    const samples = exClose ? exClose.samples : samplesBetween(closed.marketId, openedAt - pad, closedAt + 2000)
     const rb = runbackOf({ side: closed.side, entry, exit, openedAt, closedAt, how, samples, fmt: x => px(x).replace('$', '') })
-    return { rb, side: closed.side, entry, exit, stop: lesson?.stop ?? closed.stop, openedAt, closedAt }
-  }, [closed?.at, closed?.symbol, lesson?.id, lesson?.exit]) // eslint-disable-line react-hooks/exhaustive-deps
+    return { rb, side: closed.side, entry, exit, stop: lesson?.stop ?? closed.stop, openedAt, closedAt, every: exClose ? '5m' : undefined }
+  }, [closed?.at, closed?.symbol, lesson?.id, lesson?.exit, exClose?.samples]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // The open trade, as the machine measures it.
   const armTrade = useMemo<ArmTrade | null>(() => {
@@ -131,7 +135,8 @@ export function TradeScreen() {
   }, [holding?.key, holding?.stop, holding?.target]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const deciding = (ticket || wide) && !holding && !asked && !closed && !!t.n
-  const draft: ArmDraft = (ticket || wide) && !holding && t.n ? { side: t.d.side, stop: t.n.stop, stopUsd: t.n.risk, target: t.n.target, targetUsd: t.n.win, seq: t.dragSeq, lev: t.lev, liq: t.n.liq } : null
+  // A closed trade on screen (its result and run-back) puts the ticket away: nothing to measure until the next one.
+  const draft: ArmDraft = (ticket || wide) && !holding && !closed && t.n ? { side: t.d.side, stop: t.n.stop, stopUsd: t.n.risk, target: t.n.target, targetUsd: t.n.win, seq: t.dragSeq, lev: t.lev, liq: t.n.liq } : null
   const traceKey = closed ? `${closed.symbol}:${closed.at}` : null
   const arm = useArm({
     machine,
@@ -178,9 +183,10 @@ export function TradeScreen() {
   }, [holding?.key, holding?.stop, holding?.target, holding?.entry, armTrade, ticket, wide, t.n, t.offer?.on, asked, pr, closed, levels])
 
   const onDrag = useCallback((k: 'stop' | 'target' | 'entry', p: number) => (k === 'stop' ? t.dragStop(p) : k === 'target' ? t.dragTarget(p) : undefined), [t])
-  const replayId = lesson?.id ?? null
+  const replayId = exClose ? null : (lesson?.id ?? null)
   const next = () => {
-    v.setClosed(null)
+    if (exClose) setExDone(true)
+    else v.setClosed(null)
     machine.reset()
   }
 
@@ -206,8 +212,8 @@ export function TradeScreen() {
   const tfRow = (
     <div className="flex items-center justify-between gap-2 h-10" data-tf-row>
       {runback ? (
-        <span className="text-[12.5px] font-medium" style={{ color: 'var(--ink-3)' }}>
-          Prices as this page saw them, every 2 s
+        <span className="text-[12.5px] font-medium truncate min-w-0" style={{ color: 'var(--ink-3)' }} data-runback-src>
+          {runback.every === '5m' ? `${sym}’s real prices, every 5 minutes` : 'Prices as this page saw them, every 2 s'}
         </span>
       ) : (
         <div className="flex gap-0.5 -ml-1.5" role="group" aria-label="Candle size">
@@ -218,7 +224,7 @@ export function TradeScreen() {
           ))}
         </div>
       )}
-      <span className="flex items-center gap-1.5 text-[12.5px] font-semibold" style={{ color: 'var(--agent)' }}>
+      <span className="flex items-center gap-1.5 text-[12.5px] font-semibold shrink-0 whitespace-nowrap" style={{ color: 'var(--agent)' }}>
         <svg width="16" height="4" aria-hidden>
           <line x1="1" x2="15" y1="2" y2="2" stroke="var(--agent)" strokeWidth="1.6" strokeDasharray="2 3" strokeLinecap="round" />
         </svg>
@@ -236,7 +242,7 @@ export function TradeScreen() {
   ) : holding ? (
     <PositionCard p={holding} onClose={() => (holding.key.startsWith('ex-') ? tell('This one is an example. A real trade closes from here.') : setCloseOpen(true))} />
   ) : closed ? (
-    <ResultCard c={closed} lesson={lesson} onNext={next} onReplay={replayId != null ? () => h.setReplay({ kind: 'trade', id: replayId, fresh: false }) : null} line={null} />
+    <ResultCard c={closed} lesson={lesson} onNext={next} onReplay={replayId != null ? () => h.setReplay({ kind: 'trade', id: replayId, fresh: false }) : null} line={null} example={exClose != null} />
   ) : wide ? (
     <TicketBody t={t} big={false} sides />
   ) : (

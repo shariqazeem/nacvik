@@ -107,6 +107,8 @@ export function useArm({
 }) {
   const levelKey = levels.map(l => l.key).join('|')
   const ready = price != null
+  // A closed trade is being run back: the chart shows its path, so the routine reads wait until it's put away.
+  const tracing = trace != null
   const priceRef = useRef(price)
   priceRef.current = price
   const near = useRef<{ key: string; at: number } | null>(null)
@@ -127,7 +129,7 @@ export function useArm({
 
   // 1. Read the chart and draw the levels, whenever the market, the candle size or the levels change.
   useEffect(() => {
-    if (!ready || quiet) return
+    if (!ready || quiet || tracing) return
     const p = priceRef.current!
     machine.reset()
     const jobs: Job[] = [
@@ -152,11 +154,11 @@ export function useArm({
     void run.then(() => {
       if (reading.current === run) reading.current = null
     })
-  }, [marketId, tf, levelKey, ready, quiet]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [marketId, tf, levelKey, ready, quiet, tracing]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // 2. Price comes up to a level: measure the gap, at most once every half minute per level.
   useEffect(() => {
-    if (price == null || quiet || machine.s.busy || trade || Date.now() - mine.current < 8000) return
+    if (price == null || quiet || tracing || machine.s.busy || trade || Date.now() - mine.current < 8000) return
     for (const l of levels) {
       if ((machine.s.drawn[l.key] ?? 0) < 1) continue
       const gap = Math.abs(l.price - price) / price
@@ -170,7 +172,7 @@ export function useArm({
       ])
       return
     }
-  }, [price, levelKey, quiet, trade]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [price, levelKey, quiet, trade, tracing]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // 3. A trade opens: the price check, then the stop measured in dollars.
   const tradeKey = trade?.key ?? null

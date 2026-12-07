@@ -25,7 +25,8 @@ export type ChartLine = { k: LineKey; price: number; label: string; drag?: boole
 export type YouMark = { price: number; ts: number | null }
 /** Where this leverage closes you out: drawn while you decide, and while a trade is open. */
 export type LiqMark = { price: number; lev: number; side: 'long' | 'short'; dist: number }
-export type RunbackView = { rb: Runback; side: 'long' | 'short'; entry: number; exit: number; stop: number | null; openedAt: number; closedAt: number }
+/** `every`: readings from five-minute candles (the example close) instead of this page's own, every 2 s. */
+export type RunbackView = { rb: Runback; side: 'long' | 'short'; entry: number; exit: number; stop: number | null; openedAt: number; closedAt: number; every?: '5m' }
 
 const AG = 'var(--agent)'
 const INK = 'var(--ink)'
@@ -1020,7 +1021,7 @@ function RunbackChart({ w, h, small, v, m, fmt }: { w: number; h: number; small:
   return (
     <svg width={w} height={h} className="absolute inset-0 overflow-visible" role="img" aria-label={`Your trade, run back: ${rb.line}`} data-runback>
       <text x={8} y={RAIL_Y + 22} fontSize={11} fontWeight={700} letterSpacing=".06em" fill={INK3} className="cap">
-        {rb.heldMs < 180_000 ? 'Your trade, second by second' : 'Your trade, minute by minute'}
+        {v.every === '5m' ? 'Example trade, run back' : rb.heldMs < 180_000 ? 'Your trade, second by second' : 'Your trade, minute by minute'}
       </text>
       {ticks.map(p => (
         <g key={p}>
