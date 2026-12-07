@@ -249,7 +249,12 @@ export function TradeChart({
   // Hover brings the crosshair only where a pointer can hover; a finger holds for it instead.
   const hover = useRef(true)
   useEffect(() => {
-    hover.current = typeof window === 'undefined' || !window.matchMedia || window.matchMedia('(hover: hover)').matches
+    if (typeof window === 'undefined' || !window.matchMedia) return
+    const q = window.matchMedia('(hover: hover)')
+    const set = () => void (hover.current = q.matches)
+    set()
+    q.addEventListener?.('change', set)
+    return () => q.removeEventListener?.('change', set)
   }, [])
   const [panning, setPanning] = useState(false)
   const frozen = useRef<{ lo: number; hi: number } | null>(null)
