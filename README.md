@@ -2,6 +2,8 @@
 
 **Learn perps on real money. Train the agent that trades for you.**
 
+**Demo video (3 min, a real trade on mainnet):** [youtu.be/yfPlIlHK3dg](https://youtu.be/yfPlIlHK3dg) · **Live:** [nacvik.xyz](https://nacvik.xyz)
+
 - **The user and the problem:** someone new to perps, or someone who keeps losing at them. Perps venues are built for volume and teach nothing. Nacvik is a perps venue on Solana that teaches: real USDC from $10, a stop on every order, and the first five trades are a course.
 - **Works end to end on Solana mainnet** at **[nacvik.xyz](https://nacvik.xyz)**: deposit from your wallet, approve trading, place with a stop, close, the debrief, the rule, withdraw. The first round trip: a 10 USDC deposit ([Solscan](https://solscan.io/tx/HpdVEbYPkxjakqmh43QiBw3QqCeacR1ZrCadcgXveJba2j3MMhRwoKqrW96Q7SL35ffnzzqY9uiaVh1WtMrGxd2)), then Pacifica orders `15498096382` (long SOL at 3×, stop $59.97) and `15498116340` (the close), 6 December 2026.
 - **Why Solana:** a $10 trade and a $0.47 lesson only make sense where a USDC deposit confirms in seconds for a fraction of a cent, next to real perps markets (Pacifica) on the same chain as the wallet.
