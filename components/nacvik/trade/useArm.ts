@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Machine, type Job, type MLevel } from './machine'
+import type { Lead } from './useRemember'
 
 /**
  * The machine's work, from what is true now. A new market or candle size: it reads the chart and draws its
@@ -82,6 +83,7 @@ export function useArm({
   ask = null,
   quiet = false,
   marks = null,
+  lead = null,
 }: {
   machine: Machine
   marketId: string
@@ -104,6 +106,8 @@ export function useArm({
   quiet?: boolean
   /** Your agent's thirteen marks so far; when one is earned, it inks it on the rail. */
   marks?: { you: number; calls: number; yes: number } | null
+  /** What the ticket measures first: a pattern your draft repeats, or the course's lesson for this trade. */
+  lead?: Lead | null
 }) {
   const levelKey = levels.map(l => l.key).join('|')
   const ready = price != null
@@ -245,49 +249,111 @@ export function useArm({
       })
   }, [draftSeq]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // 9. You open the ticket or change the leverage: it measures where that leverage closes you out, so 3× means
-  //    something before the first trade. Once for each market, side and leverage on this page; never over a read.
+  // 9. You open the ticket or change the leverage. The first measure is what your draft repeats (the ticket
+  //    remembers), else the course's lesson for this trade (named first in the strip), else where that leverage
+  //    closes you out, so 3× means something before the first trade. Once for each market, side and leverage,
+  //    and once for each lesson or pattern, on this page; never over a read.
   const liqKey = draft && price != null ? `${marketId}:${draft.side}:${draft.lev}` : ''
   const liqSaid = useRef<Set<string>>(new Set())
+  const leadSaid = useRef<Set<string>>(new Set())
+  const leadRef = useRef(lead)
+  leadRef.current = lead
   // The chart shows the liquidation mark once it has measured it (or when it already did, earlier on this page).
   const [liqShown, setLiqShown] = useState('')
   const draftRef = useRef(draft)
   draftRef.current = draft
+
+  // Where the ruler ends: at the price, or, past the edge of the scale, at the edge with an arrow.
+  const toEdge = (p: number, b: number) => {
+    const geo = machine.geo
+    if (geo.bot == null || geo.top == null) return { b, open: false }
+    const lo = geo.inv(geo.bot - 6)
+    const hi = geo.inv(geo.top + 6)
+    if (b < Math.min(lo, hi)) return { b: Math.min(lo, hi), open: true }
+    if (b > Math.max(lo, hi)) return { b: Math.max(lo, hi), open: true }
+    void p
+    return { b, open: false }
+  }
+  const liqJob = (p: number, d: NonNullable<ArmDraft>, key: string): Job => {
+    const long = d.side === 'long'
+    const dist = Math.abs(p - d.liq) / p
+    const e = toEdge(p, d.liq)
+    // One decimal, as the ticket says it, so the two never disagree. The line keeps to what holds while you
+    // decide: the distance is the leverage's own, and the stop's cost stays put. The prices move with the market,
+    // so the chart says them, live (the liquidation mark and the stop's pill), never a line that is seconds old.
+    const far = `${(dist * 100).toFixed(1)}%`
+    const an = /^(8|1[18](\.|%))/.test(far) ? 'an' : 'a'
+    const line = `At ${d.lev}×, ${an} ${far} ${long ? 'fall' : 'rise'} liquidates you. Your stop closes it first, at −${money(d.stopUsd)}.`
+    return { kind: 'measure', key: `liq:${key}`, a: p, b: e.b, fx: 0.9, label: `${far} to liquidation`, tone: 'down', line, hold: 1400, open: e.open }
+  }
+  /** The lead's parts not yet played on this page, as jobs; each is marked played. */
+  const leadJobs = (L: Lead, p: number, d: NonNullable<ArmDraft>): Job[] => {
+    const jobs: Job[] = []
+    for (const part of L.parts) {
+      if (leadSaid.current.has(part.id)) continue
+      leadSaid.current.add(part.id)
+      if (part.liq) {
+        jobs.push(liqJob(p, d, `${marketId}:${d.side}:${d.lev}`))
+        liqSaid.current.add(`${marketId}:${d.side}:${d.lev}`)
+      } else if (part.ruler) {
+        const e = toEdge(p, part.ruler.b)
+        jobs.push({ kind: 'measure', key: `lead:${part.id}`, a: part.ruler.a, b: e.b, fx: 0.9, label: part.ruler.label, tone: part.ruler.tone, line: part.line, hold: 1600, open: e.open })
+      } else if (part.line) jobs.push({ kind: 'say', key: `say:${part.id}`, line: part.line })
+    }
+    if (jobs.length) jobs.push({ kind: 'park', key: 'park' })
+    return jobs
+  }
+  const unsaid = (L: Lead | null | undefined) => Boolean(L && L.parts.some(x => !leadSaid.current.has(x.id)))
+  const playLead = async (jobs: Job[]) => {
+    const ok = await machine.run(jobs)
+    setLiqShown(`${marketId}:${draftRef.current?.side}:${draftRef.current?.lev}`)
+    mine.current = Date.now()
+    resume(ok)
+  }
+
   useEffect(() => {
     if (!liqKey) return
-    if (quiet || liqSaid.current.has(liqKey)) return void setLiqShown(liqKey)
+    if (quiet || (liqSaid.current.has(liqKey) && !unsaid(leadRef.current))) return void setLiqShown(liqKey)
     let gone = false
     const id = setTimeout(async () => {
       while (reading.current) await reading.current
       const d = draftRef.current
       const p = priceRef.current
       if (gone || !d || p == null || `${marketId}:${d.side}:${d.lev}` !== liqKey) return
+      const L = leadRef.current
+      const jobs = L && unsaid(L) ? leadJobs(L, p, d) : liqSaid.current.has(liqKey) ? [] : [liqJob(p, d, liqKey), { kind: 'park', key: 'park' } as Job]
       liqSaid.current.add(liqKey)
-      const long = d.side === 'long'
-      const dist = Math.abs(p - d.liq) / p
-      // Past the edge of the scale (most of the time below 10×), the ruler runs to the edge and ends in an arrow.
-      const geo = machine.geo
-      const edge = geo.bot != null && geo.top != null ? geo.inv(long ? geo.bot - 6 : geo.top + 6) : null
-      const past = edge != null && (long ? d.liq < edge : d.liq > edge)
-      // One decimal, as the ticket says it, so the two never disagree. The line keeps to what holds while you
-      // decide: the distance is the leverage's own, and the stop's cost stays put. The prices move with the market,
-      // so the chart says them, live (the liquidation mark and the stop's pill), never a line that is seconds old.
-      const far = `${(dist * 100).toFixed(1)}%`
-      const an = /^(8|1[18](\.|%))/.test(far) ? 'an' : 'a'
-      const line = `At ${d.lev}×, ${an} ${far} ${long ? 'fall' : 'rise'} liquidates you. Your stop closes it first, at −${money(d.stopUsd)}.`
-      const ok = await machine.run([
-        { kind: 'measure', key: `liq:${liqKey}`, a: p, b: past ? edge! : d.liq, fx: 0.9, label: `${far} to liquidation`, tone: 'down', line, hold: 1400, open: past },
-        { kind: 'park', key: 'park' },
-      ])
-      setLiqShown(liqKey)
-      mine.current = Date.now()
-      resume(ok)
+      if (!jobs.length) return void setLiqShown(liqKey)
+      await playLead(jobs)
     }, 650)
     return () => {
       gone = true
       clearTimeout(id)
     }
   }, [liqKey, quiet]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // 10. While you write: a new pattern your draft repeats gets its ruler and its line, once each on this page.
+  const leadId = lead?.id ?? ''
+  useEffect(() => {
+    if (!leadId || quiet || !liqKey) return
+    let gone = false
+    const id = setTimeout(async () => {
+      // The ticket's first measure (9) plays the lead when it opens; this only takes what shows up after it.
+      if (gone || !liqSaid.current.has(liqKey) || !unsaid(leadRef.current)) return
+      while (reading.current) await reading.current
+      await machine.idle(8000)
+      const L = leadRef.current
+      const d = draftRef.current
+      const p = priceRef.current
+      if (gone || !L || L.id !== leadId || !d || p == null || !unsaid(L)) return
+      const jobs = leadJobs(L, p, d)
+      if (jobs.length) await playLead(jobs)
+    }, 900)
+    return () => {
+      gone = true
+      clearTimeout(id)
+    }
+  }, [leadId, quiet, liqKey]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // 6. A trade closed: run it back.
   const traceKey = trace?.key ?? null

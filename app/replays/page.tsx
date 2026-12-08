@@ -1,7 +1,7 @@
 import type { Metadata } from 'next'
 import { ReplaysView } from '@/components/nacvik/Replays'
 
-export const metadata: Metadata = { title: 'Replays' }
+export const metadata: Metadata = { title: 'Learn' }
 
 /** Replays: every trade you closed, played back on its real candles, and lessons on real SOL charts. */
 export default function Page() {

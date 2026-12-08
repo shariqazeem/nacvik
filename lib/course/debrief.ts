@@ -90,7 +90,7 @@ export function price(p: number): string {
 }
 const minutes = (m: number) => (m <= 1 ? 'a minute' : `${Math.round(m)} minutes`)
 const heldFor = (sec: number) => (sec < 60 ? `${sec}s` : sec < 3600 ? `${Math.floor(sec / 60)}m` : sec < 86_400 ? `${Math.floor(sec / 3600)}h ${Math.floor((sec % 3600) / 60)}m` : `${Math.floor(sec / 86_400)}d`)
-const lowerFirst = (s: string) => (/^[A-Z][a-z]/.test(s) ? s[0].toLowerCase() + s.slice(1) : s)
+const lowerFirst = (s: string) => (/^[A-Z](?![A-Z0-9])/.test(s) ? s[0].toLowerCase() + s.slice(1) : s)
 
 // ---- reading the trade ---------------------------------------------------------------------------------
 
@@ -310,6 +310,13 @@ export function debriefOf(
   return { label, what, ...lines, state, stateLine, existing, pending: !hasRead(c) }
 }
 
+/** The course's line for one of your first five trades: that basic, on that trade's own numbers. */
+export function lessonLine(n: number, t: DebriefTrade, feeRate = TAKER_FEE): { name: string; you: string } | null {
+  const b = basicFor(n)
+  if (!b) return null
+  return { name: BASIC_NAME[b], you: basicLines(b, t, feeRate).you }
+}
+
 /** Your trades, oldest first, each with its place: what every debrief counts from. */
 export function numbered<T extends Pick<RuleTrade, 'opened_at' | 'id'>>(trades: T[]): { t: T; n: number }[] {
   return [...trades].sort((a, b) => a.opened_at - b.opened_at || a.id - b.id).map((t, i) => ({ t, n: i + 1 }))
@@ -363,4 +370,20 @@ export function asDebriefTrade(p: BookTrade): DebriefTrade {
     reason,
     context: ctx,
   }
+}
+
+const NUM = ['No', 'One', 'Two', 'Three', 'Four', 'Five']
+/**
+ * The course's tuition, capped before it starts: what the trades left in it can lose at most at their stops
+ * under your limits (each is held to your per-trade limit, a share of the account). `on`: the deposit it's
+ * worked out on, when the account is still empty. Null once the course is done.
+ */
+export function tuitionLine(equity: number, riskPct: number, done: number, on: number | null = null): string | null {
+  const left = COURSE_N - Math.max(0, done)
+  if (left <= 0 || riskPct <= 0) return null
+  const per = Math.floor(Math.max(0, on ?? equity) * riskPct * 100) / 100
+  if (per <= 0) return null
+  const all = Math.round(per * left * 100) / 100
+  const what = left === COURSE_N ? 'Your first five trades are the course.' : `${NUM[left]} ${left === 1 ? 'trade' : 'trades'} left in the course.`
+  return `${what} With your limits${on != null ? ` on ${whole(on)}` : ''} ${left === 1 ? 'it' : 'they'} can lose at most ${whole(all)} at ${left === 1 ? 'its stop' : 'their stops'}.`
 }

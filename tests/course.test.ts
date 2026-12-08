@@ -131,3 +131,11 @@ test('trades are numbered from your first', () => {
   assert.equal(n[0].t, b)
   assert.equal(n[1].n, 2)
 })
+
+test('the tuition cap: five times your per-trade limit, at their stops', async () => {
+  const { tuitionLine } = await import('../lib/course/debrief')
+  assert.equal(tuitionLine(25, 0.02, 0), 'Your first five trades are the course. With your limits they can lose at most $2.50 at their stops.')
+  assert.equal(tuitionLine(0, 0.02, 0, 25), 'Your first five trades are the course. With your limits on $25 they can lose at most $2.50 at their stops.')
+  assert.equal(tuitionLine(40, 0.02, 3), 'Two trades left in the course. With your limits they can lose at most $1.60 at their stops.')
+  assert.equal(tuitionLine(25, 0.02, 5), null)
+})

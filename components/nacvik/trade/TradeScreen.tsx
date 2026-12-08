@@ -20,6 +20,8 @@ import { useArm, useMachineRef, type ArmDraft, type ArmTrade } from './useArm'
 import { useTicket } from './useTicket'
 import { useExampleClose } from './useExampleClose'
 import { TicketBody, TicketSheet } from './TicketSheet'
+import { useRemember } from './useRemember'
+import { RememberRow } from './Remember'
 import { CloseSheet, fine, livePnl, pnlNow, PositionCard, ResultCard } from './Cards'
 import { ArmLog, MachineLine, Strip } from './Strip'
 
@@ -137,6 +139,23 @@ export function TradeScreen() {
   const deciding = (ticket || wide) && !holding && !asked && !closed && !!t.n
   // A closed trade on screen (its result and run-back) puts the ticket away: nothing to measure until the next one.
   const draft: ArmDraft = (ticket || wide) && !holding && !closed && t.n ? { side: t.d.side, stop: t.n.stop, stopUsd: t.n.risk, target: t.n.target, targetUsd: t.n.win, seq: t.dragSeq, lev: t.lev, liq: t.n.liq } : null
+  // The ticket remembers: what this order repeats from your own trades, and the course's lesson for it.
+  const fmtPx = (x: number) => px(x).replace('$', '')
+  const checkDraft = useMemo(
+    () => (deciding && t.n && v.price != null ? { symbol: sym, side: t.d.side, lev: t.lev, margin: t.d.amount, size: t.n.size, price: v.price, stop: t.n.stop, stopUsd: t.n.risk, target: t.n.target, fee: t.n.fee, liq: t.n.liq } : null),
+    [deciding, sym, t.d.side, t.lev, t.d.amount, t.n?.size, t.n?.stop, t.n?.risk, t.n?.target, t.n?.fee, t.n?.liq, v.price], // eslint-disable-line react-hooks/exhaustive-deps
+  )
+  const yoursClosed = useMemo(() => (ex ? [] : (v.me?.you.closed ?? [])), [ex, v.me?.you.closed])
+  const rem = useRemember({ on: deciding, marketId: v.marketId, draft: checkDraft, levels, closed: yoursClosed, rules: h.rules, fmt: fmtPx })
+  const waitNow = () => {
+    const c = rem.check
+    if (!c) return
+    h.waited(c.key, { kind: c.kind, market: sym })
+    setTicket(false)
+    machine.say(c.rule ? 'Waited. That counts as keeping your rule.' : 'Waited. I’ll count it the day you make it a rule.', 'Notes', `waited:${c.kind}`)
+  }
+  const watchNow = (id: number) => h.setReplay({ kind: 'trade', id, fresh: false })
+
   const traceKey = closed ? `${closed.symbol}:${closed.at}` : null
   const arm = useArm({
     machine,
@@ -153,6 +172,7 @@ export function TradeScreen() {
     trace: runback && traceKey ? { key: traceKey, line: runback.rb.line } : null,
     ask: asked && pr ? { key: `${pr.id}:${pr.marginUsd}:${pr.leverage}`, stop: pr.stop, target: pr.target, worstUsd: pr.worstUsd, bestUsd: pr.bestUsd, why: pr.why } : null,
     marks: stranger ? null : { you: h.ready.you, calls: h.ready.calls, yes: h.ready.yes },
+    lead: rem.lead,
   })
   // Where your leverage closes you out: while you decide (once your agent has measured it), and while your trade is open.
   const liq: LiqMark | null = deciding && t.n
@@ -244,7 +264,10 @@ export function TradeScreen() {
   ) : closed ? (
     <ResultCard c={closed} lesson={lesson} onNext={next} onReplay={replayId != null ? () => h.setReplay({ kind: 'trade', id: replayId, fresh: false }) : null} onRule={() => machine.say('Written into the playbook. I’ll hold us both to it.', 'Notes', 'rule-made')} example={exClose != null} />
   ) : wide ? (
-    <TicketBody t={t} big={false} sides />
+    <>
+      <RememberRow check={rem.check} machine={machine} onWatch={watchNow} onWait={waitNow} className="mb-2.5" />
+      <TicketBody t={t} big={false} sides />
+    </>
   ) : (
     <Sides t={t} onPick={side => (t.set({ side }), setTicket(true))} />
   )
@@ -291,7 +314,17 @@ export function TradeScreen() {
         {strip}
       </div>
       <div className="pt-3">{panel}</div>
-      <TicketSheet open={ticket && !holding} onClose={() => setTicket(false)} t={t} top={<MachineLine machine={machine} className="mb-2.5 pr-8 min-h-[36px]" />} />
+      <TicketSheet
+        open={ticket && !holding}
+        onClose={() => setTicket(false)}
+        t={t}
+        top={
+          <>
+            <MachineLine machine={machine} className="mb-1.5 pr-8 min-h-[36px]" />
+            <RememberRow check={rem.check} machine={machine} onWatch={watchNow} onWait={waitNow} className="mb-2" />
+          </>
+        }
+      />
       <CloseSheet p={holding} open={closeOpen} onDone={() => setCloseOpen(false)} onCancel={() => setCloseOpen(false)} />
     </div>
   )
@@ -428,7 +461,7 @@ function BelowChart({ holding }: { holding: Pos | null }) {
           </button>
         ))}
         <button onClick={() => h.go('replays')} className="press h-10 text-[14px] font-medium" style={{ color: 'var(--ink-3)' }}>
-          Replays
+          Learn
         </button>
       </div>
       <div style={{ borderTop: '1px solid var(--line)' }}>

@@ -8,6 +8,7 @@ import { cx } from '@/components/ui'
 import { Dot, Ring } from '@/components/nacvik/bits'
 import { Btn, Example, IcCheck, IcWallet, Sheet, tell } from './bits'
 import { isDeclared, setDeclared, shortAddr, solscanTx } from './lib'
+import { tuitionLine } from '@/lib/course/debrief'
 import { useVenue } from './store'
 
 /** Every sheet the venue opens, one at a time: meeting your agent, your limits, moving USDC, and the trading key. */
@@ -93,6 +94,9 @@ function MeetAgent() {
         ? 'Your history didn’t load just now. I try again in a few minutes, and I learn from every trade you make here.'
         : 'You have no closed trades yet. I learn from your first one here.'
   const next = learned?.strategy ? 'I have a strategy from your trades. I start making calls now: trades with no money, on live prices.' : `${Math.max(1, learned?.needed ?? 5)} more of your trades and I write your strategy.`
+  // The course's tuition, capped before it starts: on the account, or on a $25 deposit while it's empty.
+  const equity = v.real.account?.equity ?? 0
+  const tuition = tuitionLine(equity, v.real.mine.now.riskPct, v.me?.you.stats.trades ?? 0, equity > 0 ? null : 25)
   const finish = (to: 'deposit' | 'ticket' | null) => {
     if (to === 'deposit') return v.open('deposit')
     v.close()
@@ -150,9 +154,9 @@ function MeetAgent() {
       <motion.div initial={{ opacity: 0 }} animate={t >= 3 ? { opacity: 1 } : {}} transition={{ delay: 0.15 }}>
         <ol className="mt-4 grid gap-2 text-[14px] leading-snug" data-earns>
           {[
-            ['Learns', 'your strategy, from your trades.'],
-            ['Calls', `${5} trades with no money, on live prices.`],
-            ['Asks', 'before each real trade. After 3 you said yes to, it can trade on its own.'],
+            ['You trade. It watches.', 'Your first five trades teach one basic each: the stop, leverage, cost, the level, the exit.'],
+            ['It calls. You judge.', '5 trades with no money, on live prices, from what it learned.'],
+            ['It asks. You decide.', 'Before each real trade. After 3 you said yes to, it can trade on its own.'],
           ].map(([k, rest], i) => (
             <li key={k} className="flex items-start gap-2.5">
               <span className="w-[20px] h-[20px] rounded-full grid place-items-center shrink-0 text-[11px] font-bold num mt-[1px]" style={{ boxShadow: 'inset 0 0 0 1.5px var(--agent)', color: 'var(--agent-ink)' }}>
@@ -164,6 +168,14 @@ function MeetAgent() {
             </li>
           ))}
         </ol>
+        {tuition && (
+          <p className="text-[14px] mt-3 leading-snug num font-semibold flex gap-2" data-tuition>
+            <span className="mt-[3px]">
+              <Dot size={9} />
+            </span>
+            {tuition}
+          </p>
+        )}
         <p className="text-[12.5px] text-ink-3 mt-2.5 leading-snug num">
           Its limits: {v.real.size.words.size}, {REAL_LIMITS.maxLeverage}×, −{usd(v.real.today.agentStopUsd)} a day to start, always inside yours. Its size grows only with its own real record. Taking it back is one tap.
         </p>
@@ -452,7 +464,13 @@ function AddUsdc() {
             </label>
           )}
           <p className="text-[13px] text-ink-2 mt-3 leading-snug">
-            {tooSmall ? 'The smallest deposit is $10.' : tooMuch ? `Your wallet holds ${usd(bal)} USDC.` : noSol ? NO_FEE_SOL : `It arrives in your own trading account. Every order has a stop, and with your limits one trade can lose at most ${usd(Math.floor(value * v.real.mine.now.riskPct * 100) / 100)} at its stop.`}
+            {tooSmall
+              ? 'The smallest deposit is $10.'
+              : tooMuch
+                ? `Your wallet holds ${usd(bal)} USDC.`
+                : noSol
+                  ? NO_FEE_SOL
+                  : `It arrives in your own trading account. ${tuitionLine((v.real.account?.equity ?? 0) + value, v.real.mine.now.riskPct, v.me?.you.stats.trades ?? 0) ?? `Every order has a stop, and with your limits one trade can lose at most ${usd(Math.floor(((v.real.account?.equity ?? 0) + value) * v.real.mine.now.riskPct * 100) / 100)} at its stop.`}`}
           </p>
           <Declaration d={dec} />
           <Btn className="w-full mt-3" onClick={go} disabled={tooSmall || tooMuch || noSol || !dec.ok}>

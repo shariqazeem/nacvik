@@ -2,17 +2,23 @@
 
 import { useMemo, useState, type ReactNode } from 'react'
 import { usd } from '@/lib/client/format'
+import { feeRate } from '@/lib/client/real'
 import { fromView, lessonOf, money, type ReplayTrade } from '@/lib/client/replay'
 import type { PositionView } from '@/lib/views'
+import type { CoachRule } from '@/lib/client/agent'
+import { asDebriefTrade, BASICS, BASIC_NAME, COURSE_N, lessonLine, numbered } from '@/lib/course/debrief'
+import { insideOutside, sourceWords } from '@/lib/course/rules'
 import { useWide } from '@/components/venue/lib'
-import { Ex, signed, tone } from './bits'
+import { cx, Ex, signed, tone } from './bits'
+import { RuleMark } from './Debrief'
 import { ReplayChart, useLessons, useReplayData } from './Replay'
 import { useHx } from './state'
 
 /**
- * Replays: every trade you closed, priced honestly, each one a replay on its real candles. The headline is
- * worked out from those trades, never written. With no trades yet (or signed out, or in an example), it
- * opens on lessons on real SOL charts: trades on real candles, labelled Example, no money.
+ * Learn: from the top, the headline worked out from your own trades, the course (your first five trades, one
+ * basic each), your rules priced (how your trades did inside them and outside them), and your replays, each
+ * on its real candles. With no trades yet (or signed out, or in an example), the course waits for your first
+ * and lessons on real SOL charts play back the way yours will: real candles, labelled Example, no money.
  */
 
 const WORDS = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve']
@@ -55,18 +61,24 @@ export function ReplaysView() {
         ) : (
           <>
             <h1 className="wide text-[36px] lg:text-[56px] leading-[1.02] [text-wrap:balance]" data-replays-headline>
-              {h.example ? 'Lessons on real SOL charts.' : 'Every trade you close plays back here.'}
+              Learn perps on real money.
             </h1>
             <p className="text-[15px] lg:text-[16px] mt-2 max-w-[560px] flex items-center gap-2 flex-wrap" style={{ color: 'var(--ink-2)' }}>
-              {h.example ? 'Trades on real candles from the last few weeks, played back the way yours will be.' : 'On its real candles, in five moves, with what it cost. Until your first, start here.'}
+              Every trade teaches you. Every lesson trains it.
               {h.example && <Ex />}
             </p>
           </>
         )}
       </header>
 
+      {!loadingMe && <Course closed={real} example={h.example} />}
+      {!loadingMe && n > 0 && <RulesPriced closed={real} rules={h.rules} />}
+
       {n > 0 && (
-        <section className="mt-6" data-replays-list>
+        <section className="mt-10" data-replays-list>
+          <h2 className="cap text-[11.5px] font-semibold mb-2" style={{ letterSpacing: '.08em', color: 'var(--ink-3)' }}>
+            Your replays
+          </h2>
           {shown.map((p, i) => (
             <TradeRow key={p.id} p={p} n={n - i} />
           ))}
@@ -79,7 +91,7 @@ export function ReplaysView() {
       )}
 
       {(n === 0 || lessons.length > 0) && !loadingMe && (
-        <section className={n > 0 ? 'mt-10' : 'mt-6'} data-replays-lessons>
+        <section className="mt-10" data-replays-lessons>
           {!h.example && (
             <div className="flex items-center gap-2 mb-2">
               <h2 className="text-[15px] font-semibold">Lessons on real SOL charts</h2>
@@ -120,6 +132,137 @@ export function ReplaysView() {
       )}
       <div className="h-10" />
     </div>
+  )
+}
+
+/**
+ * The course: your first five trades, one basic each, in order. A row is done once its trade closes (its trade,
+ * what it made or cost, and its line on that trade's numbers, one tap from its replay); the next says so.
+ */
+function Course({ closed, example }: { closed: PositionView[]; example: boolean }) {
+  const h = useHx()
+  const rate = feeRate(h.v.real)
+  const book = useMemo(() => numbered(closed.map(asDebriefTrade)), [closed])
+  const done = Math.min(COURSE_N, book.length)
+  return (
+    <section className="mt-7" data-course>
+      <div className="flex items-baseline justify-between gap-3 mb-1.5">
+        <h2 className="cap text-[11.5px] font-semibold" style={{ letterSpacing: '.08em', color: 'var(--ink-3)' }}>
+          The course
+        </h2>
+        <span className="text-[13px] num font-medium" style={{ color: 'var(--ink-3)' }}>
+          {done === COURSE_N ? 'done' : `${done} of ${COURSE_N}`}
+        </span>
+      </div>
+      <ol>
+        {BASICS.map((b, i) => {
+          const n = i + 1
+          const x = book[i]
+          const next = !x && n === done + 1
+          const line = x ? lessonLine(n, x.t, rate) : null
+          const body = (
+            <>
+              <span className={cx('w-[26px] h-[26px] rounded-full grid place-items-center shrink-0 text-[12px] font-bold num', x ? '' : '')} style={x ? { background: 'var(--ink)', color: 'var(--on-ink)' } : { boxShadow: `inset 0 0 0 1.5px ${next ? 'var(--ink)' : 'var(--line)'}`, color: next ? 'var(--ink)' : 'var(--ink-3)' }}>
+                {n}
+              </span>
+              <span className="flex-1 min-w-0">
+                <span className="flex items-baseline gap-2">
+                  <span className="text-[16px] font-semibold" style={{ color: x || next ? 'var(--ink)' : 'var(--ink-3)' }}>
+                    {BASIC_NAME[b]}
+                  </span>
+                  <span className="text-[13px] num truncate" style={{ color: 'var(--ink-3)' }}>
+                    {x ? `Trade ${n} · ${x.t.symbol}` : next ? (example ? 'the first trade' : 'your next trade') : ''}
+                  </span>
+                </span>
+                {line && (
+                  <span className="block text-[14px] leading-snug mt-0.5 num [text-wrap:pretty]" style={{ color: 'var(--ink-2)' }}>
+                    {line.you}
+                  </span>
+                )}
+              </span>
+              {x && (
+                <span className="wide num text-[17px] shrink-0" style={{ color: tone(x.t.pnl) }}>
+                  {signed(x.t.pnl ?? 0)}
+                </span>
+              )}
+            </>
+          )
+          return (
+            <li key={b} style={{ borderTop: '1px solid var(--line)' }} data-course-row={x ? 'done' : next ? 'next' : 'later'}>
+              {x ? (
+                <button type="button" onClick={() => h.setReplay({ kind: 'trade', id: x.t.id })} className="press w-full flex items-start gap-3 py-3 text-left">
+                  {body}
+                </button>
+              ) : (
+                <div className="flex items-start gap-3 py-3">{body}</div>
+              )}
+            </li>
+          )
+        })}
+      </ol>
+    </section>
+  )
+}
+
+/** Your rules, priced: how your trades did inside them and outside them, and each rule you made with its count. */
+function RulesPriced({ closed, rules }: { closed: PositionView[]; rules: CoachRule[] }) {
+  const h = useHx()
+  const trades = useMemo(() => closed.map(asDebriefTrade), [closed])
+  const on = rules.filter(r => r.active && r.key !== 'size')
+  const io = insideOutside(on, trades)
+  const mine = on.filter(r => r.source !== 'trades').slice(0, 4)
+  if (!io && !mine.length) return null
+  return (
+    <section className="mt-10" data-rules-priced>
+      <div className="flex items-baseline justify-between gap-3 mb-1.5">
+        <h2 className="cap text-[11.5px] font-semibold" style={{ letterSpacing: '.08em', color: 'var(--ink-3)' }}>
+          Your rules
+        </h2>
+        <button type="button" onClick={() => h.go('agent')} className="press text-[13px] font-semibold" style={{ color: 'var(--ink-2)' }}>
+          The playbook
+        </button>
+      </div>
+      {io && (
+        <div className="grid grid-cols-2 gap-2" data-inside-outside>
+          {(
+            [
+              ['Inside your rules', io.inside],
+              ['Outside them', io.outside],
+            ] as const
+          ).map(([k, x]) => (
+            <div key={k} className="rounded-[16px] px-4 py-3" style={{ background: 'var(--panel)' }}>
+              <div className="text-[13px] font-medium" style={{ color: 'var(--ink-2)' }}>
+                {k}
+              </div>
+              <div className="wide num text-[24px] leading-tight mt-1" style={{ color: x.n ? tone(x.pnl) : 'var(--ink-3)' }}>
+                {x.n ? signed(x.pnl) : 'none'}
+              </div>
+              <div className="text-[12.5px] num mt-0.5" style={{ color: 'var(--ink-3)' }}>
+                {x.n === 1 ? '1 trade' : `${x.n} trades`}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+      {mine.length > 0 && (
+        <ul className="mt-2">
+          {mine.map(r => (
+            <li key={r.key} className="flex items-start gap-3 py-2.5" style={{ borderTop: '1px solid var(--line)' }}>
+              <span className="mt-[3px]">
+                <RuleMark size={14} />
+              </span>
+              <span className="flex-1 min-w-0 text-[14.5px] leading-snug">
+                <span className="font-semibold">{r.text}</span>{' '}
+                <span className="num" style={{ color: 'var(--ink-3)' }}>
+                  {sourceWords(r)}
+                  {r.kept ? ` · you kept ${r.kept.kept} of ${r.kept.of}` : ''}
+                </span>
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   )
 }
 

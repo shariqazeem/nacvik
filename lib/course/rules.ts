@@ -65,6 +65,8 @@ export type RuleCtx = {
   trend?: 'up' | 'down' | 'flat' | null
   support?: number | null
   resistance?: number | null
+  /** A normal hour's range (ATR 14 on 1h), as a fraction of price. */
+  atr1h?: number | null
 }
 
 const pc = (f: number) => {
