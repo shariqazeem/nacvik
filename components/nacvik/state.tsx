@@ -5,7 +5,7 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import type { Learned } from '@/lib/agent/learn'
 import type { RealProposal } from '@/lib/client/real'
 import type { Gates } from '@/lib/agent/gates'
-import { useAnswer, useCoach, useProposals, useSetRule, type Answer, type AnswerResult, type CoachRule, type Proposal } from '@/lib/client/agent'
+import { useAnswer, useCoach, useMakeRule, useProposals, useSetRule, useWaited, type Answer, type AnswerResult, type CoachRule, type Proposal } from '@/lib/client/agent'
 import { tell } from '@/components/venue/bits'
 import { px } from '@/lib/client/format'
 import { useCandles } from '@/components/venue/Chart'
@@ -127,9 +127,18 @@ type Hx = {
   /** Place it, skip it or correct it. Resolves with the agent's reply in its own voice. */
   respond: (p: Proposal, a: Answer) => Promise<AnswerResult>
   answer: (a: 'place' | 'skip') => void
-  /** The Playbook's rules, corrections first. */
+  /** The playbook's rules: the ones you made first, then the strategy's own. */
   rules: CoachRule[]
   setRule: (key: string, active: boolean) => void
+  /** Times you waited at the ticket because of each rule, since it was made. */
+  waits: Record<string, number>
+  /**
+   * Writes the lesson of a closed trade into the playbook, "from trade N". In the example account the rule
+   * (`local`) is kept on screen only. Resolves with the rule, or null when it didn't go through.
+   */
+  makeRule: (tradeId: number, local: CoachRule) => Promise<CoachRule | null>
+  /** You waited at the ticket because of a rule: it counts as keeping it. */
+  waited: (key: string, context?: unknown) => void
   /** The agent's own real trade, in the demos where it has one. */
   agentPos: { side: 'long' | 'short'; entry: number; stop: number; target: number; margin: number; lev: number; openedAt: number } | null
   steps: Step[]
@@ -358,6 +367,8 @@ export function HxProvider({ children }: { children: ReactNode }) {
   const ans = useAnswer()
   const coach = useCoach()
   const setRuleM = useSetRule()
+  const makeRuleM = useMakeRule()
+  const waitedM = useWaited()
   const liveProposals = liveP.data?.proposals
   const proposals: Proposal[] = useMemo(() => (demo ? (exProposal ? [exProposal] : []) : (liveProposals ?? []).filter(p => p.account === 'real')), [demo, exProposal, liveProposals])
   const proposal = proposals[0] ?? null
@@ -395,7 +406,7 @@ export function HxProvider({ children }: { children: ReactNode }) {
   )
   const liveRules = coach.data?.rules
   const rules: CoachRule[] = useMemo(() => {
-    if (!demo) return [...(liveRules ?? [])].sort((x, y) => Number(y.source === 'correction') - Number(x.source === 'correction') || y.at - x.at)
+    if (!demo) return [...(liveRules ?? [])].sort((x, y) => Number(y.source !== 'trades') - Number(x.source !== 'trades') || y.at - x.at)
     const mine = (EX_LEARNED.strategy?.lines ?? []).filter(l => !exRules.some(r => r.key === l.key)).map(l => ({ key: l.key, text: l.text, why: l.why ?? '', source: 'trades' as const, at: 0, active: true, impact: l.impact, locked: l.key === 'stop' }))
     return [...exRules, ...mine].map(r => ({ ...r, active: !exOff.includes(r.key) }))
   }, [demo, liveRules, exRules, exOff])
@@ -407,6 +418,33 @@ export function HxProvider({ children }: { children: ReactNode }) {
     },
     [demo, setRuleAsync],
   )
+  const makeRuleAsync = makeRuleM.mutateAsync
+  const makeRule = useCallback(
+    async (tradeId: number, local: CoachRule): Promise<CoachRule | null> => {
+      if (demo) {
+        setExRules(x => [local, ...x.filter(y => y.key !== local.key)])
+        return local
+      }
+      try {
+        return (await makeRuleAsync({ tradeId })).rule
+      } catch (e) {
+        tell(e instanceof Error ? e.message : 'That didn’t go through. Try again.', 'error')
+        return null
+      }
+    },
+    [demo, makeRuleAsync],
+  )
+  const waitedAsync = waitedM.mutateAsync
+  const [exWaits, setExWaits] = useState<Record<string, number>>({})
+  const waited = useCallback(
+    (key: string, context?: unknown) => {
+      if (demo) return setExWaits(x => ({ ...x, [key]: (x[key] ?? 0) + 1 }))
+      waitedAsync({ key, context }).catch(() => {})
+    },
+    [demo, waitedAsync],
+  )
+  const liveWaits = coach.data?.waits
+  const waits = useMemo(() => (demo ? exWaits : (liveWaits ?? {})), [demo, exWaits, liveWaits])
   const holding = (mode === 'ask' && answered === 'place') || mode === 'auto'
   const agentPos = useMemo(() => {
     if (!b || !holding) return null
@@ -511,6 +549,9 @@ export function HxProvider({ children }: { children: ReactNode }) {
     answer: setAnswered,
     rules,
     setRule,
+    waits,
+    makeRule,
+    waited,
     agentPos,
     steps,
     read,

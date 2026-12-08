@@ -177,7 +177,7 @@ export type PublicAgentCard = {
 
 const EMPTY_STEPS: Steps = { steps: [], lastLookAt: null, nextLookAt: null }
 const EMPTY_PROPOSALS: { proposals: Proposal[] } = { proposals: [] }
-const EMPTY_RULES: { rules: CoachRule[] } = { rules: [] }
+const EMPTY_RULES: { rules: CoachRule[]; waits: Record<string, number> } = { rules: [], waits: {} }
 
 /** A GET that answers `empty` when you're signed out or the endpoint isn't there yet. */
 async function soft<T>(url: string, empty: T): Promise<T> {
@@ -238,7 +238,7 @@ export function useAnswer(): UseMutationResult<AnswerResult, Error, { id: number
 }
 
 /** The Playbook's rules: from your trades and from your corrections, each with its source. */
-export function useCoach(): UseQueryResult<{ rules: CoachRule[] }> {
+export function useCoach(): UseQueryResult<{ rules: CoachRule[]; waits: Record<string, number> }> {
   const wallet = useWallet()
   return useQuery({
     queryKey: ['agent', 'coach', wallet],
@@ -256,6 +256,24 @@ export function useSetRule(): UseMutationResult<{ ok: true }, Error, { key: stri
   return useMutation({
     mutationFn: (b: { key: string; active: boolean }) => post<{ ok: true }>('/api/agent/coach', b),
     onSettled: () => refreshAll(qc),
+  })
+}
+
+/** Writes the lesson of one of your closed trades into the playbook ("from trade N"). */
+export function useMakeRule(): UseMutationResult<{ rule: CoachRule }, Error, { tradeId: number }> {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (b: { tradeId: number }) => post<{ rule: CoachRule }>('/api/agent/coach', { make: b.tradeId }),
+    onSettled: () => refreshAll(qc),
+  })
+}
+
+/** You waited at the ticket because of a rule: it counts as keeping it. */
+export function useWaited(): UseMutationResult<{ ok: true; counted: boolean }, Error, { key: string; context?: unknown }> {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (b: { key: string; context?: unknown }) => post<{ ok: true; counted: boolean }>('/api/course/wait', b),
+    onSettled: () => qc.invalidateQueries({ queryKey: ['agent', 'coach'] }),
   })
 }
 

@@ -242,7 +242,7 @@ export function TradeScreen() {
   ) : holding ? (
     <PositionCard p={holding} onClose={() => (holding.key.startsWith('ex-') ? tell('This one is an example. A real trade closes from here.') : setCloseOpen(true))} />
   ) : closed ? (
-    <ResultCard c={closed} lesson={lesson} onNext={next} onReplay={replayId != null ? () => h.setReplay({ kind: 'trade', id: replayId, fresh: false }) : null} line={null} example={exClose != null} />
+    <ResultCard c={closed} lesson={lesson} onNext={next} onReplay={replayId != null ? () => h.setReplay({ kind: 'trade', id: replayId, fresh: false }) : null} onRule={() => machine.say('Written into the playbook. I’ll hold us both to it.', 'Notes', 'rule-made')} example={exClose != null} />
   ) : wide ? (
     <TicketBody t={t} big={false} sides />
   ) : (

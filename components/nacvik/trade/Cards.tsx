@@ -4,14 +4,14 @@ import { AnimatePresence, motion } from 'framer-motion'
 import { useEffect, useState, type ReactNode } from 'react'
 import { held, px, usd } from '@/lib/client/format'
 import { feeRate } from '@/lib/client/real'
-import { factsOf, HABIT_TRADES } from '@/lib/client/facts'
-import { breakEven } from '@/lib/client/runback'
+import type { CoachRule } from '@/lib/client/agent'
 import type { PositionView } from '@/lib/views'
 import { useNow } from '@/components/kit'
 import { tell } from '@/components/venue/bits'
 import type { Closed, Pos } from '@/components/venue/store'
 import { cx, Dot, Ex, HoldButton, Ring, signed, SPRING, tone } from '../bits'
 import { useHx } from '../state'
+import { DebriefBlock, DebriefPending, useDebrief } from '../Debrief'
 
 /**
  * The panel under the chart changes job: the open trade (its result live, what closing now leaves after fees,
@@ -167,11 +167,12 @@ export function CloseSheet({ p, open, onDone, onCancel }: { p: Pos | null; open:
 
 /**
  * The result of a trade you just closed. From the first frame it is the price move less both fees, labelled
- * an estimate; when the fill is read it is replaced in place by the fill's own numbers. Under it, one thing
- * you learned, on your numbers, and what your agent took from this trade.
+ * an estimate; when the fill is read it is replaced in place by the fill's own numbers. Under it, the debrief:
+ * the lesson's label, what you learned and what your agent learned, each on this trade's numbers, and the
+ * rule for next time, one tap from the playbook.
  */
 /** `example`: the close shown under ?demo=closed, on real prices with no money; never mixed with your own trades. */
-export function ResultCard({ c, lesson, onNext, onReplay, line, example = false }: { c: Closed; lesson: PositionView | null; onNext: () => void; onReplay: (() => void) | null; line: string | null; example?: boolean }) {
+export function ResultCard({ c, lesson, onNext, onReplay, onRule, example = false }: { c: Closed; lesson: PositionView | null; onNext: () => void; onReplay: (() => void) | null; onRule?: (r: CoachRule) => void; example?: boolean }) {
   const h = useHx()
   const { v } = h
   const now = useNow()
@@ -188,12 +189,7 @@ export function ResultCard({ c, lesson, onNext, onReplay, line, example = false 
   const late = !final && now - c.at > 25
   const heldS = lesson ? Math.max(0, (lesson.closed_at ?? lesson.opened_at) - lesson.opened_at) : null
   const how = lesson ? (lesson.reason === 'stop' ? 'Stop filled' : lesson.reason === 'target' ? 'Take profit filled' : lesson.reason === 'liquidated' ? 'Liquidated' : 'Closed by hand') : c.how === 'you' ? 'Closed by hand' : 'Closed'
-  const be = breakEven({ side: c.side, symbol: c.symbol, size, fees })
-  const yours = example ? [] : (v.me?.you.closed ?? [])
-  const all = lesson ? [lesson, ...yours.filter(x => x.id !== lesson.id)] : yours
-  const facts = lesson ? factsOf(lesson, all).filter(f => f.key === 'entries' || f.key === 'size' || f.key === 'exits') : []
-  const n = all.length
-  const learnedLine = `${fine(-fees, false).replace('−', '')} in fees on ${usd(size)} of ${c.symbol}. ${be.line}`
+  const deb = useDebrief(final ? lesson : null, { example })
   return (
     <div data-result className="min-w-0">
       <div className="flex items-center justify-between gap-3">
@@ -216,37 +212,8 @@ export function ResultCard({ c, lesson, onNext, onReplay, line, example = false 
         <Row k="Fees, open and close" v={fine(-fees)} color="var(--down)" />
         <Row k={`Funding${heldS != null ? `, ${held(heldS)}` : ''}`} v={final ? (Math.abs(funding) < 0.001 ? 'under $0.001' : fine(funding)) : 'with the fill'} color={final && Math.abs(funding) >= 0.001 ? tone(funding) : 'var(--ink-3)'} />
       </div>
-      <p className="mt-2.5 text-[14px] leading-snug num" style={{ color: 'var(--ink-2)' }} data-learned>
-        <b className="font-semibold" style={{ color: 'var(--ink)' }}>You learned</b> {learnedLine}
-      </p>
       <div className="mt-3 pt-3" style={{ borderTop: '1px solid var(--line)' }} data-took>
-        <div className="text-[13.5px] font-semibold flex items-center gap-2">
-          <Ring size={11} /> <span style={{ color: 'var(--agent)' }}>What your agent took from this trade</span>
-        </div>
-        {line && (
-          <p className="text-[14px] leading-snug mt-1.5 num" style={{ color: 'var(--ink)' }}>
-            {line}
-          </p>
-        )}
-        {facts.length ? (
-          <div className="mt-1.5 grid gap-1">
-            {facts.map(f => (
-              <div key={f.key} className="grid grid-cols-[64px_1fr] gap-2 text-[13.5px] leading-snug num">
-                <span style={{ color: 'var(--ink-3)' }}>{f.name}</span>
-                <span style={{ color: f.known ? 'var(--ink)' : 'var(--ink-3)' }}>
-                  <b className="font-semibold">{f.value}.</b> {f.line}
-                </span>
-              </div>
-            ))}
-          </div>
-        ) : (
-          <p className="text-[13.5px] leading-snug mt-1.5" style={{ color: 'var(--ink-3)' }}>
-            It reads the entry, the size and the exit from the fill, the moment it lands.
-          </p>
-        )}
-        <p className="text-[13.5px] leading-snug mt-2" style={{ color: 'var(--ink-2)' }}>
-          {example || n >= HABIT_TRADES ? 'Habits come from all your trades together, on its page.' : n <= 1 ? `One trade isn’t a habit. ${HABIT_TRADES - 1} more, then it writes your strategy.` : `${n} trades isn’t a habit yet. ${HABIT_TRADES - n} more, then it writes your strategy.`}
-        </p>
+        {deb ? <DebriefBlock d={deb.d} n={deb.n} t={deb.t} example={example} onMade={onRule} /> : <DebriefPending late={late} />}
       </div>
       <div className={cx('mt-3 grid gap-2', onReplay ? 'grid-cols-[1fr_auto]' : 'grid-cols-1')}>
         <button data-next onClick={onNext} className="press h-[54px] rounded-[18px] text-[16.5px] font-semibold" style={{ background: 'var(--ink)', color: 'var(--on-ink)' }}>
