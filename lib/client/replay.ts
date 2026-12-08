@@ -98,7 +98,10 @@ export function windowOf(t: ReplayTrade, tf: Frame, nowMs: number): { from: numb
   const bars = Math.max(1, Math.ceil(((t.closedAt - t.openedAt) * 1000) / bar))
   const lead = Math.min(48, Math.max(18, Math.round(bars * 1.2)))
   const tail = Math.min(30, Math.max(8, Math.round(bars * 0.8)))
-  return { from: t.openedAt * 1000 - lead * bar, to: Math.min(nowMs, t.closedAt * 1000 + tail * bar) }
+  // For a trade that closed moments ago the window runs to now: to the end of the current candle, so the
+  // window (and the request for it) holds still for a whole candle instead of changing on every render.
+  const nowEnd = Math.ceil(nowMs / bar) * bar
+  return { from: t.openedAt * 1000 - lead * bar, to: Math.min(nowEnd, t.closedAt * 1000 + tail * bar) }
 }
 
 /** The candle that holds a moment (ms), or the nearest one. */

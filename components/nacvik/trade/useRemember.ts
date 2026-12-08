@@ -70,8 +70,11 @@ export function useRemember(o: {
     return () => clearTimeout(id)
   }, [key, o.on]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // The stop and price follow the live mark, so the draft changes on every tick. The last check stands until the
+  // next one is worked out; only a different market or side clears it at once, so the row never blinks.
+  const ident = o.draft ? `${o.marketId}:${o.draft.side}:` : null
   const check = useMemo(() => {
-    if (!o.on || !settled || settled.key !== key) return null
+    if (!o.on || !settled || ident == null || !settled.key.startsWith(ident)) return null
     const d = settled.d
     const prevT = history[history.length - 1]?.t
     const nowSec = Math.floor(Date.now() / 1000)
@@ -84,7 +87,7 @@ export function useRemember(o: {
     } catch {
       return null
     }
-  }, [o.on, settled, key, history, o.rules, o.levels, m15.data, h1.data])
+  }, [o.on, settled, ident, history, o.rules, o.levels, m15.data, h1.data])
 
   const n = history.length
   const basic = basicFor(n + 1)

@@ -25,6 +25,14 @@ test('the frame fits the trade in 20 to 60 candles', () => {
   assert.ok(w.from < T0 + 10 * H && w.to > T0 + 16 * H)
 })
 
+test('a trade that closed moments ago: its window holds still for a whole candle', () => {
+  const t = trade({ closedAt: (T0 + 16 * H) / 1000 })
+  const a = windowOf(t, '1m', T0 + 16 * H + 3 * 60_000 + 1_000)
+  const b = windowOf(t, '1m', T0 + 16 * H + 3 * 60_000 + 59_000)
+  assert.deepEqual(a, b, 'the same request for the whole minute')
+  assert.equal(a.to, T0 + 16 * H + 4 * 60_000)
+})
+
 test('a stopped trade that ran 3% first: four moves right, the wait cost what it gave back', () => {
   const cs = series([...Array(10).fill(100), 101, 102, 103, 101, 99.5, 98.4, 97.9, 97, 96, 95, 94, 93])
   const t = trade({})

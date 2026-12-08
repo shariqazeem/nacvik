@@ -23,6 +23,13 @@ test('after a loss: the minutes since it, and what your trades like this one los
   assert.equal(c.key, 'wait-after-loss')
 })
 
+test('the first time after a loss: that loss in dollars, and its replay to watch', () => {
+  const history = numbered([trade({ pnl: 0.4 }), trade({ pnl: -0.12 })])
+  const c = checkOf(draft, { ...calm, lastResult: 'loss', sinceLastMin: 6 }, history, [])!
+  assert.equal(c.line, 'This is 6 minutes after a loss on SOL. That one lost $0.12. I wait an hour after a loss.')
+  assert.deepEqual(c.watch, { id: history[1].t.id, n: 2 })
+})
+
 test('chasing with no history behind it: this trade’s own numbers', () => {
   const c = checkOf(draft, { ...calm, chased: true, move1h: 0.031 }, numbered([trade()]), [], [{ price: 98.6, role: 'support', touches: 3 }])!
   assert.equal(c.kind, 'chase')

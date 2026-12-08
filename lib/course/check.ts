@@ -103,7 +103,9 @@ export function checkOf(d: CheckDraft, ctx: RuleCtx, history: { t: DebriefTrade;
     const { like, watch } = likeOf(history, t => t.context?.lastResult === 'loss' && t.context?.sinceLastMin != null && t.context.sinceLastMin < 60)
     const first = `This is ${minutes(m)} after a loss${prev ? ` on ${prev.symbol}` : ''}.`
     const second = like ? `${tradesWord(like.n)} ${madeOrLost(like.pnl)}.` : waitRule ? `${ruleWords(waitRule)}` : prev?.pnl != null ? `That one lost ${cash(-prev.pnl)}. I wait an hour after a loss.` : 'I wait an hour after a loss.'
-    return { kind: 'after-loss', key: 'wait-after-loss', line: `${first} ${second}`, ruler: { ...stopRuler, label: `${Math.round(m)} min after a loss` }, rule: waitRule, watch, like }
+    // With no trade like this one yet, the loss itself is the one to watch.
+    const last = history[history.length - 1]
+    return { kind: 'after-loss', key: 'wait-after-loss', line: `${first} ${second}`, ruler: { ...stopRuler, label: `${Math.round(m)} min after a loss` }, rule: waitRule, watch: watch ?? (last ? { id: last.t.id, n: last.n } : null), like }
   }
 
   // 2. Chasing: a run your way, and not at a level.
