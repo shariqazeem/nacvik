@@ -16,6 +16,7 @@ import { clock, cx, Dot, Ex, Ring, signed, tone, Voice } from './bits'
 import { useHx } from './state'
 import { TakeBack } from './Frame'
 import { AgentTrack, MarkList, ModeWord } from './Ready'
+import { RuleMark } from './Debrief'
 import { REAL_LIMITS } from '@/lib/live/limits'
 import type { Skill } from '@/lib/agent/skills'
 
@@ -280,15 +281,10 @@ export function AgentPanel({ onClose }: { onClose?: () => void }) {
       </h3>
       <Costs list={h.learned?.mistakes ?? []} need={h.learned ? h.learned.needed : 5} />
       <h3 className="text-[13px] font-medium mt-6 mb-1 flex items-center justify-between gap-3" style={{ color: 'var(--ink-3)' }}>
-        <span>The rules it trades by</span>
+        <span>The rules you both trade by</span>
         {h.rules.length > 0 && (
-          <span className="flex items-center gap-3">
-            <span className="flex items-center gap-1.5">
-              <Dot size={7} /> from you
-            </span>
-            <span className="flex items-center gap-1.5">
-              <Ring size={9} /> from your trades
-            </span>
+          <span className="flex items-center gap-1.5">
+            <RuleMark size={11} /> you both keep
           </span>
         )}
       </h3>
@@ -371,7 +367,7 @@ export function AgentPanel({ onClose }: { onClose?: () => void }) {
         <Fold k="record" title="Trades and calls" mark={<PairGlyph />} right={recordRight} open={fold === 'record'} onToggle={() => toggle('record')}>
           {record}
         </Fold>
-        <Fold k="strategy" title="Its strategy" mark={<Ring size={11} />} right={strategyRight} open={fold === 'strategy'} onToggle={() => toggle('strategy')}>
+        <Fold k="strategy" title="The playbook" mark={<RuleMark size={12} />} right={strategyRight} open={fold === 'strategy'} onToggle={() => toggle('strategy')}>
           {strategy}
         </Fold>
         <Fold k="log" title={today.length || !a.steps.length ? 'Today' : 'Its last steps'} mark={<Ring size={11} live={Boolean(a.left != null && a.left <= 0)} />} right={logRight} open={fold === 'log'} onToggle={() => toggle('log')}>

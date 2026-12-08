@@ -14,15 +14,16 @@ const archivo = Archivo({ subsets: ['latin'], axes: ['wdth'], variable: '--font-
 // Night colours are set before the first paint, so the page never flashes the wrong paper.
 const NIGHT = `try{var q=new URLSearchParams(location.search).get('demo');if(q==='night'||(!q&&localStorage.getItem('nv-night')==='1'))document.documentElement.dataset.night='1'}catch(e){}`
 
-const description = 'Train the agent that trades for you. Perps on Solana, real USDC from $10. Every trade you close teaches you something and gets your agent closer to ready: watching, shadow mode, supervised, then on its own. One tap takes it back.'
+const description = 'Learn perps on real money. Train the agent that trades for you. Every trade teaches you, and every lesson trains it. Perps on Solana, real USDC from $10, a stop on every order. Your first five trades are a course, and your agent earns each step: watching, shadow mode, supervised, then on its own. One tap takes it back.'
+const headline = 'Nacvik: learn perps on real money. Train the agent that trades for you.'
 
 export const metadata: Metadata = {
   metadataBase: new URL(site),
-  title: { default: 'Nacvik: train the agent that trades for you', template: '%s · Nacvik' },
+  title: { default: 'Nacvik: learn perps on real money, train the agent that trades for you', template: '%s · Nacvik' },
   description,
   // The card itself is app/opengraph-image.tsx (and app/twitter-image.tsx for X).
-  openGraph: { title: 'Nacvik: train the agent that trades for you.', description, siteName: 'Nacvik', type: 'website' },
-  twitter: { card: 'summary_large_image', title: 'Nacvik: train the agent that trades for you.', description, site: '@nacvik' },
+  openGraph: { title: headline, description, siteName: 'Nacvik', type: 'website' },
+  twitter: { card: 'summary_large_image', title: headline, description, site: '@nacvik' },
   appleWebApp: { capable: true, title: 'Nacvik', statusBarStyle: 'default' },
   // Listing icons here replaces the app/icon.svg convention, so the tab icons are named in full.
   icons: {

@@ -152,7 +152,7 @@ function Loading() {
 function None({ name }: { name: string }) {
   return (
     <div className="max-w-[560px] pt-8" data-public-none>
-      <h1 className="sent text-[26px] lg:text-[32px] leading-tight">There’s no public agent called “{name}”.</h1>
+      <h1 className="sent text-[26px] lg:text-[32px] leading-tight">{name ? <>There’s no public agent called “{name}”.</> : 'There’s no public agent by that name.'}</h1>
       <Quiet>Its trader may have switched the page off, or the name may be different. Agents are public only when their trader chooses.</Quiet>
       <Link href="/" className="press mt-5 inline-flex h-[52px] px-6 rounded-[18px] text-[16px] font-semibold items-center" style={{ background: 'var(--ink)', color: 'var(--on-ink)' }}>
         Get your own agent
@@ -267,7 +267,7 @@ function Body({ a }: { a: PublicAgent }) {
 
         <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:gap-6">
           <Panel data-public-playbook>
-            <H2>The Playbook</H2>
+            <H2>The playbook</H2>
             {a.playbook.length ? (
               <div className="mt-2">
                 {a.playbook.map((r, i) => (
@@ -286,7 +286,7 @@ function Body({ a }: { a: PublicAgent }) {
                       </div>
                     )}
                     <div className="text-[12.5px] mt-1 num" style={{ color: 'var(--ink-3)' }}>
-                      {r.source === 'correction' ? 'From its trader’s correction' : 'From its trader’s own trades'} · {day(r.at)}
+                      {r.source === 'correction' ? 'From its trader’s correction' : r.source === 'lesson' ? (r.fromTrade ? `From its trader’s trade ${r.fromTrade}, a lesson they both keep` : 'From a lesson on its trader’s trades') : 'From its trader’s own trades'} · {day(r.at)}
                       {r.locked ? ' · always on' : r.active ? '' : ' · switched off'}
                     </div>
                   </div>
@@ -330,7 +330,7 @@ function Body({ a }: { a: PublicAgent }) {
 
       <div className="mt-8 lg:mt-10 flex flex-wrap items-center justify-between gap-4 pt-6" style={{ borderTop: '1px solid var(--line)' }}>
         <p className="text-[15px] leading-snug max-w-[620px]" style={{ color: 'var(--ink-2)' }}>
-          Nacvik: you trade perps on Solana, your agent learns how you trade, then it trades for you. Past results don’t tell you future ones, and real USDC can be lost.
+          Nacvik: learn perps on real money, and train the agent that trades for you. Every trade teaches you, and every lesson trains it. Past results don’t tell you future ones, and real USDC can be lost.
         </p>
         <Link href="/" className="press h-[52px] px-6 rounded-[18px] text-[16px] font-semibold flex items-center" style={{ background: 'var(--ink)', color: 'var(--on-ink)' }}>
           Get your own agent

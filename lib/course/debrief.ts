@@ -260,6 +260,12 @@ function habitLines(h: Habit, t: DebriefTrade, usual: number | null, feeRate: nu
  * - `all`: your trades, for each rule's count;
  * - `rules`: the playbook; `waits`: times you waited at the ticket, by rule key.
  */
+/** The rule of yours this trade broke: one you made, switched on before it opened, that it didn't keep. Null when it kept them all. */
+export function brokeRule(t: DebriefTrade, rules: PlayRule[]): PlayRule | null {
+  const standing = rules.filter(r => r.source !== 'trades' && r.active && r.at <= t.opened_at && r.key !== 'size')
+  return standing.find(r => keptRule(r.key, r.value, t) === false && whatOfRule(r.key) != null) ?? null
+}
+
 export function debriefOf(
   t: DebriefTrade,
   o: { n: number; earlier: RuleTrade[]; all: RuleTrade[]; rules: PlayRule[]; waits?: Record<string, number>; feeRate?: number },
@@ -270,8 +276,7 @@ export function debriefOf(
   // Only the rules you made judge your trades: the strategy's own were written from them.
   const mine = o.rules.filter(r => r.source !== 'trades')
   // A rule this trade broke, that stood when it opened, decides first.
-  const standing = mine.filter(r => r.active && r.at <= t.opened_at && r.key !== 'size')
-  const broke = standing.find(r => keptRule(r.key, r.value, t) === false && whatOfRule(r.key) != null) ?? null
+  const broke = brokeRule(t, o.rules)
   const habit = habitOf(t, usual)
   const basic = basicFor(o.n)
   const what: DebriefKind = broke ? whatOfRule(broke.key)! : habit ? { kind: 'habit', habit } : basic ? { kind: 'course', basic } : { kind: 'move', basic: moveOf(t) }

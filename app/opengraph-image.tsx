@@ -4,19 +4,19 @@ import { ImageResponse } from 'next/og'
 import { AGENT, INK, INK_2, INK_3, LINE, OG_SIZE, OgDot, OgLogo, OgRing, PANEL, PAPER, ogFonts } from '@/lib/og/card'
 
 export const alt =
-  'Nacvik. Train the agent that trades for you. Perps on Solana, real USDC from $10. How your agent gets ready: watching, shadow mode, supervised, on its own. Your agent on the hourly SOL chart: the rail, the two levels it drew, your stop, and its line: at 3×, a 30.8% fall liquidates you; your stop closes it first, at −$1.55.'
+  'Nacvik. Learn perps on real money. Train the agent that trades for you. Every trade teaches you. Every lesson trains it. How your agent gets ready: watching (you trade, it watches), shadow mode (it calls, you judge), supervised (it asks, you decide), on its own (it trades, you watch). Your agent on the hourly SOL chart: the rail, the two levels it drew, your stop, and its line: at 3×, a 30.8% fall liquidates you; your stop closes it first, at −$1.55.'
 export const size = OG_SIZE
 export const contentType = 'image/png'
 export const runtime = 'nodejs'
 
 const WIDE = { fontFamily: 'Archivo Wide', fontWeight: 900, letterSpacing: -1.8 } as const
 
-/** One headline line, a word at a time (a space of the wide cut at 48 px is 13 px); a word starting with * is your agent's, in magenta. */
+/** One headline line, a word at a time (a space of the wide cut at 44 px is 12 px); a word starting with * is your agent's, in magenta. */
 function Line({ words }: { words: string[] }) {
   return (
     <div style={{ display: 'flex' }}>
       {words.map((w, i) => (
-        <div key={i} style={{ display: 'flex', flexShrink: 0, marginRight: i < words.length - 1 ? 13 : 0, color: w.startsWith('*') ? AGENT : INK }}>
+        <div key={i} style={{ display: 'flex', flexShrink: 0, marginRight: i < words.length - 1 ? 12 : 0, color: w.startsWith('*') ? AGENT : INK }}>
           {w.replace(/^\*/, '')}
         </div>
       ))}
@@ -45,13 +45,18 @@ function Mark({ kind, on }: { kind: 'dot' | 'ring' | 'pair'; on: boolean }) {
   )
 }
 
-/** One mode of the four, with what it needs, and its marks: an illustration of an agent part of the way there. */
-function Mode({ name, need, kind, n, on, live = false }: { name: string; need: string; kind: 'dot' | 'ring' | 'pair'; n: number; on: number; live?: boolean }) {
+/** One mode of the four, with both halves of it (yours in ink, its in magenta), and its marks: an illustration of an agent part of the way there. */
+function Mode({ name, halves, kind, n, on, live = false }: { name: string; halves: [string, string]; kind: 'dot' | 'ring' | 'pair'; n: number; on: number; live?: boolean }) {
+  const its = (h: string) => h.startsWith('It ')
   return (
-    <div style={{ display: 'flex', alignItems: 'center', height: 40, borderTop: `1px solid ${LINE}` }}>
+    <div style={{ display: 'flex', alignItems: 'center', height: 38, borderTop: `1px solid ${LINE}` }}>
       <div style={{ display: 'flex', width: 22 }}>{live ? <OgRing size={14} /> : on >= n ? <OgDot size={9} /> : <div style={{ display: 'flex', width: 10, height: 10, borderRadius: 10, border: `2px solid ${EMPTY}` }} />}</div>
-      <div style={{ display: 'flex', fontSize: 21, fontWeight: 800, letterSpacing: -0.3, color: INK }}>{name}</div>
-      <div style={{ display: 'flex', fontSize: 17, fontWeight: 500, color: INK_3, marginLeft: 8 }}>· {need}</div>
+      <div style={{ display: 'flex', width: 166, fontSize: 21, fontWeight: 800, letterSpacing: -0.3, color: INK }}>{name}</div>
+      {halves.map((h, i) => (
+        <div key={i} style={{ display: 'flex', fontSize: 18, fontWeight: 700, color: its(h) ? AGENT : INK, marginLeft: i ? 6 : 0 }}>
+          {h}
+        </div>
+      ))}
       <div style={{ display: 'flex', flex: 1 }} />
       <div style={{ display: 'flex', alignItems: 'center' }}>
         {Array.from({ length: n }, (_, i) => (
@@ -76,23 +81,24 @@ const machineSrc = () => (machine ??= `data:image/png;base64,${readFileSync(join
 export default function OpenGraphImage() {
   return new ImageResponse(
     (
-      <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', background: PAPER, padding: '50px 64px 44px', fontFamily: 'Archivo', color: INK }}>
+      <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', background: PAPER, padding: '44px 64px 40px', fontFamily: 'Archivo', color: INK }}>
         <div style={{ display: 'flex', flex: 1 }}>
           <div style={{ display: 'flex', flexDirection: 'column', width: 584 }}>
             <OgLogo size={32} />
-            <div style={{ display: 'flex', flexDirection: 'column', marginTop: 30, fontSize: 48, lineHeight: 1.04, ...WIDE }}>
+            <div style={{ display: 'flex', flexDirection: 'column', marginTop: 24, fontSize: 44, lineHeight: 1.04, ...WIDE }}>
+              <Line words={['Learn', 'perps']} />
+              <Line words={['on', 'real', 'money.']} />
               <Line words={['Train', 'the', '*agent']} />
               <Line words={['that', 'trades', 'for', 'you.']} />
             </div>
-            <div style={{ display: 'flex', marginTop: 16, fontSize: 22, fontWeight: 500, lineHeight: 1.3, color: INK_2, width: 560 }}>
-              Perps on Solana, real USDC from $10. Every trade you close teaches you something and gets your agent closer to ready.
+            <div style={{ display: 'flex', marginTop: 14, fontSize: 22, fontWeight: 600, lineHeight: 1.3, color: INK_2, width: 560 }}>
+              Every trade teaches you. Every lesson trains it.
             </div>
-            <div style={{ display: 'flex', flexDirection: 'column', marginTop: 24, width: 560 }}>
-              <div style={{ display: 'flex', fontSize: 17, fontWeight: 800, color: INK, marginBottom: 6 }}>Trained the way robots are</div>
-              <Mode name="Watching" need="5 of your trades" kind="dot" n={5} on={5} />
-              <Mode name="Shadow mode" need="5 calls, no money" kind="ring" n={5} on={3} live />
-              <Mode name="Supervised" need="3 of your yeses" kind="pair" n={3} on={0} />
-              <Mode name="On its own" need="off switch: yours" kind="pair" n={1} on={0} />
+            <div style={{ display: 'flex', flexDirection: 'column', marginTop: 18, width: 560 }}>
+              <Mode name="Watching" halves={['You trade.', 'It watches.']} kind="dot" n={5} on={5} />
+              <Mode name="Shadow mode" halves={['It calls.', 'You judge.']} kind="ring" n={5} on={3} live />
+              <Mode name="Supervised" halves={['It asks.', 'You decide.']} kind="pair" n={3} on={0} />
+              <Mode name="On its own" halves={['It trades.', 'You watch.']} kind="pair" n={1} on={0} />
             </div>
           </div>
 

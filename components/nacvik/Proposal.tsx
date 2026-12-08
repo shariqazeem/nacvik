@@ -8,6 +8,8 @@ import { useNow } from '@/components/kit'
 import { tell } from '@/components/venue/bits'
 import { cx, Dot, Ex, HoldButton, Ring, signed, SPRING, Voice } from './bits'
 import { useHx } from './state'
+import { RuleMark } from './Debrief'
+import { sourceWords } from '@/lib/course/rules'
 
 /**
  * The proposal you can coach. Your agent shows the trade it wants, what the stop costs, what the target
@@ -204,11 +206,14 @@ export function ProposalActions({ p, c, className = '' }: { p: Proposal; c: Coac
 }
 
 /** The Playbook's rules: each with where it came from, and a switch unless it is locked. */
+/** A rule's own line, after its source: "From trade 1, today." reads "today." beside "from trade 1". */
+const whyAfterSource = (why: string | null | undefined) => (why ? (/^from\b/i.test(why) ? why.replace(/^from[^,.]*[,.]?\s*/i, '') : why) : '')
+
 export function Rules({ rules, fresh, onSet }: { rules: CoachRule[]; fresh?: string | null; onSet: (key: string, active: boolean) => void }) {
   if (!rules.length)
     return (
       <p className="text-[14.5px] leading-snug mt-2" style={{ color: 'var(--ink-2)' }}>
-        No rules yet. After five of your trades your agent writes them from what made and cost you money, and each correction you give adds one.
+        No rules yet. Close a trade and tap Make it a rule, and its lesson lands here. After five trades your agent adds the ones your trades priced, and each correction you give adds one.
       </p>
     )
   return (
@@ -216,13 +221,18 @@ export function Rules({ rules, fresh, onSet }: { rules: CoachRule[]; fresh?: str
       <AnimatePresence initial={false}>
         {rules.map(r => (
           <motion.div key={r.key} layout initial={{ opacity: 0, y: -14 }} animate={{ opacity: 1, y: 0 }} transition={SPRING} className="flex items-start gap-3 py-3 px-2.5 -mx-2.5 rounded-[14px]" style={{ boxShadow: 'inset 0 1px 0 var(--line)', background: fresh === r.key ? 'var(--line-2)' : undefined, opacity: r.active ? 1 : 0.55, transition: 'background .6s ease' }} data-rule={r.key} data-source={r.source}>
-            <span className="mt-[6px]">{r.source === 'correction' ? <Dot size={9} /> : <Ring size={11} />}</span>
+            <span className="mt-[3px]">
+              <RuleMark size={14} inked={r.active} />
+            </span>
             <span className="flex-1 min-w-0">
               <span className="block text-[15.5px] font-medium leading-snug" style={{ textDecoration: r.active ? undefined : 'line-through' }}>
                 {r.text}
               </span>
-              <span className="block text-[13px] leading-snug mt-0.5" style={{ color: r.source === 'correction' ? 'var(--ink-2)' : 'var(--ink-3)' }}>
-                {r.why}
+              <span className="block text-[13px] leading-snug mt-0.5" style={{ color: 'var(--ink-3)' }}>
+                <span className="font-semibold" style={{ color: 'var(--ink-2)' }} data-rule-source>
+                  {sourceWords(r)}
+                </span>
+                {whyAfterSource(r.why) ? ` · ${whyAfterSource(r.why)}` : ''}
               </span>
             </span>
             {r.impact != null && (
@@ -230,15 +240,22 @@ export function Rules({ rules, fresh, onSet }: { rules: CoachRule[]; fresh?: str
                 {signed(r.impact)}
               </span>
             )}
-            {r.locked ? (
-              <span className="text-[12px] font-medium whitespace-nowrap mt-[3px]" style={{ color: 'var(--ink-3)' }}>
-                always on
-              </span>
-            ) : (
-              <button type="button" role="switch" aria-checked={r.active} aria-label={`${r.text} ${r.active ? 'On' : 'Off'}`} data-rule-switch={r.key} onClick={() => onSet(r.key, !r.active)} className="press shrink-0 h-8 px-3 rounded-full text-[12.5px] font-medium" style={r.active ? { background: 'var(--ink)', color: 'var(--on-ink)' } : { boxShadow: 'inset 0 0 0 1px var(--ink-3)', color: 'var(--ink-2)' }}>
-                {r.active ? 'On' : 'Off'}
-              </button>
-            )}
+            <span className="shrink-0 flex flex-col items-end gap-1">
+              {r.locked ? (
+                <span className="text-[12px] font-medium whitespace-nowrap mt-[3px]" style={{ color: 'var(--ink-3)' }}>
+                  always on
+                </span>
+              ) : (
+                <button type="button" role="switch" aria-checked={r.active} aria-label={`${r.text} ${r.active ? 'On' : 'Off'}`} data-rule-switch={r.key} onClick={() => onSet(r.key, !r.active)} className="press shrink-0 h-8 px-3 rounded-full text-[12.5px] font-medium" style={r.active ? { background: 'var(--ink)', color: 'var(--on-ink)' } : { boxShadow: 'inset 0 0 0 1px var(--ink-3)', color: 'var(--ink-2)' }}>
+                  {r.active ? 'On' : 'Off'}
+                </button>
+              )}
+              {r.kept && r.kept.of > 0 && (
+                <span className="text-[11.5px] num font-medium whitespace-nowrap" style={{ color: 'var(--ink-3)' }} data-rule-kept>
+                  you kept {r.kept.kept} of {r.kept.of}
+                </span>
+              )}
+            </span>
           </motion.div>
         ))}
       </AnimatePresence>

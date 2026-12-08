@@ -1,4 +1,5 @@
 import type { Metadata } from 'next'
+import { notFound } from 'next/navigation'
 import { publicAgent } from '@/lib/agent/public'
 import { PublicAgentView } from '@/components/nacvik/PublicAgent'
 
@@ -37,8 +38,10 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   return { title, description, openGraph: { title: `${title} · Nacvik`, description }, twitter: { card: 'summary_large_image', title: `${title} · Nacvik`, description } }
 }
 
-/** An agent in public: its record, its rules, its steps and its real orders. Opt-in by its trader. Read on the server, so it arrives filled. */
+/** An agent in public: its record, its rules, its steps and its real orders. Opt-in by its trader. Read on the server, so it arrives filled; a name with no public agent answers 404. */
 export default async function Page({ params }: Props) {
   const { name } = await params
-  return <PublicAgentView name={decode(name)} initial={read(name)} />
+  const a = read(name)
+  if (!a) notFound()
+  return <PublicAgentView name={decode(name)} initial={a} />
 }

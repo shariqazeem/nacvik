@@ -17,6 +17,13 @@ import type { Gates } from './gates'
 export type StepN = 0 | 1 | 2 | 3
 
 export const MODES = ['Watching', 'Shadow mode', 'Supervised', 'On its own'] as const
+/** Both halves of each mode, in the order they read: yours in ink, its in magenta (a half that starts "It"). */
+export const MODE_LINES = [
+  ['You trade.', 'It watches.'],
+  ['It calls.', 'You judge.'],
+  ['It asks.', 'You decide.'],
+  ['It trades.', 'You watch.'],
+] as const
 export const MODE_VERB = ['It learns from your trades.', 'It makes calls. No\u00a0money.', 'It asks first. You say yes.', 'It trades inside its limits and\u00a0yours.'] as const
 
 export type Ready = {

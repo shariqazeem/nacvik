@@ -392,14 +392,17 @@ function OnItsWay({ amount, at }: { amount: number; at: number }) {
   )
 }
 
-/** Signed out, one line above the price says what this is. */
+/** Signed out, the line above the price says both halves: you learn here, and that trains it. */
 function Intro({ big = false }: { big?: boolean }) {
   return (
-    <p className={cx('strong leading-tight [text-wrap:balance]', big ? 'text-[24px]' : 'text-[19px] pt-2 pb-2')} data-intro>
-      Train the <span style={{ color: 'var(--agent)' }}>agent</span> that trades for you.
+    <p className={cx('strong leading-tight', big ? 'text-[24px]' : 'text-[17px] min-[400px]:text-[18px] pt-2 pb-2')} data-intro>
+      <span className="block [text-wrap:balance]">Learn perps on real money.</span>
+      <span className="block [text-wrap:balance]">
+        Train the <span style={{ color: 'var(--agent)' }}>agent</span> that trades for you.
+      </span>
       {big && (
         <span className="block mt-2 text-[15px] font-medium leading-snug" style={{ color: 'var(--ink-2)' }}>
-          Perps on Solana with real USDC. It learns how you trade from every trade you close, then earns each step toward trading for you.
+          Every trade teaches you. Every lesson trains it. Perps on Solana, real USDC from $10, a stop on every order.
         </span>
       )}
     </p>

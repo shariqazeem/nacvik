@@ -3,7 +3,8 @@
 import { motion, useReducedMotion } from 'framer-motion'
 import { useEffect, useRef, useState } from 'react'
 import { cx, Dot, signed, tone } from './bits'
-import { MODES, useHx, type StepN } from './state'
+import { MODE_LINES, MODES, useHx, type StepN } from './state'
+import { asDebriefTrade, brokeRule } from '@/lib/course/debrief'
 import { REAL_LIMITS } from '@/lib/live/limits'
 
 /**
@@ -134,7 +135,7 @@ export function useWidth<T extends HTMLElement>(fallback: number) {
   return [ref, w] as const
 }
 
-const TRACK_H = 120
+const TRACK_H = 138
 
 /**
  * Your agent on its track: the rail and carriage from the chart, parked. Under the rail, its thirteen
@@ -167,7 +168,8 @@ export function Track({ r, dock, className = '' }: { r: { you: number; calls: nu
   const HEAD = 43
   const MARK = 70
   const NAME = 99
-  const COUNT = 115
+  // Under each name, both halves of the mode: yours in ink, its in magenta.
+  const ROLE = [116, 132]
   const dotR = small ? 5.5 : 6.5
   const ringR = small ? 6.5 : 7.5
   const at = (i: number) => {
@@ -190,7 +192,6 @@ export function Track({ r, dock, className = '' }: { r: { you: number; calls: nu
   const ticks: number[] = []
   for (let x = x0 + 8; x < x1 - 4; x += 12) ticks.push(Math.round(x) + 0.5)
   const move = { duration: still ? 0 : 0.9, ease: [0.2, 0.8, 0.2, 1] as const, delay: fresh && !still ? 0.65 : 0.15 }
-  const counts = [`${r.you} of 5`, `${r.calls} of 5`, `${r.yes} of 3`, dock ?? '']
   const mark = (i: number) => {
     const on = got(i)
     const up = i === next
@@ -214,7 +215,7 @@ export function Track({ r, dock, className = '' }: { r: { you: number; calls: nu
       </>
     )
   }
-  const said = `${MODES[r.step]}. ${r.you} of 5 of your trades, ${r.calls} of 5 of its calls, ${r.yes} of 3 of your yeses.`
+  const said = `${MODES[r.step]}: ${MODE_LINES[r.step].join(' ')} ${r.you} of 5 of your trades, ${r.calls} of 5 of its calls, ${r.yes} of 3 of your yeses.${dock ? ` On its own: ${dock}.` : ''}`
   return (
     <div ref={ref} className={cx('min-w-0', className)} data-track data-step={r.step} data-next={next}>
       <svg width={w} height={TRACK_H} viewBox={`0 0 ${w} ${TRACK_H}`} role="img" aria-label={said} className="block overflow-visible">
@@ -226,7 +227,7 @@ export function Track({ r, dock, className = '' }: { r: { you: number; calls: nu
         <line x1={x0 + 0.5} x2={x0 + 0.5} y1={RAIL - 5} y2={RAIL + 5} stroke="var(--ink)" strokeWidth={1.5} />
         <line x1={x1 - 0.5} x2={x1 - 0.5} y1={RAIL - 5} y2={RAIL + 5} stroke="var(--ink)" strokeWidth={1.5} />
         {[1, 2, 3].map(k => (
-          <line key={k} x1={Math.round(zs[k]) + 0.5} x2={Math.round(zs[k]) + 0.5} y1={MARK - 15} y2={COUNT + 3} stroke="var(--line)" strokeWidth={1} />
+          <line key={k} x1={Math.round(zs[k]) + 0.5} x2={Math.round(zs[k]) + 0.5} y1={MARK - 15} y2={ROLE[1] + 4} stroke="var(--line)" strokeWidth={1} />
         ))}
         {Array.from({ length: 13 }, (_, i) =>
           isFresh(i) ? (
@@ -248,9 +249,11 @@ export function Track({ r, dock, className = '' }: { r: { you: number; calls: nu
               <text x={x} y={NAME} textAnchor="middle" fontSize={small ? 12 : 14.5} fontWeight={live ? 760 : 600} fill={k > r.step ? 'var(--ink-3)' : 'var(--ink)'}>
                 {m}
               </text>
-              <text x={x} y={COUNT} textAnchor="middle" fontSize={small ? 11 : 13} fontWeight={500} fill="var(--ink-3)" className="num">
-                {counts[k]}
-              </text>
+              {MODE_LINES[k].map((half, j) => (
+                <text key={j} x={x} y={ROLE[j]} textAnchor="middle" fontSize={small ? 11 : 13} fontWeight={live ? 700 : 600} fill={half.startsWith('It') ? 'var(--agent)' : 'var(--ink)'} opacity={k > r.step ? 0.5 : 1} data-role-line>
+                  {half}
+                </text>
+              ))}
             </g>
           )
         })}
@@ -331,6 +334,12 @@ export function MarkList({ className = '' }: { className?: string }) {
                   </span>
                   <span className="block text-[12.5px]" style={{ color: 'var(--ink-3)' }}>
                     {row.who} · {day(row.p.closed_at)}
+                    {row.n <= 5 && brokeRule(asDebriefTrade(row.p), h.rules) && (
+                      <span className="font-semibold" style={{ color: 'var(--ink-2)' }} data-mark-broke>
+                        {' '}
+                        · against your rule
+                      </span>
+                    )}
                   </span>
                 </span>
                 <span className="num text-[14px] font-semibold shrink-0" style={{ color: tone(row.p.pnl ?? 0) }}>

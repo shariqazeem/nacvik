@@ -120,9 +120,9 @@ export function ReplaysView() {
       {stranger && (
         <div className="mt-8 rounded-[20px] px-5 py-5 lg:px-6 flex flex-col lg:flex-row lg:items-center gap-4" style={{ background: 'var(--panel)' }} data-replays-start>
           <div className="flex-1 min-w-0">
-            <p className="sent text-[19px] leading-snug">Train the agent that trades for you.</p>
+            <p className="sent text-[19px] leading-snug">Every trade teaches you. Every lesson trains it.</p>
             <p className="text-[14px] mt-1" style={{ color: 'var(--ink-2)' }}>
-              Real USDC from $10, a stop on every order. Every trade you close plays back here, and gets your agent closer to ready.
+              Real USDC from $10, a stop on every order. Your first five trades are the course, and each one plays back here with its lesson.
             </p>
           </div>
           <button type="button" onClick={() => v.connect()} className="press h-[52px] px-6 rounded-[16px] text-[16px] font-semibold shrink-0" style={{ background: 'var(--ink)', color: 'var(--on-ink)' }}>

@@ -48,7 +48,7 @@ export type StepN = 0 | 1 | 2 | 3
  * The mode it is in, in the words autonomy already uses, each with its plain verb. Trained the way robots are:
  * it watches you trade, shadows you with calls that use no money, trades with you supervising, then on its own.
  */
-export { MODES, MODE_VERB, type Ready } from '@/lib/agent/ready'
+export { MODES, MODE_LINES, MODE_VERB, type Ready } from '@/lib/agent/ready'
 /** Who does what right now, as two short sentences, each with its own mark: the ink dot or the magenta ring. */
 export type Relation = { first: { who: Who; text: string }; second: { who: Who; text: string }; next: string }
 
