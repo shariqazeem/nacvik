@@ -5,6 +5,7 @@ import type { Side } from '@/lib/practice/math'
 import type { AgentMode } from '@/lib/live/limits'
 import { PacificaError } from '@/lib/live/pacifica'
 import { MarketDataError } from '@/lib/markets/pacifica'
+import { BusyError, withPriority } from '@/lib/markets/pacbudget'
 import { answerProposal, closePosition, completeBind, completeBuilder, placeOrder, prepareBind, prepareBuilder, prepareWithdraw, realView, recordDeposit, setAgentMode, setMyLimits, takeKeyBack, withdraw } from '@/lib/live/real'
 
 export const dynamic = 'force-dynamic'
@@ -25,7 +26,16 @@ export async function GET(req: NextRequest) {
 
 const num = (v: unknown) => (v == null || v === '' ? null : Number(v))
 
+/**
+ * Everything posted here is something you did: placing or closing a trade, approving, depositing, withdrawing.
+ * Every Pacifica request inside it (the account and price checks before an order included) goes ahead of
+ * screens and background reads, so a busy window never turns your tap away.
+ */
 export async function POST(req: NextRequest) {
+  return withPriority('user', () => act(req))
+}
+
+async function act(req: NextRequest) {
   const wallet = signedIn(req)
   if (!wallet) return fail('Connect your Solana wallet first.', 401)
   if (isGuest(wallet)) return fail('Connect your Solana wallet to trade.', 403)
@@ -90,6 +100,7 @@ export async function POST(req: NextRequest) {
     if (e instanceof Error && e.constructor === Error) return fail(e.message)
     if (e instanceof PacificaError) return fail(`The exchange had a problem: ${e.reason.replace(/[.\s]+$/, '')}. Try again in a moment.`, 502)
     if (e instanceof MarketDataError) return fail('The exchange didn’t answer. Try again in a moment.', 503)
+    if (e instanceof BusyError) return fail('The exchange is busy for a moment. Try again in a few seconds.', 503)
     if (e instanceof Error && (e.name === 'TimeoutError' || e.name === 'AbortError' || /fetch failed/i.test(e.message))) return fail('The exchange didn’t answer. Try again in a moment.', 504)
     console.error('real action failed:', b.action, e instanceof Error ? e.message : e)
     return fail('Something went wrong on our side. Try again.', 500)
