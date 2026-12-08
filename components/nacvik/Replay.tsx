@@ -988,7 +988,8 @@ function BeatChart({ d, b, s, height, compact = false, onScrub }: { d: Ready; b:
               <line x1={rx} x2={rx} y1={ya} y2={yb} stroke={c} strokeWidth={1.4} />
               {s.rulerK >= 1 && <line x1={rx - 5} x2={rx + 5} y1={yb} y2={yb} stroke={c} strokeWidth={1.4} />}
               {s.rulerK >= 1 && !compact && (
-                <HaloText x={rx - 9} y={(ya + yb) / 2 + 4} textAnchor="end" fontSize={12} fontWeight={700} fill={c} halo={4} className="num">
+                // A wide halo: this label sits over the candles before the entry, and must read as one line.
+                <HaloText x={rx - 9} y={(ya + yb) / 2 + 4} textAnchor="end" fontSize={12} fontWeight={700} fill={c} halo={8} className="num">
                   {r.label}
                 </HaloText>
               )}

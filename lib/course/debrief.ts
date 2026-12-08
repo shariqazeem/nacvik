@@ -154,7 +154,9 @@ function basicLines(b: Basic, t: DebriefTrade, feeRate: number): Lines {
       t.stop == null || worst == null
         ? `No stop on this one, so all ${whole(t.margin)} was at risk. A stop sets the most a trade can lose before it opens.`
         : t.reason === 'stop'
-          ? `Your stop closed it at ${signedCash(pnl)}, inside the ${cash(worst)} you chose before you opened.`
+          ? Math.round(pnl * 100) > 0
+            ? `Your stop closed it at ${signedCash(pnl)}. It sat past your entry, so it kept a gain.`
+            : `Your stop closed it at ${signedCash(pnl)}, inside the ${cash(worst)} you chose before you opened.`
           : `The most this trade could lose was ${cash(worst)}. You chose that number before you opened.`
     const v = stopPct != null ? Math.max(0.005, Math.round(stopPct * 1000) / 1000) : 0.02
     return { you, agent: 'I set my stop before I open, and I leave it there.', next: 'Next time I’ll measure your stop against the nearest level before you hold.', rule: rule('stop-max', v) }
@@ -165,7 +167,7 @@ function basicLines(b: Basic, t: DebriefTrade, feeRate: number): Lines {
     const you =
       t.reason === 'liquidated'
         ? `At ${t.leverage}×, a ${pc(1 / t.leverage)} move takes the whole ${whole(t.margin)}. Liquidation came before your stop.`
-        : `At ${t.leverage}×, ${sym} moved ${pc(moved)} and your ${whole(t.margin)} moved ${pc(moved * t.leverage)}: ${signedCash(gross)}.`
+        : `At ${t.leverage}×, ${sym} moved ${pc(moved)} and your ${whole(t.margin)} moved ${pc(moved * t.leverage)}: ${signedCash(gross)} before fees.`
     const v = t.leverage > 3 ? 3 : Math.max(1, Math.round(t.leverage))
     return { you, agent: 'I keep leverage low enough that my stop closes a trade, never liquidation.', next: 'Next time I’ll show where your leverage liquidates you before you hold.', rule: rule('leverage', v) }
   }
@@ -192,7 +194,9 @@ function basicLines(b: Basic, t: DebriefTrade, feeRate: number): Lines {
     t.reason === 'target'
       ? `Your take profit closed it at ${price(exit)}: ${signedCash(pnl)}, fees in.`
       : t.reason === 'stop'
-        ? `Your stop closed it at ${price(exit)}: ${signedCash(pnl)}, the loss you chose.`
+        ? Math.round(pnl * 100) > 0
+          ? `Your stop closed it at ${price(exit)}: ${signedCash(pnl)}. It sat past your entry, so it kept a gain.`
+          : `Your stop closed it at ${price(exit)}: ${signedCash(pnl)}, the loss you chose.`
         : t.reason === 'liquidated'
           ? `Liquidated at ${price(exit)}: leverage closed it before anything else.`
           : `You closed it by hand at ${price(exit)}, ${ran} in: ${signedCash(pnl)}.${t.target == null ? ' No take profit was waiting.' : ''}`

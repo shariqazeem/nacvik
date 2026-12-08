@@ -47,10 +47,17 @@ test('lesson 1 is the stop, on the trade’s own worst case, and offers a rule',
   assert.deepEqual(d.rule, { key: 'stop-max', value: 0.02, text: 'A stop no wider than 2%.' })
 })
 
+test('a stop that closes past the entry kept a gain, and the lesson says so instead of calling it a loss', () => {
+  const won = trade({ stop: 101, exit: 101, reason: 'stop', pnl: 0.55 })
+  assert.equal(debriefOf(won, { n: 1, ...base, all: [won] }).you, 'Your stop closed it at +$0.55. It sat past your entry, so it kept a gain.')
+  const lost = trade({ exit: 98, reason: 'stop', pnl: -1.25 })
+  assert.match(debriefOf(lost, { n: 1, ...base, all: [lost] }).you, /^Your stop closed it at −\$1\.25, inside the \$[\d.]+ you chose before you opened\.$/)
+})
+
 test('lessons 2 and 3: leverage and cost, in the trade’s dollars', () => {
   const lev = debriefOf(trade({ exit: 99.2, pnl: -0.53 }), { ...base, n: 2 })
   assert.equal(lev.label, 'Lesson 2 of 5 · Leverage')
-  assert.equal(lev.you, 'At 3×, SOL moved 0.8% and your $20 moved 2.4%: −$0.48.')
+  assert.equal(lev.you, 'At 3×, SOL moved 0.8% and your $20 moved 2.4%: −$0.48 before fees.')
   const cost = debriefOf(trade(), { ...base, n: 3 })
   assert.equal(cost.you, '$0.048 in fees on $60 of SOL. SOL had to rise 0.08% before you made anything.')
   assert.equal(cost.rule.text, 'A take profit worth 5× the fees.')

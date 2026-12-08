@@ -36,10 +36,13 @@ export function ReplaysView() {
   const [all, setAll] = useState(false)
   const shown = all ? real : real.slice(0, 12)
   const total = real.reduce((s, p) => s + (p.pnl ?? 0), 0)
-  const losses = real.filter(p => (p.pnl ?? 0) < 0)
-  const wins = real.filter(p => (p.pnl ?? 0) > 0).length
+  // Counted to the cent, the way each result is shown: one that rounds to $0.00 is even, not a loss or a win.
+  const cents = (p: PositionView) => Math.round((p.pnl ?? 0) * 100)
+  const losses = real.filter(p => cents(p) < 0)
+  const wins = real.filter(p => cents(p) > 0).length
   const stopped = losses.length > 0 && losses.every(p => p.reason === 'stop')
   const n = real.length
+  const even = n - wins - losses.length
   const stranger = !h.example && !v.preview && (!v.signedIn || v.guest)
   return (
     <div className="mx-auto w-full max-w-[880px] px-4 lg:px-0" data-replays>
@@ -55,7 +58,7 @@ export function ReplaysView() {
               {count(n)} {n === 1 ? 'lesson' : 'lessons'}. {n === 1 ? 'It' : 'They'} {total < -0.005 ? `cost you ${usd(-total)}` : total > 0.005 ? `paid you ${usd(total)}` : 'cost you nothing'}.
             </h1>
             <p className="text-[15px] lg:text-[16px] mt-2 num" style={{ color: 'var(--ink-2)' }}>
-              {wins} won, {losses.length} lost{stopped ? ', every loss ended at its stop' : ''}.
+              {wins} won, {losses.length} lost{even > 0 ? `, ${even} even` : ''}{stopped ? ', every loss ended at its stop' : ''}.
             </p>
           </>
         ) : (
@@ -296,13 +299,18 @@ function TradeRow({ p, n }: { p: PositionView; n: number }) {
       onOpen={() => h.setReplay({ kind: 'trade', id: p.id })}
       meta={
         <>
-          {p.who === 'agent' ? 'Its trade' : `Trade ${n}`} · {p.symbol} {p.side} · {day(p.closed_at ?? p.opened_at)}
+          {p.who === 'agent' ? 'Its trade' : `Trade ${n}`} · {p.symbol} {p.side}
         </>
       }
       line={line}
       right={
-        <span className="wide num text-[19px] lg:text-[22px]" style={{ color: tone(p.pnl) }}>
-          {signed(p.pnl ?? 0)}
+        <span className="block">
+          <span className="block wide num text-[19px] lg:text-[22px]" style={{ color: tone(p.pnl) }}>
+            {signed(p.pnl ?? 0)}
+          </span>
+          <span className="block text-[11.5px] font-medium mt-0.5 num" style={{ color: 'var(--ink-3)' }}>
+            {day(p.closed_at ?? p.opened_at)}
+          </span>
         </span>
       }
     />
@@ -320,7 +328,7 @@ function LessonRow({ t }: { t: ReplayTrade }) {
       onOpen={() => h.setReplay({ kind: 'lesson', key: t.key })}
       meta={
         <>
-          {t.symbol} {t.side} · {money(t.margin)} at {t.leverage}× · {day(t.closedAt)}
+          {t.symbol} {t.side} · {money(t.margin)} at {t.leverage}×<span className="hidden lg:inline"> · {day(t.closedAt)}</span>
         </>
       }
       line={line}

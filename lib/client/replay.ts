@@ -149,7 +149,8 @@ export function movesOf(t: ReplayTrade, candles: Candle[], tf: Frame): Move[] {
   const sym = t.symbol
   const open = t.openedAt * 1000
   const close = t.closedAt * 1000
-  const lost = t.pnl < 0
+  // To the cent, the way the result is shown: one that rounds to $0.00 cost nothing.
+  const lost = Math.round(t.pnl * 100) < 0
   const moves: Move[] = []
   // Whose trade it is decides the voice: your stop, or its stop.
   const its = t.who === 'agent'
@@ -231,7 +232,9 @@ type StrategyLine = { key: string; text: string }
 
 /** The two lines of the lesson and its price. The agent's line is its note on the trade, and its rule when it has one. */
 export function lessonOf(t: ReplayTrade, moves: Move[], held: ReturnType<typeof heldWithoutStop>, strategy: StrategyLine[] | null, progress: string | null): Lesson {
-  const lost = t.pnl < 0
+  // To the cent, the way the result is shown: one that rounds to $0.00 is even.
+  const cents = Math.round(t.pnl * 100)
+  const lost = cents < 0
   const wait = moves.find(m => m.key === 'wait' && m.verdict === 'cost')
   // Its trades and calls in its voice: "Its stop", never "Your stop".
   const its = t.who === 'agent'
@@ -262,11 +265,15 @@ export function lessonOf(t: ReplayTrade, moves: Move[], held: ReturnType<typeof 
                       ? 'Waiting for the level worked.'
                       : 'Waiting for the level paid.'
                     : `${its ? 'Its' : 'Your'} take profit filled, as planned.`
-                  : t.pnl >= 0
+                  : cents === 0
                     ? t.call
-                      ? 'Closed early, before the stop or the target.'
-                      : `${its ? 'It' : 'You'} took ${usd(t.pnl, { sign: true })} before a stop or a target.`
-                    : 'A clean one: a stop in the order, nothing to fix.'
+                      ? 'Closed early, at even.'
+                      : `${its ? 'It' : 'You'} closed it by hand, at $0.00.`
+                    : t.pnl >= 0
+                      ? t.call
+                        ? 'Closed early, before the stop or the target.'
+                        : `${its ? 'It' : 'You'} took ${usd(t.pnl, { sign: true })} before a stop or a target.`
+                      : 'A clean one: a stop in the order, nothing to fix.'
   // Its rule for the move that taught most, when its strategy has one.
   const want = t.chased ? ['chase', 'run', 'entry', 'entries', 'level'] : wait ? ['target', 'exits', 'take'] : t.withTrend === false ? ['trend', 'direction'] : t.atLevel ? ['level', 'entries'] : ['stop', 'exits']
   const rule = strategy?.find(l => want.some(w => l.key.toLowerCase().includes(w))) ?? null

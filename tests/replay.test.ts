@@ -69,6 +69,15 @@ test('a chase that lost is a cost, and a trade with no stop says it had none', (
   assert.equal(lessonOf(bare, mb, null, null, null).price, 'This lesson cost $1.20, with no stop to cap it.')
 })
 
+test('a trade that ends at $0.00 is even: no loss, no cost, said the way the result shows it', () => {
+  const t = trade({ exit: 100.01, reason: 'manual', pnl: -0.004, hi: 100.05, lo: 99.95, withTrend: false, chased: false, atLevel: false })
+  const m = movesOf(t, series(Array(24).fill(100)), '1h')
+  assert.ok(m.every(x => x.verdict !== 'cost'), 'nothing cost money')
+  assert.equal(lessonOf(t, m, null, null, null).you, 'You closed it by hand, at $0.00.')
+  const its = { ...t, who: 'agent' as const, call: true }
+  assert.equal(lessonOf(its, movesOf(its, series(Array(24).fill(100)), '1h'), null, null, null).you, 'Closed early, at even.')
+})
+
 test('lessons on real charts find a 2% stop that filled before price kept falling', () => {
   const closes = [...Array(60).fill(0).map((_, i) => 100 + Math.sin(i / 3)), 100, 99.5, 98.6, 97.7, 97, 96.2, 95.5, 95, 94.4, 94, 93.5, 93, 92.6, 92.2, 92, 91.8, 91.5, 91.2, 91, 90.8]
   const ls = realChartLessons('SOL', 'pac-SOL', series(closes))
