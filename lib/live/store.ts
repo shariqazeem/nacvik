@@ -112,7 +112,7 @@ export type ActivityRow = {
 }
 
 /** Bump when the schema below changes: a running process (a dev server's hot reload) then runs it again once. */
-const SCHEMA = 8
+const SCHEMA = 9
 const g = globalThis as unknown as { __liveSchema?: number | boolean }
 
 function addColumn(table: string, column: string, spec: string) {
