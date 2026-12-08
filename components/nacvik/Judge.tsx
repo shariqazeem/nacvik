@@ -7,10 +7,12 @@ import { useWouldYou } from '@/lib/client/agent'
 import type { ReplayTrade } from '@/lib/client/replay'
 import type { PositionView } from '@/lib/views'
 import { TAKER_FEE } from '@/lib/practice/math'
+import { lossAtStop } from '@/lib/live/limits'
 import { awaiting, JUDGED_FROM, verdictOf, type Verdict } from '@/lib/agent/judge'
 import { useLessons } from './Replay'
 import { cx, Ex, Ring, signed, SPRING, tone, Voice } from './bits'
 import { useHx, type ReplayRef } from './state'
+import { Safe } from './Safe'
 
 /**
  * It calls. You judge. Shadow mode's practice, with no money and no practice account: your agent's call, from
@@ -142,15 +144,25 @@ export function useJudge() {
 
 const HOW: Record<NonNullable<JudgeItem['how']>, string> = { stop: 'Its stop filled', target: 'Its take profit filled', manual: 'It closed it', liquidated: 'Liquidated' }
 
+/** Kept apart: if a call can't be drawn, the rest of the Agent tab works as before. */
+export function JudgeCard(p: Parameters<typeof JudgeInner>[0]) {
+  return (
+    <Safe reset={p.item.key}>
+      <JudgeInner {...p} />
+    </Safe>
+  )
+}
+
 /** The call, the way it would have asked: result hidden until you say whether you'd have taken it. */
-export function JudgeCard({ item: t, rest = 0, onNext, onAnswer, onDone, className = '' }: { item: JudgeItem; rest?: number; onNext?: (() => void) | null; onAnswer?: () => void; onDone?: () => void; className?: string }) {
+function JudgeInner({ item: t, rest = 0, onNext, onAnswer, onDone, className = '' }: { item: JudgeItem; rest?: number; onNext?: (() => void) | null; onAnswer?: () => void; onDone?: () => void; className?: string }) {
   const h = useHx()
   const wy = useWouldYou()
   const [mine, setMine] = useState<Verdict | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const verdict = mine ?? t.verdict
   const fee = t.size * TAKER_FEE * 2
-  const worst = t.stop != null ? (t.size * Math.abs(t.entry - t.stop)) / t.entry + fee : null
+  // The same worst case the ticket, its proposals and the replay show: the move to the stop, the slippage allowed, fees.
+  const worst = t.stop != null ? lossAtStop(t.size, Math.abs(t.entry - t.stop) / t.entry, TAKER_FEE) : null
   const best = t.target != null ? (t.size * Math.abs(t.target - t.entry)) / t.entry - fee : null
   const answer = (w: boolean) => {
     if (verdict != null || wy.isPending) return

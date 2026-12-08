@@ -8,6 +8,7 @@ import { feeRate } from '@/lib/client/real'
 import { asDebriefTrade, debriefOf, numbered, type Debrief, type DebriefTrade } from '@/lib/course/debrief'
 import { sourceWords } from '@/lib/course/rules'
 import { cx, Dot, Ring } from './bits'
+import { Safe } from './Safe'
 import { useHx } from './state'
 
 /**
@@ -48,12 +49,17 @@ export function useDebrief(lesson: PositionView | null, opts: { example?: boolea
   const rate = feeRate(h.v.real)
   return useMemo(() => {
     if (!lesson || lesson.pnl == null) return null
-    const all = [lesson, ...(yours ?? []).filter(x => x.id !== lesson.id)].map(asDebriefTrade)
-    const book = numbered(all)
-    const me = book.find(x => x.t.id === lesson.id)
-    if (!me) return null
-    const d = debriefOf(me.t, { n: me.n, earlier: book.filter(x => x.n < me.n).map(x => x.t), all, rules, waits, feeRate: rate })
-    return { d, n: me.n, t: me.t }
+    try {
+      const all = [lesson, ...(yours ?? []).filter(x => x.id !== lesson.id)].map(asDebriefTrade)
+      const book = numbered(all)
+      const me = book.find(x => x.t.id === lesson.id)
+      if (!me) return null
+      const d = debriefOf(me.t, { n: me.n, earlier: book.filter(x => x.n < me.n).map(x => x.t), all, rules, waits, feeRate: rate })
+      return { d, n: me.n, t: me.t }
+    } catch {
+      // A lesson that can't be worked out is left off; the result card still shows the result.
+      return null
+    }
   }, [lesson, yours, rules, waits, rate])
 }
 
@@ -105,7 +111,7 @@ function Line({ mark, k, kColor, children, delay = 0 }: { mark: ReactNode; k: st
  * The block itself. `onMade` runs once the rule is written (the strip says so). `stagger` plays the three lines
  * in one after another, for the replay's end card.
  */
-export function DebriefBlock({ d, n, t, example = false, onMade, stagger = false, offer: canOffer = true, className = '' }: { d: Debrief; n: number; t: DebriefTrade; example?: boolean; onMade?: (r: CoachRule) => void; stagger?: boolean; /** False on a lesson with no trade behind it: the third line, without Make it a rule. */ offer?: boolean; className?: string }) {
+function DebriefInner({ d, n, t, example = false, onMade, stagger = false, offer: canOffer = true, className = '' }: { d: Debrief; n: number; t: DebriefTrade; example?: boolean; onMade?: (r: CoachRule) => void; stagger?: boolean; /** False on a lesson with no trade behind it: the third line, without Make it a rule. */ offer?: boolean; className?: string }) {
   const h = useHx()
   const [made, setMade] = useState<CoachRule | null>(null)
   const [busy, setBusy] = useState(false)
@@ -178,6 +184,15 @@ export function DebriefBlock({ d, n, t, example = false, onMade, stagger = false
 }
 
 /** While the fill is on its way: the shape of the three lines, in ink, so the card never jumps. */
+/** The block, kept apart: if it can't be drawn, the card it sits on still works. */
+export function DebriefBlock(p: Parameters<typeof DebriefInner>[0]) {
+  return (
+    <Safe reset={p.t.id}>
+      <DebriefInner {...p} />
+    </Safe>
+  )
+}
+
 export function DebriefPending({ late = false }: { late?: boolean }) {
   return (
     <div data-debrief-pending className="grid gap-1.5">

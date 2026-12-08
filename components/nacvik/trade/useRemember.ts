@@ -50,7 +50,13 @@ export function useRemember(o: {
   rules: CoachRule[]
   fmt: (p: number) => string
 }): { check: Check | null; lead: Lead | null; course: { line: string; basic: Basic; n: number } | null; history: { t: DebriefTrade; n: number }[] } {
-  const history = useMemo(() => numbered(o.closed.map(asDebriefTrade)), [o.closed])
+  const history = useMemo(() => {
+    try {
+      return numbered(o.closed.map(asDebriefTrade))
+    } catch {
+      return []
+    }
+  }, [o.closed])
   const m15 = useCandles(o.on ? o.marketId : null, '15m')
   const h1 = useCandles(o.on ? o.marketId : null, '1h')
 
@@ -70,9 +76,14 @@ export function useRemember(o: {
     const prevT = history[history.length - 1]?.t
     const nowSec = Math.floor(Date.now() / 1000)
     const prev = prevT && prevT.closed_at != null && prevT.closed_at <= nowSec ? { closedAt: prevT.closed_at, pnl: prevT.pnl ?? 0, margin: prevT.margin } : null
-    const read = m15.data && h1.data && m15.data.length >= 20 && h1.data.length >= 20 ? readCandles(m15.data, h1.data, d.price, 15) : null
-    const ctx = tradeContext(read, { side: d.side, leverage: d.lev, margin: d.margin, equity: 0, entry: d.price, stop: d.stop, target: d.target }, prev, nowSec)
-    return checkOf(d, ctx, history, o.rules, o.levels)
+    // A check that can't be worked out says nothing: the ticket never depends on it.
+    try {
+      const read = m15.data && h1.data && m15.data.length >= 20 && h1.data.length >= 20 ? readCandles(m15.data, h1.data, d.price, 15) : null
+      const ctx = tradeContext(read, { side: d.side, leverage: d.lev, margin: d.margin, equity: 0, entry: d.price, stop: d.stop, target: d.target }, prev, nowSec)
+      return checkOf(d, ctx, history, o.rules, o.levels)
+    } catch {
+      return null
+    }
   }, [o.on, settled, key, history, o.rules, o.levels, m15.data, h1.data])
 
   const n = history.length
@@ -85,8 +96,15 @@ export function useRemember(o: {
     const parts: LeadPart[] = []
     if (course) {
       parts.push({ id: `course:${course.n}`, ruler: null, line: course.line })
-      const l = lessonLead(course.basic, o.draft, o.levels, o.fmt)
-      if (!l) parts.push({ id: `lesson:${course.n}`, ruler: null, line: '', liq: true })
+      let l: ReturnType<typeof lessonLead> | 'none' = 'none'
+      try {
+        l = lessonLead(course.basic, o.draft, o.levels, o.fmt)
+      } catch {
+        l = 'none'
+      }
+      if (l === 'none') {
+        // The lesson's measure couldn't be worked out: the course line alone.
+      } else if (!l) parts.push({ id: `lesson:${course.n}`, ruler: null, line: '', liq: true })
       else if ('say' in l) parts.push({ id: `lesson:${course.n}`, ruler: null, line: l.say })
       else parts.push({ id: `lesson:${course.n}`, ruler: l.ruler, line: l.line })
     }

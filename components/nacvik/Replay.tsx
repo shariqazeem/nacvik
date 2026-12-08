@@ -16,6 +16,7 @@ import { debriefOf, usualLeverage, type Debrief, type DebriefTrade } from '@/lib
 import { useWide } from '@/components/venue/lib'
 import { cx, Dot, Ex, HaloText, Ring, signed, tone } from './bits'
 import { useHx } from './state'
+import { Safe } from './Safe'
 import { DebriefBlock, RuleMark, useDebrief } from './Debrief'
 
 /**
@@ -375,14 +376,20 @@ export function ReplayOverlay() {
     <AnimatePresence>
       {ref && (
         <motion.div key={ref.kind === 'trade' ? `t${ref.id}` : ref.key} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.25 }} className="fixed inset-0 z-[80]" data-replay role="dialog" aria-modal aria-label="Replay">
-          {d.ready ? <Player d={d} lesson={found.p} onClose={close} fresh={ref.kind === 'trade' && Boolean(ref.fresh)} /> : <Waiting failed={Boolean(failed)} onClose={close} />}
+          {d.ready ? (
+            <Safe reset={ref.kind === 'trade' ? `t${ref.id}` : ref.key} fallback={<Waiting failed broke onClose={close} />}>
+              <Player d={d} lesson={found.p} onClose={close} fresh={ref.kind === 'trade' && Boolean(ref.fresh)} />
+            </Safe>
+          ) : (
+            <Waiting failed={Boolean(failed)} onClose={close} />
+          )}
         </motion.div>
       )}
     </AnimatePresence>
   )
 }
 
-function Waiting({ failed, onClose }: { failed: boolean; onClose: () => void }) {
+function Waiting({ failed, broke = false, onClose }: { failed: boolean; /** The replay itself failed to play, not its candles. */ broke?: boolean; onClose: () => void }) {
   useEffect(() => {
     const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
     window.addEventListener('keydown', k)
@@ -394,7 +401,7 @@ function Waiting({ failed, onClose }: { failed: boolean; onClose: () => void }) 
       {failed ? (
         <>
           <p className="text-[15px] max-w-[300px]" style={{ color: 'var(--ink-2)' }}>
-            The candles for this trade didn’t load. Try again in a moment.
+            {broke ? 'This replay didn’t play. Your trade and its result are as they were.' : 'The candles for this trade didn’t load. Try again in a moment.'}
           </p>
           <button type="button" onClick={onClose} className="press h-11 px-6 rounded-full text-[15px] font-semibold" style={{ boxShadow: 'inset 0 0 0 1.5px var(--ink-3)' }}>
             Close

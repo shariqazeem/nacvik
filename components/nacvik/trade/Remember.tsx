@@ -6,12 +6,13 @@ import type { Check } from '@/lib/course/check'
 import { RuleMark } from '../Debrief'
 import type { Machine } from './machine'
 import { useMachineState } from './Strip'
+import { Safe } from '../Safe'
 
 /**
  * Two quiet controls under the machine's line when the ticket remembers something: watch the trade that taught
  * it, or wait (the ticket closes and the rule counts as kept). No block: the hold button stays as it is.
  */
-export function RememberRow({ check, machine, onWatch, onWait, className = '' }: { check: Check | null; machine: Machine; onWatch: (id: number) => void; onWait: () => void; className?: string }) {
+function RememberInner({ check, machine, onWatch, onWait, className = '' }: { check: Check | null; machine: Machine; onWatch: (id: number) => void; onWait: () => void; className?: string }) {
   // The controls come in once the machine has said the line they answer.
   const m = useMachineState(machine)
   const said = useRef(new Set<string>())
@@ -43,5 +44,14 @@ export function RememberRow({ check, machine, onWatch, onWait, className = '' }:
         </motion.div>
       )}
     </AnimatePresence>
+  )
+}
+
+/** Kept apart: if the row can't be drawn, the ticket and its hold button work as before. */
+export function RememberRow(p: Parameters<typeof RememberInner>[0]) {
+  return (
+    <Safe reset={p.check?.kind ?? null}>
+      <RememberInner {...p} />
+    </Safe>
   )
 }

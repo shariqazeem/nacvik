@@ -1328,23 +1328,29 @@ export async function liveTick(): Promise<{ placed: number; proposed: number }> 
         // The rule of yours this call keeps, named on its card: "Your rule, from trade 3: go in at a level price has respected."
         const stopPx = Number(o.stop)
         const targetPx = o.target == null ? null : Number(o.target)
-        const ctx = tradeContext(read, { side: o.side, leverage: o.leverage, margin: o.marginUsd, equity, entry: o.mark, stop: stopPx, target: targetPx }, null, t)
-        const rule = callRule(rulesFor(r.wallet, learnedStrategy, ag?.updated_at ?? 0), {
-          id: 0,
-          side: o.side,
-          leverage: o.leverage,
-          margin: o.marginUsd,
-          size: o.notional,
-          entry: o.mark,
-          stop: stopPx,
-          target: targetPx,
-          pnl: null,
-          fees: o.notional * fee * 2,
-          opened_at: t,
-          closed_at: null,
-          // A call from a level entry is at a level by the decision itself.
-          context: { ...ctx, atLevel: s.entry === 'level' ? true : ctx.atLevel },
-        })
+        // Naming the rule never stands in the way of the ask: if it can't be worked out, the card names none.
+        let rule: string | null = null
+        try {
+          const ctx = tradeContext(read, { side: o.side, leverage: o.leverage, margin: o.marginUsd, equity, entry: o.mark, stop: stopPx, target: targetPx }, null, t)
+          rule = callRule(rulesFor(r.wallet, learnedStrategy, ag?.updated_at ?? 0), {
+            id: 0,
+            side: o.side,
+            leverage: o.leverage,
+            margin: o.marginUsd,
+            size: o.notional,
+            entry: o.mark,
+            stop: stopPx,
+            target: targetPx,
+            pnl: null,
+            fees: o.notional * fee * 2,
+            opened_at: t,
+            closed_at: null,
+            // A call from a level entry is at a level by the decision itself.
+            context: { ...ctx, atLevel: s.entry === 'level' ? true : ctx.atLevel },
+          })
+        } catch {
+          rule = null
+        }
         // The check and the insert in one write transaction: one proposal waiting per market, whoever looks.
         const pid = db()
           .transaction(() => {

@@ -13,6 +13,7 @@ import { agentRead, readLine, type AgentRead } from '@/components/venue/lib'
 import { useVenue } from '@/components/venue/store'
 import { readyOf, type Ready } from '@/lib/agent/ready'
 import { callRule } from '@/lib/course/rules'
+import { lossAtStop } from '@/lib/live/limits'
 
 /**
  * The handover, as one model every screen reads. Trading is eight jobs. Each job is in your hands (the
@@ -341,7 +342,8 @@ export function HxProvider({ children }: { children: ReactNode }) {
     if (!exRaw || !b) return null
     const size = exFix.marginUsd * exFix.leverage
     const fee = size * 0.0008
-    const worstUsd = (size * (b.p - exRaw.stop)) / b.p + fee
+    // The worst case a real proposal shows: the move to the stop, the slippage allowed, fees both ways.
+    const worstUsd = lossAtStop(size, (b.p - exRaw.stop) / b.p)
     const bestUsd = exRaw.target != null ? (size * (exRaw.target - b.p)) / b.p - fee : null
     const stopPct = ((b.p - exRaw.stop) / b.p) * 100
     return {
