@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readyOf, MODES } from '../lib/agent/ready'
 import type { Gates } from '../lib/agent/gates'
 
-const gates = (over: Partial<Gates>): Gates => ({ strategy: false, need: 5, calls: 0, callsToAsk: 5, approved: 0, approvedToAuto: 3, canAsk: false, canAuto: false, ...over })
+const gates = (over: Partial<Gates>): Gates => ({ strategy: false, need: 5, calls: 0, callsToAsk: 5, toJudge: 0, judgedFrom: 0, approved: 0, approvedToAuto: 3, canAsk: false, canAuto: false, ...over })
 
 test('a stranger’s line is empty, whatever an example shows, and says history is read first', () => {
   const r = readyOf({ gates: gates({ strategy: true, need: 0, calls: 9, approved: 4, canAsk: true, canAuto: true }), strategy: true, step: 0, stranger: true })
@@ -27,7 +27,7 @@ test('history counts: a trader whose fills wrote the strategy has all five dots 
   const r = readyOf({ gates: gates({ strategy: true, need: 0, calls: 0 }), strategy: true, step: 1, stranger: false })
   assert.equal(r.you, 5)
   assert.equal(r.mode, 'Shadow mode')
-  assert.equal(r.count, '0 of 5 calls closed · no money')
+  assert.equal(r.count, '0 of 5 calls judged · no money')
   assert.equal(r.next, '5 more calls, then it can ask you first')
 })
 

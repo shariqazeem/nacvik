@@ -209,3 +209,28 @@ export function sourceWords(r: Pick<PlayRule, 'source' | 'fromTrade'>): string {
   if (r.source === 'correction') return 'from you'
   return 'from your trades'
 }
+
+/** "Go in at a level…" becomes "go in at a level…" mid-sentence; "SOL…" and "3×…" stay as they are. */
+export const lowerFirst = (s: string) => (/^[A-Z](?![A-Z0-9])/.test(s) ? s[0].toLowerCase() + s.slice(1) : s)
+
+/** "Your rule, from trade 3: go in at a level price has respected." */
+export const ruleWords = (r: Pick<PlayRule, 'text' | 'source' | 'fromTrade'>) => `Your rule, ${sourceWords(r)}: ${lowerFirst(r.text)}`
+
+/** The order a call names its rule in: what found the setup first, then what shaped its risk. */
+const NAMED: readonly RuleKey[] = ['level', 'trend', 'chase', 'wait-after-loss', 'stop-max', 'fees', 'leverage', 'size', 'target', 'stop-hold', 'stop']
+const BY_SOURCE: Record<RuleSource, number> = { lesson: 0, correction: 1, trades: 2 }
+const namedAt = (key: string) => {
+  const i = NAMED.indexOf(key as RuleKey)
+  return i < 0 ? NAMED.length : i
+}
+
+/**
+ * The rule your agent's call keeps that says the most about it, in words: "Your rule, from trade 3: go in at a
+ * level price has respected." Rules you made come first (from a trade, then from you, then from your trades),
+ * and within each, what found the setup before what sized it. Only active rules the call keeps; null when none.
+ */
+export function callRule(rules: Pick<PlayRule, 'key' | 'text' | 'value' | 'source' | 'fromTrade' | 'active'>[], t: RuleTrade): string | null {
+  const kept = rules.filter(r => r.active && keptRule(r.key, r.value, t) === true)
+  kept.sort((a, b) => (BY_SOURCE[a.source] ?? 3) - (BY_SOURCE[b.source] ?? 3) || namedAt(a.key) - namedAt(b.key))
+  return kept[0] ? ruleWords(kept[0]) : null
+}

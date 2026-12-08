@@ -13,6 +13,8 @@ import { TellMe } from './Push'
 import { AgentTrack } from './Ready'
 import { ReplayChart, useLessons, useReplayData } from './Replay'
 import { cx, Dot, Ex, Ring, signed, SPRING, tone, Voice } from './bits'
+import { exampleVerdict, useExampleVerdicts } from './Judge'
+import { judgedLine, JUDGED_FROM, verdictOf, type JudgeCall } from '@/lib/agent/judge'
 import { useHx, type Record2, type Seat } from './state'
 
 /**
@@ -97,6 +99,15 @@ export function PassView() {
 
   const g = h.gates
   const { calls, loading } = useCalls()
+  // It calls. You judge: a call you haven't judged keeps its result hidden here too, and your answers become a line.
+  useExampleVerdicts()
+  const from = g?.judgedFrom ?? JUDGED_FROM
+  const hidden = (t: ReplayTrade) => (t.example ? exampleVerdict(t.key) == null : verdictOf(t.ctx) == null && t.closedAt >= from)
+  const judgedCalls: JudgeCall[] = h.example
+    ? calls.map(t => ({ status: 'closed', closed_at: t.closedAt, pnl: t.pnl, context: { review: { verdict: exampleVerdict(t.key) } } }))
+    : (v.me?.agent.closed ?? []).filter(p => p.closed_at != null && p.closed_at >= from)
+  const judged = judgedLine(judgedCalls)
+  const toJudge = calls.filter(hidden).length
   const n = calls.length
   const stops = calls.filter(c => c.stop != null).length
   const worst = Math.max(0, ...calls.map(c => -c.pnl))
@@ -171,6 +182,15 @@ export function PassView() {
           <p className="sent text-[19px] lg:text-[21px] leading-snug" data-discipline>
             {stops === n ? `It set a stop on ${n === 1 ? 'its call' : `all ${n}`}, so no call lost more than ${usd(worst)}.` : `It set a stop on ${stops} of ${n} calls.`}
           </p>
+          {judged ? (
+            <p className="text-[15px] leading-snug mt-2 [text-wrap:pretty]" data-judged-line>
+              {judged}
+            </p>
+          ) : toJudge > 0 ? (
+            <button type="button" onClick={() => h.go('agent')} className="press mt-2 text-left text-[15px] leading-snug font-semibold underline underline-offset-4" data-judge-first>
+              Judge its {toJudge === 1 ? 'call' : `${toJudge} calls`} first: would you have taken {toJudge === 1 ? 'it' : 'them'}?
+            </button>
+          ) : null}
           <p className="text-[14px] mt-1 num flex items-center gap-1.5 flex-wrap" style={{ color: 'var(--ink-2)' }} data-calls-sum>
             {n} {n === 1 ? 'call' : 'calls'} · {up} up ·{' '}
             <b className="font-semibold" style={{ color: tone(sum) }}>
@@ -180,7 +200,7 @@ export function PassView() {
           </p>
           <div className="mt-3">
             {calls.map((t, i) => (
-              <CallRow key={t.key} t={t} n={(h.example ? n : callsN) - i} />
+              <CallRow key={t.key} t={t} n={(h.example ? n : callsN) - i} hidden={hidden(t)} />
             ))}
           </div>
         </>
@@ -336,7 +356,7 @@ export function PassView() {
 }
 
 /** One of its calls: the picture, what it did in a line, and the result with "no money" beside it. Tap to replay. */
-function CallRow({ t, n }: { t: ReplayTrade; n: number }) {
+function CallRow({ t, n, hidden = false }: { t: ReplayTrade; n: number; hidden?: boolean }) {
   const h = useHx()
   const wide = useWide()
   const d = useReplayData(t)
@@ -344,20 +364,28 @@ function CallRow({ t, n }: { t: ReplayTrade; n: number }) {
   const line = d.ready ? (d.moves.find(m => m.key === 'exit')?.line ?? lessonOf(d.t, d.moves, d.held, null, null).you) : `${t.side === 'long' ? 'Long' : 'Short'} ${t.symbol}.`
   const stopPct = t.stop != null ? `${((Math.abs(t.entry - t.stop) / t.entry) * 100).toFixed(1).replace(/\.0$/, '')}%` : null
   return (
-    <button type="button" onClick={() => h.setReplay(t.example ? { kind: 'lesson', key: t.key, call: true } : { kind: 'trade', id: Number(t.key.slice(1)) })} className="press w-full flex items-center gap-4 py-3 text-left" style={{ borderTop: '1px solid var(--line)' }} data-call-row>
+    <button type="button" onClick={() => (hidden ? h.go('agent') : h.setReplay(t.example ? { kind: 'lesson', key: t.key, call: true } : { kind: 'trade', id: Number(t.key.slice(1)) }))} className="press w-full flex items-center gap-4 py-3 text-left" style={{ borderTop: '1px solid var(--line)' }} data-call-row data-hidden={hidden ? '1' : undefined}>
       <span className="shrink-0 w-[96px] lg:w-[132px] h-[56px] lg:h-[64px] rounded-[12px] overflow-hidden" style={{ background: 'var(--panel)' }}>
-        {d.ready ? <ReplayChart d={d} height={wide ? 64 : 56} variant="thumb" /> : <span className="skel block w-full h-full" />}
+        {hidden ? (
+          <span className="flex w-full h-full items-center justify-center rounded-[12px]" style={{ border: '1.5px dashed var(--line)' }}>
+            <Ring size={12} color="var(--ink-3)" />
+          </span>
+        ) : d.ready ? (
+          <ReplayChart d={d} height={wide ? 64 : 56} variant="thumb" />
+        ) : (
+          <span className="skel block w-full h-full" />
+        )}
       </span>
       <span className="flex-1 min-w-0">
         <span className="block text-[13px] num truncate" style={{ color: 'var(--ink-3)' }}>
           Call {n} · {t.symbol} {t.side}
           {stopPct ? ` · stop ${stopPct}` : ' · no stop'}
         </span>
-        <span className="block text-[15.5px] font-semibold leading-snug mt-0.5 [text-wrap:pretty]">{line}</span>
+        <span className="block text-[15.5px] font-semibold leading-snug mt-0.5 [text-wrap:pretty]">{hidden ? 'Would you have taken it? Judge it first.' : line}</span>
       </span>
       <span className="shrink-0 text-right">
-        <span className="block wide num text-[17px]" style={{ color: tone(t.pnl) }}>
-          {signed(t.pnl)}
+        <span className="block wide num text-[17px]" style={{ color: hidden ? 'var(--ink-3)' : tone(t.pnl) }}>
+          {hidden ? 'hidden' : signed(t.pnl)}
         </span>
         <span className="block text-[11.5px] font-medium mt-0.5" style={{ color: 'var(--ink-3)' }}>
           no money

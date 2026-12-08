@@ -8,6 +8,7 @@
 
 import { pct, px, usd } from '@/lib/client/format'
 import { useSteps } from '@/lib/client/agent'
+import { verdictOf } from '@/lib/agent/judge'
 import { useNow } from '@/components/kit'
 import { cx, Dot, Ring, signed, tone } from './bits'
 import { JOBS, useHx, type JobKey } from './state'
@@ -187,7 +188,9 @@ export function useAgentNow(scope: 'market' | 'all' = 'market', said: string | n
               : mine
                 ? `I’m watching with you.${mine.stop == null ? ' There’s no stop on this one.' : v.price != null ? ` Your stop is ${pct(Math.abs(v.price - mine.stop) / v.price, { dp: 1 })} away.` : ''}`
                 : call
-                  ? `My call: ${call.side} ${call.symbol} from ${px(call.entry)}, ${signed(callPnl)} so far. No money on it.`
+                  ? verdictOf(call.context) == null
+                    ? `My call: ${call.side} ${call.symbol} from ${px(call.entry)}${call.stop != null ? `, stop ${px(call.stop)}` : ''}. No money on it. Would you have taken it? Judge it on the Agent tab before you see how it goes.`
+                    : `My call: ${call.side} ${call.symbol} from ${px(call.entry)}, ${signed(callPnl)} so far. No money on it.`
                   : (fresh?.text ?? h.readText))))
   const job: JobKey = pr ? 'propose' : ex ? (h.steps[0]?.job ?? 'read') : deb ? 'debrief' : note ? 'notice' : its ? 'manage' : mine ? 'notice' : call ? 'propose' : (fresh?.job ?? 'read')
   const verb = JOBS.find(j => j.key === job)?.verb ?? 'Reads'

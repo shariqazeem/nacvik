@@ -6,6 +6,7 @@ import { cx, Dot, signed, tone } from './bits'
 import { MODE_LINES, MODES, useHx, type StepN } from './state'
 import { asDebriefTrade, brokeRule } from '@/lib/course/debrief'
 import { REAL_LIMITS } from '@/lib/live/limits'
+import { counts, JUDGED_FROM } from '@/lib/agent/judge'
 
 /**
  * How ready your agent is, as one object on every screen: thirteen marks in three groups, drawn with the two
@@ -309,7 +310,8 @@ export function MarkList({ className = '' }: { className?: string }) {
   if (h.example) return null
   const stranger = !v.preview && (!v.signedIn || v.guest)
   const yours = [...(v.me?.you.closed ?? [])].reverse().slice(0, r.you)
-  const calls = [...(v.me?.agent.closed ?? [])].reverse().slice(0, r.calls)
+  // A ring is a call that closed and that you judged (or one that closed before judging began).
+  const calls = [...(v.me?.agent.closed ?? [])].reverse().filter(p => counts(p, h.gates?.judgedFrom ?? JUDGED_FROM)).slice(0, r.calls)
   const rows = [...yours.map((p, i) => ({ n: i + 1, who: 'Your trade', p })), ...calls.map((p, i) => ({ n: 6 + i, who: 'Its call · no money', p }))]
   const day = (s: number | null | undefined) => (s ? new Date(s * 1000).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : '')
   return (

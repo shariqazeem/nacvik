@@ -9,6 +9,7 @@ import { useWide, type AgentLevel } from '@/components/venue/lib'
 import { Chart } from './Chart'
 import { PublicSwitch } from './PublicAgent'
 import { AskOffer, Paused, useAgentNow, useAskOffer } from './Desk'
+import { JudgeCard, useJudge } from './Judge'
 import { Beside } from './PassView'
 import { Costs } from './PictureArea'
 import { ProposalCard, Rules, useCoaching } from './Proposal'
@@ -70,6 +71,7 @@ export function AgentPanel({ onClose }: { onClose?: () => void }) {
   const pr = h.proposal
   const r = h.ready
   const offer = useAskOffer()
+  const j = useJudge()
   const stranger = !h.example && !v.preview && (!v.signedIn || v.guest)
   const [fold, setFold] = useState<string | null>(null)
   const toggle = (k: string) => setFold(f => (f === k ? null : k))
@@ -89,7 +91,7 @@ export function AgentPanel({ onClose }: { onClose?: () => void }) {
       ? `It learns from your trades. ${need} more, then it writes your strategy.`
       : h.step === 1
         ? callsLeft > 0
-          ? `It makes calls with no money. ${callsLeft} more, then it can ask you before each real trade.`
+          ? `It calls with no money, and you judge each one. ${callsLeft} more, then it can ask you before each real trade.`
           : 'Its calls earned it: it can ask you before each real trade.'
         : h.step === 2
           ? pr
@@ -158,6 +160,10 @@ export function AgentPanel({ onClose }: { onClose?: () => void }) {
       {pr ? (
         <div className="mt-3">
           <ProposalCard key={`${pr.account}:${pr.id}`} p={pr} c={c} />
+        </div>
+      ) : h.step === 1 && j.shown ? (
+        <div className="mt-3">
+          <JudgeCard key={j.shown.key} item={j.shown} rest={j.rest.length} onNext={j.next} onAnswer={() => j.hold(j.shown!.key)} onDone={() => h.go('pass')} />
         </div>
       ) : (
         <AnimatePresence mode="wait" initial={false}>

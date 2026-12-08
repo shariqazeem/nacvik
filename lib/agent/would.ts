@@ -1,6 +1,7 @@
 import { db, now } from '@/lib/db'
 import { mergeContext, positionById } from '@/lib/practice/book'
 import { ensure as ensureLive, type OrderRow } from '@/lib/live/store'
+import { record } from '@/lib/course/evidence'
 import { step, type Account } from './steps'
 
 /**
@@ -27,8 +28,10 @@ export function wouldYou(wallet: string, b: WouldInput): { account: Account; id:
   if (positionId != null) {
     const p = Number.isInteger(positionId) && positionId > 0 ? positionById(positionId) : undefined
     if (!p || p.wallet !== wallet || p.who !== 'agent') throw new Error('That trade isn’t here.')
-    // Kept on the trade, where Claude reads it with your record.
+    // Kept on the trade, where Claude reads it with your record and the gate counts it (lib/agent/judge.ts).
     mergeContext(p.id, { review: { verdict: would ? 'yes' : 'no', reason: null, at: t } })
+    // A judged call is evidence too: your answer, and whether the call had closed when you gave it.
+    record(wallet, 'call_judged', { skill: would ? 'yes' : 'no', ref: p.id, dollars: p.status === 'closed' ? p.pnl : null, context: { status: p.status }, at: t })
     step(wallet, 'practice', 'learn', said(would, p.side, p.symbol), { key: `would:p:${p.id}`, at: t, ref: { positionId: p.id, symbol: p.symbol } })
     return { account: 'practice', id: p.id }
   }

@@ -160,16 +160,16 @@ const notices = (kind: string) => db().prepare('SELECT key, title, body FROM pus
 /** A minute passes for the orders already sent (Pacifica shows a new position within seconds). */
 const aMinuteLater = () => db().prepare('UPDATE live_orders SET at = at - 60 WHERE wallet = ?').run(wallet)
 
-/** Its calls: closed no-money trades on live prices. */
+/** Its calls: closed no-money trades on live prices, each one you judged ("Would you have taken it?"). */
 function agentCalls(n: number) {
   const t = nowSec() - 20_000
   for (let i = 0; i < n; i++)
     db()
       .prepare(
-        `INSERT INTO positions (wallet, who, market_id, symbol, kind, side, leverage, max_leverage, margin, size, qty, entry, liq, stop, target, fee_open, funding, funded_at, status, opened_at, closed_at, exit, fee_close, pnl, reason, hi, lo)
-         VALUES (?, 'agent', 'pac-SOL', 'SOL', 'perp', 'long', 3, 20, 25, 75, 1, 70, 49, 68.6, 72.8, 0.03, 0, ?, 'closed', ?, ?, 71, 0.03, 0.9, 'target', 71, 70)`,
+        `INSERT INTO positions (wallet, who, market_id, symbol, kind, side, leverage, max_leverage, margin, size, qty, entry, liq, stop, target, fee_open, funding, funded_at, status, opened_at, closed_at, exit, fee_close, pnl, reason, hi, lo, context)
+         VALUES (?, 'agent', 'pac-SOL', 'SOL', 'perp', 'long', 3, 20, 25, 75, 1, 70, 49, 68.6, 72.8, 0.03, 0, ?, 'closed', ?, ?, 71, 0.03, 0.9, 'target', 71, 70, ?)`,
       )
-      .run(wallet, t + i * 100, t + i * 100, t + i * 100 + 50)
+      .run(wallet, t + i * 100, t + i * 100, t + i * 100 + 50, JSON.stringify({ review: { verdict: i % 2 ? 'no' : 'yes', reason: null, at: t + i * 100 + 60 } }))
 }
 /** One of its real trades on your account, closed: its order here, and both fills in your Pacifica history. */
 let fillId = 5_000_000
@@ -402,9 +402,9 @@ test('your agent: off, ask me first, on its own; a proposal is placed or skipped
     .prepare('INSERT INTO agents (wallet, status, learned, trained_on, version, updated_at) VALUES (?, ?, ?, 5, 1, ?) ON CONFLICT(wallet) DO UPDATE SET status = excluded.status, learned = excluded.learned')
     .run(wallet, 'ready', JSON.stringify({ strategy }), nowSec())
   // It earns each step: 5 calls before it may ask.
-  assert.throws(() => real.setAgentMode(wallet, 'ask'), /asks first after 5 calls. It has made 0 so far/)
+  assert.throws(() => real.setAgentMode(wallet, 'ask'), /asks first after 5 calls you judged. 0 so far/)
   agentCalls(4)
-  assert.throws(() => real.setAgentMode(wallet, 'ask'), /It has made 4 so far/)
+  assert.throws(() => real.setAgentMode(wallet, 'ask'), /calls you judged. 4 so far/)
   agentCalls(1)
   real.setAgentMode(wallet, 'ask')
   assert.equal((await real.realView(wallet)).agentMode, 'ask')

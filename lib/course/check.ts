@@ -1,5 +1,5 @@
 import { cash, habitOf, usualLeverage, type Basic, type DebriefTrade } from './debrief'
-import { runInto, sourceWords, stopPctOf, type PlayRule, type RuleCtx, type RuleKey } from './rules'
+import { ruleWords, runInto, sourceWords, stopPctOf, type PlayRule, type RuleCtx, type RuleKey } from './rules'
 
 /**
  * The ticket remembers. While you write an order, the machine works out the context the trade would open
@@ -62,8 +62,6 @@ const pc = (f: number) => {
 const minutes = (m: number) => (m <= 1 ? 'a minute' : `${Math.round(m)} minutes`)
 const tradesWord = (n: number) => (n === 1 ? 'Your one trade like that' : `Your ${n} trades like that`)
 const madeOrLost = (pnl: number) => (pnl < -0.0005 ? `lost ${cash(-pnl)}` : pnl > 0.0005 ? `made ${cash(pnl)}` : 'came out even')
-const lowerFirst = (s: string) => (/^[A-Z](?![A-Z0-9])/.test(s) ? s[0].toLowerCase() + s.slice(1) : s)
-const ruleWords = (r: PlayRule) => `Your rule, ${sourceWords(r)}: ${lowerFirst(r.text)}`
 
 /** The nearest level on the stop's side of the price: support under a long, resistance over a short. */
 export function levelBehind(side: 'long' | 'short', price: number, levels: CheckLevel[]): CheckLevel | null {

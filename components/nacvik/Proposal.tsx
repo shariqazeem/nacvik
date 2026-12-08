@@ -130,6 +130,12 @@ export function ProposalCard({ p, c, actions = true, className = '' }: { p: Prop
         <AnimatePresence mode="wait" initial={false}>
           <motion.div key={reply ?? p.why} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }} data-reply={reply ? '1' : '0'}>
             <Voice size={18}>{reply ?? p.why}</Voice>
+            {!reply && p.rule && (
+              <div className="mt-1.5 flex items-start gap-1.5 text-[13px] font-medium leading-snug" style={{ color: 'var(--ink)' }} data-proposal-rule>
+                <Dot size={7} className="mt-[6px]" />
+                <span>{p.rule}</span>
+              </div>
+            )}
           </motion.div>
         </AnimatePresence>
         <div className="text-[12px] mt-1" style={{ color: 'var(--ink-3)' }}>

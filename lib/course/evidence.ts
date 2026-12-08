@@ -2,13 +2,13 @@ import { db, now } from '@/lib/db'
 
 /**
  * The record behind every rule: one append-only row for each decision that teaches either of you. A rule
- * made from a trade, each later trade that kept or broke it, and each time you waited at the ticket because
- * of it. The debrief's third line, the ticket's check, each rule's count and the trigger that has your agent
+ * made from a trade, each later trade that kept or broke it, each time you waited at the ticket because of
+ * it, and each of its calls you judged before you saw the result. The debrief's third line, the ticket's check, each rule's count and the trigger that has your agent
  * rewrite its strategy all read from here. Rows are only ever added, never changed.
  */
 
-export type EvidenceKind = 'rule_made' | 'rule_kept' | 'rule_broken' | 'hint_waited'
-export const EVIDENCE_KINDS: readonly EvidenceKind[] = ['rule_made', 'rule_kept', 'rule_broken', 'hint_waited']
+export type EvidenceKind = 'rule_made' | 'rule_kept' | 'rule_broken' | 'hint_waited' | 'call_judged'
+export const EVIDENCE_KINDS: readonly EvidenceKind[] = ['rule_made', 'rule_kept', 'rule_broken', 'hint_waited', 'call_judged']
 
 export type Evidence = { id: number; wallet: string; at: number; kind: EvidenceKind; skill: string | null; ref: string | null; dollars: number | null; context: string | null }
 

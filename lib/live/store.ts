@@ -87,6 +87,8 @@ export type ProposalRow = {
   was: string | null
   /** JSON Meter[]: every limit it had to fit, when it was proposed or last corrected. */
   meters: string | null
+  /** The rule of yours the call keeps, in words (lib/course/rules.ts callRule). */
+  rule: string | null
   order_row: number | null
   at: number
   expires_at: number
@@ -221,6 +223,8 @@ export function ensure() {
   addColumn('live_proposals', 'best_usd', 'REAL')
   addColumn('live_proposals', 'was', 'TEXT')
   addColumn('live_proposals', 'meters', 'TEXT')
+  // The rule of yours the call keeps, in words: "Your rule, from trade 3: go in at a level price has respected."
+  addColumn('live_proposals', 'rule', 'TEXT')
   // How your agent's trade ended, read from Pacifica's trade history once its position is gone.
   addColumn('live_orders', 'closed_at', 'INTEGER')
   addColumn('live_orders', 'exit', 'REAL')

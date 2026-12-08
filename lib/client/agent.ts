@@ -58,6 +58,8 @@ export type Proposal = {
   was: { marginUsd: number; leverage: number } | null
   /** Every limit it must fit, computed by the server. */
   meters: Meter[]
+  /** The rule of yours it keeps, in words: "Your rule, from trade 3: go in at a level price has respected." */
+  rule?: string | null
 }
 export type Answer = 'place' | 'skip' | 'smaller' | 'less-leverage' | 'wait-trend'
 export type AnswerResult = {

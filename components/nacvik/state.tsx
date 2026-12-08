@@ -12,6 +12,7 @@ import { useCandles } from '@/components/venue/Chart'
 import { agentRead, readLine, type AgentRead } from '@/components/venue/lib'
 import { useVenue } from '@/components/venue/store'
 import { readyOf, type Ready } from '@/lib/agent/ready'
+import { callRule } from '@/lib/course/rules'
 
 /**
  * The handover, as one model every screen reads. Trading is eight jobs. Each job is in your hands (the
@@ -90,7 +91,7 @@ const EX_LEARNED: Learned = {
   },
   needed: 0,
 }
-const EX_GATES: Gates = { strategy: true, need: 0, calls: 9, callsToAsk: 5, approved: 3, approvedToAuto: 3, canAsk: true, canAuto: true }
+const EX_GATES: Gates = { strategy: true, need: 0, calls: 9, callsToAsk: 5, toJudge: 0, judgedFrom: 0, approved: 3, approvedToAuto: 3, canAsk: true, canAuto: true }
 const EX_RECORD: Record2 = {
   you: { pnl: -6.82, trades: 14, curve: [0, 1.9, 0.7, -1.7, -4.1, -2.2, -0.3, -2.8, -5.2, -3.3, -1.4, -3.9, -5.1, -4.2, -6.82] },
   agent: { pnl: 5.36, trades: 9, curve: [0, 0, 0, 0, 0, 1.2, 2.3, 1.5, 2.9, 2.9, 4.1, 3.4, 4.6, 4.6, 5.36] },
@@ -227,7 +228,7 @@ export function HxProvider({ children }: { children: ReactNode }) {
       if ((!v.signedIn || v.guest) && !v.preview) return 'Connect your Solana wallet first.'
       const g = gates
       if (!g?.strategy) return `Your agent writes your strategy after ${Math.max(1, g?.need ?? learned?.needed ?? 5)} more of your trades.`
-      if (g.calls < g.callsToAsk) return `It asks first after ${g.callsToAsk} calls. It has made ${g.calls}.`
+      if (g.calls < g.callsToAsk) return `It asks first after ${g.callsToAsk} calls you judged. ${g.calls} so far${g.toJudge ? `, ${g.toJudge} to judge` : ''}.`
       if (s === 'agent' && g.approved < g.approvedToAuto) return `It trades on its own after ${g.approvedToAuto} real trades you said yes to. ${g.approved} so far.`
       if (!v.funded) return 'Add USDC to your account first.'
       if (!v.approved) return 'Approve trading first.'
@@ -369,8 +370,34 @@ export function HxProvider({ children }: { children: ReactNode }) {
   const setRuleM = useSetRule()
   const makeRuleM = useMakeRule()
   const waitedM = useWaited()
+  const liveRules = coach.data?.rules
+  const rules: CoachRule[] = useMemo(() => {
+    if (!demo) return [...(liveRules ?? [])].sort((x, y) => Number(y.source !== 'trades') - Number(x.source !== 'trades') || y.at - x.at)
+    const mine = (EX_LEARNED.strategy?.lines ?? []).filter(l => !exRules.some(r => r.key === l.key)).map(l => ({ key: l.key, text: l.text, why: l.why ?? '', source: 'trades' as const, at: 0, active: true, impact: l.impact, locked: l.key === 'stop' }))
+    return [...exRules, ...mine].map(r => ({ ...r, active: !exOff.includes(r.key) }))
+  }, [demo, liveRules, exRules, exOff])
+  // The EXAMPLE proposal names the example playbook's rule it keeps, the way a real one names yours.
+  const exRule = useMemo(() => {
+    if (!exProposal || !b) return null
+    const size = exProposal.marginUsd * exProposal.leverage
+    return callRule(rules, {
+      id: 0,
+      side: 'long',
+      leverage: exProposal.leverage,
+      margin: exProposal.marginUsd,
+      size,
+      entry: b.p,
+      stop: exProposal.stop,
+      target: exProposal.target,
+      pnl: null,
+      fees: size * 0.0008,
+      opened_at: exProposal.at,
+      closed_at: null,
+      context: { atLevel: hasSup ? true : null },
+    })
+  }, [exProposal, b, rules, hasSup])
   const liveProposals = liveP.data?.proposals
-  const proposals: Proposal[] = useMemo(() => (demo ? (exProposal ? [exProposal] : []) : (liveProposals ?? []).filter(p => p.account === 'real')), [demo, exProposal, liveProposals])
+  const proposals: Proposal[] = useMemo(() => (demo ? (exProposal ? [{ ...exProposal, rule: exRule }] : []) : (liveProposals ?? []).filter(p => p.account === 'real')), [demo, exProposal, exRule, liveProposals])
   const proposal = proposals[0] ?? null
   const ansAsync = ans.mutateAsync
   const respond = useCallback(
@@ -404,12 +431,6 @@ export function HxProvider({ children }: { children: ReactNode }) {
     },
     [demo, ansAsync],
   )
-  const liveRules = coach.data?.rules
-  const rules: CoachRule[] = useMemo(() => {
-    if (!demo) return [...(liveRules ?? [])].sort((x, y) => Number(y.source !== 'trades') - Number(x.source !== 'trades') || y.at - x.at)
-    const mine = (EX_LEARNED.strategy?.lines ?? []).filter(l => !exRules.some(r => r.key === l.key)).map(l => ({ key: l.key, text: l.text, why: l.why ?? '', source: 'trades' as const, at: 0, active: true, impact: l.impact, locked: l.key === 'stop' }))
-    return [...exRules, ...mine].map(r => ({ ...r, active: !exOff.includes(r.key) }))
-  }, [demo, liveRules, exRules, exOff])
   const setRuleAsync = setRuleM.mutateAsync
   const setRule = useCallback(
     (key: string, active: boolean) => {

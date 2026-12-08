@@ -5,7 +5,7 @@ import type { Gates } from './gates'
  * (no database, no network), so every screen and the tests read the same arithmetic.
  *
  * - 5 ink dots: your closed trades (your history counts), toward the strategy it writes from them.
- * - 5 magenta rings: its closed calls, no money, toward asking you first.
+ * - 5 magenta rings: its calls, no money, each closed and judged by you, toward asking you first.
  * - 3 dot-in-ring pairs: closed real trades you said yes to, toward trading on its own.
  *
  * The mode words are the ones people in AI and robotics use for earned autonomy: watching, shadow mode,
@@ -29,14 +29,14 @@ export const MODE_VERB = ['It learns from your trades.', 'It makes calls. No\u00
 export type Ready = {
   /** Your closed trades on the line, 0–5. */
   you: number
-  /** Its closed calls on the line, 0–5. */
+  /** Its calls on the line (closed, and judged by you), 0–5. */
   calls: number
   /** Closed real trades you said yes to on the line, 0–3. */
   yes: number
   step: StepN
   mode: (typeof MODES)[number]
   verb: (typeof MODE_VERB)[number]
-  /** Where it is, in words: "3 of 5 calls closed · no money". */
+  /** Where it is, in words: "3 of 5 calls judged · no money". */
   count: string
   /** What's next, in words: "2 more calls, then it can ask you first", or "Ready to ask you first" when the gate is open. */
   next: string
@@ -73,7 +73,7 @@ export function readyOf({ gates: g, strategy, needed, step, stranger, example = 
   // An example that hasn't been let ask yet has said yes to nothing; a real account keeps its yeses when it steps down.
   const yes = stranger || (example && step < 2) ? 0 : step === 3 ? 3 : Math.min(3, Math.max(0, g?.approved ?? 0))
   const open: Ready['open'] = step === 1 && g?.canAsk ? 'ask' : step === 2 && g?.canAuto ? 'auto' : null
-  const count = step === 0 ? `${you} of 5 trades closed` : step === 1 ? `${calls} of 5 calls closed · no money` : step === 2 ? `${yes} of 3 yeses closed` : 'Inside its limits and yours'
+  const count = step === 0 ? `${you} of 5 trades closed` : step === 1 ? `${calls} of 5 calls judged · no money` : step === 2 ? `${yes} of 3 yeses closed` : 'Inside its limits and yours'
   const next =
     step === 0
       ? stranger

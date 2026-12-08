@@ -13,6 +13,7 @@ import type { Pos } from '@/components/venue/store'
 import { ProposalActions, ProposalCard, useCoaching } from '../Proposal'
 import { SeeReal } from '../PublicAgent'
 import { cx, Dot, Ex, priceChecks, Ring, signed, tone } from '../bits'
+import { verdictOf } from '@/lib/agent/judge'
 import { useNow } from '@/components/kit'
 import { useHx } from '../state'
 import { TradeChart, levelsOf, type ChartLine, type LiqMark, type RunbackView } from './TradeChart'
@@ -518,10 +519,21 @@ function BelowChart({ holding }: { holding: Pos | null }) {
                     </td>
                     <td>{usd(p.size)}</td>
                     <td>{px(p.entry)}</td>
-                    <td>{p.mark != null ? px(p.mark) : '…'}</td>
-                    <td className="font-semibold" style={{ color: tone(p.upnl ?? 0) }}>
-                      {signed(p.upnl ?? 0)}
-                    </td>
+                    {verdictOf(p.context) == null ? (
+                      // You judge a call before you see how it goes: the mark and the result wait for your answer.
+                      <td colSpan={2}>
+                        <button type="button" onClick={() => h.go('agent')} className="press font-semibold underline underline-offset-4" data-judge-call={p.id}>
+                          Judge it first
+                        </button>
+                      </td>
+                    ) : (
+                      <>
+                        <td>{p.mark != null ? px(p.mark) : '…'}</td>
+                        <td className="font-semibold" style={{ color: tone(p.upnl ?? 0) }}>
+                          {signed(p.upnl ?? 0)}
+                        </td>
+                      </>
+                    )}
                     <td style={{ color: 'var(--down)' }}>{p.stop != null ? px(p.stop) : 'none'}</td>
                     <td style={{ color: p.target != null ? 'var(--up)' : 'var(--ink-3)' }}>{p.target != null ? px(p.target) : 'none'}</td>
                   </tr>

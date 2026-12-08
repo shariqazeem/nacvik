@@ -5,7 +5,9 @@ import { isGuest } from '@/lib/session'
 import { agentOf, passed, readStep } from '@/lib/agent/trader'
 import { gateReason, gatesOf } from '@/lib/agent/gates'
 import { proposeText, realPlaceText, step } from '@/lib/agent/steps'
-import { coached, correctionValues } from '@/lib/agent/coach'
+import { coached, correctionValues, rulesFor } from '@/lib/agent/coach'
+import { tradeContext } from '@/lib/agent/market-read'
+import { callRule } from '@/lib/course/rules'
 import { verdictFor } from '@/lib/agent/verdict'
 import { askNotice, fillNotice, notify, stopNotice } from '@/lib/push/notify'
 import type { Meter, Proposal } from '@/lib/client/agent'
@@ -1158,6 +1160,7 @@ export function realProposalOut(p: ProposalRow): Proposal {
     expiresAt: p.expires_at,
     was: parseJson(p.was),
     meters: parseJson<Meter[]>(p.meters) ?? [],
+    rule: p.rule ?? null,
   }
 }
 
@@ -1228,7 +1231,8 @@ export async function liveTick(): Promise<{ placed: number; proposed: number }> 
   let proposed = 0
   for (const r of rows) {
     try {
-      const learnedStrategy = agentOf(r.wallet)?.learned?.strategy
+      const ag = agentOf(r.wallet)
+      const learnedStrategy = ag?.learned?.strategy
       if (!learnedStrategy || modeOf(r.status) === 'off' || isGuest(r.wallet)) continue
       // The steps are earned (lib/agent/gates.ts), and checked on every look, whatever the stored mode says.
       const mode = allowedMode(r.wallet, modeOf(r.status))
@@ -1321,6 +1325,26 @@ export async function liveTick(): Promise<{ placed: number; proposed: number }> 
           continue
         }
         const meters = realMeters(o, today.pnl, correctionValues(r.wallet), { dayStopUsd: today.stops.agent, riskUsd: agentCap(equity, today.mine).riskUsd, maxLeverage: Math.min(REAL_LIMITS.maxLeverage, today.mine.maxLeverage), perTradeUsd: today.size.perTradeUsd }, openRiskNow.usd)
+        // The rule of yours this call keeps, named on its card: "Your rule, from trade 3: go in at a level price has respected."
+        const stopPx = Number(o.stop)
+        const targetPx = o.target == null ? null : Number(o.target)
+        const ctx = tradeContext(read, { side: o.side, leverage: o.leverage, margin: o.marginUsd, equity, entry: o.mark, stop: stopPx, target: targetPx }, null, t)
+        const rule = callRule(rulesFor(r.wallet, learnedStrategy, ag?.updated_at ?? 0), {
+          id: 0,
+          side: o.side,
+          leverage: o.leverage,
+          margin: o.marginUsd,
+          size: o.notional,
+          entry: o.mark,
+          stop: stopPx,
+          target: targetPx,
+          pnl: null,
+          fees: o.notional * fee * 2,
+          opened_at: t,
+          closed_at: null,
+          // A call from a level entry is at a level by the decision itself.
+          context: { ...ctx, atLevel: s.entry === 'level' ? true : ctx.atLevel },
+        })
         // The check and the insert in one write transaction: one proposal waiting per market, whoever looks.
         const pid = db()
           .transaction(() => {
@@ -1329,8 +1353,8 @@ export async function liveTick(): Promise<{ placed: number; proposed: number }> 
             if (db().prepare("SELECT 1 FROM live_proposals WHERE wallet = ? AND symbol = ? AND status IN ('pending', 'placing') AND expires_at > ? LIMIT 1").get(r.wallet, symbol, now())) return null
             return Number(
               db()
-                .prepare('INSERT INTO live_proposals (wallet, symbol, market_id, side, margin_usd, leverage, stop, target, worst_usd, best_usd, why, by, meters, read, at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-                .run(r.wallet, symbol, m.id, o.side, o.marginUsd, o.leverage, Number(o.stop), o.target == null ? null : Number(o.target), o.worstUsd, bestOf(o, fee), verdict.why, verdict.by, JSON.stringify(meters), JSON.stringify(read), t, t + PROPOSAL_TTL_SEC).lastInsertRowid,
+                .prepare('INSERT INTO live_proposals (wallet, symbol, market_id, side, margin_usd, leverage, stop, target, worst_usd, best_usd, why, by, meters, rule, read, at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+                .run(r.wallet, symbol, m.id, o.side, o.marginUsd, o.leverage, stopPx, targetPx, o.worstUsd, bestOf(o, fee), verdict.why, verdict.by, JSON.stringify(meters), rule, JSON.stringify(read), t, t + PROPOSAL_TTL_SEC).lastInsertRowid,
             )
           })
           .immediate()
