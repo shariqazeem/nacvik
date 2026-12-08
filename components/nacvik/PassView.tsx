@@ -136,8 +136,8 @@ export function PassView() {
             ? `A call is a trade with no money, on live prices, sized like its real ones. ${toAsk} more, then it can ask you before each real trade.`
             : 'Trades with no money, on live prices, sized like its real ones.'
           : stranger
-            ? 'Connect your wallet and it reads your trading history first. Then it writes your strategy and makes calls: trades with no money, on live prices.'
-            : `It writes your strategy after ${need} more of your ${need === 1 ? 'trade' : 'trades'}. Then it makes calls: trades with no money, on live prices.`
+            ? 'Connect your wallet and it reads your trading history first. Then it writes your strategy and makes calls for you to judge: trades with no money, on live prices.'
+            : `It writes your strategy after ${need} more of your ${need === 1 ? 'trade' : 'trades'}. Then it makes calls for you to judge: trades with no money, on live prices.`
   const question = next === 'together' && can ? 'Let it ask you before each real trade?' : next === 'agent' && can ? 'Let it trade on its own?' : null
   const questionSub =
     next === 'together'
@@ -216,7 +216,7 @@ export function PassView() {
             <Ring size={12} /> {h.step === 0 ? 'Its calls start once it has your strategy.' : 'Its first call is coming: a trade with no money, on live prices.'}
           </div>
           <p className="text-[13px]" style={{ color: 'var(--ink-3)' }}>
-            Each call plays back here on its real candles, like your trades do in Learn.
+            You judge each call before you see how it did, then it plays back here on its real candles, like your trades do in Learn.
           </p>
         </div>
       )}
