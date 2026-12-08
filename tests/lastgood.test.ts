@@ -32,7 +32,7 @@ globalThis.fetch = (async (input: string | URL | Request) => {
   }
   if (url.includes('/info/prices')) return reply([{ symbol: 'SOL', mark: '66.83', mid: '66.83', oracle: '66.83', funding: '0.0000125', open_interest: '1', volume_24h: '1', yesterday_price: '66', timestamp: now }])
   if (/\/info(\?|$)/.test(url)) return reply([{ symbol: 'SOL', instrument_type: 'perpetual', max_leverage: 20, min_order_size: '10', tick_size: '0.01', lot_size: '0.01', funding_rate: '0' }])
-  if (url.includes('/kline?')) return reply(Array.from({ length: 5 }, (_, i) => ({ t: now - (5 - i) * 3_600_000, o: '66', h: '67', l: '65', c: '66.5', v: '1' })))
+  if (/\/kline(\/mark)?\?/.test(url)) return reply(Array.from({ length: 5 }, (_, i) => ({ t: now - (5 - i) * 3_600_000, o: '66', h: '67', l: '65', c: '66.5', v: '1' })))
   throw new Error(`blocked ${url}`)
 }) as typeof fetch
 

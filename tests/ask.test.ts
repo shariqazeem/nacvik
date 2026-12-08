@@ -36,7 +36,7 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
   if ((init?.method ?? 'GET').toUpperCase() !== 'GET') throw new Error(`blocked write ${url}`)
   if (url.includes('/info/prices')) return reply([{ symbol: 'SOL', mark: String(MARK), mid: String(MARK), oracle: String(MARK), funding: '0.0000125', open_interest: '1', volume_24h: '1', yesterday_price: '70', timestamp: now }])
   if (/\/info(\?|$)/.test(url)) return reply([{ symbol: 'SOL', instrument_type: 'perpetual', max_leverage: 20, min_order_size: '10', tick_size: '0.01', lot_size: '0.01', funding_rate: '0' }])
-  if (url.includes('/kline?')) return reply(kline(url.includes('interval=1h') ? h1 : m15))
+  if (/\/kline(\/mark)?\?/.test(url)) return reply(kline(url.includes('interval=1h') ? h1 : m15))
   // Each wallet's Pacifica account: $1,000, so a call is its full $25 at 3× (lib/live/callsize.ts).
   if (url.includes('/account?')) return reply({ balance: '1000', account_equity: '1000', available_to_spend: '1000', available_to_withdraw: '1000', taker_fee: '0.0004', positions_count: 0 })
   throw new Error(`blocked GET ${url}`)

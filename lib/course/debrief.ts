@@ -66,10 +66,10 @@ export type Debrief = {
 
 // ---- words ---------------------------------------------------------------------------------------------
 
-/** Dollars: cents, or a tenth of a cent under ten cents, so a small fee or loss never rounds away. */
+/** Dollars: cents, or a tenth of a cent under ten cents, so a small fee or loss never rounds away. A round cent stays two places: $0.08, not $0.080. */
 export function cash(n: number): string {
   const a = Math.abs(n)
-  if (a > 0 && a < 0.1) return `$${(Math.round(a * 1000) / 1000).toFixed(3)}`
+  if (a > 0 && a < 0.1 && Math.round(a * 1000) % 10 !== 0) return `$${(Math.round(a * 1000) / 1000).toFixed(3)}`
   return `$${a.toFixed(2)}`
 }
 export const signedCash = (n: number) => `${n < -0.0005 ? '−' : n > 0.0005 ? '+' : ''}${cash(n)}`

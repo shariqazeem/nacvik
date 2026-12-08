@@ -2,8 +2,9 @@ import { levels } from '@/lib/ta/structure'
 import { lossAtStop } from '@/lib/live/limits'
 import { TAKER_FEE } from '@/lib/practice/math'
 import { held as heldFor, pct, px, usd } from '@/lib/client/format'
-import { TF_MS, type Candle, type Tf } from '@/lib/markets/types'
+import { FRAME_MS, TF_MS, type Candle, type Frame } from '@/lib/markets/types'
 import type { PositionView } from '@/lib/views'
+import type { RuleCtx } from '@/lib/course/rules'
 
 /**
  * The replay of one closed trade, as plain arithmetic on the trade and its real candles: the window to
@@ -39,8 +40,12 @@ export type ReplayTrade = {
   withTrend: boolean | null
   move1h: number | null
   note: { good: string[]; bad: string[]; numbers: string } | null
+  /** The trade's id in your record, when it is one of yours. */
+  id?: number
+  /** The whole context it opened with (minutes since a loss, the stop it first had), when recorded. */
+  ctx?: RuleCtx | null
   /** A lesson on a real past chart: no money, nobody's trade. */
-  example?: { title: string; candles: Candle[]; tf: Tf; level: number | null }
+  example?: { title: string; candles: Candle[]; tf: Frame; level: number | null }
   /** Your agent's call: its trade with no money, on live prices, sized like its real ones. */
   call?: boolean
 }
@@ -73,11 +78,14 @@ export function fromView(p: PositionView): ReplayTrade | null {
     withTrend: c?.withTrend ?? null,
     move1h: c?.move1h ?? null,
     note: p.note,
+    id: p.id,
+    ctx: (c as RuleCtx | null) ?? null,
   }
 }
 
-/** A frame that shows the whole trade in 20–60 candles. */
-export function pickTf(seconds: number): Tf {
+/** A frame that shows the whole trade in 20–60 candles: one-minute candles for a trade under 25 minutes. */
+export function pickTf(seconds: number): Frame {
+  if (seconds <= 25 * 60) return '1m'
   if (seconds <= 2.5 * 3600) return '5m'
   if (seconds <= 10 * 3600) return '15m'
   if (seconds <= 2.5 * 86_400) return '1h'
@@ -85,8 +93,8 @@ export function pickTf(seconds: number): Tf {
 }
 
 /** The candles to ask for: some before the entry for context, the trade, and after it for the third act. */
-export function windowOf(t: ReplayTrade, tf: Tf, nowMs: number): { from: number; to: number } {
-  const bar = TF_MS[tf]
+export function windowOf(t: ReplayTrade, tf: Frame, nowMs: number): { from: number; to: number } {
+  const bar = FRAME_MS[tf]
   const bars = Math.max(1, Math.ceil(((t.closedAt - t.openedAt) * 1000) / bar))
   const lead = Math.min(48, Math.max(18, Math.round(bars * 1.2)))
   const tail = Math.min(30, Math.max(8, Math.round(bars * 0.8)))
@@ -94,10 +102,30 @@ export function windowOf(t: ReplayTrade, tf: Tf, nowMs: number): { from: number;
 }
 
 /** The candle that holds a moment (ms), or the nearest one. */
-export function indexAt(candles: Candle[], ms: number, tf: Tf): number {
-  const bar = TF_MS[tf]
+export function indexAt(candles: Candle[], ms: number, tf: Frame): number {
+  const bar = FRAME_MS[tf]
   for (let i = 0; i < candles.length; i++) if (candles[i].ts + bar > ms) return i
   return candles.length - 1
+}
+
+/**
+ * The candles with their holes filled: the five-minute feed skips a candle now and then, and a replay must never
+ * show a gap in a trade's path. A missing candle is the last close carried forward (flat, no volume), up to
+ * `until` (ms) at the end as well. Returns how many were filled, so the page can say where its prices came from.
+ */
+export function fillForward(cs: Candle[], tf: Frame, until: number | null = null): { candles: Candle[]; filled: number } {
+  const bar = FRAME_MS[tf]
+  const out: Candle[] = []
+  let filled = 0
+  const flat = (ts: number, p: number): Candle => ({ ts, o: p, h: p, l: p, c: p, v: 0 })
+  for (const c of cs) {
+    const prev = out[out.length - 1]
+    if (prev && c.ts <= prev.ts) continue
+    if (prev) for (let ts = prev.ts + bar; ts <= c.ts - bar / 2 && filled < 600; ts += bar) (out.push(flat(ts, out[out.length - 1].c)), filled++)
+    out.push(c)
+  }
+  if (until != null && out.length) for (let ts = out[out.length - 1].ts + bar; ts + bar <= until + bar / 2 && filled < 600; ts += bar) (out.push(flat(ts, out[out.length - 1].c)), filled++)
+  return { candles: out, filled }
 }
 
 const dir = (t: ReplayTrade) => (t.side === 'long' ? 1 : -1)
@@ -117,7 +145,7 @@ export function worstAtStop(t: ReplayTrade): number | null {
 export type Move = { key: 'setup' | 'entry' | 'stop' | 'wait' | 'exit'; name: string; line: string; verdict: 'right' | 'cost' | 'note'; cost?: number; ms: number }
 
 /** The five moves, each with what happened and a verdict. Costs are dollars the move cost, when that can be counted. */
-export function movesOf(t: ReplayTrade, candles: Candle[], tf: Tf): Move[] {
+export function movesOf(t: ReplayTrade, candles: Candle[], tf: Frame): Move[] {
   const sym = t.symbol
   const open = t.openedAt * 1000
   const close = t.closedAt * 1000
@@ -188,13 +216,13 @@ export function summaryOf(moves: Move[]): string {
 }
 
 /** The third act: the same trade held without its stop, priced at the last candle drawn. */
-export function heldWithoutStop(t: ReplayTrade, candles: Candle[], tf: Tf): { pnl: number; ms: number; worse: boolean } | null {
+export function heldWithoutStop(t: ReplayTrade, candles: Candle[], tf: Frame): { pnl: number; ms: number; worse: boolean } | null {
   if (t.reason !== 'stop' || t.exit == null) return null
   const k = indexAt(candles, t.closedAt * 1000, tf)
   if (k >= candles.length - 3) return null
   const last = candles[candles.length - 1]
   const pnl = (t.size * dir(t) * (last.c - t.entry)) / t.entry - t.size * TAKER_FEE * 2
-  return { pnl: Math.round(pnl * 100) / 100, ms: last.ts + TF_MS[tf], worse: pnl < t.pnl }
+  return { pnl: Math.round(pnl * 100) / 100, ms: last.ts + FRAME_MS[tf], worse: pnl < t.pnl }
 }
 
 export type Lesson = { you: string; agent: string; agentSub: string | null; price: string; rule: boolean }

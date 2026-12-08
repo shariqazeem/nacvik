@@ -60,7 +60,7 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
   if (url.includes('/positions?')) return reply(positions.get(account) ?? [])
   if (url.includes('/info/prices')) return reply([{ symbol: 'SOL', mark: String(MARK), mid: String(MARK), oracle: String(MARK), funding: '0.0000125', open_interest: '1', volume_24h: '1', yesterday_price: '70', timestamp: now }])
   if (/\/info(\?|$)/.test(url)) return reply([{ symbol: 'SOL', instrument_type: 'perpetual', max_leverage: 20, min_order_size: '10', tick_size: '0.01', lot_size: '0.01', funding_rate: '0' }])
-  if (url.includes('/kline?')) return reply(kline(url.includes('interval=1h') ? h1 : m15))
+  if (/\/kline(\/mark)?\?/.test(url)) return reply(kline(url.includes('interval=1h') ? h1 : m15))
   if (url.includes('/account?') && accounts.has(account)) return reply(accounts.get(account))
   throw new Error(`blocked GET ${url}`)
 }) as typeof fetch

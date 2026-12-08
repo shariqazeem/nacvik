@@ -4,6 +4,12 @@ export type Candle = { ts: number; o: number; h: number; l: number; c: number; v
 export type Tf = '5m' | '15m' | '1h' | '4h' | '1d'
 export const TFS: Tf[] = ['5m', '15m', '1h', '4h', '1d']
 export const TF_MS: Record<Tf, number> = { '5m': 300_000, '15m': 900_000, '1h': 3_600_000, '4h': 14_400_000, '1d': 86_400_000 }
+/**
+ * The replay's frames: the chart's, and one-minute candles for a trade too short to show on five-minute ones.
+ * One-minute candles are only ever asked for between two moments (a closed trade and a little either side).
+ */
+export type Frame = '1m' | Tf
+export const FRAME_MS: Record<Frame, number> = { '1m': 60_000, ...TF_MS }
 
 export type Category = 'crypto' | 'meme' | 'stock' | 'commodity' | 'fx' | 'index'
 

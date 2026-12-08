@@ -105,13 +105,13 @@ function Line({ mark, k, kColor, children, delay = 0 }: { mark: ReactNode; k: st
  * The block itself. `onMade` runs once the rule is written (the strip says so). `stagger` plays the three lines
  * in one after another, for the replay's end card.
  */
-export function DebriefBlock({ d, n, t, example = false, onMade, stagger = false, className = '' }: { d: Debrief; n: number; t: DebriefTrade; example?: boolean; onMade?: (r: CoachRule) => void; stagger?: boolean; className?: string }) {
+export function DebriefBlock({ d, n, t, example = false, onMade, stagger = false, offer: canOffer = true, className = '' }: { d: Debrief; n: number; t: DebriefTrade; example?: boolean; onMade?: (r: CoachRule) => void; stagger?: boolean; /** False on a lesson with no trade behind it: the third line, without Make it a rule. */ offer?: boolean; className?: string }) {
   const h = useHx()
   const [made, setMade] = useState<CoachRule | null>(null)
   const [busy, setBusy] = useState(false)
   const [later, setLater] = useState(() => (typeof window === 'undefined' ? false : notYetOf(t.id)))
   const state = made ? 'made' : d.state
-  const offer = state === 'new' && !later
+  const offer = canOffer && state === 'new' && !later
   const gap = stagger ? 0.35 : 0.06
 
   const make = async () => {

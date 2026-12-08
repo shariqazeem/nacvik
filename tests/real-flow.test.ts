@@ -125,7 +125,7 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
   if (url.includes('/positions?')) return reply(positions)
   if (url.includes('/orders?')) return reply(openOrders)
   if (url.includes('/portfolio?')) return reply(points)
-  if (url.includes('/kline?')) return reply(kline(url.includes('interval=1h') ? h1 : m15))
+  if (/\/kline(\/mark)?\?/.test(url)) return reply(kline(url.includes('interval=1h') ? h1 : m15))
   throw new Error(`blocked GET ${url}`)
 }) as typeof fetch
 

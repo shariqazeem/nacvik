@@ -1,6 +1,6 @@
 import { mayCall, noteRate, waitTurn, type Priority } from './pacbudget'
 import { streamPrices } from './pacstream'
-import type { Candle, Category, Tf } from './types'
+import type { Candle, Category, Frame, Tf } from './types'
 
 /**
  * Pacifica, a perps exchange on Solana: its markets, live prices and candles from the public API.
@@ -148,6 +148,23 @@ const candleCache = new Map<string, { at: number; candles: Candle[] }>()
 const TF_PAC: Record<Tf, string> = { '5m': '5m', '15m': '15m', '1h': '1h', '4h': '4h', '1d': '1d' }
 const TF_SEC: Record<Tf, number> = { '5m': 300, '15m': 900, '1h': 3600, '4h': 14_400, '1d': 86_400 }
 
+type KRow = { t: number; o: string; h: string; l: string; c: string; v: string }
+
+/**
+ * Candles of the mark price, the price Pacifica marks every position, stop and liquidation at. Its candles have
+ * no holes; the trade candles skip every minute nobody traded, which left gaps in a quiet market's chart and in
+ * a short trade's replay. Trade candles only for a market that has no mark candles.
+ */
+async function klines(symbol: string, interval: string, start: number, end: number | null, kind: Priority = 'view'): Promise<KRow[]> {
+  const q = `symbol=${encodeURIComponent(symbol)}&interval=${interval}&start_time=${Math.floor(start)}${end != null ? `&end_time=${Math.floor(end)}` : ''}`
+  const mark = await get<KRow[]>(`/kline/mark?${q}`, kind).catch(e => {
+    if (e instanceof MarketDataError && /answered 40[04]/.test(e.message)) return null
+    throw e
+  })
+  if (mark && mark.length) return mark
+  return get<KRow[]>(`/kline?${q}`, kind)
+}
+
 /** The last `limit` candles of a market, oldest first (cached for 20 seconds). */
 export async function pacCandles(symbol: string, tf: Tf, limit = 200): Promise<Candle[]> {
   const key = `${symbol}:${tf}:${limit}`
@@ -155,20 +172,15 @@ export async function pacCandles(symbol: string, tf: Tf, limit = 200): Promise<C
   // Short frames refresh faster; hourly and daily candles barely change within a minute.
   if (hit && Date.now() - hit.at < (tf === '5m' || tf === '15m' ? 20_000 : 60_000)) return hit.candles
   const start = Date.now() - (limit + 1) * TF_SEC[tf] * 1000
-  const rows = await get<{ t: number; o: string; h: string; l: string; c: string; v: string }[]>(
-    `/kline?symbol=${encodeURIComponent(symbol)}&interval=${TF_PAC[tf]}&start_time=${start}`,
-  )
+  const rows = await klines(symbol, TF_PAC[tf], start, null)
   const candles = rows.map(k => ({ ts: k.t, o: Number(k.o), h: Number(k.h), l: Number(k.l), c: Number(k.c), v: Number(k.v) })).sort((a, b) => a.ts - b.ts)
   candleCache.set(key, { at: Date.now(), candles })
   return candles
 }
 
 /** A market's candles between two times, oldest first: the chart as it stood when an old trade opened. */
-export async function pacCandlesBetween(symbol: string, tf: Tf, startMs: number, endMs: number, kind: Priority = 'view'): Promise<Candle[]> {
-  const rows = await get<{ t: number; o: string; h: string; l: string; c: string; v: string }[]>(
-    `/kline?symbol=${encodeURIComponent(symbol)}&interval=${TF_PAC[tf]}&start_time=${Math.floor(startMs)}&end_time=${Math.floor(endMs)}`,
-    kind,
-  )
+export async function pacCandlesBetween(symbol: string, tf: Frame, startMs: number, endMs: number, kind: Priority = 'view'): Promise<Candle[]> {
+  const rows = await klines(symbol, tf === '1m' ? '1m' : TF_PAC[tf], startMs, endMs, kind)
   return (rows ?? []).map(k => ({ ts: k.t, o: Number(k.o), h: Number(k.h), l: Number(k.l), c: Number(k.c), v: Number(k.v) })).sort((a, b) => a.ts - b.ts)
 }
 
