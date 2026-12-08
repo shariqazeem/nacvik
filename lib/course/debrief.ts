@@ -267,8 +267,10 @@ export function debriefOf(
   const feeRate = o.feeRate ?? TAKER_FEE
   const c = t.context ?? {}
   const usual = usualLeverage(o.earlier)
+  // Only the rules you made judge your trades: the strategy's own were written from them.
+  const mine = o.rules.filter(r => r.source !== 'trades')
   // A rule this trade broke, that stood when it opened, decides first.
-  const standing = o.rules.filter(r => r.active && r.at <= t.opened_at && r.key !== 'size')
+  const standing = mine.filter(r => r.active && r.at <= t.opened_at && r.key !== 'size')
   const broke = standing.find(r => keptRule(r.key, r.value, t) === false && whatOfRule(r.key) != null) ?? null
   const habit = habitOf(t, usual)
   const basic = basicFor(o.n)
@@ -284,7 +286,7 @@ export function debriefOf(
           : `Trade ${o.n} · ${BASIC_NAME[what.basic]}`
 
   // The third line: the rule for this lesson, if the playbook has one.
-  const existing = broke ?? o.rules.find(r => r.active && r.key === lines.rule.key) ?? null
+  const existing = broke ?? mine.find(r => r.active && r.key === lines.rule.key) ?? null
   let state: Debrief['state'] = 'new'
   let stateLine: string | null = null
   if (existing) {
@@ -311,4 +313,54 @@ export function debriefOf(
 /** Your trades, oldest first, each with its place: what every debrief counts from. */
 export function numbered<T extends Pick<RuleTrade, 'opened_at' | 'id'>>(trades: T[]): { t: T; n: number }[] {
   return [...trades].sort((a, b) => a.opened_at - b.opened_at || a.id - b.id).map((t, i) => ({ t, n: i + 1 }))
+}
+
+/** A trade from the book or the API, shaped for the debrief: fees summed, the context parsed. */
+export type BookTrade = {
+  id: number
+  symbol: string
+  side: 'long' | 'short'
+  leverage: number
+  margin: number
+  size: number
+  entry: number
+  exit: number | null
+  stop: number | null
+  target: number | null
+  pnl: number | null
+  fee_open: number
+  fee_close: number | null
+  opened_at: number
+  closed_at: number | null
+  reason?: string | null
+  context: unknown
+}
+export function asDebriefTrade(p: BookTrade): DebriefTrade {
+  let ctx: RuleCtx | null = null
+  if (typeof p.context === 'string') {
+    try {
+      ctx = JSON.parse(p.context) as RuleCtx
+    } catch {
+      ctx = null
+    }
+  } else if (p.context && typeof p.context === 'object') ctx = p.context as RuleCtx
+  const reason = p.reason === 'stop' || p.reason === 'target' || p.reason === 'liquidated' ? p.reason : p.reason ? 'manual' : null
+  return {
+    id: p.id,
+    symbol: p.symbol,
+    side: p.side,
+    leverage: p.leverage,
+    margin: p.margin,
+    size: p.size,
+    entry: p.entry,
+    exit: p.exit,
+    stop: p.stop,
+    target: p.target,
+    pnl: p.pnl,
+    fees: (p.fee_open ?? 0) + (p.fee_close ?? 0),
+    opened_at: p.opened_at,
+    closed_at: p.closed_at,
+    reason,
+    context: ctx,
+  }
 }

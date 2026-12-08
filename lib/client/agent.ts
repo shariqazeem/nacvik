@@ -77,13 +77,22 @@ export type CoachRule = {
   text: string
   /** "From your correction, today." or "6 trades like this made $11.40." */
   why: string
-  source: 'trades' | 'correction'
+  /** From a trade's debrief ('lesson'), from a correction, or from your trades through the strategy. */
+  source: 'trades' | 'correction' | 'lesson'
   at: number
   active: boolean
   /** What the habit it removes cost (negative) or what it made (positive), in USD. */
   impact?: number
   /** True for a rule that can't be switched off (a stop on every trade). */
   locked?: boolean
+  /** The rule's number: 3 (×), 60 (minutes), 0.02 (a 2% stop or run). */
+  value?: number | null
+  /** "From trade 3": which of your trades it came from, counted from your first. */
+  fromTrade?: number | null
+  /** That trade's id, for its replay. */
+  tradeId?: number | null
+  /** The trades it applied to since it was made, and how many kept it (waiting at the ticket counts). */
+  kept?: { kept: number; of: number } | null
 }
 
 export type Summary = {
