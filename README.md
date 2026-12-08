@@ -68,7 +68,7 @@ Every closed trade plays back in three beats run by the machine, and ends on the
 | The first real orders: long SOL, $10.30 at 3× with its stop at $59.97 (22:58 UTC), closed by hand (22:59 UTC) | Pacifica order ids `15498096382` and `15498116340` |
 | Nacvik's builder code `NACVIK` at 0.03%, registered by Pacifica on 7 Dec 2026 | `fee_rate` 0.0003 in Pacifica's `GET /api/v1/builder/overview` |
 | An agent in public: its calls, its trader's real trades, its playbook rules with where each came from, its real orders with their stops | `/r/<name>`, switched on by its trader from the Agent tab (`lib/agent/public.ts`); an unknown name answers 404 |
-| 251 tests in 36 files | `npm test` |
+| 253 tests in 36 files | `npm test` |
 
 ## Three minutes to a real trade
 
@@ -107,7 +107,7 @@ You need a Solana wallet (Phantom, Solflare, Backpack or any Wallet Standard wal
 - **How Nacvik earns:** Pacifica's builder program (`builder.ts`). Your wallet approves the rate once, in dollars before you sign; once approved, the fee counts in every worst case; declining it still lets you trade.
 - **Web push:** `web-push` with VAPID keys made on each server, and `public/sw.js`: notifications when your agent asks, fills or stops with real money. Calls never notify.
 
-**Tests:** `npm test` runs 251 tests in 36 files with `tsx --test`: the trade math (fees, funding, liquidation); the course, the debrief's three lines and its habits; the ticket checks and their order; rules kept and broken, inside and outside; the replay's beats, its version (no trade, the level that never fills, the stop past the level, lower leverage, worse than yours), its path from the page's readings or the candles, and candles filled forward; the earned steps and the ready line; judged calls, the gate's cutoff and the rule a proposal names; calls sized as the real trade would be on $1,000, $150, $30 and $10; Claude's budget; your limits, the agent's limits, the day stop with trades open and earned size; Nacvik's fee, byte for byte; Pacifica signing and its rate limit; the CoinGecko price check; public agent pages, with no wallet or transaction leaking unless its owner chooses.
+**Tests:** `npm test` runs 253 tests in 36 files with `tsx --test`: the trade math (fees, funding, liquidation); the course, the debrief's three lines and its habits; the ticket checks and their order; rules kept and broken, inside and outside; the replay's beats, its version (no trade, the level that never fills, the stop past the level, lower leverage, worse than yours), its path from the page's readings or the candles, and candles filled forward; the earned steps and the ready line; judged calls, the gate's cutoff and the rule a proposal names; calls sized as the real trade would be on $1,000, $150, $30 and $10; Claude's budget; your limits, the agent's limits, the day stop with trades open and earned size; Nacvik's fee, byte for byte; Pacifica signing and its rate limit; the CoinGecko price check; public agent pages, with no wallet or transaction leaking unless its owner chooses.
 
 ```bash
 npm install
