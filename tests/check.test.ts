@@ -30,6 +30,13 @@ test('the first time after a loss: that loss in dollars, and its replay to watch
   assert.deepEqual(c.watch, { id: history[1].t.id, n: 2 })
 })
 
+test('a small loss reads to the cent, as its result card showed it; the chart says at least a minute', () => {
+  const history = numbered([trade({ pnl: -0.037 })])
+  const c = checkOf(draft, { ...calm, lastResult: 'loss', sinceLastMin: 0 }, history, [])!
+  assert.equal(c.line, 'This is a minute after a loss on SOL. That one lost $0.04. I wait an hour after a loss.')
+  assert.equal(c.ruler?.label, '1 min after a loss')
+})
+
 test('chasing with no history behind it: this trade’s own numbers', () => {
   const c = checkOf(draft, { ...calm, chased: true, move1h: 0.031 }, numbered([trade()]), [], [{ price: 98.6, role: 'support', touches: 3 }])!
   assert.equal(c.kind, 'chase')

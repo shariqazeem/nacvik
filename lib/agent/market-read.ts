@@ -151,7 +151,7 @@ export function tradeContext(
     stopPct: t.stop != null ? Math.abs(t.entry - t.stop) / t.entry : null,
     targetPct: t.target != null ? Math.abs(t.target - t.entry) / t.entry : null,
     sinceLastMin: prev ? Math.round((nowSec - prev.closedAt) / 60) : null,
-    lastResult: prev ? (prev.pnl >= 0 ? 'win' : 'loss') : null,
+    lastResult: prev ? (prev.pnl < -0.0005 ? 'loss' : 'win') : null,
     sizeVsLast: prev && prev.margin > 0 ? t.margin / prev.margin : null,
     withTrend: read?.trend == null || read.trend === 'flat' ? null : (t.side === 'long') === (read.trend === 'up'),
     chased: read?.move1h == null ? null : t.side === 'long' ? read.move1h > room : read.move1h < -room,

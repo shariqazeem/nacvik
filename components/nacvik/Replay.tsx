@@ -62,7 +62,11 @@ export function useLessons(enabled = true) {
 /** All the trade's numbers for one screen: its candles, where each part is, its moves and its lesson. */
 export function useReplayData(t: ReplayTrade | null) {
   const tf: Frame = t?.example ? t.example.tf : pickTf(t ? t.closedAt - t.openedAt : 3600)
-  const w = t && !t.example ? windowOf(t, tf, Date.now()) : null
+  // Now is taken once per opened trade, so the window and its request hold still while it plays. Taken on every
+  // render, a trade that closed minutes ago got a new window each minute and the replay started over.
+  const ident = t ? [t.marketId, t.openedAt, t.closedAt].join(':') : ''
+  const openedNow = useMemo(() => Date.now(), [ident]) // eslint-disable-line react-hooks/exhaustive-deps
+  const w = t && !t.example ? windowOf(t, tf, openedNow) : null
   const q = useQuery({
     queryKey: ['replay-candles', t?.marketId, tf, w?.from, w?.to],
     enabled: Boolean(t && !t.example && w),

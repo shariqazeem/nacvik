@@ -1,4 +1,4 @@
-import { cash, habitOf, usualLeverage, type Basic, type DebriefTrade } from './debrief'
+import { cash, cents, habitOf, usualLeverage, type Basic, type DebriefTrade } from './debrief'
 import { ruleWords, runInto, sourceWords, stopPctOf, type PlayRule, type RuleCtx, type RuleKey } from './rules'
 
 /**
@@ -61,7 +61,7 @@ const pc = (f: number) => {
 }
 const minutes = (m: number) => (m <= 1 ? 'a minute' : `${Math.round(m)} minutes`)
 const tradesWord = (n: number) => (n === 1 ? 'Your one trade like that' : `Your ${n} trades like that`)
-const madeOrLost = (pnl: number) => (pnl < -0.0005 ? `lost ${cash(-pnl)}` : pnl > 0.0005 ? `made ${cash(pnl)}` : 'came out even')
+const madeOrLost = (pnl: number) => (pnl < -0.0005 ? `lost ${cents(pnl)}` : pnl > 0.0005 ? `made ${cents(pnl)}` : 'came out even')
 
 /** The nearest level on the stop's side of the price: support under a long, resistance over a short. */
 export function levelBehind(side: 'long' | 'short', price: number, levels: CheckLevel[]): CheckLevel | null {
@@ -102,10 +102,10 @@ export function checkOf(d: CheckDraft, ctx: RuleCtx, history: { t: DebriefTrade;
     const prev = history[history.length - 1]?.t
     const { like, watch } = likeOf(history, t => t.context?.lastResult === 'loss' && t.context?.sinceLastMin != null && t.context.sinceLastMin < 60)
     const first = `This is ${minutes(m)} after a loss${prev ? ` on ${prev.symbol}` : ''}.`
-    const second = like ? `${tradesWord(like.n)} ${madeOrLost(like.pnl)}.` : waitRule ? `${ruleWords(waitRule)}` : prev?.pnl != null ? `That one lost ${cash(-prev.pnl)}. I wait an hour after a loss.` : 'I wait an hour after a loss.'
+    const second = like ? `${tradesWord(like.n)} ${madeOrLost(like.pnl)}.` : waitRule ? `${ruleWords(waitRule)}` : prev?.pnl != null ? `That one lost ${cents(prev.pnl)}. I wait an hour after a loss.` : 'I wait an hour after a loss.'
     // With no trade like this one yet, the loss itself is the one to watch.
     const last = history[history.length - 1]
-    return { kind: 'after-loss', key: 'wait-after-loss', line: `${first} ${second}`, ruler: { ...stopRuler, label: `${Math.round(m)} min after a loss` }, rule: waitRule, watch: watch ?? (last ? { id: last.t.id, n: last.n } : null), like }
+    return { kind: 'after-loss', key: 'wait-after-loss', line: `${first} ${second}`, ruler: { ...stopRuler, label: `${Math.max(1, Math.round(m))} min after a loss` }, rule: waitRule, watch: watch ?? (last ? { id: last.t.id, n: last.n } : null), like }
   }
 
   // 2. Chasing: a run your way, and not at a level.

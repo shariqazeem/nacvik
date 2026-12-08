@@ -72,6 +72,19 @@ export function cash(n: number): string {
   if (a > 0 && a < 0.1 && Math.round(a * 1000) % 10 !== 0) return `$${(Math.round(a * 1000) / 1000).toFixed(3)}`
   return `$${a.toFixed(2)}`
 }
+/**
+ * A trade's own result, exactly as its result card shows it (`fine` in trade/Cards.tsx), so the card, the debrief and
+ * the next ticket say one number: under half a tenth of a cent is $0.00, under a cent keeps three places, and the rest
+ * is to the cent.
+ */
+export const signedCents = (n: number) => {
+  const a = Math.abs(n)
+  if (a < 0.0005) return '$0.00'
+  if (a < 0.01) return `${n > 0 ? '+' : '−'}$${a.toFixed(3)}`
+  const c = Math.round(n * 100)
+  return `${c < 0 ? '−' : c > 0 ? '+' : ''}$${(Math.abs(c) / 100).toFixed(2)}`
+}
+export const cents = (n: number) => signedCents(n).replace(/^[+−]/, '')
 export const signedCash = (n: number) => `${n < -0.0005 ? '−' : n > 0.0005 ? '+' : ''}${cash(n)}`
 /** "$20" for whole dollars, "$20.50" otherwise. */
 const whole = (n: number) => (Math.abs(n - Math.round(n)) < 0.005 ? `$${Math.round(n)}` : `$${n.toFixed(2)}`)
@@ -155,8 +168,8 @@ function basicLines(b: Basic, t: DebriefTrade, feeRate: number): Lines {
         ? `No stop on this one, so all ${whole(t.margin)} was at risk. A stop sets the most a trade can lose before it opens.`
         : t.reason === 'stop'
           ? Math.round(pnl * 100) > 0
-            ? `Your stop closed it at ${signedCash(pnl)}. It sat past your entry, so it kept a gain.`
-            : `Your stop closed it at ${signedCash(pnl)}, inside the ${cash(worst)} you chose before you opened.`
+            ? `Your stop closed it at ${signedCents(pnl)}. It sat past your entry, so it kept a gain.`
+            : `Your stop closed it at ${signedCents(pnl)}, inside the ${cash(worst)} you chose before you opened.`
           : `The most this trade could lose was ${cash(worst)}. You chose that number before you opened.`
     const v = stopPct != null ? Math.max(0.005, Math.round(stopPct * 1000) / 1000) : 0.02
     return { you, agent: 'I set my stop before I open, and I leave it there.', next: 'Next time I’ll measure your stop against the nearest level before you hold.', rule: rule('stop-max', v) }
@@ -192,14 +205,14 @@ function basicLines(b: Basic, t: DebriefTrade, feeRate: number): Lines {
   const ran = heldFor(Math.max(0, (t.closed_at ?? t.opened_at) - t.opened_at))
   const you =
     t.reason === 'target'
-      ? `Your take profit closed it at ${price(exit)}: ${signedCash(pnl)}, fees in.`
+      ? `Your take profit closed it at ${price(exit)}: ${signedCents(pnl)}, fees in.`
       : t.reason === 'stop'
         ? Math.round(pnl * 100) > 0
-          ? `Your stop closed it at ${price(exit)}: ${signedCash(pnl)}. It sat past your entry, so it kept a gain.`
-          : `Your stop closed it at ${price(exit)}: ${signedCash(pnl)}, the loss you chose.`
+          ? `Your stop closed it at ${price(exit)}: ${signedCents(pnl)}. It sat past your entry, so it kept a gain.`
+          : `Your stop closed it at ${price(exit)}: ${signedCents(pnl)}, the loss you chose.`
         : t.reason === 'liquidated'
           ? `Liquidated at ${price(exit)}: leverage closed it before anything else.`
-          : `You closed it by hand at ${price(exit)}, ${ran} in: ${signedCash(pnl)}.${t.target == null ? ' No take profit was waiting.' : ''}`
+          : `You closed it by hand at ${price(exit)}, ${ran} in: ${signedCents(pnl)}.${t.target == null ? ' No take profit was waiting.' : ''}`
   const agent = t.target != null ? 'I put my take profit on the order, at the next level.' : 'I set both exits before I open: the stop and a take profit.'
   return { you, agent, next: 'Next time I’ll offer a take profit at its level before you hold.', rule: rule('target', null) }
 }
@@ -213,7 +226,7 @@ function habitLines(h: Habit, t: DebriefTrade, usual: number | null, feeRate: nu
   if (h === 'after-loss') {
     const m = minutes(c.sinceLastMin ?? 0)
     return {
-      you: lost ? `You opened ${m} after a loss. This one cost ${cash(-pnl)}.` : `You opened ${m} after a loss, and this one made ${cash(pnl)}.`,
+      you: lost ? `You opened ${m} after a loss. This one cost ${cents(pnl)}.` : `You opened ${m} after a loss, and this one made ${cents(pnl)}.`,
       agent: 'I wait an hour after a loss.',
       next: 'Next time I’ll count the minutes since a loss before you hold.',
       rule: rule('wait-after-loss', 60),
@@ -224,7 +237,7 @@ function habitLines(h: Habit, t: DebriefTrade, usual: number | null, feeRate: nu
     const v = Math.max(0.01, Math.floor(run * 200) / 200)
     const what = long ? 'run' : 'drop'
     return {
-      you: lost ? `You opened ${pc(run)} into a ${what}. That entry cost ${cash(-pnl)}.` : `You opened ${pc(run)} into a ${what}, and it still made ${cash(pnl)}.`,
+      you: lost ? `You opened ${pc(run)} into a ${what}. That entry cost ${cents(pnl)}.` : `You opened ${pc(run)} into a ${what}, and it still made ${cents(pnl)}.`,
       agent: `I skip a market that just ${long ? 'ran' : 'dropped'} ${pc(v)} in an hour.`,
       next: 'Next time I’ll measure the run before you hold.',
       rule: rule('chase', v),
@@ -232,7 +245,7 @@ function habitLines(h: Habit, t: DebriefTrade, usual: number | null, feeRate: nu
   }
   if (h === 'trend') {
     return {
-      you: lost ? `You went ${t.side} against the 1-hour trend. It cost ${cash(-pnl)}.` : `You went ${t.side} against the 1-hour trend, and it made ${cash(pnl)}.`,
+      you: lost ? `You went ${t.side} against the 1-hour trend. It cost ${cents(pnl)}.` : `You went ${t.side} against the 1-hour trend, and it made ${cents(pnl)}.`,
       agent: 'I trade with the 1-hour trend.',
       next: 'Next time I’ll check the 1-hour trend before you hold.',
       rule: rule('trend', null),
@@ -241,7 +254,7 @@ function habitLines(h: Habit, t: DebriefTrade, usual: number | null, feeRate: nu
   if (h === 'leverage') {
     const u = usual != null && usual < t.leverage ? usual : null
     return {
-      you: u != null ? `${t.leverage}×, above your usual ${u}×: ${signedCash(pnl)}. At ${u}× the same move was ${signedCash((pnl * u) / t.leverage)}.` : `At ${t.leverage}×, a ${pc(1 / t.leverage)} move takes the whole ${whole(t.margin)}. This one: ${signedCash(pnl)}.`,
+      you: u != null ? `${t.leverage}×, above your usual ${u}×: ${signedCents(pnl)}. At ${u}× the same move was ${signedCents((pnl * u) / t.leverage)}.` : `At ${t.leverage}×, a ${pc(1 / t.leverage)} move takes the whole ${whole(t.margin)}. This one: ${signedCents(pnl)}.`,
       agent: u != null ? `I stay at your usual ${u}×.` : 'I stay at 3× or less.',
       next: 'Next time I’ll measure your leverage against your usual before you hold.',
       rule: rule('leverage', u ?? 3),
@@ -251,7 +264,7 @@ function habitLines(h: Habit, t: DebriefTrade, usual: number | null, feeRate: nu
   const first = c.stopPct ?? stopPctOf(t)
   const worst0 = first != null ? lossAtStop(t.size, first, feeRate) : null
   return {
-    you: !lost ? `You moved your stop wider, and this one made ${cash(pnl)}.` : worst0 != null && -pnl > worst0 + 0.005 ? `You moved your stop wider. It closed at ${signedCash(pnl)}, past the ${cash(worst0)} you first chose.` : `You moved your stop wider. It closed at ${signedCash(pnl)}.`,
+    you: !lost ? `You moved your stop wider, and this one made ${cents(pnl)}.` : worst0 != null && -pnl > worst0 + 0.005 ? `You moved your stop wider. It closed at ${signedCents(pnl)}, past the ${cash(worst0)} you first chose.` : `You moved your stop wider. It closed at ${signedCents(pnl)}.`,
     agent: 'I never move a stop wider.',
     next: 'Next time I’ll measure your stop against the level before you hold, so it doesn’t need moving.',
     rule: rule('stop-hold', null),
@@ -304,7 +317,7 @@ export function debriefOf(
     const pnl = t.pnl ?? 0
     if (k === false) {
       state = 'broken'
-      stateLine = `You broke your rule: ${lowerFirst(existing.text)}${pnl < -0.0005 ? ` It cost ${cash(-pnl)}.` : ''} Broken ${count.of - count.kept} of ${count.of}.`
+      stateLine = `You broke your rule: ${lowerFirst(existing.text)}${pnl < -0.0005 ? ` It cost ${cents(pnl)}.` : ''} Broken ${count.of - count.kept} of ${count.of}.`
     } else if (k === true) {
       state = 'kept'
       stateLine = `You kept your rule: ${lowerFirst(existing.text)} Kept ${count.kept} of ${count.of}.`

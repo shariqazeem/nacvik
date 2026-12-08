@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { courseLine, debriefOf, habitOf, numbered, usualLeverage, type DebriefTrade } from '../lib/course/debrief'
+import { cents, courseLine, debriefOf, habitOf, numbered, signedCents, usualLeverage, type DebriefTrade } from '../lib/course/debrief'
 import { insideOutside, keptCount, keptRule, ruleText, sourceWords, type PlayRule } from '../lib/course/rules'
 
 const T0 = 1_800_000_000
@@ -145,4 +145,15 @@ test('the tuition cap: five times your per-trade limit, at their stops', async (
   assert.equal(tuitionLine(0, 0.02, 0, 25), 'Your first five trades are the course. With your limits on $25 they can lose at most $2.50 at their stops.')
   assert.equal(tuitionLine(40, 0.02, 3), 'Two trades left in the course. With your limits they can lose at most $1.60 at their stops.')
   assert.equal(tuitionLine(25, 0.02, 5), null)
+})
+
+test('a trade’s own result reads as its result card shows it: to the cent, three places under a cent', () => {
+  assert.equal(signedCents(-0.037), '−$0.04')
+  assert.equal(cents(-0.037), '$0.04')
+  assert.equal(signedCents(0.016), '+$0.02')
+  assert.equal(signedCents(-0.375), '−$0.37')
+  assert.equal(signedCents(-0.008), '−$0.008')
+  assert.equal(cents(-0.005), '$0.005')
+  assert.equal(signedCents(-0.0003), '$0.00')
+  assert.equal(cents(0.12), '$0.12')
 })
