@@ -1,0 +1,133 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { courseLine, debriefOf, habitOf, numbered, usualLeverage, type DebriefTrade } from '../lib/course/debrief'
+import { insideOutside, keptCount, keptRule, ruleText, sourceWords, type PlayRule } from '../lib/course/rules'
+
+const T0 = 1_800_000_000
+let id = 1
+/** A closed $20 long SOL at 3× with a 2% stop, an hour long, opened `at`. */
+function trade(o: Partial<DebriefTrade> & { at?: number } = {}): DebriefTrade {
+  const at = o.at ?? T0
+  return {
+    id: id++,
+    symbol: 'SOL',
+    side: 'long',
+    leverage: 3,
+    margin: 20,
+    size: 60,
+    entry: 100,
+    exit: 99,
+    stop: 98,
+    target: null,
+    pnl: -0.65,
+    fees: 0.048,
+    opened_at: at,
+    closed_at: at + 3600,
+    reason: 'manual',
+    context: { trend: 'up', support: 98.5, resistance: 103, withTrend: true, chased: false, atLevel: false, sinceLastMin: null, lastResult: null, move1h: 0.004, stopPct: 0.02 },
+    ...o,
+  }
+}
+const base = { earlier: [], all: [], rules: [] as PlayRule[] }
+
+test('the course: five trades, five basics, named before each one', () => {
+  assert.equal(courseLine(0), 'Trade 1 of 5. This one is about the stop.')
+  assert.equal(courseLine(1), 'Trade 2 of 5. This one is about leverage.')
+  assert.equal(courseLine(4), 'Trade 5 of 5. This one is about the exit.')
+  assert.equal(courseLine(5), null)
+})
+
+test('lesson 1 is the stop, on the trade’s own worst case, and offers a rule', () => {
+  const d = debriefOf(trade(), { ...base, n: 1 })
+  assert.equal(d.label, 'Lesson 1 of 5 · The stop')
+  // $60 with a 2% stop, half a percent of slippage and both fees: the ticket’s own worst case.
+  assert.equal(d.you, 'The most this trade could lose was $1.55. You chose that number before you opened.')
+  assert.equal(d.agent, 'I set my stop before I open, and I leave it there.')
+  assert.equal(d.state, 'new')
+  assert.deepEqual(d.rule, { key: 'stop-max', value: 0.02, text: 'A stop no wider than 2%.' })
+})
+
+test('lessons 2 and 3: leverage and cost, in the trade’s dollars', () => {
+  const lev = debriefOf(trade({ exit: 99.2, pnl: -0.53 }), { ...base, n: 2 })
+  assert.equal(lev.label, 'Lesson 2 of 5 · Leverage')
+  assert.equal(lev.you, 'At 3×, SOL moved 0.8% and your $20 moved 2.4%: −$0.48.')
+  const cost = debriefOf(trade(), { ...base, n: 3 })
+  assert.equal(cost.you, '$0.048 in fees on $60 of SOL. SOL had to rise 0.08% before you made anything.')
+  assert.equal(cost.rule.text, 'A take profit worth 5× the fees.')
+})
+
+test('a habit overrides the course: a trade six minutes after a loss is about that', () => {
+  const t = trade({ context: { trend: 'up', withTrend: true, lastResult: 'loss', sinceLastMin: 6, chased: false, atLevel: false } })
+  assert.equal(habitOf(t, null), 'after-loss')
+  const d = debriefOf(t, { ...base, n: 2 })
+  assert.equal(d.label, 'Habit · After a loss')
+  assert.equal(d.you, 'You opened 6 minutes after a loss. This one cost $0.65.')
+  assert.equal(d.agent, 'I wait an hour after a loss.')
+  assert.equal(d.rule.text, 'After a loss, wait an hour.')
+})
+
+test('chasing: the run in the trade’s direction, and a rule rounded down to the half percent', () => {
+  const t = trade({ pnl: -1.25, context: { trend: 'up', withTrend: true, chased: true, atLevel: false, move1h: 0.025 } })
+  const d = debriefOf(t, { ...base, n: 9 })
+  assert.equal(d.you, 'You opened 2.5% into a run. That entry cost $1.25.')
+  assert.equal(d.agent, 'I skip a market that just ran 2.5% in an hour.')
+  assert.equal(d.rule.key, 'chase')
+  assert.equal(d.rule.value, 0.025)
+})
+
+test('a rule you made comes back: kept, then broken, each with its count', () => {
+  const rule: PlayRule = { key: 'wait-after-loss', text: ruleText('wait-after-loss', 60), value: 60, source: 'lesson', fromTrade: 3, tradeId: 3, at: T0, active: true }
+  const waited = trade({ at: T0 + 100, context: { trend: 'up', withTrend: true, lastResult: 'loss', sinceLastMin: 75 } })
+  const jumped = trade({ at: T0 + 200, pnl: -0.41, context: { trend: 'up', withTrend: true, lastResult: 'loss', sinceLastMin: 6 } })
+  const all = [waited, jumped]
+  assert.equal(keptRule('wait-after-loss', 60, waited), true)
+  assert.equal(keptRule('wait-after-loss', 60, jumped), false)
+  assert.deepEqual(keptCount(rule, all), { kept: 1, of: 2 })
+  // Waiting at the ticket counts as keeping it.
+  assert.deepEqual(keptCount(rule, all, 2), { kept: 3, of: 4 })
+  const broken = debriefOf(jumped, { n: 8, earlier: [waited], all, rules: [rule] })
+  assert.equal(broken.state, 'broken')
+  assert.equal(broken.stateLine, 'You broke your rule: after a loss, wait an hour. It cost $0.41. Broken 1 of 2.')
+  const kept = debriefOf(waited, { n: 7, earlier: [], all, rules: [rule], waits: { 'wait-after-loss': 2 } })
+  // The habit isn’t there (it waited 75 minutes), so the lesson is the move; the rule it kept still has its line when it is that lesson’s.
+  assert.notEqual(kept.state, 'broken')
+})
+
+test('a broken rule decides before anything else, and a rule made later never judges an older trade', () => {
+  const lev: PlayRule = { key: 'leverage', text: '3× at most.', value: 3, source: 'lesson', fromTrade: 2, tradeId: 2, at: T0 + 50, active: true }
+  const older = trade({ at: T0, leverage: 5, size: 100 })
+  const newer = trade({ at: T0 + 100, leverage: 5, size: 100 })
+  const a = debriefOf(newer, { n: 12, earlier: [], all: [older, newer], rules: [lev] })
+  assert.equal(a.label, 'Habit · Leverage')
+  assert.equal(a.state, 'broken')
+  const b = debriefOf(older, { n: 11, earlier: [], all: [older, newer], rules: [lev] })
+  assert.notEqual(b.state, 'broken')
+})
+
+test('your usual leverage is the middle of your earlier trades, once there are three', () => {
+  assert.equal(usualLeverage([{ leverage: 3 }, { leverage: 2 }]), null)
+  assert.equal(usualLeverage([{ leverage: 3 }, { leverage: 2 }, { leverage: 3 }, { leverage: 10 }]), 3)
+  const t = trade({ leverage: 5 })
+  assert.equal(habitOf(t, 3), 'leverage')
+  assert.equal(habitOf(trade({ leverage: 10 }), null), 'leverage')
+})
+
+test('inside your rules and outside them, priced; and where each rule came from', () => {
+  const rules: PlayRule[] = [{ key: 'trend', text: 'Trade with the 1-hour trend.', source: 'lesson', fromTrade: 3, at: 0, active: true }]
+  const withIt = trade({ pnl: 0.3, context: { withTrend: true, trend: 'up' } })
+  const against = trade({ pnl: -1.1, context: { withTrend: false, trend: 'down' } })
+  const io = insideOutside(rules, [withIt, against])!
+  assert.deepEqual(io.inside, { n: 1, pnl: 0.3 })
+  assert.deepEqual(io.outside, { n: 1, pnl: -1.1 })
+  assert.equal(sourceWords({ source: 'lesson', fromTrade: 3 }), 'from trade 3')
+  assert.equal(sourceWords({ source: 'correction' }), 'from you')
+  assert.equal(sourceWords({ source: 'trades' }), 'from your trades')
+})
+
+test('trades are numbered from your first', () => {
+  const a = trade({ at: T0 + 10 })
+  const b = trade({ at: T0 })
+  const n = numbered([a, b])
+  assert.equal(n[0].t, b)
+  assert.equal(n[1].n, 2)
+})
