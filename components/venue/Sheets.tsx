@@ -65,7 +65,8 @@ function ConnectFirst() {
 }
 
 const SKILL_NAMES = ['Markets', 'Direction', 'Entries', 'Size', 'Exits', 'Habits']
-const month = (sec: number) => new Date(sec * 1000).toLocaleDateString('en-GB', { month: 'short', year: 'numeric' })
+/** Pacifica's fill times are in milliseconds, our own records in seconds: read either. */
+const month = (t: number) => new Date(t < 1e12 ? t * 1000 : t).toLocaleDateString('en-GB', { month: 'short', year: 'numeric' })
 
 /**
  * You are the dot. Your agent is the ring. It says its first line, then reads your Pacifica history in front

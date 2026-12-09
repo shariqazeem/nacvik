@@ -101,7 +101,8 @@ const top = (fs: Finding[], sign: 1 | -1): Row[] =>
     .slice(0, 3)
     .map(f => ({ title: f.title, usd: f.impact, trades: f.trades.length }))
 
-const monthOf = (sec: number) => new Date(sec * 1000).toLocaleDateString('en-GB', { month: 'short', year: 'numeric' })
+/** Pacifica's fill times are in milliseconds, our own records in seconds: read either. */
+const monthOf = (t: number) => new Date(t < 1e12 ? t * 1000 : t).toLocaleDateString('en-GB', { month: 'short', year: 'numeric' })
 
 /**
  * After connect, once per wallet: the read. While the fills arrive it counts them, honestly, and the first five

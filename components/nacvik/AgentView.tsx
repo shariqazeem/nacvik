@@ -565,7 +565,8 @@ const SIX_Q: Record<(typeof SKILL_KEYS)[number], string> = {
 }
 /** The trades each skill needs before it's learned (lib/agent/skills.ts). */
 const SKILL_NEED: Record<(typeof SKILL_KEYS)[number], number> = { markets: 3, direction: 4, entries: 4, size: 3, exits: 3, habits: 3 }
-const monthOf = (sec: number) => new Date(sec * 1000).toLocaleDateString('en-GB', { month: 'short', year: 'numeric' })
+/** Pacifica's fill times are in milliseconds, our own records in seconds: read either. */
+const monthOf = (t: number) => new Date(t < 1e12 ? t * 1000 : t).toLocaleDateString('en-GB', { month: 'short', year: 'numeric' })
 
 /**
  * The six skills, you and your agent side by side. Your column is your own trades that show the skill; its
