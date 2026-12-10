@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { liquidationPrice, TAKER_FEE, type Side } from '@/lib/practice/math'
-import { leastMargin, lossAtStop, marginForRisk, stopOnTick, toStep } from '@/lib/client/real'
+import { MY_BOUNDS, leastMargin, lossAtStop, marginForRisk, stopOnTick, toStep } from '@/lib/client/real'
 import { pct, px, usd } from '@/lib/client/format'
 import { tell } from '@/components/venue/bits'
 import { priceChecks } from '../bits'
@@ -229,8 +229,10 @@ export function useTicket() {
             ? { label: `Make it ${money(fit)}`, to: { amount: fit } }
             : null
   const blocked = !n || Boolean(block) || n.over || n.tooSmall || n.stopTooFar || tooMuch
+  /** Over your limit at this stop, with room to raise it: the ticket offers your limits beside the fix. */
+  const raise = Boolean(n && !block && !sent && !n.stopTooFar && (n.squeezed || n.over) && mine.riskPct < MY_BOUNDS.riskPct[1] - 1e-9)
 
-  return { v, d, set, pinTarget, lev, maxLev, n, sym, market, price, equity, free, room, fit, active, setActive, ready, connected, takerFee, builderFee, offer, dragStop, dragTarget, dragEnd, dragSeq, opening, sent, place, note, problem, repair, blocked, money, mine }
+  return { v, d, set, pinTarget, lev, maxLev, n, sym, market, price, equity, free, room, fit, active, setActive, ready, connected, takerFee, builderFee, offer, dragStop, dragTarget, dragEnd, dragSeq, opening, sent, place, note, problem, repair, raise, blocked, money, mine }
 }
 
 export type TicketState = ReturnType<typeof useTicket>

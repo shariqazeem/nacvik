@@ -56,7 +56,7 @@ export default function Page() {
         <P>Every order on your account, yours and your agent’s, is checked against your limits before it’s placed. Unless you change them:</P>
         <Facts items={[`A trade loses at most ${pct(M.riskPct)} of your account at its stop`, `${M.maxLeverage}× at most`, `No new orders after a ${pct(M.dailyPct)} loss in a day`]} />
         <P>
-          You can set them from {pct(MY_BOUNDS.riskPct[0])} to {pct(MY_BOUNDS.riskPct[1])} a trade, {MY_BOUNDS.maxLeverage[0]}× to {MY_BOUNDS.maxLeverage[1]}×, and {pct(MY_BOUNDS.dailyPct[0])} to {pct(MY_BOUNDS.dailyPct[1])} a day. Tighter limits apply at once; looser ones wait for 00:00 UTC. A stop can fill worse than its price, so a trade can still lose more than its limit said.
+          You can set them from {pct(MY_BOUNDS.riskPct[0])} to {pct(MY_BOUNDS.riskPct[1])} a trade, {MY_BOUNDS.maxLeverage[0]}× to {MY_BOUNDS.maxLeverage[1]}×, and {pct(MY_BOUNDS.dailyPct[0])} to {pct(MY_BOUNDS.dailyPct[1])} a day. A change applies at once. Once your day stop is hit, the account opens nothing new until 00:00 UTC, whatever you change. A stop can fill worse than its price, so a trade can still lose more than its limit said.
         </P>
       </Section>
 

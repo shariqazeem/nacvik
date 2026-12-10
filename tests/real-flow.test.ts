@@ -251,12 +251,10 @@ test('every limit is checked on the server, and nothing is sent when one fails',
   // Your limits, by default: 2% of the account at a stop ($0.60 on $30), 5× at most.
   await no({ symbol: 'SOL', side: 'long', marginUsd: 20, leverage: 6, stopPct: 0.02 }, /Your limit is 5×/)
   await no({ symbol: 'SOL', side: 'long', marginUsd: 20, leverage: 3, stopPct: 0.02 }, /could lose \$1\.54 at its stop\. Your limit is \$0\.60 a trade \(2% of your account\)/)
-  // Looser limits wait for 00:00 UTC...
-  assert.deepEqual(real.setMyLimits(wallet, { riskPct: 0.05 }).later, { riskPct: 0.05 })
-  await no({ symbol: 'SOL', side: 'long', marginUsd: 20, leverage: 3, stopPct: 0.02 }, /Your limit is \$0\.60 a trade/)
-  // ...and then apply: 5% is $1.50 on $30 (a $19 trade at 3× with a 2% stop is up to $1.47 at it).
-  db().prepare("UPDATE live_accounts SET mine = json_set(mine, '$.next.from', ?) WHERE wallet = ?").run(utcDay(nowSec()), wallet)
+  // A looser limit applies at once: 5% is $1.50 on $30 (a $19 trade at 3× with a 2% stop is up to $1.47 at it).
+  assert.equal(real.setMyLimits(wallet, { riskPct: 0.05 }).later, null)
   assert.equal(real.myLimitsOf(wallet).now.riskPct, 0.05)
+  assert.equal(real.myLimitsOf(wallet).next, null)
   await no({ symbol: 'SOL', side: 'long', marginUsd: 20, leverage: 3 }, /needs a stop loss/)
   await no({ symbol: 'SOL', side: 'long', marginUsd: 20, leverage: 3, stopPrice: 75 }, /stop loss goes below/)
   await no({ symbol: 'SOL', side: 'long', marginUsd: 20, leverage: 3, stopPct: 0.32 }, /liquidat/)

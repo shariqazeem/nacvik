@@ -6,8 +6,8 @@ import { liquidationPrice, stopProblem, TAKER_FEE, type Side } from '@/lib/pract
  * same arithmetic. Two sets:
  * - Yours, which you set (inside bounds), and which protect the whole account: what one trade can lose at
  *   its stop, as a share of the account; the leverage; and the day's stop, after which the account opens no
- *   new trades until 00:00 UTC. Tighter takes effect at once; looser waits for the next UTC day, so a bad
- *   day can't talk you out of your own limits.
+ *   new trades until 00:00 UTC. A change applies at once, tighter or looser; a day that has stopped stays
+ *   stopped until 00:00 UTC whatever you change.
  * - Your agent's, smaller and earned: it starts at $25 a trade, 3× at most, a stop on every order, and a day
  *   stop at −$10, and its size grows with its own real record (lib/live/earned.ts). It always stays inside
  *   yours.
@@ -59,25 +59,18 @@ export const myLimitsNow = (raw: unknown, day: number): MyLimits => {
 }
 
 /**
- * A change to your limits: each value inside its bounds; tighter (or the same) applies now, looser from the
- * next UTC day. Returns what to keep, what applies now, and what waits.
+ * A change to your limits: each value inside its bounds, applied at once, tighter or looser. Anything still
+ * waiting from the old rule (looser values held for the next UTC day) is replaced by the values you set now,
+ * and the rest of it applies at once too. Returns what to keep and what applies now; `later` is always null.
  */
 export function changeMyLimits(raw: unknown, want: Partial<MyLimits>, day: number): { kept: MyLimitsKept; now: MyLimits; later: Partial<MyLimits> | null } {
-  const cur = myLimitsKept(raw, day)
-  const { next: pending, ...now } = cur
-  const later: Partial<MyLimits> = {}
-  for (const [k, v] of Object.entries(pending ?? {})) if (k !== 'from') later[k as keyof MyLimits] = v as number
+  const { next: pending, ...now } = myLimitsKept(raw, day)
+  for (const [k, v] of Object.entries(pending ?? {})) if (k !== 'from' && MY_KEYS.includes(k as keyof MyLimits)) now[k as keyof MyLimits] = v as number
   for (const k of MY_KEYS) {
     const v = want[k]
-    if (typeof v !== 'number' || !Number.isFinite(v)) continue
-    const x = clampTo(k, v)
-    if (x <= now[k]) {
-      now[k] = x
-      delete later[k]
-    } else later[k] = x
+    if (typeof v === 'number' && Number.isFinite(v)) now[k] = clampTo(k, v)
   }
-  const waits = Object.keys(later).length > 0
-  return { kept: waits ? { ...now, next: { ...later, from: day + 1 } } : now, now, later: waits ? later : null }
+  return { kept: now, now, later: null }
 }
 
 /** The most one trade can lose at its stop under your limits, from the account's equity. */

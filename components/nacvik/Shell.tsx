@@ -1,7 +1,7 @@
 'use client'
 
 import { AnimatePresence, motion } from 'framer-motion'
-import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import toast, { useToasterStore } from 'react-hot-toast'
 import { pct, px, usd } from '@/lib/client/format'
 import { useWide } from '@/components/venue/lib'
@@ -231,11 +231,33 @@ function LimitsLine() {
   )
 }
 
-/** What you have, one number. Tap it for your account: add, withdraw, your limits, your wallet. */
+/** Shown once, the first time a signed-in account has a balance: where add, withdraw and your limits live. */
+const ACCOUNT_HINT = 'nacvik:hint:account:v1'
+
+/** What you have, one number, as a button that looks like one. Tap it for your account: add, withdraw, your limits, your wallet. */
 function Balance({ big = false, hideConnect = false }: { big?: boolean; hideConnect?: boolean }) {
   const h = useHx()
   const { v } = h
   const wait = v.loading && !h.demo
+  // Signed in for real, or a development preview standing in for it (never the example account).
+  const live = !wait && !h.demo && (Boolean(v.preview) || (v.signedIn && !v.guest))
+  const [hint, setHint] = useState(false)
+  useEffect(() => {
+    if (!live) return setHint(false)
+    let seen = true
+    try {
+      seen = localStorage.getItem(ACCOUNT_HINT) === '1'
+    } catch {}
+    if (seen) return
+    const t = setTimeout(() => setHint(true), 1400)
+    return () => clearTimeout(t)
+  }, [live])
+  const done = () => {
+    setHint(false)
+    try {
+      localStorage.setItem(ACCOUNT_HINT, '1')
+    } catch {}
+  }
   if (!wait && !h.demo && !v.preview && (!v.signedIn || v.guest))
     return big || hideConnect ? null : (
       <button onClick={v.connect} data-balance-connect className="press h-10 px-4 rounded-full text-[14px] font-semibold flex items-center gap-2" style={{ background: 'var(--ink)', color: 'var(--on-ink)' }}>
@@ -244,12 +266,56 @@ function Balance({ big = false, hideConnect = false }: { big?: boolean; hideConn
     )
   return (
     <span className="flex items-center gap-3">
-      <button type="button" onClick={() => h.setSheet('account')} data-balance className="press block leading-none whitespace-nowrap text-right" aria-label="Your account">
-        <span className="block text-[11px] font-medium" style={{ color: 'var(--ink-3)' }}>
-          You have {h.example && <Ex />}
-        </span>
-        <span className={cx('block num mt-[5px] font-semibold', big ? 'text-[16px] h-[16px]' : 'text-[15px] h-[15px]')}>{wait ? <Skel w={60} h={12} /> : usd(h.balance)}</span>
-      </button>
+      <span className="relative">
+        <button
+          type="button"
+          onClick={() => (done(), h.setSheet('account'))}
+          data-balance
+          className="press flex items-center gap-2 h-11 pl-3.5 pr-1.5 rounded-full whitespace-nowrap"
+          style={{ boxShadow: 'inset 0 0 0 1px var(--line)', background: 'var(--paper)' }}
+          aria-label={`You have ${wait ? '' : usd(h.balance)}. Your account: add, withdraw, your limits`}
+        >
+          <span className="block leading-none text-left">
+            <span className="block text-[10.5px] font-medium" style={{ color: 'var(--ink-3)' }}>
+              You have {h.example && <Ex />}
+            </span>
+            <span className={cx('block num mt-[4px] font-semibold', big ? 'text-[16px] h-[16px]' : 'text-[15px] h-[15px]')}>{wait ? <Skel w={56} h={12} /> : usd(h.balance)}</span>
+          </span>
+          <span aria-hidden className="w-8 h-8 rounded-full grid place-items-center" style={{ background: 'var(--panel)', color: 'var(--ink)' }}>
+            <svg width="12" height="12" viewBox="0 0 12 12" fill="none">
+              <path d="M3 4.5 6 7.5 9 4.5" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </span>
+        </button>
+        <AnimatePresence>
+          {hint && (
+            <motion.div
+              initial={{ opacity: 0, y: -6, scale: 0.96 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -4 }}
+              transition={SPRING}
+              className="absolute right-0 top-[calc(100%+12px)] z-50 w-[248px] rounded-[16px] p-3.5 origin-top-right"
+              style={{ background: 'var(--ink)', color: 'var(--on-ink)', boxShadow: '0 12px 32px rgba(11,11,12,0.22)' }}
+              role="status"
+              data-account-hint
+            >
+              <span aria-hidden className="absolute -top-[6px] right-[22px] w-3 h-3 rotate-45" style={{ background: 'var(--ink)' }} />
+              <span className="block text-[14px] font-semibold leading-snug">Your account is here.</span>
+              <span className="block text-[13px] leading-snug mt-1" style={{ opacity: 0.78 }}>
+                Add USDC, withdraw, and set your limits.
+              </span>
+              <span className="mt-3 flex items-center gap-2">
+                <button type="button" onClick={() => (done(), h.setSheet('account'))} className="press h-9 px-3.5 rounded-full text-[13px] font-semibold" style={{ background: 'var(--on-ink)', color: 'var(--ink)' }}>
+                  Open it
+                </button>
+                <button type="button" onClick={done} className="press h-9 px-3 rounded-full text-[13px] font-semibold" style={{ color: 'var(--on-ink)', opacity: 0.8 }}>
+                  Got it
+                </button>
+              </span>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </span>
       {big && (
         <button type="button" onClick={() => v.open('deposit')} className="press hidden xl:block h-10 px-4 rounded-full text-[14px] font-semibold" style={{ boxShadow: 'inset 0 0 0 1.5px var(--ink)' }} data-top-add>
           Add USDC

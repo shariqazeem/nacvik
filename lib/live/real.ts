@@ -149,16 +149,16 @@ export function forgetReads(wallet: string) {
   lastReconcile.delete(wallet)
 }
 
-// ---- your limits: tighter applies now, looser from the next UTC day ----
+// ---- your limits: a change applies at once ----
 
-/** Your limits today, and any looser ones waiting for tomorrow. */
+/** Your limits today, and anything still waiting from the old rule (looser values held for the next UTC day). */
 export function myLimitsOf(wallet: string, r: AccountRow | undefined = accountRow(wallet)): { now: MyLimits; next: (Partial<MyLimits> & { from: number }) | null } {
   const kept = myLimitsKept(r?.mine ?? null, utcDay(now()))
   const { next, ...cur } = kept
   return { now: cur, next: next ?? null }
 }
 
-/** Changes your limits (each inside its bounds). Tighter applies at once; looser waits for 00:00 UTC. */
+/** Changes your limits (each inside its bounds), at once. A day that has stopped stays stopped until 00:00 UTC. */
 export function setMyLimits(wallet: string, want: Partial<MyLimits>): { now: MyLimits; later: Partial<MyLimits> | null } {
   ensure()
   const t = now()

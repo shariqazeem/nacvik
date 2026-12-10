@@ -82,7 +82,7 @@ export type Money = {
   setAgentMode: (m: 'off' | 'ask' | 'auto') => Promise<void>
   answer: (id: number, a: 'place' | 'skip') => Promise<void>
   takeKeyBack: () => Promise<void>
-  /** Your limits: tighter applies now, looser from the next 00:00 UTC. */
+  /** Your limits, changed at once. */
   setLimits: (want: Partial<MyLimits>) => Promise<{ now: MyLimits; later: Partial<MyLimits> | null }>
 }
 
@@ -470,19 +470,16 @@ export function VenueProvider({ children }: { children: ReactNode }) {
         },
         setLimits: async want => {
           await wait(400)
+          // As on the server: a change applies at once, tighter or looser.
           let out = { now: MY_DEFAULTS, later: null as Partial<MyLimits> | null }
           mut(r => {
-            const cur = r.mine.now
-            const now = { ...cur }
-            const later: Partial<MyLimits> = {}
+            const now = { ...r.mine.now }
             for (const k of Object.keys(want) as (keyof MyLimits)[]) {
               const x = want[k]
-              if (x == null) continue
-              if (x <= cur[k]) now[k] = x
-              else later[k] = x
+              if (x != null) now[k] = x
             }
-            out = { now, later: Object.keys(later).length ? later : null }
-            return { ...r, mine: { now, next: out.later ? { ...out.later, from: Math.floor(nowS() / 86_400) + 1 } : null } }
+            out = { now, later: null }
+            return { ...r, mine: { now, next: null } }
           })
           return out
         },

@@ -286,6 +286,14 @@ export function TicketBody({ t, onPlaced, big = false, sides = false }: { t: Tic
             </button>
           </>
         )}
+        {t.raise && (
+          <>
+            {t.repair ? ' · ' : ' '}
+            <button type="button" onClick={() => t.v.open('limits')} data-raise-limit className="press underline underline-offset-[3px] font-semibold" style={{ color: 'var(--ink)' }}>
+              Raise my limit
+            </button>
+          </>
+        )}
       </p>
     </div>
   )

@@ -229,14 +229,13 @@ function LimitsSheet() {
   }, [open]) // eslint-disable-line react-hooks/exhaustive-deps
   const equity = v.real.account?.equity ?? 0
   const changed = d.riskPct !== cur.riskPct || d.maxLeverage !== cur.maxLeverage || d.dailyPct !== cur.dailyPct
-  const looser = d.riskPct > cur.riskPct || d.maxLeverage > cur.maxLeverage || d.dailyPct > cur.dailyPct
   const next = v.real.mine.next
   const save = async () => {
     setBusy(true)
     try {
       const out = await v.money.setLimits(d)
       v.close()
-      tell(out.later ? 'Saved. Tighter limits apply now; looser ones from 00:00 UTC.' : 'Saved. Your limits apply now.', 'ok')
+      tell(out.later ? 'Saved. Some of them apply from 00:00 UTC.' : 'Saved. Your new limits apply now.', 'ok')
     } catch (e) {
       tell(e instanceof Error ? e.message : 'Your limits didn’t save. Try again.', 'error')
     } finally {
@@ -265,7 +264,7 @@ function LimitsSheet() {
         </div>
         <Chips name="Day stop" values={DAY} value={d.dailyPct} label={pc} onPick={x => setD({ ...d, dailyPct: x })} />
       </div>
-      <p className="text-[13px] text-ink-2 mt-4 leading-snug">{looser ? 'Tighter limits apply now. Looser ones apply from 00:00 UTC, so a bad day can’t loosen them in the moment.' : 'Tighter limits apply now. Looser ones wait for 00:00 UTC.'}</p>
+      <p className="text-[13px] text-ink-2 mt-4 leading-snug">Changes apply as soon as you save. Once a day stop is hit, nothing new opens until 00:00 UTC.</p>
       {next && (
         <p className="text-[13px] text-ink-3 mt-1.5 leading-snug num" data-limits-next>
           From 00:00 UTC: {[next.riskPct != null && `${pc(next.riskPct)} a trade`, next.maxLeverage != null && `${next.maxLeverage}×`, next.dailyPct != null && `−${pc(next.dailyPct)} a day`].filter(Boolean).join(' · ')}
