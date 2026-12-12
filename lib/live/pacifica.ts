@@ -1,5 +1,5 @@
 import crypto from 'node:crypto'
-import { BusyError, mayCall, noteRate, priorityNow, refreshIn, waitTurn } from '@/lib/markets/pacbudget'
+import { BusyError, countCall, mayCall, noteRate, priorityNow, refreshIn, waitTurn } from '@/lib/markets/pacbudget'
 import { backoffMs } from '@/lib/markets/pacifica'
 import { noteOpened, streamAccount } from '@/lib/markets/pacstream'
 import { signedRequest } from './sign'
@@ -59,6 +59,7 @@ async function envelope<T>(path: string, init?: RequestInit): Promise<Envelope<T
   for (let attempt = 0; ; attempt++) {
     r = await fetch(`${API}${path}`, { ...init, signal: AbortSignal.timeout(12_000), cache: 'no-store', headers: { 'content-type': 'application/json', accept: 'application/json', ...(init?.headers ?? {}) } })
     noteRate(r.headers, r.status)
+    countCall(kind, path, r.status)
     if (r.status === 429 && attempt < 2) {
       // A read waits and tries again. A signed request that hit the limit was turned away before Pacifica
       // looked at it, so the same signed body goes once more, but only while its signature is still valid:

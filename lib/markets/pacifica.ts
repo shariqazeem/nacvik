@@ -1,4 +1,4 @@
-import { mayCall, noteRate, waitTurn, type Priority } from './pacbudget'
+import { countCall, mayCall, noteRate, priorityNow, waitTurn, type Priority } from './pacbudget'
 import { streamPrices } from './pacstream'
 import type { Candle, Category, Frame, Tf } from './types'
 
@@ -50,13 +50,14 @@ export class MarketDataError extends Error {
 // Only public market reads carry it, never a user's signed request.
 const CONFIG_KEY = process.env.PACIFICA_API_KEY?.trim() || null
 
-async function get<T>(path: string, kind: Priority = 'view'): Promise<T> {
+async function get<T>(path: string, kind: Priority = priorityNow() ?? 'view'): Promise<T> {
   // Background reads wait for room in Pacifica's window; a screen's read goes unless the window is nearly spent.
   if (kind === 'background' && !(await waitTurn('background', 20_000))) throw new MarketDataError('Pacifica is busy; read later')
   if (kind === 'view' && !mayCall('view')) throw new MarketDataError('Pacifica is busy for a moment')
   for (let attempt = 0; ; attempt++) {
     const r = await fetch(`${PACIFICA_API}${path}`, { signal: AbortSignal.timeout(10_000), cache: 'no-store', headers: CONFIG_KEY ? { 'PF-API-KEY': CONFIG_KEY } : undefined })
     noteRate(r.headers, r.status)
+    countCall(kind, path, r.status)
     // Pacifica limits bursts, as when every cache asks at once after a restart: wait and try again, twice at most.
     if (r.status === 429 && attempt < 2) {
       await new Promise(res => setTimeout(res, backoffMs(r.headers.get('retry-after'), attempt)))

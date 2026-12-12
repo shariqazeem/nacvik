@@ -68,6 +68,38 @@ export async function waitTurn(kind: Priority, maxMs: number, cost = 1): Promise
   return true
 }
 
+// ---- what we spend: every Pacifica request, counted by kind and path, summed in the log once a minute ----
+type Tally = { n: number; limited: number; by: Map<string, number> }
+const gt = globalThis as unknown as { __pacTally?: Tally; __pacTallyTimer?: ReturnType<typeof setInterval> }
+const tally = (gt.__pacTally ??= { n: 0, limited: 0, by: new Map() })
+
+/** Counts one request to Pacifica: its kind, its path without the query or a wallet, and whether it was limited. */
+export function countCall(kind: Priority, path: string, status: number) {
+  const key = `${kind} ${path.split('?')[0].replace(/[1-9A-HJ-NP-Za-km-z]{32,44}/g, ':w')}`
+  tally.n++
+  if (status === 429) tally.limited++
+  tally.by.set(key, (tally.by.get(key) ?? 0) + 1)
+}
+
+/** The last minute's requests in one line, then a fresh count; null when there were none. */
+export function tallyLine(): string | null {
+  if (!tally.n) return null
+  const top = [...tally.by.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([k, n]) => `${k} ${n}`).join(', ')
+  const line = `pacifica 60s: ${tally.n} calls${tally.limited ? `, ${tally.limited} limited` : ''}, ${s.left ?? '?'} credits left · ${top}`
+  tally.n = 0
+  tally.limited = 0
+  tally.by.clear()
+  return line
+}
+
+if (typeof setInterval === 'function' && !gt.__pacTallyTimer && process.env.NODE_ENV !== 'test') {
+  gt.__pacTallyTimer = setInterval(() => {
+    const line = tallyLine()
+    if (line) console.log(`${new Date().toISOString()} ${line}`)
+  }, 60_000)
+  gt.__pacTallyTimer.unref?.()
+}
+
 /** A fresh window, as after a restart (for the tests). */
 export function resetBudget() {
   s.left = null
