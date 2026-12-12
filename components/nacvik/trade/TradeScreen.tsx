@@ -578,7 +578,7 @@ function BelowChart({ holding }: { holding: Pos | null }) {
                   </tr>
                 ))
               ) : (
-                <Empty>Your closed trades show here, each with its replay.</Empty>
+                <Empty>Your closed trades show here. Each opens in What if.</Empty>
               ))}
           </tbody>
         </table>

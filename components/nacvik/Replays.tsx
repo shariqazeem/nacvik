@@ -8,8 +8,10 @@ import type { PositionView } from '@/lib/views'
 import type { CoachRule } from '@/lib/client/agent'
 import { asDebriefTrade, BASICS, BASIC_NAME, COURSE_N, lessonLine, numbered } from '@/lib/course/debrief'
 import { insideOutside, sourceWords } from '@/lib/course/rules'
+import { LESSON_TITLE } from '@/lib/agent/next'
 import { useWide } from '@/components/venue/lib'
-import { cx, Ex, signed, tone } from './bits'
+import { cx, Ex, signed, tone, Voice } from './bits'
+import { Rules } from './Proposal'
 import { RuleMark } from './Debrief'
 import { ReplayChart, useLessons, useReplayData } from './Replay'
 import { useHx } from './state'
@@ -75,12 +77,26 @@ export function ReplaysView() {
       </header>
 
       {!loadingMe && <Course closed={real} example={h.example} />}
+      {!loadingMe && h.rules.length > 0 && (
+        <section className="mt-10" data-playbook-rules>
+          {h.learned?.strategy?.headline && <Voice size={17}>{h.learned.strategy.headline}</Voice>}
+          <div className={cx('flex items-baseline justify-between gap-3 mb-1', h.learned?.strategy?.headline ? 'mt-6' : '')}>
+            <h2 className="cap text-[11.5px] font-semibold" style={{ letterSpacing: '.08em', color: 'var(--ink-3)' }}>
+              The rules you both trade by
+            </h2>
+            <span className="flex items-center gap-1.5 text-[13px] font-medium" style={{ color: 'var(--ink-3)' }}>
+              <RuleMark size={11} /> you both keep
+            </span>
+          </div>
+          <Rules rules={h.rules} onSet={h.setRule} />
+        </section>
+      )}
       {!loadingMe && n > 0 && <RulesPriced closed={real} rules={h.rules} />}
 
       {n > 0 && (
         <section className="mt-10" data-replays-list>
           <h2 className="cap text-[11.5px] font-semibold mb-2" style={{ letterSpacing: '.08em', color: 'var(--ink-3)' }}>
-            Your replays
+            Your trades
           </h2>
           {shown.map((p, i) => (
             <TradeRow key={p.id} p={p} n={n - i} />
@@ -114,7 +130,7 @@ export function ReplaysView() {
             : lessons.map(l => <LessonRow key={l.key} t={l} />)}
           {!L.loading && !lessons.length && (
             <p className="py-4 text-[15px]" style={{ color: 'var(--ink-3)', borderTop: '1px solid var(--line)' }}>
-              {L.failed ? 'The SOL candles didn’t load. Try again in a moment.' : 'No clean examples on SOL in the last few weeks. Your own trades will play back here.'}
+              {L.failed ? 'The SOL candles didn’t load. Try again in a moment.' : 'No clean examples on SOL in the last few weeks. Your own trades will show here.'}
             </p>
           )}
         </section>
@@ -125,7 +141,7 @@ export function ReplaysView() {
           <div className="flex-1 min-w-0">
             <p className="sent text-[19px] leading-snug">Every trade teaches you. Every lesson trains it.</p>
             <p className="text-[14px] mt-1" style={{ color: 'var(--ink-2)' }}>
-              Real USDC from $10, a stop on every order. Your first five trades are the course, and each one plays back here with its lesson.
+              Real USDC from $10, a stop on every order. Your first five trades are the course, and each one shows here with its lesson.
             </p>
           </div>
           <button type="button" onClick={() => v.connect()} className="press h-[52px] px-6 rounded-[16px] text-[16px] font-semibold shrink-0" style={{ background: 'var(--ink)', color: 'var(--on-ink)' }}>
@@ -146,7 +162,9 @@ function Course({ closed, example }: { closed: PositionView[]; example: boolean 
   const h = useHx()
   const rate = feeRate(h.v.real)
   const book = useMemo(() => numbered(closed.map(asDebriefTrade)), [closed])
-  const done = Math.min(COURSE_N, book.length)
+  // The example account is past the course (Today and the header say so): its lessons show done, with no trades.
+  const exDone = example ? Math.min(COURSE_N, h.ready.you) : 0
+  const done = example ? exDone : Math.min(COURSE_N, book.length)
   return (
     <section className="mt-7" data-course>
       <div className="flex items-baseline justify-between gap-3 mb-1.5">
@@ -161,16 +179,17 @@ function Course({ closed, example }: { closed: PositionView[]; example: boolean 
         {BASICS.map((b, i) => {
           const n = i + 1
           const x = book[i]
-          const next = !x && n === done + 1
-          const line = x ? lessonLine(n, x.t, rate) : null
+          const filled = Boolean(x) || i < exDone
+          const next = !filled && n === done + 1
+          const line = x ? lessonLine(n, x.t, rate)?.you : i < exDone ? LESSON_TITLE[b] : null
           const body = (
             <>
-              <span className={cx('w-[26px] h-[26px] rounded-full grid place-items-center shrink-0 text-[12px] font-bold num', x ? '' : '')} style={x ? { background: 'var(--ink)', color: 'var(--on-ink)' } : { boxShadow: `inset 0 0 0 1.5px ${next ? 'var(--ink)' : 'var(--line)'}`, color: next ? 'var(--ink)' : 'var(--ink-3)' }}>
+              <span className={cx('w-[26px] h-[26px] rounded-full grid place-items-center shrink-0 text-[12px] font-bold num', x ? '' : '')} style={filled ? { background: 'var(--ink)', color: 'var(--on-ink)' } : { boxShadow: `inset 0 0 0 1.5px ${next ? 'var(--ink)' : 'var(--line)'}`, color: next ? 'var(--ink)' : 'var(--ink-3)' }}>
                 {n}
               </span>
               <span className="flex-1 min-w-0">
                 <span className="flex items-baseline gap-2">
-                  <span className="text-[16px] font-semibold" style={{ color: x || next ? 'var(--ink)' : 'var(--ink-3)' }}>
+                  <span className="text-[16px] font-semibold" style={{ color: filled || next ? 'var(--ink)' : 'var(--ink-3)' }}>
                     {BASIC_NAME[b]}
                   </span>
                   <span className="text-[13px] num truncate" style={{ color: 'var(--ink-3)' }}>
@@ -179,7 +198,7 @@ function Course({ closed, example }: { closed: PositionView[]; example: boolean 
                 </span>
                 {line && (
                   <span className="block text-[14px] leading-snug mt-0.5 num [text-wrap:pretty]" style={{ color: 'var(--ink-2)' }}>
-                    {line.you}
+                    {line}
                   </span>
                 )}
               </span>
