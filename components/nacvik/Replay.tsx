@@ -1,5 +1,6 @@
 'use client'
 
+import { WhatIf } from './WhatIf'
 import { AnimatePresence, motion } from 'framer-motion'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
@@ -382,7 +383,12 @@ export function ReplayOverlay() {
         <motion.div key={ref.kind === 'trade' ? `t${ref.id}` : ref.key} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.25 }} className="fixed inset-0 z-[80]" data-replay role="dialog" aria-modal aria-label="Replay">
           {d.ready ? (
             <Safe reset={ref.kind === 'trade' ? `t${ref.id}` : ref.key} fallback={<Waiting failed broke onClose={close} />}>
-              <Player d={d} lesson={found.p} onClose={close} fresh={ref.kind === 'trade' && Boolean(ref.fresh)} />
+              {d.t.who === 'agent' || d.t.call ? (
+                <Player d={d} lesson={found.p} onClose={close} fresh={ref.kind === 'trade' && Boolean(ref.fresh)} />
+              ) : (
+                // Your trades, and lessons on real charts: What if, the replay rebuilt as something you do.
+                <WhatIf d={d} onClose={close} />
+              )}
             </Safe>
           ) : (
             <Waiting failed={Boolean(failed)} onClose={close} />

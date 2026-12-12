@@ -262,10 +262,10 @@ export function useSetRule(): UseMutationResult<{ ok: true }, Error, { key: stri
 }
 
 /** Writes the lesson of one of your closed trades into the playbook ("from trade N"). */
-export function useMakeRule(): UseMutationResult<{ rule: CoachRule }, Error, { tradeId: number }> {
+export function useMakeRule(): UseMutationResult<{ rule: CoachRule }, Error, { tradeId: number; key?: string; value?: number | null }> {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (b: { tradeId: number }) => post<{ rule: CoachRule }>('/api/agent/coach', { make: b.tradeId }),
+    mutationFn: (b: { tradeId: number; key?: string; value?: number | null }) => post<{ rule: CoachRule }>('/api/agent/coach', b.key ? { make: b.tradeId, key: b.key, value: b.value ?? null } : { make: b.tradeId }),
     onSettled: () => refreshAll(qc),
   })
 }

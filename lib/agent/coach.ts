@@ -239,15 +239,19 @@ export function waitsFor(wallet: string, rules: CoachRule[]): Record<string, num
  * Writes the lesson of one of your trades into the playbook: the rule its debrief offered, "from trade N",
  * switched on. The server works the rule out again from the trade, so the rule is always the debrief's.
  */
-export function makeRule(wallet: string, tradeId: number, s: Strategy | null, strategyAt: number): CoachRule {
+/**
+ * Writes a rule from one of your closed trades into the playbook, "from trade N": the lesson of its debrief, or
+ * (`pick`) the move you chose in its What if.
+ */
+export function makeRule(wallet: string, tradeId: number, s: Strategy | null, strategyAt: number, pick?: { key: RuleKey; value?: number | null }): CoachRule {
   table()
   const book = bookOf(wallet)
   const me = book.find(x => x.t.id === tradeId)
   if (!me) throw new Error('That trade isn’t in your record yet. Try again in a minute.')
   const rules = rulesFor(wallet, s, strategyAt)
   const d = debriefOf(me.t, { n: me.n, earlier: book.filter(x => x.n < me.n).map(x => x.t), all: book.map(x => x.t), rules, waits: waitsFor(wallet, rules) })
-  const key = d.rule.key
-  const v = clampLesson(key, d.rule.value)
+  const key = pick?.key ?? d.rule.key
+  const v = clampLesson(key, pick ? (pick.value ?? null) : d.rule.value)
   const text = ruleText(key, v)
   const cur = explicitOf(rowsOf(wallet)).get(key)
   if (cur && cur.active && cur.source === 'lesson' && (cur.value ?? null) === v) return lessonOut(cur)
@@ -257,7 +261,7 @@ export function makeRule(wallet: string, tradeId: number, s: Strategy | null, st
       "INSERT INTO coach_rules (wallet, key, source, value, text, active, account, at, from_trade, trade_id) VALUES (?, ?, 'lesson', ?, ?, 1, 'real', ?, ?, ?) ON CONFLICT(wallet, key, source) DO UPDATE SET value = excluded.value, text = excluded.text, active = 1, account = excluded.account, at = excluded.at, from_trade = excluded.from_trade, trade_id = excluded.trade_id",
     )
     .run(wallet, key, v, text, t, me.n, tradeId)
-  record(wallet, 'rule_made', { skill: key, ref: tradeId, dollars: me.t.pnl, context: { value: v, fromTrade: me.n, label: d.label, text } })
+  record(wallet, 'rule_made', { skill: key, ref: tradeId, dollars: me.t.pnl, context: { value: v, fromTrade: me.n, label: d.label, text, via: pick ? 'whatif' : 'lesson' } })
   return lessonOut({ wallet, key: key as RuleKey, source: 'lesson', value: v, text, active: 1, account: 'real', at: t, from_trade: me.n, trade_id: tradeId })
 }
 

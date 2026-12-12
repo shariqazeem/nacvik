@@ -1,4 +1,5 @@
 import type { NextRequest } from 'next/server'
+import { RULE_KEYS, type RuleKey } from '@/lib/course/rules'
 import { fail, json, signedIn } from '@/lib/api'
 import { isGuest } from '@/lib/session'
 import { makeRule, rulesFor, setRule, waitsFor } from '@/lib/agent/coach'
@@ -22,18 +23,22 @@ export async function GET(req: NextRequest) {
  * Two things change a rule:
  * - `{ key, active }` switches one on or off (the stop stays on);
  * - `{ make: tradeId }` writes the lesson of that trade's debrief into the playbook, "from trade N".
+ * - `{ make: tradeId, key, value }` writes the move you chose in that trade's What if instead.
  */
 export async function POST(req: NextRequest) {
   const wallet = signedIn(req)
   if (!wallet) return fail('Sign in first.', 401)
-  const b = (await req.json().catch(() => ({}))) as { key?: unknown; active?: unknown; make?: unknown }
+  const b = (await req.json().catch(() => ({}))) as { key?: unknown; active?: unknown; make?: unknown; value?: unknown }
   try {
     if (b.make != null) {
       if (isGuest(wallet)) return fail('Rules come from your own real trades. Connect your wallet first.')
       const id = Number(b.make)
       if (!Number.isSafeInteger(id) || id <= 0) return fail('Say which trade.')
       const a = agentOf(wallet)
-      return json({ rule: makeRule(wallet, id, a?.learned?.strategy ?? null, a?.updated_at ?? 0) })
+      // From What if: the move you chose, as one of the playbook's own rules.
+      const pick = typeof b.key === 'string' ? (RULE_KEYS as readonly string[]).includes(b.key) ? { key: b.key as RuleKey, value: typeof b.value === 'number' && Number.isFinite(b.value) ? b.value : null } : 'bad' : undefined
+      if (pick === 'bad') return fail('That isn’t a rule the playbook keeps.')
+      return json({ rule: makeRule(wallet, id, a?.learned?.strategy ?? null, a?.updated_at ?? 0, pick) })
     }
     if (typeof b.key !== 'string' || typeof b.active !== 'boolean') return fail('Say which rule, and on or off.')
     setRule(wallet, b.key, b.active)

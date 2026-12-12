@@ -138,7 +138,7 @@ type Hx = {
    * Writes the lesson of a closed trade into the playbook, "from trade N". In the example account the rule
    * (`local`) is kept on screen only. Resolves with the rule, or null when it didn't go through.
    */
-  makeRule: (tradeId: number, local: CoachRule) => Promise<CoachRule | null>
+  makeRule: (tradeId: number, local: CoachRule, pick?: { key: string; value?: number | null }) => Promise<CoachRule | null>
   /** You waited at the ticket because of a rule: it counts as keeping it. */
   waited: (key: string, context?: unknown) => void
   /** The agent's own real trade, in the demos where it has one. */
@@ -443,13 +443,13 @@ export function HxProvider({ children }: { children: ReactNode }) {
   )
   const makeRuleAsync = makeRuleM.mutateAsync
   const makeRule = useCallback(
-    async (tradeId: number, local: CoachRule): Promise<CoachRule | null> => {
+    async (tradeId: number, local: CoachRule, pick?: { key: string; value?: number | null }): Promise<CoachRule | null> => {
       if (demo) {
         setExRules(x => [local, ...x.filter(y => y.key !== local.key)])
         return local
       }
       try {
-        return (await makeRuleAsync({ tradeId })).rule
+        return (await makeRuleAsync({ tradeId, ...pick })).rule
       } catch (e) {
         tell(e instanceof Error ? e.message : 'That didn’t go through. Try again.', 'error')
         return null
