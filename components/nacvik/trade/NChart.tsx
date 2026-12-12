@@ -253,9 +253,24 @@ class Ink implements ISeriesPrimitive<Time> {
   priceAxisViews() {
     return this.axis
   }
+  /** A number on the price axis that a label would half cover is left out, so labels never print over numbers. */
+  covers(price: number) {
+    const y = this.y(price)
+    return y != null && this.axis.some(a => Math.abs(a.coordinate() - y) < 16)
+  }
   updateAllViews() {
     this.axis = this.labels()
+    // The axis numbers are formatted once per scale: when a label comes or goes, they are formatted again around it.
+    const sig = this.axis.map(a => a.text()).join('|')
+    if (sig !== this.sig) {
+      this.sig = sig
+      queueMicrotask(() => this.onLabels())
+    }
   }
+  private sig = ''
+  minMove = 0.0001
+  /** Formats the axis numbers again (the chart sets it). */
+  onLabels: () => void = () => {}
 
   /** The price scale keeps your lines in view at now, and its levels when they're near the candles. */
   autoscaleInfo(from: Logical, to: Logical): AutoscaleInfo | null {
@@ -628,6 +643,9 @@ const minMoveOf = (p: number) => Math.max(1e-10, 10 ** (Math.floor(Math.log10(Ma
 
 type Api = { chart: IChartApi; series: ISeriesApi<'Candlestick'>; ink: Ink; host: HTMLDivElement }
 
+/** Prices on the axis, leaving out any number a label would half cover. */
+const formatOf = (ink: Ink) => ({ type: 'custom' as const, formatter: axisPx, tickmarksFormatter: (ps: number[]) => ps.map(v => (ink.covers(v) ? '' : axisPx(v))), minMove: ink.minMove })
+
 export function NChart(props: Props) {
   if (props.runback) {
     const { eye: _eye, ...rest } = props // eslint-disable-line @typescript-eslint/no-unused-vars
@@ -677,6 +695,7 @@ function LiveChart({ marketId, tf, live, levels, machine, lines = [], you = null
       if (dead || !el) return
       const pal = readPal()
       const narrow = el.clientWidth < 520
+      let inkNow: Ink | null = null
       const chart = createChart(el, {
         autoSize: true,
         layout: { background: { type: ColorType.Solid, color: pal.paper }, textColor: pal.ink3, fontFamily: pal.font, fontSize: 11, attributionLogo: false },
@@ -697,9 +716,11 @@ function LiveChart({ marketId, tf, live, levels, machine, lines = [], you = null
         ...candleColours(pal, tone),
         priceLineVisible: false,
         lastValueVisible: false,
-        priceFormat: { type: 'custom', formatter: axisPx, minMove: 0.0001 },
+        priceFormat: { type: 'custom', formatter: axisPx, tickmarksFormatter: (ps: number[]) => ps.map(v => (inkNow?.covers(v) ? '' : axisPx(v))), minMove: 0.0001 },
       })
       const ink = new Ink(pal, sceneRef.current)
+      inkNow = ink
+      ink.onLabels = () => series.applyOptions({ priceFormat: formatOf(ink) })
       series.attachPrimitive(ink)
       const a: Api = { chart, series, ink, host: el }
       api.current = a
@@ -859,7 +880,8 @@ function LiveChart({ marketId, tf, live, levels, machine, lines = [], you = null
     const old = a.ink.bars
     const fresh = keyRef.current !== key
     if (fresh || !old.length || bars[0].time < old[0].time || bars[bars.length - 1].time < old[old.length - 1].time) {
-      a.series.applyOptions({ priceFormat: { type: 'custom', formatter: axisPx, minMove: minMoveOf(bars[bars.length - 1].close) } })
+      a.ink.minMove = minMoveOf(bars[bars.length - 1].close)
+      a.series.applyOptions({ priceFormat: formatOf(a.ink) })
       a.series.setData(bars)
       a.ink.bars = bars
       if (fresh) {

@@ -482,7 +482,7 @@ function BelowChart({ holding }: { holding: Pos | null }) {
           </button>
         ))}
         <button onClick={() => h.go('replays')} className="press h-10 text-[14px] font-medium" style={{ color: 'var(--ink-3)' }}>
-          Learn
+          Playbook
         </button>
       </div>
       <div style={{ borderTop: '1px solid var(--line)' }}>

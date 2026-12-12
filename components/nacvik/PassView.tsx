@@ -216,7 +216,7 @@ export function PassView() {
             <Ring size={12} /> {h.step === 0 ? 'Its calls start once it has your strategy.' : 'Its first call is coming: a trade with no money, on live prices.'}
           </div>
           <p className="text-[13px]" style={{ color: 'var(--ink-3)' }}>
-            You judge each call before you see how it did, then it plays back here on its real candles, like your trades do in Learn.
+            You judge each call before you see how it did, then it plays back here on its real candles.
           </p>
         </div>
       )}
