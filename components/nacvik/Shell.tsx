@@ -114,7 +114,18 @@ function Top() {
   // Your agent's chip, on every screen once it is yours; on a phone's trade screen the market takes its place.
   const chip = !trade && (h.example || (v.signedIn && !v.guest))
   // Its face in the corner of every screen: watching you trade, learning from your calls, then on its own.
-  const eye: Eye = h.ready.step >= 3 ? 'own' : h.ready.step >= 1 ? 'learning' : 'watching'
+  const [landed, setLanded] = useState(false)
+  useEffect(() => {
+    let t: ReturnType<typeof setTimeout> | undefined
+    const on = () => {
+      setLanded(true)
+      clearTimeout(t)
+      t = setTimeout(() => setLanded(false), 6000)
+    }
+    window.addEventListener('nacvik:landed', on)
+    return () => (window.removeEventListener('nacvik:landed', on), clearTimeout(t))
+  }, [])
+  const eye: Eye = h.ready.step >= 3 ? 'own' : landed || h.ready.step >= 1 ? 'learning' : 'watching'
   if (!wide)
     return (
       <header className="fixed top-0 inset-x-0 z-40 pt-[env(safe-area-inset-top)]" style={{ background: 'var(--paper)', borderBottom: '1px solid var(--line)' }}>
@@ -194,7 +205,7 @@ function MarketPill() {
   return (
     <button type="button" onClick={() => ((marketIntent.tab = 'all'), v.open('market'))} className="press h-10 pl-1.5 pr-3 rounded-full flex items-center gap-2 min-w-0" style={{ boxShadow: 'inset 0 0 0 1px var(--line)' }} aria-label={`Market ${sym}. Change market`} data-market-pill>
       {m ? <TokenIcon src={m.icon} symbol={sym} size={26} /> : <span aria-hidden className="skel inline-block shrink-0 !rounded-full" style={{ width: 26, height: 26 }} />}
-      <span className="text-[15px] font-bold truncate">{m ? venueName(m) : 'SOL-PERP'}</span>
+      <span className="text-[15px] font-bold truncate">{sym}</span>
       <svg width="10" height="7" viewBox="0 0 10 7" aria-hidden className="shrink-0">
         <path d="M1.5 1.5 5 5l3.5-3.5" fill="none" stroke="var(--ink-3)" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
       </svg>

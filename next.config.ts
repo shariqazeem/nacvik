@@ -37,12 +37,9 @@ const nextConfig: NextConfig = {
       },
     ]
   },
-  // Old addresses keep working: Trade is the front door now and real money lives in Account. The query (?m=) comes along.
+  // Old addresses keep working: real money lives in Account. (Trade has its own address again; home is Today.)
   async redirects() {
-    return [
-      { source: '/trade', destination: '/', permanent: false },
-      { source: '/live', destination: '/account', permanent: false },
-    ]
+    return [{ source: '/live', destination: '/account', permanent: false }]
   },
 }
 

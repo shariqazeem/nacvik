@@ -12,6 +12,8 @@ import type { Closed, Pos } from '@/components/venue/store'
 import { cx, Dot, Ex, HoldButton, Ring, signed, SPRING, tone } from '../bits'
 import { useHx } from '../state'
 import { DebriefBlock, DebriefPending, useDebrief } from '../Debrief'
+import { BASICS, BASIC_NAME, COURSE_N } from '@/lib/course/debrief'
+import { Marks } from '../Ready'
 
 /**
  * The panel under the chart changes job: the open trade (its result live, what closing now leaves after fees,
@@ -190,6 +192,8 @@ export function ResultCard({ c, lesson, onNext, onReplay, onRule, example = fals
   const heldS = lesson ? Math.max(0, (lesson.closed_at ?? lesson.opened_at) - lesson.opened_at) : null
   const how = lesson ? (lesson.reason === 'stop' ? 'Stop filled' : lesson.reason === 'target' ? 'Take profit filled' : lesson.reason === 'liquidated' ? 'Liquidated' : 'Closed by hand') : c.how === 'you' ? 'Closed by hand' : 'Closed'
   const deb = useDebrief(final ? lesson : null, { example })
+  // In the course, the next trade is the next lesson, by name.
+  const nextLesson = deb && deb.n < COURSE_N ? deb.n + 1 : null
   return (
     <div data-result className="min-w-0">
       <div className="flex items-center justify-between gap-3">
@@ -213,21 +217,42 @@ export function ResultCard({ c, lesson, onNext, onReplay, onRule, example = fals
         <Row k={`Funding${heldS != null ? `, ${held(heldS)}` : ''}`} v={final ? (Math.abs(funding) < 0.001 ? 'under $0.001' : fine(funding)) : 'with the fill'} color={final && Math.abs(funding) >= 0.001 ? tone(funding) : 'var(--ink-3)'} />
       </div>
       <div className="mt-3 pt-3" style={{ borderTop: '1px solid var(--line)' }} data-took>
-        {deb ? <DebriefBlock d={deb.d} n={deb.n} t={deb.t} example={example} onMade={onRule} /> : <DebriefPending late={late} />}
+        {deb ? <DebriefBlock d={deb.d} n={deb.n} t={deb.t} example={example} onMade={onRule} land /> : <DebriefPending late={late} />}
       </div>
+      <MarksLine />
       <div className={cx('mt-3 grid gap-2', onReplay ? 'grid-cols-[1fr_auto]' : 'grid-cols-1')}>
-        <button data-next onClick={onNext} className="press h-[54px] rounded-[18px] text-[16.5px] font-semibold" style={{ background: 'var(--ink)', color: 'var(--on-ink)' }}>
-          Next trade
+        <button data-next onClick={onNext} className="press h-[54px] px-4 rounded-[18px] text-[16.5px] font-semibold truncate" style={{ background: 'var(--ink)', color: 'var(--on-ink)' }}>
+          {nextLesson ? `Next · Lesson ${nextLesson}: ${BASIC_NAME[BASICS[nextLesson - 1]].replace(/^The /, '').toLowerCase()}` : 'Next trade'}
         </button>
         {onReplay && (
-          <button data-replay onClick={onReplay} className="press h-[54px] px-5 rounded-[18px] text-[16px] font-semibold flex items-center gap-2" style={{ boxShadow: 'inset 0 0 0 1.5px var(--ink)' }}>
-            <svg width="10" height="11" viewBox="0 0 11 12" aria-hidden>
-              <path d="M1 1.2v9.6L10 6z" fill="var(--ink)" />
-            </svg>
-            Replay
+          <button data-replay onClick={onReplay} className="press h-[54px] px-5 rounded-[18px] text-[16px] font-semibold" style={{ boxShadow: 'inset 0 0 0 1.5px var(--ink)' }}>
+            What if…
           </button>
         )}
       </div>
+    </div>
+  )
+}
+
+const WORD = ['No', 'One', 'Two', 'Three', 'Four', 'Five']
+
+/** Where this trade put it on the way: the thirteen marks, and what comes next, in its voice. */
+function MarksLine() {
+  const h = useHx()
+  const r = h.ready
+  const n = r.you + r.calls + r.yes
+  const line = r.you < COURSE_N ? `Your trade is inked on my rail. ${WORD[COURSE_N - r.you]} more, then I write your strategy.` : r.next
+  return (
+    <div className="mt-3 rounded-[16px] px-3.5 py-3" style={{ background: 'var(--panel)' }} data-result-marks>
+      <div className="flex items-center justify-between gap-3">
+        <Marks r={r} size="sm" />
+        <span className="text-[11.5px] font-bold tracking-[0.08em] num shrink-0" style={{ color: 'var(--ink-3)' }}>
+          {n} OF 13
+        </span>
+      </div>
+      <p className="mt-1.5 text-[13.5px] leading-snug" style={{ color: 'var(--ink-2)' }}>
+        {line}
+      </p>
     </div>
   )
 }

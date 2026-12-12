@@ -1,7 +1,8 @@
 'use client'
 
-import { AnimatePresence, motion } from 'framer-motion'
-import { useMemo, useState, type ReactNode } from 'react'
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
+import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { createPortal } from 'react-dom'
 import type { PositionView } from '@/lib/views'
 import type { CoachRule } from '@/lib/client/agent'
 import { feeRate } from '@/lib/client/real'
@@ -93,10 +94,10 @@ function Cost({ text }: { text: string }) {
   )
 }
 
-function Line({ mark, k, kColor, children, delay = 0 }: { mark: ReactNode; k: string; kColor?: string; children: ReactNode; delay?: number }) {
+function Line({ mark, k, kColor, children, delay = 0, markRef }: { mark: ReactNode; k: string; kColor?: string; children: ReactNode; delay?: number; markRef?: RefObject<HTMLSpanElement | null> }) {
   return (
     <motion.div initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.28, delay }} className="grid grid-cols-[20px_1fr] gap-x-1.5 items-start">
-      <span className="h-[20px] flex items-center justify-center">{mark}</span>
+      <span ref={markRef} className="h-[20px] flex items-center justify-center">{mark}</span>
       <p className="text-[14.5px] leading-[1.38] num" style={{ color: 'var(--ink-2)' }}>
         <b className="font-semibold" style={{ color: kColor ?? 'var(--ink)' }}>
           {k}
@@ -111,8 +112,13 @@ function Line({ mark, k, kColor, children, delay = 0 }: { mark: ReactNode; k: st
  * The block itself. `onMade` runs once the rule is written (the strip says so). `stagger` plays the three lines
  * in one after another, for the replay's end card.
  */
-function DebriefInner({ d, n, t, example = false, onMade, stagger = false, offer: canOffer = true, className = '' }: { d: Debrief; n: number; t: DebriefTrade; example?: boolean; onMade?: (r: CoachRule) => void; stagger?: boolean; /** False on a lesson with no trade behind it: the third line, without Make it a rule. */ offer?: boolean; className?: string }) {
+function DebriefInner({ d, n, t, example = false, onMade, stagger = false, offer: canOffer = true, className = '', land = false }: { d: Debrief; n: number; t: DebriefTrade; example?: boolean; onMade?: (r: CoachRule) => void; land?: boolean; stagger?: boolean; /** False on a lesson with no trade behind it: the third line, without Make it a rule. */ offer?: boolean; className?: string }) {
   const h = useHx()
+  // The lesson lands: what you learned first; a dot carries it into its eye; then what it learned.
+  const reduced = useReducedMotion()
+  const flies = land && !reduced && !LANDED.has(t.id)
+  const [landed, setLanded] = useState(!flies)
+  const youMark = useRef<HTMLSpanElement | null>(null)
   const [made, setMade] = useState<CoachRule | null>(null)
   const [busy, setBusy] = useState(false)
   const [later, setLater] = useState(() => (typeof window === 'undefined' ? false : notYetOf(t.id)))
@@ -148,17 +154,32 @@ function DebriefInner({ d, n, t, example = false, onMade, stagger = false, offer
       <div className="cap text-[11.5px] font-semibold" style={{ letterSpacing: '.08em', color: 'var(--ink-3)' }} data-debrief-label>
         {d.label}
       </div>
-      <Line mark={<Dot size={9} />} k="You learned" delay={0}>
+      <Line mark={<Dot size={9} />} k="You learned" delay={0} markRef={youMark}>
         {d.you}
       </Line>
-      <Line mark={<Ring size={10} />} k="I learned" kColor="var(--agent)" delay={gap}>
-        {d.agent}
-      </Line>
-      <Line mark={<RuleMark size={14} inked={state !== 'new'} fresh={Boolean(made)} />} k={state === 'new' ? 'Next time' : 'Your rule'} delay={gap * 2}>
-        {third}
-      </Line>
+      {flies && !landed && (
+        <LandDot
+          from={youMark}
+          onLanded={() => {
+            LANDED.add(t.id)
+            setLanded(true)
+          }}
+        />
+      )}
+      {landed ? (
+        <>
+          <Line mark={<Ring size={10} />} k="I learned" kColor="var(--agent)" delay={flies ? 0.05 : gap}>
+            {d.agent}
+          </Line>
+          <Line mark={<RuleMark size={14} inked={state !== 'new'} fresh={Boolean(made)} />} k={state === 'new' ? 'Next time' : 'Your rule'} delay={flies ? 0.45 : gap * 2}>
+            {third}
+          </Line>
+        </>
+      ) : (
+        <div className="h-[64px]" aria-hidden />
+      )}
       <AnimatePresence initial={false}>
-        {offer && (
+        {offer && landed && (
           <motion.div key="offer" initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} transition={{ duration: 0.22 }} className="pl-[26px] overflow-hidden">
             <div className="flex items-center gap-3 pt-1">
               <button data-make-rule onClick={make} disabled={busy} className="press h-9 pl-2.5 pr-3.5 rounded-full text-[14px] font-semibold flex items-center gap-2 whitespace-nowrap" style={{ boxShadow: 'inset 0 0 0 1.5px var(--ink)', opacity: busy ? 0.6 : 1 }}>
@@ -185,6 +206,77 @@ function DebriefInner({ d, n, t, example = false, onMade, stagger = false, offer
 
 /** While the fill is on its way: the shape of the three lines, in ink, so the card never jumps. */
 /** The block, kept apart: if it can't be drawn, the card it sits on still works. */
+/** Trades whose lesson has landed on this page: the dot flies once per trade. */
+const LANDED = new Set<number>()
+
+/**
+ * A dot leaves "You learned", arcs across the screen and lands in your agent's eye in the header; the ring
+ * gains its dot. About a second. If either end can't be found, the lesson simply lands.
+ */
+function LandDot({ from, onLanded }: { from: RefObject<HTMLSpanElement | null>; onLanded: () => void }) {
+  const [path, setPath] = useState<{ x: number[]; y: number[] } | null>(null)
+  const done = useRef(onLanded)
+  done.current = onLanded
+  useEffect(() => {
+    // It flies when you can see where it leaves from: the card is often under the chart on a phone.
+    let t: ReturnType<typeof setTimeout> | undefined
+    const el = from.current
+    const giveUp = setTimeout(() => done.current(), 20_000)
+    const fly = () => {
+      clearTimeout(giveUp)
+      const a = from.current?.getBoundingClientRect()
+      const face = document.querySelector('header [data-face]')
+      const b = face?.getBoundingClientRect()
+      if (!a || !b || !b.width) return done.current()
+      const x0 = a.left + a.width / 2
+      const y0 = a.top + a.height / 2
+      const x1 = b.left + (b.width * 23.8) / 36
+      const y1 = b.top + (b.height * 13) / 26
+      // A quadratic arc, bowed toward the open side of the screen.
+      const cx = Math.min(window.innerWidth - 24, Math.max(x0, x1) + 90)
+      const cy = (y0 + y1) / 2
+      const x: number[] = []
+      const y: number[] = []
+      for (let i = 0; i <= 14; i++) {
+        const k = i / 14
+        x.push((1 - k) * (1 - k) * x0 + 2 * (1 - k) * k * cx + k * k * x1)
+        y.push((1 - k) * (1 - k) * y0 + 2 * (1 - k) * k * cy + k * k * y1)
+      }
+      setPath({ x, y })
+    }
+    if (!el || typeof IntersectionObserver === 'undefined') {
+      t = setTimeout(fly, 650)
+      return () => (clearTimeout(t), clearTimeout(giveUp))
+    }
+    const io = new IntersectionObserver(
+      ([e]) => {
+        if (!e.isIntersecting) return
+        io.disconnect()
+        t = setTimeout(fly, 650)
+      },
+      { threshold: 1, rootMargin: '-60px 0px -80px 0px' },
+    )
+    io.observe(el)
+    return () => (io.disconnect(), clearTimeout(t), clearTimeout(giveUp))
+  }, [from])
+  if (!path || typeof document === 'undefined') return null
+  return createPortal(
+    <motion.span
+      aria-hidden
+      className="fixed left-0 top-0 z-[95] block w-[10px] h-[10px] -ml-[5px] -mt-[5px] rounded-full pointer-events-none"
+      style={{ background: 'var(--ink)' }}
+      initial={{ x: path.x[0], y: path.y[0], scale: 1 }}
+      animate={{ x: path.x, y: path.y, scale: [1, 1.25, 0.55] }}
+      transition={{ duration: 1.05, ease: [0.45, 0, 0.25, 1], scale: { duration: 1.05, times: [0, 0.4, 1] } }}
+      onAnimationComplete={() => {
+        window.dispatchEvent(new CustomEvent('nacvik:landed'))
+        done.current()
+      }}
+    />,
+    document.body,
+  )
+}
+
 export function DebriefBlock(p: Parameters<typeof DebriefInner>[0]) {
   return (
     <Safe reset={p.t.id}>
