@@ -1,5 +1,6 @@
 'use client'
 
+import { Face, type Eye } from './kit/Face'
 import { AnimatePresence, motion } from 'framer-motion'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import toast, { useToasterStore } from 'react-hot-toast'
@@ -68,13 +69,18 @@ function Frame({ children, looked }: { children: ReactNode; looked: boolean }) {
   )
 }
 
-export function Logo({ size = 19, word = true }: { size?: number; word?: boolean }) {
+/** The mark: your dot and its ring. With `eye`, drawn as your agent's face, its ring saying what it is doing. */
+export function Logo({ size = 19, word = true, eye }: { size?: number; word?: boolean; eye?: Eye }) {
   return (
     <span className="inline-flex items-center leading-none" style={{ fontSize: size, gap: size * 0.36, fontWeight: 900, letterSpacing: '-0.035em' }}>
-      <span className="inline-flex items-center" style={{ gap: size * 0.2 }}>
-        <Dot size={size * 0.56} />
-        <Ring size={size * 0.56} />
-      </span>
+      {eye ? (
+        <Face eye={eye} size={Math.round(size * 1.12)} blink />
+      ) : (
+        <span className="inline-flex items-center" style={{ gap: size * 0.2 }}>
+          <Dot size={size * 0.56} />
+          <Ring size={size * 0.56} />
+        </span>
+      )}
       {word && 'nacvik'}
     </span>
   )
@@ -105,12 +111,14 @@ function Top() {
   const { v } = h
   const wide = useWide()
   const trade = h.view === 'desk'
+  // Its face in the corner of every screen: watching you trade, learning from your calls, then on its own.
+  const eye: Eye = h.ready.step >= 3 ? 'own' : h.ready.step >= 1 ? 'learning' : 'watching'
   if (!wide)
     return (
       <header className="fixed top-0 inset-x-0 z-40 pt-[env(safe-area-inset-top)]" style={{ background: 'var(--paper)', borderBottom: '1px solid var(--line)' }}>
         <div className="h-[56px] px-4 flex items-center gap-3">
           <button onClick={() => h.go('desk')} className="press shrink-0 h-10 flex items-center" aria-label="Nacvik, trade">
-            <Logo size={18} word={!trade} />
+            <Logo size={18} word={!trade} eye={eye} />
           </button>
           {trade && <MarketPill />}
           <span className="flex-1" />
@@ -128,7 +136,7 @@ function Top() {
       <div className="px-6 h-[64px] flex items-center gap-6">
         <div className="flex items-center gap-6 xl:gap-9 shrink-0">
           <button onClick={() => h.go('desk')} className="press" aria-label="Nacvik, trade">
-            <Logo size={22} />
+            <Logo size={22} eye={eye} />
           </button>
           <Tabs big />
         </div>
