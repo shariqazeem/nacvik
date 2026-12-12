@@ -102,7 +102,8 @@ export function PassView() {
   // It calls. You judge: a call you haven't judged keeps its result hidden here too, and your answers become a line.
   useExampleVerdicts()
   const from = g?.judgedFrom ?? JUDGED_FROM
-  const hidden = (t: ReplayTrade) => (t.example ? exampleVerdict(t.key) == null : verdictOf(t.ctx) == null && t.closedAt >= from)
+  // An example past Shadow mode has judged its calls already (that is how it got here), so they show.
+  const hidden = (t: ReplayTrade) => (t.example ? h.step === 1 && exampleVerdict(t.key) == null : verdictOf(t.ctx) == null && t.closedAt >= from)
   const judgedCalls: JudgeCall[] = h.example
     ? calls.map(t => ({ status: 'closed', closed_at: t.closedAt, pnl: t.pnl, context: { review: { verdict: exampleVerdict(t.key) } } }))
     : (v.me?.agent.closed ?? []).filter(p => p.closed_at != null && p.closed_at >= from)
