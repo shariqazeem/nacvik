@@ -43,7 +43,7 @@ const stamp = (ms: number, tf: Frame) => {
  * Lessons on real SOL charts: trades on the last 24 days of real hourly candles, labelled Example, with no
  * money. The window ends at today's 00:00 UTC, so the lessons stay the same all day.
  */
-export function useLessons(enabled = true) {
+export function useLessons(enabled = true, perKind = 3) {
   const day = Math.floor(Date.now() / DAY) * DAY
   const q = useQuery({
     queryKey: ['replay-lessons', day],
@@ -57,7 +57,7 @@ export function useLessons(enabled = true) {
     retry: 4,
     retryDelay: (n: number) => Math.min(8_000, 1_000 * 2 ** n),
   })
-  const lessons = useMemo(() => (q.data ? realChartLessons('SOL', 'pac-SOL', q.data, 3).sort((a, b) => b.closedAt - a.closedAt) : []), [q.data])
+  const lessons = useMemo(() => (q.data ? realChartLessons('SOL', 'pac-SOL', q.data, perKind).sort((a, b) => b.closedAt - a.closedAt) : []), [q.data, perKind])
   return { lessons, loading: enabled && q.isLoading, failed: q.isError }
 }
 

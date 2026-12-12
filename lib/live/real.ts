@@ -98,6 +98,8 @@ const sideWord = (s: 'long' | 'short') => (s === 'long' ? 'long' : 'short')
 
 /** Pacifica's own words when it says no; a plain line when it can't be reached. */
 function pacReason(e: unknown): string {
+  // Turned away by the rate limit: Pacifica didn't look at it, so nothing happened. Said plainly, not as its raw reason.
+  if (e instanceof PacificaError && e.status === 429) return 'the exchange was busy for a moment'
   if (e instanceof PacificaError) return e.reason.trim().replace(/[.\s]+$/, '') || `error ${e.status}`
   return 'it didn’t answer'
 }

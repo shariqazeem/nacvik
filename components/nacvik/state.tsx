@@ -234,7 +234,9 @@ export function HxProvider({ children }: { children: ReactNode }) {
   // has to be ready for it: USDC in the account, trading approved, and the day not stopped.
   const lockedFor = useCallback(
     (s: Seat): string | null => {
-      if (s === 'you' || demo) return null
+      if (s === 'you') return null
+      // An example keeps the real order of steps: on its own only after three yeses (the ask example's third is yours).
+      if (demo) return s === 'agent' && gates && gates.approved < gates.approvedToAuto ? `It trades on its own after ${gates.approvedToAuto} real trades you said yes to. ${gates.approved} so far.` : null
       // A dev preview stands in for a connected wallet, with example money.
       if ((!v.signedIn || v.guest) && !v.preview) return 'Connect your Solana wallet first.'
       const g = gates

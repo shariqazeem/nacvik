@@ -8,6 +8,9 @@ import type { HistoryState } from '@/lib/live/learnreal'
 import type { Gates } from '@/lib/agent/gates'
 import type { PublicSetting } from './agent'
 
+/** One of its real trades, closed: what the handover shows as evidence. Times in ms. */
+export type RealYes = { key: string; symbol: string; side: 'long' | 'short'; pnl: number; reason: 'stop' | 'target' | 'manual' | 'liquidated'; stop: boolean; widened?: boolean; closedAt: number }
+
 export type Book = {
   open: PositionView[]
   closed: PositionView[]
@@ -23,7 +26,8 @@ export type Me = {
   /** Its calls: no-money trades on live prices, sized like its real ones, and what it learned from you. */
   agent: Book & {
     /** Its own closed real trades on your account. */
-    real: { trades: number; wins: number; pnl: number }
+    /** Its real trades: the ones you said yes to, then the ones it took on its own. `list` is the newest ten closed. */
+    real: { trades: number; wins: number; pnl: number; list?: RealYes[] }
     status: AgentStatus
     learned: Learned | null
     startedAt: number | null

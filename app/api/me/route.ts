@@ -47,7 +47,16 @@ export async function GET(req: NextRequest) {
       open: callsOpen.map(p => view(p, prices)),
       closed: callsClosed.map(p => view(p, prices)),
       stats: stats(callsClosed),
-      real: { trades: itsReal.length, wins: itsReal.filter(t => (t.pnl ?? 0) > 0).length, pnl: itsReal.reduce((s, t) => s + (t.pnl ?? 0), 0) },
+      real: {
+        trades: itsReal.length,
+        wins: itsReal.filter(t => (t.pnl ?? 0) > 0).length,
+        pnl: itsReal.reduce((s, t) => s + (t.pnl ?? 0), 0),
+        // The newest ten, for the handover's evidence: what each one was and how it ended.
+        list: [...itsReal]
+          .sort((a, b) => (b.closedAt ?? 0) - (a.closedAt ?? 0))
+          .slice(0, 10)
+          .map(t => ({ key: t.key, symbol: t.symbol, side: t.side, pnl: t.pnl, reason: t.reason, stop: t.stop != null, widened: t.widened, closedAt: t.closedAt ?? 0 })),
+      },
       status: agent?.status ?? 'learning',
       learned: agent?.learned ?? null,
       startedAt: agent?.started_at ?? null,

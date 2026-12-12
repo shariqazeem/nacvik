@@ -16,6 +16,10 @@ import { cx, Dot, Ex, Ring, signed, SPRING, tone, Voice } from './bits'
 import { exampleVerdict, ranFor, useExampleVerdicts } from './Judge'
 import { judgedLine, JUDGED_FROM, verdictOf, type JudgeCall } from '@/lib/agent/judge'
 import { useHx, type Record2, type Seat } from './state'
+import type { RealYes } from '@/lib/client/hooks'
+import { REAL_LIMITS } from '@/lib/client/real'
+
+const ENDED: Record<RealYes['reason'], string> = { target: 'took profit', stop: 'stop filled', manual: 'closed', liquidated: 'liquidated' }
 
 /**
  * The step up: your agent earns each step with evidence, and you hand it over with a hold. Its calls lead:
@@ -30,23 +34,26 @@ const NEXT: Record<Seat, Seat | null> = { you: 'together', together: 'agent', ag
 const GEO: Record<Seat, [number, number, number, number]> = { you: [74, 84, 246, 54], together: [160, 44, 160, 116], agent: [58, 28, 196, 116] }
 
 /** Its calls as replays: the newest closed ones, or in an example, trades on real SOL candles it would take. */
-function useCalls(): { calls: ReplayTrade[]; loading: boolean } {
+function useCalls(): { calls: ReplayTrade[]; more: ReplayTrade[]; loading: boolean } {
   const h = useHx()
   const { v } = h
   const L = useLessons(h.example)
+  // The same candles (one request), read for more trades: where the example's yeses come from.
+  const W = useLessons(h.example, 6)
   return useMemo(() => {
-    if (h.example)
-      return {
-        // An example's calls: the disciplined lessons only (a stop, at a level or cut short), never the chase.
-        calls: L.lessons
-          .filter(l => !l.key.startsWith('ex-chase'))
-          .slice(0, 5)
-          .map(l => ({ ...l, who: 'agent' as const, call: true })),
-        loading: L.loading,
-      }
+    if (h.example) {
+      // An example's calls: the disciplined lessons only (a stop, at a level or cut short), never the chase.
+      const kept = L.lessons.filter(l => !l.key.startsWith('ex-chase')).map(l => ({ ...l, who: 'agent' as const }))
+      const calls = kept.slice(0, 5).map(l => ({ ...l, call: true }))
+      // `more`: the example's trades you said yes to. Other trades on the same real candles, never one of its
+      // calls and never at the same time as one (one position on a market at a time).
+      const busy = (t: ReplayTrade) => calls.some(c => c.key === t.key || (t.openedAt < c.closedAt && c.openedAt < t.closedAt))
+      const more = W.lessons.filter(l => !l.key.startsWith('ex-chase') && !busy(l)).map(l => ({ ...l, who: 'agent' as const }))
+      return { calls, more, loading: L.loading }
+    }
     const closed = (v.me?.agent.closed ?? []).map(fromView).filter((t): t is ReplayTrade => t != null)
-    return { calls: closed.slice(0, 5).map(t => ({ ...t, call: true })), loading: false }
-  }, [h.example, L.lessons, L.loading, v.me])
+    return { calls: closed.slice(0, 5).map(t => ({ ...t, call: true })), more: [], loading: false }
+  }, [h.example, L.lessons, L.loading, W.lessons, v.me])
 }
 
 export function PassView() {
@@ -98,7 +105,7 @@ export function PassView() {
   const back = () => (h.setSeat('you'), setMoment('you'))
 
   const g = h.gates
-  const { calls, loading } = useCalls()
+  const { calls, more, loading } = useCalls()
   // It calls. You judge: a call you haven't judged keeps its result hidden here too, and your answers become a line.
   useExampleVerdicts()
   const from = g?.judgedFrom ?? JUDGED_FROM
@@ -145,7 +152,7 @@ export function PassView() {
   const questionSub =
     next === 'together'
       ? `Each ask shows the worst case in dollars. You say yes or no. It starts at ${h.v.real.size.words.size}, 3×, inside your limits, and its size grows only with its real record.`
-      : 'It places, manages and closes its trades inside the same limits. You see each one, and one tap takes it back.'
+      : `It starts at ${h.v.real.size.words.size}, ${REAL_LIMITS.maxLeverage}× at most. Your limits come first. It places, manages and closes its trades, you see each one, and one tap takes it back.`
 
   const head = (
     <div data-pass-head>
@@ -174,6 +181,53 @@ export function PassView() {
       </div>
     </div>
   )
+
+  // ---- the handover's evidence: the real trades you said yes to, each with how it ended ----------------
+  const yesN = h.ready?.yes ?? 0
+  const yesRows: RealYes[] = h.example
+    ? more.slice(0, yesN).map(t => ({ key: t.key, symbol: t.symbol, side: t.side, pnl: t.pnl, reason: t.reason ?? 'manual', stop: t.stop != null, closedAt: t.closedAt * 1000 }))
+    : (v.me?.agent.real.list ?? []).slice(0, 3)
+  const yesSum = yesRows.reduce((s, t) => s + t.pnl, 0)
+  const yesStops = yesRows.filter(t => t.stop).length
+  const earned = h.step === 2 && yesN >= 3
+  const yeses =
+    h.step >= 2 ? (
+      <section data-evidence="yeses" className="min-w-0">
+        <div className="text-[12px] font-semibold uppercase tracking-[0.08em]" style={{ color: 'var(--agent-ink)' }}>
+          {earned ? 'It has earned the next step' : h.step === 3 ? 'Its last real trades' : 'The trades you said yes to'}
+        </div>
+        <p className="sent text-[22px] lg:text-[24px] leading-tight mt-1.5" data-yes-line>
+          {h.step === 3 ? 'It trades. You watch.' : yesN === 0 ? 'No yes yet.' : `You said yes ${yesN === 1 ? 'once' : yesN === 2 ? 'twice' : `${yesN} times`}.`}
+        </p>
+        {yesRows.length > 0 ? (
+          <>
+            <div className="mt-3" data-yes-rows>
+              {yesRows.map(t => (
+                <div key={t.key} className="flex items-center justify-between gap-3 py-2.5" style={{ borderTop: '1px solid var(--line)' }} data-yes-row>
+                  <span className="flex items-center gap-2.5 min-w-0 text-[15px] font-medium">
+                    <Ring size={10} />
+                    <span className="truncate">
+                      {t.side === 'long' ? 'Long' : 'Short'} {t.symbol} · {ENDED[t.reason]}
+                    </span>
+                  </span>
+                  <span className="wide num text-[16px] shrink-0" style={{ color: tone(t.pnl) }}>
+                    {signed(t.pnl)}
+                  </span>
+                </div>
+              ))}
+            </div>
+            <p className="text-[14px] leading-snug pt-2.5 [text-wrap:pretty]" style={{ color: 'var(--ink-2)', borderTop: '1px solid var(--line)' }} data-yes-sum>
+              Together {signed(yesSum)} after fees. {yesStops === yesRows.length ? `A stop on ${yesRows.length === 1 ? 'it' : yesRows.length === 2 ? 'both' : `all ${yesRows.length}`}.` : `A stop on ${yesStops} of ${yesRows.length}.`}{yesRows.every(t => t.stop && !t.widened) ? ' Each one inside your limits.' : ''}
+              {h.step === 2 && yesN < 3 ? ` ${3 - yesN} more, and it can trade on its own.` : ''}
+            </p>
+          </>
+        ) : (
+          <p className="text-[14.5px] leading-snug mt-2" style={{ color: 'var(--ink-2)' }}>
+            When it asks and you say yes, the trade lands here with how it ended. Three that close, and it can trade on its own.
+          </p>
+        )}
+      </section>
+    ) : null
 
   // ---- the evidence: its calls, discipline first, each one replayable; then you and it side by side ----
   const evidence = (
@@ -275,7 +329,7 @@ export function PassView() {
             <span aria-hidden className="absolute inset-y-0 left-0" style={{ width: `${prog * 100}%`, background: 'var(--on-ink)', opacity: 0.24 }} />
             <span className="relative flex items-center justify-center gap-3 px-4 py-3">
               <span className="block rounded-full shrink-0" style={{ width: 10, height: 10, background: 'var(--on-ink)' }} />
-              <span className="leading-tight">{holding ? 'Keep holding' : next === 'together' ? 'Hold to let it ask' : 'Hold to let it trade'}</span>
+              <span className="leading-tight">{holding ? 'Keep holding' : next === 'together' ? 'Hold to let it ask' : 'Hold to hand it over'}</span>
             </span>
           </button>
         </div>
@@ -348,6 +402,7 @@ export function PassView() {
             {hold}
           </div>
           <div className="grid gap-10">
+            {yeses}
             {evidence}
             {limits}
           </div>
@@ -355,6 +410,7 @@ export function PassView() {
       ) : (
         <div className="grid grid-cols-[minmax(0,1fr)] gap-7">
           {head}
+          {yeses}
           {evidence}
           {hold}
           {limits}

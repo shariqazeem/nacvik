@@ -280,10 +280,33 @@ export async function closeRealPosition(symbol: string): Promise<void> {
   }
 }
 
+/**
+ * Every cached account view, its agent mode set at once: the switch answers the tap, not the next read of
+ * Pacifica (which takes seconds when the exchange is busy). Returns how to put the old modes back.
+ */
+function showMode(mode: 'off' | 'ask' | 'auto'): () => void {
+  const was: [readonly unknown[], unknown][] = []
+  // A read already on its way would land with the old mode after this: it's dropped, and the refresh after the action reads again.
+  for (const qc of clients) void qc.cancelQueries({ queryKey: ['real'] })
+  for (const qc of clients)
+    for (const [key, data] of qc.getQueriesData<{ agentMode?: string }>({ queryKey: ['real'] })) {
+      if (!data || typeof data !== 'object' || !('agentMode' in data)) continue
+      was.push([key, data])
+      qc.setQueryData(key, { ...data, agentMode: mode })
+    }
+  return () => {
+    for (const qc of clients) for (const [key, data] of was) qc.setQueryData(key, data)
+  }
+}
+
 /** Off (the default), Ask me first, or On its own. Ask and auto need the trading key and your agent's strategy. */
 export async function setAgentMode(mode: 'off' | 'ask' | 'auto'): Promise<void> {
+  const undo = showMode(mode)
   try {
     await call({ action: 'agent-mode', mode })
+  } catch (e) {
+    undo()
+    throw e
   } finally {
     refresh()
   }
@@ -304,8 +327,12 @@ export async function answerProposal(id: number, answer: 'place' | 'skip'): Prom
  * their stops on Pacifica. No signature needed.
  */
 export async function takeKeyBack(): Promise<void> {
+  const undo = showMode('off')
   try {
     await call({ action: 'take-back' })
+  } catch (e) {
+    undo()
+    throw e
   } finally {
     refresh()
   }
