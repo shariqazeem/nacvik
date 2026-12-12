@@ -112,6 +112,58 @@ const candleColours = (p: Pal, tone: CandleTone) =>
     ? { upColor: p.paper, downColor: p.ink, borderUpColor: p.ink, borderDownColor: p.ink, wickUpColor: p.ink, wickDownColor: p.ink, borderVisible: true }
     : { upColor: p.up, downColor: p.down, borderUpColor: p.up, borderDownColor: p.down, wickUpColor: p.up, wickDownColor: p.down, borderVisible: true }
 
+/** Its levels on or off, so you can read the bare chart with your own eye. Remembered on this device. */
+const LEVELS_KEY = 'nacvik:levels'
+const levelSubs = new Set<() => void>()
+export function setLevelsShown(on: boolean) {
+  try {
+    localStorage.setItem(LEVELS_KEY, on ? 'on' : 'off')
+  } catch {}
+  levelSubs.forEach(f => f())
+}
+export function useLevelsShown(): boolean {
+  return useSyncExternalStore(
+    fn => {
+      levelSubs.add(fn)
+      window.addEventListener('storage', fn)
+      return () => {
+        levelSubs.delete(fn)
+        window.removeEventListener('storage', fn)
+      }
+    },
+    () => {
+      try {
+        return localStorage.getItem(LEVELS_KEY) !== 'off'
+      } catch {
+        return true
+      }
+    },
+    () => true,
+  )
+}
+
+/** "Its levels", as a switch: tap to read the chart without them, tap again to bring them back. */
+export function LevelsToggle() {
+  const on = useLevelsShown()
+  return (
+    <button
+      type="button"
+      onClick={() => setLevelsShown(!on)}
+      aria-pressed={on}
+      title={on ? 'Hide its levels' : 'Show its levels'}
+      className="press h-8 pl-1.5 pr-2 rounded-full flex items-center gap-1.5 text-[12.5px] font-semibold whitespace-nowrap"
+      style={{ color: on ? 'var(--agent)' : 'var(--ink-3)' }}
+      data-levels={on ? 'on' : 'off'}
+    >
+      <svg width="16" height="8" aria-hidden>
+        <line x1="1" x2="15" y1="4" y2="4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeDasharray={on ? undefined : '2 2.5'} />
+        <circle cx="8" cy="4" r="2.6" fill="var(--paper)" stroke="currentColor" strokeWidth="1.4" />
+      </svg>
+      <span style={{ textDecoration: on ? undefined : 'line-through' }}>Its levels</span>
+    </button>
+  )
+}
+
 /** The switch between the two, for the row above the chart. */
 export function CandleToggle() {
   const tone = useCandleTone()
@@ -602,7 +654,8 @@ function LiveChart({ marketId, tf, live, levels, machine, lines = [], you = null
   const bottom = Math.max(12, hid > 0 ? hid - tsH + 14 : 12)
 
   // The scene the canvas draws, kept current on every render (the machine's frames don't need React).
-  const scene: Scene = { levels, lines, liq, you, marks, eye, drag, bottom, atNow, small, still }
+  const shown = useLevelsShown()
+  const scene: Scene = { levels: shown ? levels : [], lines, liq, you, marks, eye, drag, bottom, atNow, small, still }
   const sceneRef = useRef(scene)
   sceneRef.current = scene
   useEffect(() => {

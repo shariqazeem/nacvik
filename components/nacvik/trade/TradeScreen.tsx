@@ -19,7 +19,7 @@ import { useHx } from '../state'
 import { nextStep } from '@/lib/agent/next'
 import { NextCard } from '../Today'
 import { levelsOf, type ChartLine, type LiqMark, type RunbackView } from './TradeChart'
-import { CandleToggle, NChart } from './NChart'
+import { CandleToggle, LevelsToggle, NChart } from './NChart'
 import { useArm, useMachineRef, type ArmDraft, type ArmTrade } from './useArm'
 import { useTicket } from './useTicket'
 import { useExampleClose } from './useExampleClose'
@@ -250,13 +250,17 @@ export function TradeScreen({ home = false }: { home?: boolean }) {
         </div>
       )}
       <span className="flex items-center gap-1 shrink-0">
-        <span className="flex items-center gap-1.5 text-[12.5px] font-semibold whitespace-nowrap" style={{ color: 'var(--agent)' }}>
-          <svg width="16" height="8" aria-hidden>
-            <line x1="1" x2="15" y1="4" y2="4" stroke="var(--agent)" strokeWidth="1.5" strokeLinecap="round" />
-            <circle cx="8" cy="4" r="2.6" fill="var(--paper)" stroke="var(--agent)" strokeWidth="1.4" />
-          </svg>
-          {runback ? 'Its trace' : 'Its levels'}
-        </span>
+        {runback ? (
+          <span className="flex items-center gap-1.5 text-[12.5px] font-semibold whitespace-nowrap" style={{ color: 'var(--agent)' }}>
+            <svg width="16" height="8" aria-hidden>
+              <line x1="1" x2="15" y1="4" y2="4" stroke="var(--agent)" strokeWidth="1.5" strokeLinecap="round" />
+              <circle cx="8" cy="4" r="2.6" fill="var(--paper)" stroke="var(--agent)" strokeWidth="1.4" />
+            </svg>
+            Its trace
+          </span>
+        ) : (
+          <LevelsToggle />
+        )}
         {!runback && <CandleToggle />}
       </span>
     </div>
