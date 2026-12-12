@@ -54,7 +54,8 @@ export function useLessons(enabled = true) {
       return ((await r.json()) as { candles: Candle[] }).candles
     },
     staleTime: 60 * 60_000,
-    retry: 2,
+    retry: 4,
+    retryDelay: (n: number) => Math.min(8_000, 1_000 * 2 ** n),
   })
   const lessons = useMemo(() => (q.data ? realChartLessons('SOL', 'pac-SOL', q.data, 3).sort((a, b) => b.closedAt - a.closedAt) : []), [q.data])
   return { lessons, loading: enabled && q.isLoading, failed: q.isError }
@@ -77,7 +78,8 @@ export function useReplayData(t: ReplayTrade | null) {
       return ((await r.json()) as { candles: Candle[] }).candles
     },
     staleTime: 10 * 60_000,
-    retry: 2,
+    retry: 4,
+    retryDelay: (n: number) => Math.min(8_000, 1_000 * 2 ** n),
   })
   // The feed skips a candle now and then: a missing one is the last close carried forward, so no path has a hole.
   const filled = useMemo(() => (q.data && w ? fillForward(q.data, tf, w.to).candles : null), [q.data, w?.to, tf]) // eslint-disable-line react-hooks/exhaustive-deps

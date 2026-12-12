@@ -2,7 +2,7 @@ import type { NextRequest } from 'next/server'
 import { fail, json } from '@/lib/api'
 import { candlesServed, MARKET_ID } from '@/lib/markets/served'
 import { FRAME_MS, TFS, type Frame, type Tf } from '@/lib/markets/types'
-import { pacCandlesBetween } from '@/lib/markets/pacifica'
+import { replayCandles } from '@/lib/markets/pacifica'
 
 export const dynamic = 'force-dynamic'
 
@@ -25,7 +25,7 @@ export async function GET(req: NextRequest) {
     if (!id.startsWith('pac-') || !Number.isFinite(from) || !Number.isFinite(to) || to <= from || from < now - 180 * 86_400_000 || (to - from) / FRAME_MS[tf] > 600)
       return fail('Ask for at most 600 candles from the last six months.')
     try {
-      const candles = await pacCandlesBetween(id.slice(4), tf, from, Math.min(to, now))
+      const candles = await replayCandles(id.slice(4), tf, from, Math.min(to, now))
       return json({ candles, stale: false, asOf: Math.floor(now / 1000) })
     } catch {
       return fail('No candles right now. Try again in a moment.', 503)
