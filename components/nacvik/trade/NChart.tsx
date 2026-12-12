@@ -1,0 +1,1002 @@
+'use client'
+
+/**
+ * The trade chart. The candles are drawn by TradingView's open-source chart library (Lightweight Charts™,
+ * Apache-2.0, credited on /risks): smooth to pan, pinch and zoom, a price scale you can drag, a crosshair that
+ * reads each candle out. Over the candles, one canvas layer draws what is yours and what is the agent's:
+ *   your lines    stop (red, dashed) and take profit (green, dashed), held and dragged by their pills
+ *   liquidation   a dotted red line where this leverage closes you out, or a note at the edge it lies past
+ *   its levels    at most two, the nearest below and above the price, ringed where price really turned there
+ *   its machine   a rail along the top, the head that rides it (the logo's eyes) and the pen it draws with
+ * A closed trade's run-back still plays on the old canvas (TradeChart) until What if replaces it.
+ */
+
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import type {
+  AutoscaleInfo,
+  CandlestickData,
+  IChartApi,
+  IPrimitivePaneView,
+  ISeriesApi,
+  ISeriesPrimitive,
+  ISeriesPrimitiveAxisView,
+  Logical,
+  SeriesAttachedParameter,
+  Time,
+  UTCTimestamp,
+} from 'lightweight-charts'
+import { TF_MS, type Tf } from '@/lib/markets/types'
+import { useCandles } from '@/components/venue/Chart'
+import { IDLE, RAISED, type Machine, type MLevel, type MState } from './machine'
+import { axisPx, ChartSkeleton, TradeChart, useCovered, type ChartLine, type LineKey, type LiqMark, type Marks, type RunbackView, type YouMark } from './TradeChart'
+import { drawHead, halo, HEAD_BOT, HEAD_TOP, markX, MARKS_END, pill, RAIL_Y, readPal, TOP_ROOM, type Pal } from '../chart/paint'
+import type { Eye } from '../kit/Face'
+
+type Bar = CandlestickData<UTCTimestamp>
+type Props = {
+  marketId: string
+  tf: Tf
+  live: number | null
+  levels: MLevel[]
+  machine: Machine | null
+  lines?: ChartLine[]
+  you?: YouMark | null
+  runback?: RunbackView | null
+  onDrag?: (k: LineKey, price: number) => void
+  onDragEnd?: (k: LineKey) => void
+  fmt: (p: number) => string
+  marks?: Marks | null
+  liq?: LiqMark | null
+  /** A sheet is open over the chart's lower part (the phone's ticket). */
+  sheet?: boolean
+  className?: string
+  /** What its eye says, when the screen knows better than the machine (it is asking you, it is on its own). */
+  eye?: Eye
+}
+
+const sec = (ts: number) => (ts > 1e12 ? Math.floor(ts / 1000) : ts) as UTCTimestamp
+const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v))
+/** Where the candles' fraction 0 sits, from the left: the machine works in fractions from here to the live candle. */
+const L = 8
+const PILL_GAP = 25
+const onLine = (lines: ChartLine[], price: number) => lines.some(l => Math.abs(l.price - price) <= price * 1e-6)
+const earned = (marks: Marks | null, i: number) => (marks ? (i < 5 ? i < marks.you : i < 10 ? i - 5 < marks.calls : i - 10 < marks.yes) : false)
+
+/* ------------------------------------------------------------------------------------------------------------ */
+/* Ink candles (up hollow, down solid) by default, or red and green, as you choose. Kept on this device.          */
+
+const TONE_KEY = 'nacvik:candles'
+export type CandleTone = 'ink' | 'colour'
+const toneSubs = new Set<() => void>()
+export function setCandleTone(t: CandleTone) {
+  try {
+    localStorage.setItem(TONE_KEY, t)
+  } catch {}
+  toneSubs.forEach(f => f())
+}
+export function useCandleTone(): CandleTone {
+  return useSyncExternalStore(
+    fn => {
+      toneSubs.add(fn)
+      window.addEventListener('storage', fn)
+      return () => {
+        toneSubs.delete(fn)
+        window.removeEventListener('storage', fn)
+      }
+    },
+    () => {
+      try {
+        return localStorage.getItem(TONE_KEY) === 'colour' ? 'colour' : 'ink'
+      } catch {
+        return 'ink'
+      }
+    },
+    () => 'ink',
+  )
+}
+const candleColours = (p: Pal, tone: CandleTone) =>
+  tone === 'ink'
+    ? { upColor: p.paper, downColor: p.ink, borderUpColor: p.ink, borderDownColor: p.ink, wickUpColor: p.ink, wickDownColor: p.ink, borderVisible: true }
+    : { upColor: p.up, downColor: p.down, borderUpColor: p.up, borderDownColor: p.down, wickUpColor: p.up, wickDownColor: p.down, borderVisible: true }
+
+/** The switch between the two, for the row above the chart. */
+export function CandleToggle() {
+  const tone = useCandleTone()
+  const ink = tone === 'ink'
+  return (
+    <button
+      type="button"
+      onClick={() => setCandleTone(ink ? 'colour' : 'ink')}
+      aria-pressed={!ink}
+      aria-label={ink ? 'Colour the candles red and green' : 'Draw the candles in ink'}
+      title={ink ? 'Red and green candles' : 'Ink candles'}
+      className="press w-8 h-8 rounded-full flex items-center justify-center shrink-0"
+      data-candle-tone={tone}
+    >
+      <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden>
+        <path d="M4.5 1.5v13M11.5 1.5v13" stroke={ink ? 'var(--ink)' : 'currentColor'} strokeWidth="1.3" style={ink ? undefined : { color: 'var(--up)' }} />
+        <rect x="2.5" y="4" width="4" height="7" rx="1" fill="var(--paper)" stroke={ink ? 'var(--ink)' : 'var(--up)'} strokeWidth="1.3" />
+        <rect x="9.5" y="5" width="4" height="6" rx="1" fill={ink ? 'var(--ink)' : 'var(--down)'} stroke={ink ? 'var(--ink)' : 'var(--down)'} strokeWidth="1.3" />
+        {!ink && <path d="M11.5 1.5v13" stroke="var(--down)" strokeWidth="1.3" />}
+      </svg>
+    </button>
+  )
+}
+
+/** What its eye shows: the screen's word if it has one, else what the machine is doing. */
+export function eyeOf(m: MState, over?: Eye): Eye {
+  if (over) return over
+  if (m.pen) return 'drawing'
+  if (m.busy) return m.verb === 'Notes' ? 'learning' : 'reading'
+  return 'watching'
+}
+
+/* ------------------------------------------------------------------------------------------------------------ */
+/* The canvas layer over the candles.                                                                            */
+
+type Scene = {
+  levels: MLevel[]
+  lines: ChartLine[]
+  liq: LiqMark | null
+  you: YouMark | null
+  marks: Marks | null
+  eye?: Eye
+  drag: LineKey | null
+  /** Pixels at the bottom of the pane the price area keeps clear of (a sheet, the margin). */
+  bottom: number
+  atNow: boolean
+  small: boolean
+  still: boolean
+}
+
+class Ink implements ISeriesPrimitive<Time> {
+  chart: IChartApi | null = null
+  series: ISeriesApi<'Candlestick'> | null = null
+  machine: Machine | null = null
+  request: () => void = () => {}
+  bars: Bar[] = []
+  pal: Pal
+  sc: Scene
+  /** Where each of your draggable lines sits, in pixels from the pane's top, so its handle can follow it. */
+  onLines: (ys: Partial<Record<LineKey, number>>) => void = () => {}
+  private axis: ISeriesPrimitiveAxisView[] = []
+  private pane: IPrimitivePaneView
+
+  constructor(pal: Pal, sc: Scene) {
+    this.pal = pal
+    this.sc = sc
+    this.pane = {
+      zOrder: () => 'top' as const,
+      renderer: () => ({
+        draw: target => target.useMediaCoordinateSpace(({ context, mediaSize }) => this.paint(context, mediaSize.width, mediaSize.height)),
+      }),
+    }
+  }
+  attached(p: SeriesAttachedParameter<Time>) {
+    this.chart = p.chart as IChartApi
+    this.series = p.series as ISeriesApi<'Candlestick'>
+    this.request = p.requestUpdate
+  }
+  detached() {
+    this.chart = null
+    this.series = null
+    this.request = () => {}
+  }
+  paneViews() {
+    return [this.pane]
+  }
+  priceAxisViews() {
+    return this.axis
+  }
+  updateAllViews() {
+    this.axis = this.labels()
+  }
+
+  /** The price scale keeps your lines in view at now, and its levels when they're near the candles. */
+  autoscaleInfo(from: Logical, to: Logical): AutoscaleInfo | null {
+    const sc = this.sc
+    const n = this.bars.length
+    if (sc.drag || !n) return null
+    const a = clamp(Math.floor(from), 0, n - 1)
+    const b = clamp(Math.ceil(to), 0, n - 1)
+    let lo = Infinity
+    let hi = -Infinity
+    for (let i = a; i <= b; i++) {
+      lo = Math.min(lo, this.bars[i].low)
+      hi = Math.max(hi, this.bars[i].high)
+    }
+    if (!Number.isFinite(lo)) return null
+    const span = hi - lo || hi * 0.01
+    let lo2 = lo
+    let hi2 = hi
+    if (to >= n - 2) for (const l of sc.lines) ((lo2 = Math.min(lo2, l.price)), (hi2 = Math.max(hi2, l.price)))
+    for (const l of sc.levels) if (l.price > lo - span * 0.3 && l.price < hi + span * 0.3) ((lo2 = Math.min(lo2, l.price)), (hi2 = Math.max(hi2, l.price)))
+    if (lo2 === lo && hi2 === hi) return null
+    return { priceRange: { minValue: lo2, maxValue: hi2 } }
+  }
+
+  get m(): MState {
+    return this.machine?.s ?? IDLE
+  }
+  y(p: number) {
+    return this.series?.priceToCoordinate(p) ?? null
+  }
+  /** The live candle's x, kept on screen: the machine's fraction 1. */
+  nowX(w: number) {
+    const x = this.chart?.timeScale().logicalToCoordinate((this.bars.length - 1) as Logical)
+    return clamp(x ?? w - 40, 90, w - 16)
+  }
+  fxX(fx: number, w: number) {
+    return L + fx * (this.nowX(w) - L)
+  }
+  /** The x of the candle a moment falls in. */
+  barX(ts: number) {
+    const t = sec(ts)
+    const bs = this.bars
+    if (!bs.length || t < bs[0].time) return null
+    let lo = 0
+    let hi = bs.length - 1
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1
+      if (bs[mid].time <= t) lo = mid
+      else hi = mid - 1
+    }
+    return this.chart?.timeScale().logicalToCoordinate(lo as Logical) ?? null
+  }
+
+  private labels(): ISeriesPrimitiveAxisView[] {
+    const p = this.pal
+    const sc = this.sc
+    const out: ISeriesPrimitiveAxisView[] = []
+    const add = (price: number, back: string, text: string) => {
+      const yy = this.y(price)
+      if (yy == null) return
+      out.push({ coordinate: () => yy, text: () => axisPx(price), textColor: () => text, backColor: () => back, visible: () => true, tickVisible: () => false })
+    }
+    const last = this.bars[this.bars.length - 1]
+    if (last) add(last.close, p.ink, p.onInk)
+    for (const l of sc.lines) add(l.price, l.k === 'stop' ? p.down : l.k === 'target' ? p.up : p.ink2, '#FFFFFF')
+    for (const l of sc.levels) if ((this.m.drawn[l.key] ?? 0) >= 1 && !onLine(sc.lines, l.price)) add(l.price, p.paper, p.agent)
+    if (sc.liq) add(sc.liq.price, p.paper, p.down)
+    return out
+  }
+
+  private paint(c: CanvasRenderingContext2D, w: number, h: number) {
+    if (!this.series || !this.chart) return
+    const p = this.pal
+    const sc = this.sc
+    const m = this.m
+    const top = TOP_ROOM
+    const bot = h - sc.bottom
+    const handles: Partial<Record<LineKey, number>> = {}
+
+    // Where this leverage closes you out.
+    if (sc.liq) {
+      const lq = sc.liq
+      const ly = this.y(lq.price)
+      const long = lq.side === 'long'
+      const busy = !!m.ruler?.key?.startsWith('liq:')
+      if (ly != null && ly >= top && ly <= bot) {
+        c.save()
+        c.strokeStyle = p.down
+        c.lineWidth = 1.3
+        c.lineCap = 'round'
+        c.setLineDash([1, 3.2])
+        c.beginPath()
+        c.moveTo(0, ly)
+        c.lineTo(w, ly)
+        c.stroke()
+        c.restore()
+        if (!busy) halo(c, `Liquidation at ${lq.lev}×`, w - 8, long ? ly + 11 : ly - 10, p.down, p, 11.5, 700, 'right')
+      } else if (!busy) {
+        const ey = long ? bot - 12 - (sc.atNow ? 0 : 44) : top + 10
+        const ax = w - 12
+        const words = `${sc.small ? 'Liquidation' : `At ${lq.lev}×, liquidation`} ${axisPx(lq.price)} · ${(lq.dist * 100).toFixed(1)}% ${long ? 'below' : 'above'}`
+        halo(c, words, ax - 11, ey, p.down, p, 11.5, 700, 'right')
+        c.save()
+        c.strokeStyle = p.down
+        c.lineWidth = 1.6
+        c.lineCap = 'round'
+        c.lineJoin = 'round'
+        c.beginPath()
+        if (long) {
+          c.moveTo(ax, ey - 6)
+          c.lineTo(ax, ey + 5)
+          c.moveTo(ax - 4, ey + 1)
+          c.lineTo(ax, ey + 5)
+          c.lineTo(ax + 4, ey + 1)
+        } else {
+          c.moveTo(ax, ey + 6)
+          c.lineTo(ax, ey - 5)
+          c.moveTo(ax - 4, ey - 1)
+          c.lineTo(ax, ey - 5)
+          c.lineTo(ax + 4, ey - 1)
+        }
+        c.stroke()
+        c.restore()
+      }
+    }
+
+    // Its levels: drawn left to right as its pen passes, a ring wherever price really turned there.
+    const yours: number[] = []
+    for (const l of sc.lines) {
+      const yy = this.y(l.price)
+      if (yy != null) yours.push(yy)
+    }
+    const clash = (ty: number) => yours.some(yy => Math.abs(yy - ty) < 15)
+    const nx = this.nowX(w)
+    for (const l of sc.levels) {
+      const d = m.drawn[l.key] ?? 0
+      if (d <= 0) continue
+      const ly = this.y(l.price)
+      if (ly == null || ly < top - 6 || ly > bot + 6) continue
+      const xe = d >= 1 ? w : this.fxX(d, w)
+      c.save()
+      c.strokeStyle = p.agent
+      c.lineWidth = 1.5
+      c.beginPath()
+      c.moveTo(L - 4, ly)
+      c.lineTo(xe, ly)
+      c.stroke()
+      for (const t of l.at) {
+        const x = this.barX(t)
+        if (x == null || x < 2 || x > w - 2) continue
+        if ((x - L) / Math.max(1, nx - L) > d + 0.001) continue
+        c.beginPath()
+        c.arc(x, ly, 3.7, 0, Math.PI * 2)
+        c.fillStyle = p.paper
+        c.fill()
+        c.lineWidth = 1.8
+        c.stroke()
+      }
+      c.restore()
+      if (d >= 1 && !onLine(sc.lines, l.price)) {
+        const above = l.role === 'resistance'
+        const t1 = above ? ly - 10 : ly + 11
+        const t2 = above ? ly + 11 : ly - 10
+        const ty = !clash(t1) ? t1 : !clash(t2) ? t2 : null
+        if (ty != null) halo(c, `${above ? 'Resistance' : 'Support'} · ${l.touches} touches`, L + 2, ty, p.agent, p, 11.5, 700, 'left')
+      }
+    }
+
+    // Your lines, each with its pill at the right: the pill is what you hold to drag it.
+    const pills: { y: number; text: string; fill: string; color: string; grip: boolean }[] = []
+    for (const ln of sc.lines) {
+      const ly = this.y(ln.price)
+      if (ly == null) continue
+      const col = ln.k === 'stop' ? p.down : ln.k === 'target' ? p.up : p.ink
+      c.save()
+      c.strokeStyle = col
+      c.lineWidth = ln.k === 'entry' ? 1 : 1.5
+      if (ln.k !== 'entry') c.setLineDash([5, 4])
+      c.beginPath()
+      c.moveTo(0, ly)
+      c.lineTo(w, ly)
+      c.stroke()
+      c.restore()
+      pills.push({ y: ly, text: ln.label, fill: col, color: ln.k === 'entry' ? p.onInk : '#FFFFFF', grip: !!ln.drag })
+      if (ln.drag) handles[ln.k] = ly
+    }
+    pills.sort((a, b) => a.y - b.y)
+    for (let i = 1; i < pills.length; i++) if (pills[i].y - pills[i - 1].y < PILL_GAP) pills[i].y = pills[i - 1].y + PILL_GAP
+    for (const q of pills) pill(c, q.text, w - 6, q.y, q.fill, q.color, p, 'right', q.grip)
+
+    // You: the dot where you got in.
+    if (sc.you) {
+      const x = sc.you.ts != null ? this.barX(sc.you.ts) : this.chart.timeScale().logicalToCoordinate((this.bars.length - 1) as Logical)
+      const yy = this.y(sc.you.price)
+      if (x != null && yy != null) {
+        c.beginPath()
+        c.arc(x, yy, 5.2, 0, Math.PI * 2)
+        c.fillStyle = p.ink
+        c.fill()
+        c.lineWidth = 1.8
+        c.strokeStyle = p.paper
+        c.stroke()
+      }
+    }
+
+    // The live price, across from the live candle.
+    const last = this.bars[this.bars.length - 1]
+    if (last) {
+      const ly = this.y(last.close)
+      const lx = this.chart.timeScale().logicalToCoordinate((this.bars.length - 1) as Logical)
+      if (ly != null && ly >= top - 4 && ly <= bot + 4) {
+        c.save()
+        c.strokeStyle = p.ink
+        c.lineWidth = 1
+        c.setLineDash([1.2, 3])
+        c.beginPath()
+        c.moveTo(lx != null && lx < w ? lx + 4 : 0, Math.round(ly) + 0.5)
+        c.lineTo(w, Math.round(ly) + 0.5)
+        c.stroke()
+        c.restore()
+      }
+    }
+
+    this.drawMachine(c, w, m)
+    this.onLines(handles)
+  }
+
+  /** The rail along the top with its thirteen graduations, and the head that rides it, its arm and its pen. */
+  private drawMachine(c: CanvasRenderingContext2D, w: number, m: MState) {
+    const p = this.pal
+    const sc = this.sc
+    c.save()
+    c.strokeStyle = p.ink
+    c.lineWidth = 1
+    c.beginPath()
+    c.moveTo(L - 6, RAIL_Y + 0.5)
+    c.lineTo(w - 2, RAIL_Y + 0.5)
+    c.stroke()
+    c.globalAlpha = 0.22
+    for (let x = MARKS_END(L) + 12; x <= w - 4; x += 12) {
+      c.beginPath()
+      c.moveTo(Math.round(x) + 0.5, RAIL_Y - 3)
+      c.lineTo(Math.round(x) + 0.5, RAIL_Y)
+      c.stroke()
+    }
+    c.restore()
+
+    // Pencil until earned, ink after; a loss inks the same.
+    const cy = RAIL_Y - 6
+    const ring = (x: number, r: number, col: string, lw: number, dash?: number[]) => {
+      c.beginPath()
+      c.arc(x, cy, r, 0, Math.PI * 2)
+      c.strokeStyle = col
+      c.lineWidth = lw
+      c.setLineDash(dash ?? [])
+      c.stroke()
+      c.setLineDash([])
+    }
+    const dot = (x: number, r: number, col: string) => {
+      c.beginPath()
+      c.arc(x, cy, r, 0, Math.PI * 2)
+      c.fillStyle = col
+      c.fill()
+    }
+    for (let i = 0; i < 13; i++) {
+      const x = markX(L, i)
+      const on = earned(sc.marks, i)
+      if (i < 5) on ? dot(x, 2.7, p.ink) : ring(x, 2.3, p.pencil, 1)
+      else if (i < 10) on ? ring(x, 2.55, p.agent, 1.5) : ring(x, 2.6, p.pencil, 1, [1, 1.3])
+      else {
+        on ? dot(x - 3.1, 2.2, p.ink) : ring(x - 3.1, 1.9, p.pencil, 1)
+        on ? ring(x + 2.7, 2.15, p.agent, 1.3) : ring(x + 2.7, 2.3, p.pencil, 1, [1, 1.3])
+      }
+    }
+
+    // A measurement it is making: a bar from one price to the other.
+    if (m.ruler) {
+      const r = m.ruler
+      const rx = this.fxX(r.fx, w)
+      const col = r.tone === 'down' ? p.down : r.tone === 'up' ? p.up : r.tone === 'agent' ? p.agent : p.ink
+      const ya = this.y(r.a)
+      const yb = this.y(r.b)
+      if (ya != null && yb != null) {
+        c.save()
+        c.strokeStyle = col
+        c.lineWidth = 1.4
+        c.lineCap = 'round'
+        c.lineJoin = 'round'
+        c.beginPath()
+        c.moveTo(rx - 5, ya)
+        c.lineTo(rx + 5, ya)
+        c.stroke()
+        c.setLineDash(r.open ? [4, 3] : [])
+        c.beginPath()
+        c.moveTo(rx, ya)
+        c.lineTo(rx, yb)
+        c.stroke()
+        c.setLineDash([])
+        if (r.k >= 1) {
+          c.beginPath()
+          if (!r.open) {
+            c.moveTo(rx - 5, yb)
+            c.lineTo(rx + 5, yb)
+          } else if (yb > ya) {
+            c.moveTo(rx - 5, yb - 6)
+            c.lineTo(rx, yb)
+            c.lineTo(rx + 5, yb - 6)
+          } else {
+            c.moveTo(rx - 5, yb + 6)
+            c.lineTo(rx, yb)
+            c.lineTo(rx + 5, yb + 6)
+          }
+          c.lineWidth = 1.6
+          c.stroke()
+        }
+        c.restore()
+      }
+    }
+
+    // The head: a carriage on the rail, a stem, the face. Then the arm down to its pen.
+    const hx = this.fxX(clamp(m.fx, -0.2, 1), w)
+    c.fillStyle = p.ink
+    c.beginPath()
+    c.roundRect(hx - 7, RAIL_Y - 3, 14, 6, 2)
+    c.fill()
+    c.fillRect(hx - 1, RAIL_Y + 3, 2, HEAD_TOP - RAIL_Y - 3)
+    drawHead(c, hx, HEAD_TOP, eyeOf(m, sc.eye), p, sc.still ? 0 : performance.now())
+    const raised = HEAD_BOT + 9
+    const hy = m.p == null ? raised : (this.y(m.p) ?? raised)
+    if (hy - 7 > HEAD_BOT + 2) {
+      c.save()
+      c.strokeStyle = p.ink3
+      c.lineWidth = 1
+      c.beginPath()
+      c.moveTo(Math.round(hx) + 0.5, HEAD_BOT)
+      c.lineTo(Math.round(hx) + 0.5, hy - 6.5)
+      c.stroke()
+      c.restore()
+    }
+    c.beginPath()
+    c.arc(hx, hy, 6, 0, Math.PI * 2)
+    c.fillStyle = p.paper
+    c.fill()
+    c.strokeStyle = p.agent
+    c.lineWidth = m.pen ? 3.4 : 2.4
+    c.stroke()
+    if (m.pen) {
+      c.beginPath()
+      c.arc(hx, hy, 2, 0, Math.PI * 2)
+      c.fillStyle = p.agent
+      c.fill()
+    }
+    if (m.tag) {
+      const left = hx > w - 130
+      halo(c, m.tag, left ? hx - 13 : hx + 13, hy, p.ink, p, 12, 700, left ? 'right' : 'left')
+    }
+  }
+}
+
+/* ------------------------------------------------------------------------------------------------------------ */
+
+const tick = (t: Time, type: number) => {
+  const d = new Date((t as number) * 1000)
+  if (type === 0) return String(d.getFullYear())
+  if (type === 1) return d.toLocaleDateString('en-GB', { month: 'short' })
+  if (type === 2) return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
+  return d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
+}
+const stamp = (t: Time) => new Date((t as number) * 1000).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+/** A price step the scale can count in: four significant figures. */
+const minMoveOf = (p: number) => Math.max(1e-10, 10 ** (Math.floor(Math.log10(Math.max(p, 1e-12))) - 3))
+
+type Api = { chart: IChartApi; series: ISeriesApi<'Candlestick'>; ink: Ink; host: HTMLDivElement }
+
+export function NChart(props: Props) {
+  if (props.runback) {
+    const { eye: _eye, ...rest } = props // eslint-disable-line @typescript-eslint/no-unused-vars
+    return <TradeChart {...rest} />
+  }
+  return <LiveChart {...props} />
+}
+
+function LiveChart({ marketId, tf, live, levels, machine, lines = [], you = null, onDrag, onDragEnd, marks = null, liq = null, sheet = false, className = '', eye }: Props) {
+  const box = useRef<HTMLDivElement>(null)
+  const host = useRef<HTMLDivElement>(null)
+  const legend = useRef<HTMLDivElement>(null)
+  const grips = useRef<Partial<Record<LineKey, HTMLDivElement | null>>>({})
+  const api = useRef<Api | null>(null)
+  const [ready, setReady] = useState(false)
+  const [sz, setSz] = useState({ w: 0, h: 0 })
+  const [atNow, setAtNow] = useState(true)
+  const [drag, setDrag] = useState<LineKey | null>(null)
+  const [tsH, setTsH] = useState(26)
+  const [axisW, setAxisW] = useState(56)
+  const hid = useCovered(box, sheet, sz.h)
+  const q = useCandles(marketId, tf, 30_000, true)
+  const tone = useCandleTone()
+  const small = sz.w > 0 && sz.w < 520
+  const [still, setStill] = useState(false)
+  const bottom = Math.max(12, hid > 0 ? hid - tsH + 14 : 12)
+
+  // The scene the canvas draws, kept current on every render (the machine's frames don't need React).
+  const scene: Scene = { levels, lines, liq, you, marks, eye, drag, bottom, atNow, small, still }
+  const sceneRef = useRef(scene)
+  sceneRef.current = scene
+  useEffect(() => {
+    const a = api.current
+    if (!a) return
+    a.ink.sc = sceneRef.current
+    a.ink.request()
+  })
+
+  // Make the chart once.
+  useEffect(() => {
+    let dead = false
+    let off = () => {}
+    setStill(window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+    import('lightweight-charts').then(({ createChart, CandlestickSeries, CrosshairMode, LineStyle, ColorType }) => {
+      const el = host.current
+      if (dead || !el) return
+      const pal = readPal()
+      const narrow = el.clientWidth < 520
+      const chart = createChart(el, {
+        autoSize: true,
+        layout: { background: { type: ColorType.Solid, color: pal.paper }, textColor: pal.ink3, fontFamily: pal.font, fontSize: 11, attributionLogo: false },
+        grid: { vertLines: { visible: false }, horzLines: { color: pal.line2 } },
+        rightPriceScale: { borderVisible: false, entireTextOnly: true, scaleMargins: { top: 0.16, bottom: 0.06 } },
+        timeScale: { borderVisible: false, rightOffset: narrow ? 5 : 8, barSpacing: narrow ? 6 : 8, minBarSpacing: 1.2, timeVisible: true, secondsVisible: false, lockVisibleTimeRangeOnResize: true, tickMarkFormatter: tick },
+        crosshair: {
+          mode: CrosshairMode.Normal,
+          vertLine: { color: pal.ink3, width: 1, style: LineStyle.Dashed, labelBackgroundColor: pal.ink },
+          horzLine: { color: pal.ink3, width: 1, style: LineStyle.Dashed, labelBackgroundColor: pal.ink },
+        },
+        localization: { timeFormatter: stamp },
+        handleScroll: { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },
+        handleScale: { axisPressedMouseMove: { time: true, price: true }, axisDoubleClickReset: { time: true, price: true }, mouseWheel: true, pinch: true },
+        kineticScroll: { touch: true, mouse: false },
+      })
+      const series = chart.addSeries(CandlestickSeries, {
+        ...candleColours(pal, tone),
+        priceLineVisible: false,
+        lastValueVisible: false,
+        priceFormat: { type: 'custom', formatter: axisPx, minMove: 0.0001 },
+      })
+      const ink = new Ink(pal, sceneRef.current)
+      series.attachPrimitive(ink)
+      const a: Api = { chart, series, ink, host: el }
+      api.current = a
+
+      // Your lines' handles follow their lines, frame by frame.
+      ink.onLines = ys => {
+        const aw = chart.priceScale('right').width()
+        for (const k of ['stop', 'target', 'entry'] as LineKey[]) {
+          const g = grips.current[k]
+          if (!g) continue
+          const yy = ys[k]
+          if (yy == null) {
+            g.style.visibility = 'hidden'
+            continue
+          }
+          g.style.visibility = 'visible'
+          g.style.right = `${aw}px`
+          g.style.transform = `translateY(${Math.round(yy - g.offsetHeight / 2)}px)`
+        }
+      }
+
+      // Read a candle out under the crosshair.
+      chart.subscribeCrosshairMove(param => {
+        const lg = legend.current
+        if (!lg) return
+        const d = param.time && param.point ? (param.seriesData.get(series) as Bar | undefined) : undefined
+        if (!d || d.open == null) {
+          lg.style.opacity = '0'
+          return
+        }
+        const ch = ((d.close - d.open) / d.open) * 100
+        const set = (k: string, v: string) => {
+          const n = lg.querySelector<HTMLElement>(`[data-v="${k}"]`)
+          if (n) n.textContent = v
+        }
+        set('o', axisPx(d.open))
+        set('h', axisPx(d.high))
+        set('l', axisPx(d.low))
+        set('c', axisPx(d.close))
+        set('ch', `${ch >= 0 ? '+' : '−'}${Math.abs(ch).toFixed(2)}%`)
+        const chEl = lg.querySelector<HTMLElement>('[data-v="ch"]')
+        if (chEl) chEl.style.color = ch >= 0 ? 'var(--up)' : 'var(--down)'
+        lg.style.opacity = '1'
+      })
+
+      // Back at now or not, for the Now button.
+      const onRange = () => {
+        const r = chart.timeScale().getVisibleLogicalRange()
+        if (!r) return
+        const now = r.to >= ink.bars.length - 1.5
+        setAtNow(v => (v === now ? v : now))
+      }
+      chart.timeScale().subscribeVisibleLogicalRangeChange(onRange)
+
+      // Two taps, or a double click, fit the chart back to now.
+      const fit = () => {
+        chart.timeScale().resetTimeScale()
+        series.priceScale().applyOptions({ autoScale: true })
+      }
+      let lastTap = 0
+      let tx = 0
+      let ty = 0
+      let downAt = 0
+      let dx = 0
+      let dy = 0
+      const pd = (e: PointerEvent) => {
+        downAt = e.timeStamp
+        dx = e.clientX
+        dy = e.clientY
+      }
+      const pu = (e: PointerEvent) => {
+        if (e.pointerType !== 'touch' || e.timeStamp - downAt > 260 || Math.hypot(e.clientX - dx, e.clientY - dy) > 10) return
+        if (e.timeStamp - lastTap < 320 && Math.hypot(e.clientX - tx, e.clientY - ty) < 32) {
+          fit()
+          lastTap = 0
+        } else {
+          lastTap = e.timeStamp
+          tx = e.clientX
+          ty = e.clientY
+        }
+      }
+      el.addEventListener('dblclick', fit)
+      el.addEventListener('pointerdown', pd, { passive: true })
+      el.addEventListener('pointerup', pu, { passive: true })
+
+      // Night colours, when they change.
+      const mo = new MutationObserver(() => {
+        const np = readPal()
+        ink.pal = np
+        chart.applyOptions({
+          layout: { background: { type: ColorType.Solid, color: np.paper }, textColor: np.ink3 },
+          grid: { horzLines: { color: np.line2 } },
+          crosshair: { vertLine: { color: np.ink3, labelBackgroundColor: np.ink }, horzLine: { color: np.ink3, labelBackgroundColor: np.ink } },
+        })
+        series.applyOptions(candleColours(np, toneNow()))
+        ink.request()
+      })
+      mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-night'] })
+
+      off = () => {
+        mo.disconnect()
+        el.removeEventListener('dblclick', fit)
+        el.removeEventListener('pointerdown', pd)
+        el.removeEventListener('pointerup', pu)
+        chart.timeScale().unsubscribeVisibleLogicalRangeChange(onRange)
+        api.current = null
+        chart.remove()
+      }
+      setTsH(chart.timeScale().height() || 26)
+      setReady(true)
+    })
+    return () => {
+      dead = true
+      off()
+    }
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Its size, for the margins and the handles.
+  useEffect(() => {
+    const el = box.current
+    if (!el) return
+    const ro = new ResizeObserver(([e]) => {
+      const w = Math.round(e.contentRect.width)
+      const h = Math.round(e.contentRect.height)
+      setSz(s => (s.w === w && s.h === h ? s : { w, h }))
+    })
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+
+  // The price area: under the machine's head at the top, clear of a sheet at the bottom.
+  useEffect(() => {
+    const a = api.current
+    if (!a || !sz.h) return
+    const pane = Math.max(80, sz.h - tsH)
+    a.series.priceScale().applyOptions({ scaleMargins: { top: Math.min(0.4, TOP_ROOM / pane), bottom: Math.min(0.6, bottom / pane) } })
+    setAxisW(a.chart.priceScale('right').width() || 56)
+  }, [ready, sz.h, tsH, bottom])
+
+  useEffect(() => {
+    const a = api.current
+    if (a) a.series.applyOptions(candleColours(a.ink.pal, tone))
+  }, [tone, ready])
+
+  // Candles: the whole set on a new market or candle size, else only the newest ones change (the view stays).
+  const keyRef = useRef('')
+  useEffect(() => {
+    const a = api.current
+    const data = q.data
+    if (!a || !data?.length) return
+    const bars: Bar[] = []
+    for (const c of data) {
+      const t = sec(c.ts)
+      if (bars.length && t <= bars[bars.length - 1].time) continue
+      bars.push({ time: t, open: c.o, high: c.h, low: c.l, close: c.c })
+    }
+    if (!bars.length) return
+    const key = `${marketId}:${tf}`
+    const old = a.ink.bars
+    const fresh = keyRef.current !== key
+    if (fresh || !old.length || bars[0].time < old[0].time || bars[bars.length - 1].time < old[old.length - 1].time) {
+      a.series.applyOptions({ priceFormat: { type: 'custom', formatter: axisPx, minMove: minMoveOf(bars[bars.length - 1].close) } })
+      a.series.setData(bars)
+      a.ink.bars = bars
+      if (fresh) {
+        a.chart.timeScale().resetTimeScale()
+        a.series.priceScale().applyOptions({ autoScale: true })
+      }
+      keyRef.current = key
+    } else {
+      const lastT = old[old.length - 1].time
+      for (const b of bars) {
+        if (b.time < lastT) continue
+        a.series.update(b)
+        if (b.time === old[old.length - 1].time) old[old.length - 1] = b
+        else old.push(b)
+      }
+    }
+    applyLive()
+  }, [q.data, marketId, tf, ready]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The live price moves the live candle (a new one when its time comes).
+  const applyLive = () => {
+    const a = api.current
+    if (!a || live == null || !(live > 0)) return
+    const bars = a.ink.bars
+    const last = bars[bars.length - 1]
+    if (!last || keyRef.current !== `${marketId}:${tf}`) return
+    const step = TF_MS[tf] / 1000
+    const bucket = (Math.floor(Date.now() / 1000 / step) * step) as UTCTimestamp
+    const b: Bar =
+      bucket > last.time && bucket - last.time <= step * 2
+        ? { time: bucket, open: last.close, high: Math.max(last.close, live), low: Math.min(last.close, live), close: live }
+        : { ...last, high: Math.max(last.high, live), low: Math.min(last.low, live), close: live }
+    a.series.update(b)
+    if (b.time === last.time) bars[bars.length - 1] = b
+    else bars.push(b)
+  }
+  useEffect(applyLive, [live]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The machine draws on this chart: it reads the scale from here, and every frame it moves redraws the layer.
+  useEffect(() => {
+    const a = api.current
+    if (!a || !machine) return
+    a.ink.machine = machine
+    const paneW = () => a.chart.timeScale().width()
+    const paneH = () => Math.max(80, a.host.clientHeight - (a.chart.timeScale().height() || 26))
+    machine.geo = {
+      get w() {
+        return a.ink.nowX(paneW()) - L
+      },
+      y: (p: number) => a.series.priceToCoordinate(p) ?? 0,
+      inv: (y: number) => a.series.coordinateToPrice(y) ?? 0,
+      railY: HEAD_BOT + 9 - RAISED,
+      markFx: (i: number) => (markX(L, i) - L) / Math.max(1, a.ink.nowX(paneW()) - L),
+      get top() {
+        return TOP_ROOM
+      },
+      get bot() {
+        return paneH() - sceneRef.current.bottom
+      },
+    }
+    a.ink.request()
+    return machine.subscribe(() => a.ink.request())
+  }, [machine, ready])
+
+  // Its eye: a blink every six seconds or so while it watches; the dashes turn while it reads; a pulse when it asks.
+  useEffect(() => {
+    const a = api.current
+    if (!a || still) return
+    let raf = 0
+    let to = 0
+    const loop = () => {
+      const e = eyeOf(machine?.s ?? IDLE, sceneRef.current.eye)
+      const ph = (performance.now() % 5900) / 5900
+      if (e === 'reading' || e === 'asking' || (ph > 0.962 && ph < 0.996)) {
+        a.ink.request()
+        raf = requestAnimationFrame(loop)
+      } else {
+        const wait = (ph < 0.962 ? 0.962 - ph : 1.962 - ph) * 5900
+        to = window.setTimeout(() => (raf = requestAnimationFrame(loop)), Math.min(wait, 400))
+      }
+    }
+    raf = requestAnimationFrame(loop)
+    return () => {
+      cancelAnimationFrame(raf)
+      clearTimeout(to)
+    }
+  }, [ready, still, machine])
+
+  // Dragging your stop or take profit by its pill (or anywhere along its line on a desktop).
+  const held = useRef<{ k: LineKey; id: number; auto: boolean } | null>(null)
+  const grab = (k: LineKey) => (e: React.PointerEvent<HTMLDivElement>) => {
+    const a = api.current
+    if (!a) return
+    e.preventDefault()
+    e.stopPropagation()
+    e.currentTarget.setPointerCapture(e.pointerId)
+    const auto = a.series.priceScale().options().autoScale
+    held.current = { k, id: e.pointerId, auto }
+    a.series.priceScale().applyOptions({ autoScale: false })
+    setDrag(k)
+  }
+  const move = (e: React.PointerEvent<HTMLDivElement>) => {
+    const d = held.current
+    const a = api.current
+    if (!d || !a || e.pointerId !== d.id) return
+    const r = a.host.getBoundingClientRect()
+    const price = a.series.coordinateToPrice(e.clientY - r.top)
+    if (price != null && price > 0) onDrag?.(d.k, price)
+  }
+  const up = (e: React.PointerEvent<HTMLDivElement>) => {
+    const d = held.current
+    if (!d || e.pointerId !== d.id) return
+    held.current = null
+    setDrag(null)
+    if (d.auto) api.current?.series.priceScale().applyOptions({ autoScale: true })
+    onDragEnd?.(d.k)
+  }
+
+  const handleH = small ? 36 : 18
+  const bs = api.current?.ink.bars
+  const lastClose = (bs && bs.length ? bs[bs.length - 1].close : null) ?? live ?? 0
+  return (
+    <div ref={box} data-trade-chart data-chart="lw" className={`relative w-full select-none ${className}`}>
+      <div ref={host} className="absolute inset-0" role="img" aria-label="Price chart with your agent's levels and your trade. Drag to move back in time, pinch or scroll to zoom, double-tap to fit." />
+      <div
+        ref={legend}
+        aria-hidden
+        className="absolute pointer-events-none flex items-center gap-2 text-[11.5px] font-semibold num whitespace-nowrap"
+        style={{ left: L, top: RAIL_Y + 8, opacity: 0, transition: 'opacity .12s', color: 'var(--ink)', textShadow: '0 0 3px var(--paper), 0 0 3px var(--paper), 0 0 2px var(--paper)' }}
+        data-legend
+      >
+        {(['o', 'h', 'l', 'c'] as const).map(k => (
+          <span key={k}>
+            <span style={{ color: 'var(--ink-3)' }}>{k.toUpperCase()}</span> <span data-v={k} />
+          </span>
+        ))}
+        <span data-v="ch" />
+      </div>
+      {lines
+        .filter(l => l.drag)
+        .map(l => (
+          <div
+            key={l.k}
+            ref={el => {
+              grips.current[l.k] = el
+            }}
+            data-handle={l.k}
+            role="slider"
+            tabIndex={0}
+            aria-label={`${l.k === 'stop' ? 'Stop loss' : 'Take profit'}. Drag, or use the arrow keys, to move it.`}
+            aria-valuenow={Math.round(l.price * 1e4) / 1e4}
+            className="absolute hx-handle outline-none rounded-full focus-visible:ring-2"
+            style={{ top: 0, left: small ? '34%' : 0, right: axisW, height: handleH, visibility: 'hidden', touchAction: 'none', cursor: drag === l.k ? 'grabbing' : 'ns-resize' }}
+            onPointerDown={grab(l.k)}
+            onPointerMove={move}
+            onPointerUp={up}
+            onPointerCancel={up}
+            onKeyDown={e => {
+              if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return
+              e.preventDefault()
+              onDrag?.(l.k, l.price + (e.key === 'ArrowUp' ? 1 : -1) * lastClose * (e.shiftKey ? 0.01 : 0.001))
+            }}
+            onKeyUp={e => {
+              if (e.key === 'ArrowUp' || e.key === 'ArrowDown') onDragEnd?.(l.k)
+            }}
+          />
+        ))}
+      {ready && !atNow && (
+        <button
+          type="button"
+          onClick={() => {
+            const a = api.current
+            if (!a) return
+            a.chart.timeScale().scrollToRealTime()
+            a.series.priceScale().applyOptions({ autoScale: true })
+          }}
+          className="press absolute h-8 pl-3 pr-2 rounded-full text-[13px] font-semibold flex items-center gap-1 shadow-[0_2px_10px_rgba(11,11,12,.16)]"
+          style={{ right: axisW + 8, bottom: (hid > 0 ? hid : tsH) + 10, background: 'var(--ink)', color: 'var(--on-ink)' }}
+          data-chart-now
+        >
+          Now
+          <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+            <path d="M5 3l4 4-4 4" />
+          </svg>
+        </button>
+      )}
+      {!q.data?.length && (
+        <div className="absolute inset-0">
+          <ChartSkeleton />
+        </div>
+      )}
+    </div>
+  )
+}
+
+function toneNow(): CandleTone {
+  try {
+    return localStorage.getItem(TONE_KEY) === 'colour' ? 'colour' : 'ink'
+  } catch {
+    return 'ink'
+  }
+}

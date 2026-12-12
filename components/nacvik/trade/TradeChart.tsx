@@ -129,7 +129,7 @@ function useSize() {
  * you can see, so your price, your stop and where you'd be liquidated never sit under the sheet. Read from the
  * sheet's resting place (its offsetTop ignores the slide-in), again when its content or the window resizes.
  */
-function useCovered(box: React.RefObject<HTMLDivElement | null>, on: boolean, h: number) {
+export function useCovered(box: React.RefObject<HTMLDivElement | null>, on: boolean, h: number) {
   const [hid, setHid] = useState(0)
   useEffect(() => {
     if (!on) {
