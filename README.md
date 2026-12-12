@@ -10,7 +10,7 @@
 - **CoinGecko, inside the trade:** before you place, [How it moves](#how-it-moves-a-year-of-coingecko-data-on-your-ticket) prices the coin's last year of daily closes on your own size and leverage: "A normal SOL day moves 1.6%. At 3×, that's about $0.97 of your $20, up or down." Every real order also passes a CoinGecko price check, and every setup your agent judges carries CoinGecko market context.
 - **Built in December 2026.** The repository's first commit is from 30 November. The perps build ran 1 to 8 December; How it moves, the CoinGecko feature, was built on 12 December as its own feature. What was carried over is named in [What was built](#what-was-built).
 
-<p align="center"><img src="docs/screens/machine.gif" width="390" alt="Your agent at work on the live SOL chart: the carriage sweeps the candles, the arm draws the two levels price turned at, then measures the 7% between them, and each step is one line under the chart"></p>
+<p align="center"><img src="docs/screens/machine.gif" width="390" alt="Your agent at work on the live SOL chart: its head reads the hourly candles, draws the two levels price turned at (resistance, 4 touches; support, 2 touches), then measures the 2.1% between them, one line under the chart at each step"></p>
 
 Your agent starts as your tutor and ends as your trader. It works on the chart in plain sight: a small machine on a rail reads the candles, draws the levels price respected, measures each trade before you place it, prices one changed move after every close, and holds you to what you learned. **Every trade teaches you, and every lesson trains it.**
 
