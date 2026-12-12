@@ -14,7 +14,8 @@ export { TakeBack }
  */
 
 type Place = 'today' | 'desk' | 'replays'
-const placeOn = (view: string, k: Place) => (k === 'desk' ? view === 'desk' || view === 'markets' || view === 'pass' : view === k)
+// The agent's page and the handover hang off Today's next step, so Today stays lit on both.
+const placeOn = (view: string, k: Place) => (k === 'desk' ? view === 'desk' || view === 'markets' : k === 'today' ? view === 'today' || view === 'agent' || view === 'pass' : view === k)
 
 /** The three places: the one next step, where you trade, and what you both know (rules, lessons, every trade). */
 export function Tabs({ big = false, className = '' }: { big?: boolean; className?: string }) {

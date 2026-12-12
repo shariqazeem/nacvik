@@ -251,9 +251,20 @@ export function AgentPanel({ onClose }: { onClose?: () => void }) {
   // ---- 4. the rest, one tap away ------------------------------------------------------------------------
   const has = h.record && (h.record.you.trades > 0 || h.record.agent.trades > 0)
   const itsReal = h.example ? { trades: 3, wins: 2, pnl: 1.42 } : (v.me?.agent.real ?? null)
+  // While calls wait for your judgement their results stay covered here too: a total would give them away.
+  const hideCalls = j.waiting.length > 0
   const record = (
     <div data-record>
-      {has ? (
+      {has && hideCalls ? (
+        <div className="flex items-center justify-between gap-3 text-[14.5px]" style={{ color: 'var(--ink-2)' }}>
+          <span className="flex items-center gap-2.5 min-w-0">
+            <Ring size={11} /> Its calls’ results show once you’ve judged them.
+          </span>
+          <button type="button" onClick={() => document.getElementById('call')?.scrollIntoView({ block: 'start', behavior: 'smooth' })} className="press shrink-0 h-9 px-3.5 rounded-[12px] text-[13.5px] font-semibold" style={{ boxShadow: 'inset 0 0 0 1.5px var(--ink)' }}>
+            Judge
+          </button>
+        </div>
+      ) : has ? (
         <Beside r={h.record!} height={wide ? 140 : 104} names={['You', 'Calls']} />
       ) : (
         <div className="grid gap-2">
@@ -284,9 +295,15 @@ export function AgentPanel({ onClose }: { onClose?: () => void }) {
         {signed(h.record!.you.pnl)}
       </b>
       <Ring size={8} className="ml-1.5" />
-      <b className="font-semibold" style={{ color: tone(h.record!.agent.pnl) }}>
-        {signed(h.record!.agent.pnl)}
-      </b>
+      {hideCalls ? (
+        <b className="font-semibold" style={{ color: 'var(--ink-3)' }}>
+          hidden
+        </b>
+      ) : (
+        <b className="font-semibold" style={{ color: tone(h.record!.agent.pnl) }}>
+          {signed(h.record!.agent.pnl)}
+        </b>
+      )}
     </span>
   ) : (
     'none yet'

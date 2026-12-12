@@ -129,7 +129,7 @@ function Since({ s, example = false, onClose, onWould }: { s: Summary; example?:
                 Its worst trade, against your daily limit
               </div>
               <div className="flex items-baseline gap-2.5 mt-1.5">
-                <span className="wide num text-[28px] lg:text-[34px] leading-none" style={{ color: tone(s.worst.usd) }}>
+                <span className="wide num text-[28px] lg:text-[34px] leading-none whitespace-nowrap shrink-0" style={{ color: tone(s.worst.usd) }}>
                   {lost > 0 ? signed(s.worst.usd) : '$0.00'}
                 </span>
                 <span className="text-[15px] font-medium num" style={{ color: 'var(--ink-2)' }}>
@@ -158,7 +158,7 @@ function Since({ s, example = false, onClose, onWould }: { s: Summary; example?:
               </div>
               <div className="sent text-[20px] lg:text-[22px] leading-tight mt-1.5">Would you have taken it?</div>
               <div className="grid grid-cols-2 gap-2 mt-3">
-                {([true, false] as const).map(w => (
+                {([false, true] as const).map(w => (
                   <button key={String(w)} type="button" onClick={() => answer(w)} aria-pressed={would === w} disabled={wy.isPending} data-would-answer={w ? 'yes' : 'no'} className="press h-12 rounded-[16px] text-[15.5px] font-semibold disabled:opacity-50" style={would === w ? { background: 'var(--ink)', color: 'var(--on-ink)' } : { boxShadow: 'inset 0 0 0 1.5px var(--line)' }}>
                     {w ? 'Yes, I would' : 'No, I wouldn’t'}
                   </button>
@@ -201,7 +201,7 @@ function Since({ s, example = false, onClose, onWould }: { s: Summary; example?:
           </div>
           <div className="grid grid-cols-[1fr_auto] gap-2 mt-4">
             <button data-since-close onClick={onClose} className="press h-[56px] rounded-[18px] text-[16.5px] font-semibold" style={{ background: 'var(--ink)', color: 'var(--on-ink)' }}>
-              Back to the desk
+              Done
             </button>
             {h.seat !== 'you' && (
               <button onClick={() => (h.setSeat('you'), onClose())} data-since-takeback className="press h-[56px] px-5 rounded-[18px] text-[15.5px] font-semibold flex items-center gap-2" style={{ boxShadow: 'inset 0 0 0 1.5px var(--ink)', background: 'var(--paper)' }}>

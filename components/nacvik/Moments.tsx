@@ -68,7 +68,7 @@ export function DayView() {
           ))}
           <div className="grid grid-cols-[1fr_auto] gap-2 mt-5 sticky bottom-4 pt-2" style={{ background: 'var(--paper)' }}>
             <button data-day-close onClick={close} className="press h-[56px] rounded-[18px] text-[16.5px] font-bold" style={{ background: 'var(--ink)', color: 'var(--on-ink)' }}>
-              {night ? 'Leave it running' : 'Back to the desk'}
+              {night ? 'Leave it running' : 'Done'}
             </button>
             <button onClick={() => (h.setSeat('you'), close())} className="press h-[56px] px-5 rounded-[18px] text-[15.5px] font-bold flex items-center gap-2" style={{ boxShadow: 'inset 0 0 0 1.5px var(--ink)', background: 'var(--paper)' }}>
               <Dot size={10} /> Take it back

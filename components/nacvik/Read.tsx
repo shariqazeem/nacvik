@@ -284,7 +284,7 @@ function ReadView({ reading, fills, trades, markets, first, sentence, edge, leak
           </h1>
           <p className="text-[15px] lg:text-[17px] leading-snug mt-2 font-medium" style={{ color: 'var(--ink-2)' }}>
             {reading
-              ? 'Up to 2,000, a page at a time. It can take a minute, and it carries on if you go to the desk.'
+              ? 'Up to 2,000, a page at a time. It can take a minute, and it carries on if you leave this page.'
               : none
                 ? 'History from other exchanges isn’t read yet. Your agent learns from your first close here.'
                 : 'Read only. Nothing was placed.'}
@@ -327,7 +327,7 @@ function ReadView({ reading, fills, trades, markets, first, sentence, edge, leak
               Trade. It calls beside you <Ring size={11} color="var(--on-ink)" />
             </>
           ) : reading ? (
-            'Go to the desk'
+            'Go to Trade'
           ) : (
             'Make your first trade'
           )}
