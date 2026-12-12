@@ -324,6 +324,8 @@ class Ink implements ISeriesPrimitive<Time> {
     const m = this.m
     const top = TOP_ROOM
     const bot = h - sc.bottom
+    // A short price area (a phone with the ticket open) keeps only lines, rings and the axis: no words to pile up.
+    const cramped = bot - top < 150
     const handles: Partial<Record<LineKey, number>> = {}
 
     // Where this leverage closes you out.
@@ -344,7 +346,7 @@ class Ink implements ISeriesPrimitive<Time> {
         c.stroke()
         c.restore()
         if (!busy) halo(c, `Liquidation at ${lq.lev}×`, w - 8, long ? ly + 11 : ly - 10, p.down, p, 11.5, 700, 'right')
-      } else if (!busy) {
+      } else if (!busy && !cramped) {
         // At the edge it lies past, clear of your lines (and of the Now button).
         let ey = long ? bot - 12 - (sc.atNow ? 0 : 44) : top + 10
         const ys = sc.lines.map(l => this.y(l.price)).filter((v): v is NonNullable<typeof v> => v != null).sort((a, b) => (long ? b - a : a - b))
@@ -416,7 +418,7 @@ class Ink implements ISeriesPrimitive<Time> {
         const t1 = above ? ly - 10 : ly + 11
         const t2 = above ? ly + 11 : ly - 10
         const ty = !clash(t1) ? t1 : !clash(t2) ? t2 : null
-        if (ty != null) halo(c, `${above ? 'Resistance' : 'Support'} · ${l.touches} touches${earlier ? (earlier >= l.touches ? ', all further back' : `, ${earlier} further back`) : ''}`, L + 2, ty, p.agent, p, 11.5, 700, 'left')
+        if (ty != null && !cramped) halo(c, `${above ? 'Resistance' : 'Support'} · ${l.touches} touches${earlier ? (earlier >= l.touches ? ', all further back' : `, ${earlier} further back`) : ''}`, L + 2, ty, p.agent, p, 11.5, 700, 'left')
       }
     }
 

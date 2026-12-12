@@ -7,13 +7,12 @@
  */
 
 import { useMemo } from 'react'
-import { motion } from 'framer-motion'
 import { feeRate } from '@/lib/client/real'
 import { asDebriefTrade, BASICS, BASIC_NAME, COURSE_N, lessonLine, numbered } from '@/lib/course/debrief'
 import { LESSON_TITLE, nextStep, type Next } from '@/lib/agent/next'
 import { useNow } from '@/components/kit'
 import { Face, type Eye } from './kit/Face'
-import { Ex, signed, tone } from './bits'
+import { signed, tone } from './bits'
 import { useJudge } from './Judge'
 import { useHx } from './state'
 import { pnlNow } from './trade/Cards'
@@ -54,17 +53,14 @@ export function TodayView() {
       <div className="flex gap-3 items-start" data-today-voice>
         <Face eye={eye} size={40} blink className="shrink-0 mt-0.5" />
         <div className="min-w-0">
-          <p className="flex items-center gap-2 whitespace-nowrap text-[12px] font-bold tracking-[0.08em] uppercase" style={{ color: 'var(--ink-3)' }}>
-            <span>
-              <span style={{ color: 'var(--agent)' }}>Your agent</span> · {r.mode}
-            </span>
-            {h.example && <Ex />}
+          <p className="text-[12px] font-bold tracking-[0.08em] uppercase" style={{ color: 'var(--ink-3)' }}>
+            <span style={{ color: 'var(--agent)' }}>Your agent</span>
           </p>
           <p className="mt-1 text-[19px] leading-snug [text-wrap:pretty]">{h.readText || 'Reading the market.'}</p>
         </div>
       </div>
 
-      {loading ? <span className="skel block mt-5 h-[220px] rounded-[24px]" /> : <NextCard n={n} onGo={act} />}
+      {loading ? <span className="skel block mt-5 h-[220px] rounded-[24px]" /> : <NextCard n={n} onGo={act} example={h.example} />}
 
       <Way closed={closed} />
     </div>
@@ -72,7 +68,7 @@ export function TodayView() {
 }
 
 /** The one next step: dark, one line, one button. `compact` fits a phone's thumb zone, under the live chart. */
-export function NextCard({ n, onGo, className = '', compact = false }: { n: Next; onGo: () => void; className?: string; compact?: boolean }) {
+export function NextCard({ n, onGo, className = '', compact = false, example = false }: { n: Next; onGo: () => void; className?: string; compact?: boolean; example?: boolean }) {
   if (compact)
     return (
       <div className={className} data-next={n.key}>
@@ -93,20 +89,21 @@ export function NextCard({ n, onGo, className = '', compact = false }: { n: Next
       </div>
     )
   return (
-    <motion.section
+    <section
       key={n.key}
-      initial={{ opacity: 0, y: 8 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.24, ease: [0.2, 0.7, 0.2, 1] }}
       className={`mt-5 rounded-[24px] p-5 lg:p-6 ${className}`}
-      style={{ background: 'var(--ink)', color: 'var(--on-ink)' }}
+      style={{ background: 'var(--ink)', color: 'var(--on-ink)', animation: 'rise .24s cubic-bezier(.2,.7,.2,1)' }}
       data-next={n.key}
     >
       <div className="flex items-center justify-between gap-3">
         <p className="text-[12px] font-bold tracking-[0.08em] uppercase num" style={{ color: 'rgba(255,255,255,.62)' }}>
           {n.eyebrow}
         </p>
-        {n.lesson != null && (
+        {example ? (
+          <span className="shrink-0 rounded-[5px] px-1.5 py-[2px] text-[11px] font-semibold tracking-[0.06em] uppercase" style={{ color: 'rgba(255,255,255,.7)', boxShadow: 'inset 0 0 0 1px rgba(255,255,255,.35)' }}>
+            Example
+          </span>
+        ) : n.lesson != null && (
           <span className="flex gap-1.5 shrink-0" aria-label={`Lesson ${n.lesson} of ${COURSE_N}`}>
             {Array.from({ length: COURSE_N }, (_, i) => (
               <span key={i} className="block w-[9px] h-[9px] rounded-full" style={i < n.lesson! - 1 ? { background: '#fff' } : { boxShadow: 'inset 0 0 0 1.5px rgba(255,255,255,.55)' }} />
@@ -121,7 +118,7 @@ export function NextCard({ n, onGo, className = '', compact = false }: { n: Next
       <button type="button" onClick={onGo} className="press mt-5 w-full h-[56px] rounded-full text-[17px] font-semibold" style={{ background: 'var(--paper)', color: 'var(--ink)' }} data-next-go>
         {n.cta}
       </button>
-    </motion.section>
+    </section>
   )
 }
 
