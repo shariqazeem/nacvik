@@ -376,7 +376,7 @@ export function AgentPanel({ onClose }: { onClose?: () => void }) {
         <Fold k="strategy" title="The playbook" mark={<RuleMark size={12} />} right={strategyRight} open={fold === 'strategy'} onToggle={() => toggle('strategy')}>
           {strategy}
         </Fold>
-        <Fold k="log" title={today.length || !a.steps.length ? 'Today' : 'Its last steps'} mark={<Ring size={11} live={Boolean(a.left != null && a.left <= 0)} />} right={logRight} open={fold === 'log'} onToggle={() => toggle('log')}>
+        <Fold k="log" title={today.length || !a.steps.length ? 'Its day' : 'Its last steps'} mark={<Ring size={11} live={Boolean(a.left != null && a.left <= 0)} />} right={logRight} open={fold === 'log'} onToggle={() => toggle('log')}>
           {log}
         </Fold>
         <Fold k="ask" title="Ask your agent" mark={<Dot size={8} />} right="on Claude" open={fold === 'ask'} onToggle={() => toggle('ask')}>
