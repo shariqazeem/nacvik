@@ -128,6 +128,18 @@ export async function spotPrice(symbol: string): Promise<number | null> {
   }
 }
 
+/**
+ * A coin's daily USD closes for the last `days` days, oldest first, as [ms, price]. CoinGecko's daily points sit
+ * at 00:00 UTC; the last one is the price now, an unfinished day, so it is left out.
+ */
+export async function dailyCloses(id: string, days = 365): Promise<[number, number][]> {
+  const r = await get<{ prices?: [number, number][] }>(`/coins/${encodeURIComponent(id)}/market_chart`, { vs_currency: 'usd', days, interval: 'daily' })
+  const out = (r.prices ?? []).filter(p => Array.isArray(p) && typeof p[1] === 'number' && p[1] > 0)
+  const last = out[out.length - 1]
+  if (last && last[0] % 86_400_000 > 60_000) out.pop()
+  return out
+}
+
 /** For tests: forget every CoinGecko price, so the next check asks again. */
 export const forgetSpotPrices = () => spotCache.clear()
 

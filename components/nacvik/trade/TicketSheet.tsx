@@ -1,5 +1,6 @@
 'use client'
 
+import { HowItMoves } from './HowItMoves'
 import { AnimatePresence, motion } from 'framer-motion'
 import { useEffect, useState, type ReactNode } from 'react'
 import { pct, px, usd } from '@/lib/client/format'
@@ -274,6 +275,8 @@ export function TicketBody({ t, onPlaced, big = false, sides = false }: { t: Tic
       <p className="mt-3 text-[15px] leading-snug num min-h-[42px]" style={{ color: 'var(--ink-2)' }} data-consequence>
         {explain(active === 'target' && offer?.on ? null : active)}
       </p>
+
+      {n && <HowItMoves sym={sym} lev={lev} margin={d.amount} side={d.side} liqDist={n.liqDist} focus={active === 'lev'} compact={!sides} />}
 
       <div className="mt-3">{cta}</div>
       <p className="mt-1.5 text-center text-[12.5px] num min-h-[18px]" style={{ color: t.problem ? 'var(--ink-2)' : 'var(--ink-3)' }} data-note>
