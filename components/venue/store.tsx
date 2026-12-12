@@ -100,6 +100,7 @@ type V = {
   iconOf: (id: string) => string | null
   /** A session: your wallet (or an old guest session, which trades nothing). */
   signedIn: boolean
+  known: boolean
   /** An old practice session with no wallet. */
   guest: boolean
   wallet: string | null
@@ -148,7 +149,7 @@ export const useVenue = () => {
 const nowS = () => Math.floor(Date.now() / 1000)
 const wait = (ms: number) => new Promise(r => setTimeout(r, ms))
 const TAB_OF = (path: string): Tab => (path.startsWith('/markets') ? 'markets' : path.startsWith('/agent') ? 'agent' : path.startsWith('/account') ? 'account' : 'trade')
-const HREF: Record<Tab, string> = { trade: '/', markets: '/markets', agent: '/agent', account: '/account' }
+const HREF: Record<Tab, string> = { trade: '/trade', markets: '/markets', agent: '/agent', account: '/account' }
 const metKey = (w: string) => `nv-met-${w}`
 
 export function VenueProvider({ children }: { children: ReactNode }) {
@@ -309,7 +310,7 @@ export function VenueProvider({ children }: { children: ReactNode }) {
   // ---- getting around ------------------------------------------------------------------------------
   const go = useCallback(
     (t: Tab) => {
-      if (t === 'trade' && marketId !== 'pac-SOL') router.push(`/?m=${encodeURIComponent(marketId)}`)
+      if (t === 'trade' && marketId !== 'pac-SOL') router.push(`/trade?m=${encodeURIComponent(marketId)}`)
       else router.push(HREF[t])
     },
     [router, marketId],
@@ -318,8 +319,8 @@ export function VenueProvider({ children }: { children: ReactNode }) {
     (id: string) => {
       setMarketId(id)
       setClosed(null)
-      const url = id === 'pac-SOL' ? '/' : `/?m=${encodeURIComponent(id)}`
-      if (TAB_OF(window.location.pathname) === 'trade') window.history.replaceState(null, '', url)
+      const url = id === 'pac-SOL' ? '/trade' : `/trade?m=${encodeURIComponent(id)}`
+      if (window.location.pathname.startsWith('/trade')) window.history.replaceState(null, '', url)
       else router.push(url)
     },
     [router],
@@ -573,6 +574,8 @@ export function VenueProvider({ children }: { children: ReactNode }) {
     signedIn,
     guest,
     wallet,
+    /** The session has answered: signed in or not is known. */
+    known: booted && !session.isLoading,
     // Nothing shows as signed out, or as empty, until the session and the account have answered.
     loading: !booted || session.isLoading || (signedIn && me.isLoading) || (signedIn && !guest && !pv && live.isLoading) || (preview != null && !pv && solPrice == null),
     me: me.data,

@@ -10,6 +10,8 @@ const site = (process.env.NEXT_PUBLIC_SITE_URL ?? 'http://localhost:3100').repla
 export default function sitemap(): MetadataRoute.Sitemap {
   const pages: MetadataRoute.Sitemap = [
     { url: `${site}/`, changeFrequency: 'daily', priority: 1 },
+    { url: `${site}/trade`, changeFrequency: 'daily', priority: 0.9 },
+    { url: `${site}/playbook`, changeFrequency: 'daily', priority: 0.7 },
     { url: `${site}/agent`, changeFrequency: 'daily', priority: 0.8 },
     { url: `${site}/markets`, changeFrequency: 'daily', priority: 0.7 },
     { url: `${site}/risks`, changeFrequency: 'monthly', priority: 0.4 },

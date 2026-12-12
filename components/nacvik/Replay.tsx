@@ -1244,7 +1244,7 @@ function EndCard({ d, b, deb, generic, fresh, onAgain, onClose }: { d: Ready; b:
   const still = useMemo(() => stateAt(tl.end, d, b, tl, rate), [d, b, tl, rate])
   const next = () => {
     onClose()
-    if (path !== '/') router.push('/')
+    if (!path.startsWith('/trade')) router.push('/trade')
   }
   return (
     <div className="mx-auto max-w-[680px] min-h-full px-5 lg:px-8 pt-[max(14px,env(safe-area-inset-top))] flex flex-col" data-lesson>

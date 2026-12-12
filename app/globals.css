@@ -275,6 +275,8 @@ html[data-night='1'] {
 .tr-phone { padding: 0 16px; }
 .tr-phone .tr-chart-box { height: clamp(236px, 45dvh, 460px); margin: 4px -16px 0 -4px; transition: height .25s ease; }
 .tr-phone .tr-chart-box.tr-chart-short { height: clamp(196px, 31dvh, 330px); }
+/* Home, for a visitor: room for lesson one above the fold. */
+.tr-phone .tr-chart-box.tr-chart-home { height: clamp(212px, 34dvh, 400px); }
 .tr-boot { padding: 0 16px; }
 /* Wide: a venue. The market list, the chart with your trades under it, and the ticket with your agent's log. */
 .tr-wide { display: grid; grid-template-columns: 288px minmax(0, 1fr) 392px; min-height: calc(100dvh - 64px); }

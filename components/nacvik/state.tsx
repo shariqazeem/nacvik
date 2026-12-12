@@ -26,9 +26,9 @@ import { lossAtStop } from '@/lib/live/limits'
 export type Seat = 'you' | 'together' | 'agent'
 export type JobKey = 'read' | 'notice' | 'learn' | 'propose' | 'place' | 'manage' | 'close' | 'debrief'
 export type Who = 'you' | 'agent'
-export type View = 'desk' | 'agent' | 'pass' | 'markets' | 'replays'
-export type Demo = 'beside' | 'ask' | 'auto' | 'back' | 'night' | 'closed' | 'read' | 'idle'
-const DEMOS: Demo[] = ['beside', 'ask', 'auto', 'back', 'night', 'closed', 'read']
+export type View = 'today' | 'desk' | 'agent' | 'pass' | 'markets' | 'replays'
+export type Demo = 'beside' | 'ask' | 'auto' | 'back' | 'night' | 'closed' | 'read' | 'idle' | 'today'
+const DEMOS: Demo[] = ['beside', 'ask', 'auto', 'back', 'night', 'closed', 'read', 'today']
 
 export const JOBS: { key: JobKey; short: string; verb: string; noun: string; yours: string; agents: string }[] = [
   { key: 'read', short: 'Reading the chart', verb: 'Reads', noun: 'Read the chart', yours: 'You read the chart', agents: 'It reads the chart' },
@@ -103,6 +103,13 @@ type Hx = {
   demo: Demo | null
   example: boolean
   view: View
+  /**
+   * What home shows: Today for your own account (and the `today` example), the live chart with lesson one for
+   * everyone else, and nothing until the session has answered, so it never flashes the wrong one.
+   */
+  home: 'today' | 'trade' | 'wait'
+  /** The trade screen is on screen: Trade, or home for a visitor. */
+  onTrade: boolean
   go: (v: View) => void
   seat: Seat
   /** Null when the next step can be taken now; otherwise the plain reason it can't yet. */
@@ -183,11 +190,13 @@ export function HxProvider({ children }: { children: ReactNode }) {
   const demo = (DEMOS as string[]).includes(demoQ ?? '') ? (demoQ as Demo) : null
   const path = usePathname() ?? '/'
   const router = useRouter()
-  const view: View = path.startsWith('/agent') ? 'agent' : path.startsWith('/account') ? 'pass' : path.startsWith('/markets') ? 'markets' : path.startsWith('/replays') ? 'replays' : 'desk'
+  const view: View = path.startsWith('/agent') ? 'agent' : path.startsWith('/account') ? 'pass' : path.startsWith('/markets') ? 'markets' : path.startsWith('/replays') || path.startsWith('/playbook') ? 'replays' : path.startsWith('/trade') ? 'desk' : 'today'
+  const home: Hx['home'] = demo ? (demo === 'today' ? 'today' : 'trade') : !v.known ? 'wait' : v.signedIn && !v.guest ? 'today' : 'trade'
+  const onTrade = view === 'desk' || (view === 'today' && home === 'trade')
   const marketId = v.marketId
   const go = useCallback(
     (n: View) => {
-      const href = n === 'agent' ? '/agent' : n === 'pass' ? '/account' : n === 'markets' ? '/markets' : n === 'replays' ? '/replays' : '/'
+      const href = n === 'agent' ? '/agent' : n === 'pass' ? '/account' : n === 'markets' ? '/markets' : n === 'replays' ? '/playbook' : n === 'desk' ? '/trade' : '/'
       const p = new URLSearchParams()
       if (demo) p.set('demo', demo)
       if (n === 'desk' && marketId !== 'pac-SOL') p.set('m', marketId)
@@ -552,6 +561,8 @@ export function HxProvider({ children }: { children: ReactNode }) {
     demo,
     example: demo != null,
     view,
+    home,
+    onTrade,
     go,
     seat,
     locked,

@@ -16,6 +16,8 @@ import { cx, Dot, Ex, priceChecks, Ring, signed, tone } from '../bits'
 import { verdictOf } from '@/lib/agent/judge'
 import { useNow } from '@/components/kit'
 import { useHx } from '../state'
+import { nextStep } from '@/lib/agent/next'
+import { NextCard } from '../Today'
 import { levelsOf, type ChartLine, type LiqMark, type RunbackView } from './TradeChart'
 import { CandleToggle, NChart } from './NChart'
 import { useArm, useMachineRef, type ArmDraft, type ArmTrade } from './useArm'
@@ -60,7 +62,7 @@ function Boot() {
   )
 }
 
-export function TradeScreen() {
+export function TradeScreen({ home = false }: { home?: boolean }) {
   const h = useHx()
   const { v } = h
   const layout = useLayout()
@@ -276,7 +278,7 @@ export function TradeScreen() {
       <TicketBody t={t} big={false} sides />
     </>
   ) : (
-    <Sides t={t} onPick={side => (t.set({ side }), setTicket(true))} />
+    <Sides t={t} home={home} onPick={side => (t.set({ side }), setTicket(true))} />
   )
 
   if (layout == null) return <Boot />
@@ -315,7 +317,7 @@ export function TradeScreen() {
     <div className="tr-phone" data-trade-screen data-open={holding ? '1' : undefined} data-closed={closed ? '1' : undefined}>
       {stranger && <Intro />}
       <PriceBlock />
-      <div className={cx('tr-chart-box', (holding || closed) && 'tr-chart-short')}>{chart}</div>
+      <div className={cx('tr-chart-box', (holding || closed) && 'tr-chart-short', home && !holding && !closed && !ticket && 'tr-chart-home')}>{chart}</div>
       {tfRow}
       <div className="pt-1 pb-3" style={{ borderBottom: '1px solid var(--line)' }}>
         {strip}
@@ -338,7 +340,7 @@ export function TradeScreen() {
 }
 
 /** The phone's two money buttons, or the one step that comes before them. */
-function Sides({ t, onPick }: { t: ReturnType<typeof useTicket>; onPick: (s: 'long' | 'short') => void }) {
+function Sides({ t, onPick, home = false }: { t: ReturnType<typeof useTicket>; onPick: (s: 'long' | 'short') => void; home?: boolean }) {
   const { v } = useHx()
   const coming = t.connected && !v.funded ? (v.real.activity ?? []).find(a => a.kind === 'deposit' && a.status === 'pending') : null
   if (coming) return <OnItsWay amount={coming.amount} at={coming.at} />
@@ -364,6 +366,11 @@ function Sides({ t, onPick }: { t: ReturnType<typeof useTicket>; onPick: (s: 'lo
     </div>
   )
   if (t.connected) return sides
+  // Home, for a visitor: lesson one instead of the two money buttons. The same ticket opens, on the live chart.
+  if (home) {
+    const n = nextStep({ wallet: false, funded: false, coming: false, closed: 0, open: null, ask: null, its: null, judge: 0, step: 0, calls: 0, yes: 0 })
+    return <NextCard n={n} onGo={() => onPick('long')} compact />
+  }
   // Signed out, the same two buttons open the real ticket on the live chart: drag the stop, see it in dollars,
   // watch your agent measure it. Nothing is placed until you connect, add USDC and hold to place.
   return (

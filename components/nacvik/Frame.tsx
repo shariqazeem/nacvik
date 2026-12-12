@@ -8,23 +8,23 @@ import { TakeBack } from './Ready'
 export { TakeBack }
 
 /**
- * The frame's parts, everywhere the same: the three places (Trade, Agent, Learn). The two learners sit side by
- * side in the bar: your ink dot on Learn, its magenta ring on Agent. How ready your agent is lives in
- * Ready.tsx: the thirteen marks and the mode it is in.
+ * The frame's parts, everywhere the same: the three places (Today, Trade, Playbook). Your agent is not a place:
+ * it is the chip in the header, on every screen. How ready it is lives in Ready.tsx: the thirteen marks and the
+ * mode it is in.
  */
 
-type Place = 'desk' | 'agent' | 'replays'
+type Place = 'today' | 'desk' | 'replays'
 const placeOn = (view: string, k: Place) => (k === 'desk' ? view === 'desk' || view === 'markets' || view === 'pass' : view === k)
 
-/** The three places: where you trade, your agent, and where you learn (the course and every replay). */
+/** The three places: the one next step, where you trade, and what you both know (rules, lessons, every trade). */
 export function Tabs({ big = false, className = '' }: { big?: boolean; className?: string }) {
   const h = useHx()
   // A count of your own closed trades only: an example has none, and nothing here counts toward a goal.
   const n = h.example ? 0 : (h.v.me?.you.closed.length ?? 0)
   const items: { k: Place; label: string; on: boolean; n?: number }[] = [
+    { k: 'today', label: 'Today', on: placeOn(h.view, 'today') },
     { k: 'desk', label: 'Trade', on: placeOn(h.view, 'desk') },
-    { k: 'agent', label: 'Agent', on: placeOn(h.view, 'agent') },
-    { k: 'replays', label: 'Learn', on: placeOn(h.view, 'replays'), n },
+    { k: 'replays', label: 'Playbook', on: placeOn(h.view, 'replays'), n },
   ]
   return (
     <nav aria-label="Main" className={cx('flex items-center', big ? 'gap-7' : 'gap-4', className)} data-tabs>
@@ -55,9 +55,9 @@ export function Tabs({ big = false, className = '' }: { big?: boolean; className
 export function BottomTabs() {
   const h = useHx()
   const items: { k: Place; label: string }[] = [
+    { k: 'today', label: 'Today' },
     { k: 'desk', label: 'Trade' },
-    { k: 'agent', label: 'Agent' },
-    { k: 'replays', label: 'Learn' },
+    { k: 'replays', label: 'Playbook' },
   ]
   return (
     <nav aria-label="Main" className="fixed bottom-0 inset-x-0 z-40 pb-[env(safe-area-inset-bottom)]" style={{ background: 'var(--paper)', borderTop: '1px solid var(--line)' }} data-bottom-tabs>
@@ -78,17 +78,20 @@ export function BottomTabs() {
 
 function TabIcon({ k, on }: { k: Place; on: boolean }) {
   const w = on ? 1.9 : 1.6
-  if (k === 'agent')
+  // Today is the two of you: your ink dot beside its magenta ring, the mark's own eyes.
+  if (k === 'today')
     return (
-      <svg width="22" height="22" viewBox="0 0 22 22" aria-hidden>
-        <circle cx="11" cy="11" r="6.4" fill="none" stroke="var(--agent)" strokeWidth={on ? 3.6 : 2.6} />
+      <svg width="26" height="22" viewBox="0 0 26 22" aria-hidden>
+        <circle cx="7.5" cy="11" r={on ? 4.6 : 4} fill={on ? 'var(--ink)' : 'currentColor'} />
+        <circle cx="18.5" cy="11" r="4.4" fill="none" stroke={on ? 'var(--agent)' : 'currentColor'} strokeWidth={on ? 2.8 : 2.2} />
       </svg>
     )
-  // Learn is you: the ink dot, beside your agent's ring.
+  // The playbook: a page of rules.
   if (k === 'replays')
     return (
-      <svg width="22" height="22" viewBox="0 0 22 22" aria-hidden>
-        <circle cx="11" cy="11" r={on ? 7.2 : 6.2} fill="var(--ink)" />
+      <svg width="22" height="22" viewBox="0 0 22 22" aria-hidden fill="none" stroke="currentColor" strokeWidth={w} strokeLinecap="round" strokeLinejoin="round">
+        <rect x="4.5" y="3.5" width="13" height="15" rx="2.6" fill={on ? 'currentColor' : 'none'} />
+        <path d="M8 8.5h6M8 11.5h6M8 14.5h3.5" stroke={on ? 'var(--paper)' : 'currentColor'} />
       </svg>
     )
   return (

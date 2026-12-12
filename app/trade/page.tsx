@@ -1,7 +1,9 @@
-import { redirect } from 'next/navigation'
+import type { Metadata } from 'next'
+import { TradeScreen } from '@/components/nacvik/trade/TradeScreen'
 
-/** Trade lives at the front door now; the market in the address comes along. */
-export default async function TradePage({ searchParams }: { searchParams: Promise<{ m?: string }> }) {
-  const { m } = await searchParams
-  redirect(m ? `/?m=${encodeURIComponent(m)}` : '/')
+export const metadata: Metadata = { title: 'Trade' }
+
+/** Trade: the market, one chart with your agent's machine working on it, and one panel that changes job. */
+export default function Page() {
+  return <TradeScreen />
 }

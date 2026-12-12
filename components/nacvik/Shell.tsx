@@ -51,13 +51,13 @@ function Frame({ children, looked }: { children: ReactNode; looked: boolean }) {
       {/* While the first screen is up, the desk behind it is out of reach: no focus, not read aloud. */}
       <div inert={first}>
       <Top />
-      <main className={cx('pt-[calc(57px+var(--top-x)+env(safe-area-inset-top))] pb-[calc(var(--bar-h)+28px+env(safe-area-inset-bottom))]', h.view === 'desk' ? 'lg:pt-[64px] lg:pb-0' : 'mx-auto max-w-[1320px] lg:px-10 lg:pt-[100px] lg:pb-14 pt-[calc(72px+var(--top-x)+env(safe-area-inset-top))]')}>{children}</main>
+      <main className={cx('pt-[calc(57px+var(--top-x)+env(safe-area-inset-top))] pb-[calc(var(--bar-h)+28px+env(safe-area-inset-bottom))]', h.onTrade ? 'lg:pt-[64px] lg:pb-0' : 'mx-auto max-w-[1320px] lg:px-10 lg:pt-[100px] lg:pb-14 pt-[calc(72px+var(--top-x)+env(safe-area-inset-top))]')}>{children}</main>
       </div>
       {!wide && !first && <BottomTabs />}
       <Said said={said} wide={wide} />
-      <AnimatePresence>{h.demo === 'night' && h.view === 'desk' && <DayView key="day" />}</AnimatePresence>
-      <AnimatePresence>{h.back && h.demo === 'back' && h.view === 'desk' && <SinceExample key="since-ex" />}</AnimatePresence>
-      {!h.demo && v.signedIn && !v.guest && h.view === 'desk' && <SinceLive />}
+      <AnimatePresence>{h.demo === 'night' && h.onTrade && <DayView key="day" />}</AnimatePresence>
+      <AnimatePresence>{h.back && h.demo === 'back' && h.onTrade && <SinceExample key="since-ex" />}</AnimatePresence>
+      {!h.demo && v.signedIn && !v.guest && (h.view === 'desk' || h.view === 'today') && <SinceLive />}
       {!h.demo && v.signedIn && !v.guest && !v.preview && <ReadLive />}
       {h.demo === 'read' && <ReadExample />}
       <MarketSheet />
@@ -110,19 +110,22 @@ function Top() {
   const h = useHx()
   const { v } = h
   const wide = useWide()
-  const trade = h.view === 'desk'
+  const trade = h.onTrade
+  // Your agent's chip, on every screen once it is yours; on a phone's trade screen the market takes its place.
+  const chip = !trade && (h.example || (v.signedIn && !v.guest))
   // Its face in the corner of every screen: watching you trade, learning from your calls, then on its own.
   const eye: Eye = h.ready.step >= 3 ? 'own' : h.ready.step >= 1 ? 'learning' : 'watching'
   if (!wide)
     return (
       <header className="fixed top-0 inset-x-0 z-40 pt-[env(safe-area-inset-top)]" style={{ background: 'var(--paper)', borderBottom: '1px solid var(--line)' }}>
         <div className="h-[56px] px-4 flex items-center gap-3">
-          <button onClick={() => h.go('desk')} className="press shrink-0 h-10 flex items-center" aria-label="Nacvik, trade">
-            <Logo size={18} word={!trade} eye={eye} />
+          <button onClick={() => h.go('today')} className="press shrink-0 h-10 flex items-center" aria-label="Nacvik, today">
+            <Logo size={18} word={!trade && !chip} eye={eye} />
           </button>
           {trade && <MarketPill />}
+          {chip && <AgentChip />}
           <span className="flex-1" />
-          <Balance />
+          <Balance tight={chip} />
         </div>
         {v.preview && (
           <div className="h-[24px] flex items-center justify-center" style={{ background: 'var(--line-2)' }}>
@@ -135,11 +138,12 @@ function Top() {
     <header className="fixed top-0 inset-x-0 z-40" style={{ background: 'var(--paper)', borderBottom: '1px solid var(--line)' }}>
       <div className="px-6 h-[64px] flex items-center gap-6">
         <div className="flex items-center gap-6 xl:gap-9 shrink-0">
-          <button onClick={() => h.go('desk')} className="press" aria-label="Nacvik, trade">
+          <button onClick={() => h.go('today')} className="press" aria-label="Nacvik, today">
             <Logo size={22} eye={eye} />
           </button>
           <Tabs big />
         </div>
+        {(h.example || (v.signedIn && !v.guest)) && <AgentChip />}
         {trade ? <MarketLine /> : <span className="flex-1" />}
         <div className="flex items-center gap-4 shrink-0">
           {v.preview && <Preview />}
@@ -153,6 +157,32 @@ function Top() {
         </div>
       </div>
     </header>
+  )
+}
+
+/**
+ * Your agent, on every screen: its face, the mode it is in and how far along it is. One tap opens its page:
+ * the mode, the thirteen marks, what it is doing, its skills and limits, Ask, Share, Take it back.
+ */
+function AgentChip() {
+  const h = useHx()
+  const r = h.ready
+  const eye: Eye = r.step >= 3 ? 'own' : r.step >= 1 ? 'learning' : 'watching'
+  const of = r.step >= 2 ? `${r.yes} of 3` : r.step === 1 ? `${r.calls} of 5` : `${r.you} of 5`
+  return (
+    <button
+      type="button"
+      onClick={() => h.go('agent')}
+      aria-current={h.view === 'agent' ? 'page' : undefined}
+      className="press shrink min-w-0 h-10 pl-2 pr-3.5 rounded-full flex items-center gap-2 text-[14px] font-semibold num"
+      style={{ boxShadow: `inset 0 0 0 1.5px ${h.view === 'agent' ? 'var(--ink)' : 'var(--line)'}` }}
+      data-agent-chip
+    >
+      <Face eye={eye} size={24} blink />
+      <span className="truncate">
+        {r.mode} · {of}
+      </span>
+    </button>
   )
 }
 
@@ -243,7 +273,7 @@ function LimitsLine() {
 const ACCOUNT_HINT = 'nacvik:hint:account:v1'
 
 /** What you have, one number, as a button that looks like one. Tap it for your account: add, withdraw, your limits, your wallet. */
-function Balance({ big = false, hideConnect = false }: { big?: boolean; hideConnect?: boolean }) {
+function Balance({ big = false, hideConnect = false, tight = false }: { big?: boolean; hideConnect?: boolean; tight?: boolean }) {
   const h = useHx()
   const { v } = h
   const wait = v.loading && !h.demo
@@ -279,21 +309,27 @@ function Balance({ big = false, hideConnect = false }: { big?: boolean; hideConn
           type="button"
           onClick={() => (done(), h.setSheet('account'))}
           data-balance
-          className="press flex items-center gap-2 h-11 pl-3.5 pr-1.5 rounded-full whitespace-nowrap"
+          className={cx('press flex items-center gap-2 rounded-full whitespace-nowrap', tight ? 'h-10 px-3.5' : 'h-11 pl-3.5 pr-1.5')}
           style={{ boxShadow: 'inset 0 0 0 1px var(--line)', background: 'var(--paper)' }}
-          aria-label={`You have ${wait ? '' : usd(h.balance)}. Your account: add, withdraw, your limits`}
+          aria-label={`You have ${wait ? '' : usd(h.balance)}${h.example ? ', an example' : ''}. Your account: add, withdraw, your limits`}
         >
+          {tight ? (
+            <span className="num text-[15px] font-semibold">{wait ? <Skel w={52} h={12} /> : usd(h.balance)}</span>
+          ) : (
           <span className="block leading-none text-left">
             <span className="block text-[10.5px] font-medium" style={{ color: 'var(--ink-3)' }}>
               You have {h.example && <Ex />}
             </span>
             <span className={cx('block num mt-[4px] font-semibold', big ? 'text-[16px] h-[16px]' : 'text-[15px] h-[15px]')}>{wait ? <Skel w={56} h={12} /> : usd(h.balance)}</span>
           </span>
+          )}
+          {!tight && (
           <span aria-hidden className="w-8 h-8 rounded-full grid place-items-center" style={{ background: 'var(--panel)', color: 'var(--ink)' }}>
             <svg width="12" height="12" viewBox="0 0 12 12" fill="none">
               <path d="M3 4.5 6 7.5 9 4.5" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
             </svg>
           </span>
+          )}
         </button>
         <AnimatePresence>
           {hint && (

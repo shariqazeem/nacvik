@@ -1,9 +1,6 @@
-import type { Metadata } from 'next'
-import { ReplaysView } from '@/components/nacvik/Replays'
+import { redirect } from 'next/navigation'
 
-export const metadata: Metadata = { title: 'Learn' }
-
-/** Replays: every trade you closed, played back on its real candles, and lessons on real SOL charts. */
+/** Replays became the playbook. */
 export default function Page() {
-  return <ReplaysView />
+  redirect('/playbook')
 }

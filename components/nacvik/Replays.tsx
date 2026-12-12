@@ -64,7 +64,7 @@ export function ReplaysView() {
         ) : (
           <>
             <h1 className="wide text-[36px] lg:text-[56px] leading-[1.02] [text-wrap:balance]" data-replays-headline>
-              Learn perps on real money.
+              Your playbook.
             </h1>
             <p className="text-[15px] lg:text-[16px] mt-2 max-w-[560px] flex items-center gap-2 flex-wrap" style={{ color: 'var(--ink-2)' }}>
               Every trade teaches you. Every lesson trains it.
