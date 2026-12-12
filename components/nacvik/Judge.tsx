@@ -12,6 +12,7 @@ import { lossAtStop } from '@/lib/live/limits'
 import { awaiting, JUDGED_FROM, verdictOf, type Verdict } from '@/lib/agent/judge'
 import { useLessons, useReplayData, type Ready } from './Replay'
 import { Face } from './kit/Face'
+import { useCandles } from '@/components/venue/Chart'
 import { cx, Ex, Ring, signed, tone, Voice } from './bits'
 import { useHx, type ReplayRef } from './state'
 import { Safe } from './Safe'
@@ -462,5 +463,98 @@ function Tag({ x, y, text, align, color }: { x: number; y: number; text: string;
         {text}
       </text>
     </g>
+  )
+}
+
+/**
+ * Its plan on the live chart, for a call it asks you about: the last nine hours of 15-minute candles, where it
+ * would go in (now, at the right edge of the candles), and its stop and target drawn ahead of now, with the
+ * distance to the stop marked: what saying yes risks.
+ */
+export function PlanChart({ marketId, stop, target }: { marketId: string; stop: number; target: number | null }) {
+  const q = useCandles(marketId, '15m')
+  const box = useRef<HTMLDivElement>(null)
+  const [W, setW] = useState(0)
+  const cs = (q.data ?? []).slice(-36)
+  const ready = cs.length >= 8
+  useEffect(() => {
+    const el = box.current
+    if (!el) return
+    const ro = new ResizeObserver(([e]) => setW(Math.round(e.contentRect.width)))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [ready])
+  if (!ready && q.isError) return null
+  const H = W >= 520 ? 230 : 190
+  if (!ready) return <div className="skel mt-3 rounded-[14px]" style={{ height: H }} />
+  const padL = 4
+  const padR = 54
+  const top = 46
+  const bot = H - 14
+  const right = W - padR + 4
+  const ahead = Math.max(52, (right - padL) * 0.22)
+  const step = W > 0 ? (right - padL - ahead) / cs.length : 0
+  const entry = cs[cs.length - 1].c
+  const prices = [...cs.flatMap(c => [c.h, c.l]), stop, ...(target != null ? [target] : [])]
+  let lo = Math.min(...prices)
+  let hi = Math.max(...prices)
+  const pad = (hi - lo || hi * 0.01) * 0.1
+  lo -= pad
+  hi += pad
+  const y = (p: number) => top + ((hi - p) / (hi - lo)) * (bot - top)
+  const xi = (i: number) => padL + (i + 0.5) * step
+  const xNow = xi(cs.length - 1) + step / 2
+  const xRisk = xNow + ahead * 0.55
+  const ticks = [0.2, 0.5, 0.8].map(k => lo + (hi - lo) * k)
+  const halo = { paintOrder: 'stroke' as const, stroke: 'var(--paper)', strokeWidth: 4 }
+  return (
+    <div ref={box} className="relative select-none mt-3" style={{ height: H }} data-plan-chart>
+      {W > 0 && step > 0 && (
+        <svg width={W} height={H} className="absolute inset-0 overflow-visible" role="img" aria-label="Its plan on the live chart: where it goes in, its stop and its target">
+          {ticks.map(p => (
+            <g key={p}>
+              <line x1={0} x2={right} y1={y(p)} y2={y(p)} stroke="var(--line-2)" />
+              <text x={right + 6} y={y(p) + 4} fontSize={10.5} fill="var(--ink-3)" className="num">
+                {axisPx(p)}
+              </text>
+            </g>
+          ))}
+          <line x1={0} x2={right} y1={10} y2={10} stroke="var(--ink)" />
+          <rect x={xNow - 7} y={7} width={14} height={6} rx={2} fill="var(--ink)" />
+          <foreignObject x={xNow - 16} y={14} width={32} height={26}>
+            <Face eye="asking" size={22} blink />
+          </foreignObject>
+          <line x1={xNow} x2={xNow} y1={41} y2={Math.max(41, y(entry) - 7)} stroke="var(--ink-3)" />
+          {cs.map((c, i) => {
+            const x = xi(i)
+            const bw = Math.max(1, step * 0.62)
+            return (
+              <g key={c.ts}>
+                <line x1={x} x2={x} y1={y(c.h)} y2={y(c.l)} stroke="var(--ink)" strokeWidth={1} />
+                <rect x={x - bw / 2} y={y(Math.max(c.o, c.c))} width={bw} height={Math.max(1, Math.abs(y(c.o) - y(c.c)))} fill={c.c >= c.o ? 'var(--paper)' : 'var(--ink)'} stroke="var(--ink)" strokeWidth={1} />
+              </g>
+            )
+          })}
+          {/* its plan, ahead of now */}
+          <line x1={xNow} x2={right} y1={y(entry)} y2={y(entry)} stroke="var(--ink)" strokeWidth={1.2} strokeDasharray="1.5 3" />
+          {target != null && (
+            <g>
+              <line x1={xNow} x2={right} y1={y(target)} y2={y(target)} stroke="var(--agent)" strokeWidth={1.4} strokeDasharray="5 4" />
+              <text x={right - 2} y={y(target) - 6} textAnchor="end" fontSize={11} fontWeight={700} fill="var(--agent)" style={halo}>
+                its target
+              </text>
+            </g>
+          )}
+          <line x1={xNow} x2={right} y1={y(stop)} y2={y(stop)} stroke="var(--down)" strokeWidth={1.4} strokeDasharray="4 4" />
+          <text x={right - 2} y={y(stop) + 15} textAnchor="end" fontSize={11} fontWeight={700} fill="var(--down)" style={halo}>
+            its stop
+          </text>
+          {/* what a yes risks: the drop from in to its stop */}
+          <line x1={xRisk} x2={xRisk} y1={y(entry)} y2={y(stop)} stroke="var(--down)" strokeWidth={1.6} />
+          <line x1={xRisk - 4} x2={xRisk + 4} y1={y(stop)} y2={y(stop)} stroke="var(--down)" strokeWidth={1.6} />
+          <circle cx={xNow} cy={y(entry)} r={4.5} fill="var(--paper)" stroke="var(--agent)" strokeWidth={2.2} />
+        </svg>
+      )}
+    </div>
   )
 }

@@ -10,6 +10,7 @@ import { cx, Dot, Ex, HoldButton, Ring, signed, SPRING, Voice } from './bits'
 import { useHx } from './state'
 import { RuleMark } from './Debrief'
 import { sourceWords } from '@/lib/course/rules'
+import { PlanChart } from './Judge'
 
 /**
  * The proposal you can coach. Your agent shows the trade it wants, what the stop costs, what the target
@@ -100,7 +101,9 @@ export function ProposalCard({ p, c, actions = true, className = '' }: { p: Prop
         </span>
       </div>
 
-      <h2 className="sent text-[23px] lg:text-[25px] leading-[1.18] mt-2" style={{ color: 'var(--ink)' }} data-proposal-sentence>
+      <PlanChart marketId={p.marketId} stop={p.stop} target={p.target} />
+
+      <h2 className="sent text-[23px] lg:text-[25px] leading-[1.18] mt-3" style={{ color: 'var(--ink)' }} data-proposal-sentence>
         {p.side === 'long' ? 'Long' : 'Short'} {p.symbol} with{' '}
         <Fixed k="size" was={p.was ? `$${p.was.marginUsd}` : null} now={`$${p.marginUsd}`} />{' '}
         at{' '}
@@ -190,23 +193,36 @@ export function ProposalCard({ p, c, actions = true, className = '' }: { p: Prop
   )
 }
 
-/** Place and Skip. Real money only goes on a hold. */
+/**
+ * Say yes, or not this one. Real money only goes on a hold, and the number on the button is the worst case.
+ * On a phone the yes stands full width over Not this one; with room they sit side by side, yes on the right.
+ */
 export function ProposalActions({ p, c, className = '' }: { p: Proposal; c: Coaching; className?: string }) {
   const real = p.account === 'real'
-  const label = c.busy === 'place' ? 'Placing…' : `Place · risk ${usd(p.worstUsd)}`
+  const worst = usd(p.worstUsd)
+  const label = c.busy === 'place' ? 'Placing…' : real ? `Hold to say yes · ${worst}` : `Yes · risk ${worst}`
   return (
-    <div className={cx('grid grid-cols-[1fr_auto] gap-2', className)}>
-      {real ? (
-        <HoldButton data-answer="place" onDone={() => c.act(p, 'place')} busy={c.busy != null} hint="Hold to place" label={label} />
-      ) : (
-        <button type="button" data-answer="place" onClick={() => c.act(p, 'place')} disabled={c.busy != null} className="press h-[56px] rounded-[18px] text-[17px] font-semibold num flex items-center justify-center gap-2.5 disabled:opacity-50" style={{ background: 'var(--ink)', color: 'var(--on-ink)' }}>
-          <span className="inline-block w-2.5 h-2.5 rounded-full" style={{ background: 'var(--on-ink)' }} />
-          {label}
+    <div className={className}>
+      <div className="grid grid-cols-1 sm:grid-cols-[auto_1fr] gap-2">
+        <div className="sm:order-2">
+          {real ? (
+            <HoldButton data-answer="place" onDone={() => c.act(p, 'place')} busy={c.busy != null} hint="Keep holding to say yes" label={label} />
+          ) : (
+            <button type="button" data-answer="place" onClick={() => c.act(p, 'place')} disabled={c.busy != null} className="press w-full h-[56px] rounded-[18px] text-[17px] font-semibold num flex items-center justify-center gap-2.5 disabled:opacity-50" style={{ background: 'var(--ink)', color: 'var(--on-ink)' }}>
+              <span className="inline-block w-2.5 h-2.5 rounded-full" style={{ background: 'var(--on-ink)' }} />
+              {label}
+            </button>
+          )}
+        </div>
+        <button type="button" data-answer="skip" onClick={() => c.act(p, 'skip')} disabled={c.busy != null} className="press sm:order-1 h-12 sm:h-[56px] px-6 rounded-[18px] text-[16px] font-semibold disabled:opacity-50" style={{ boxShadow: 'inset 0 0 0 1.5px var(--ink)', background: 'var(--paper)' }}>
+          {c.busy === 'skip' ? '…' : 'Not this one'}
         </button>
+      </div>
+      {real && (
+        <p className="text-[12.5px] mt-2 text-center sm:text-left" style={{ color: 'var(--ink-3)' }}>
+          Nothing is placed until you say yes. {worst} is the worst case, fees in.
+        </p>
       )}
-      <button type="button" data-answer="skip" onClick={() => c.act(p, 'skip')} disabled={c.busy != null} className="press h-[56px] px-6 rounded-[18px] text-[16px] font-semibold disabled:opacity-50" style={{ boxShadow: 'inset 0 0 0 1.5px var(--ink)', background: 'var(--paper)' }}>
-        {c.busy === 'skip' ? '…' : 'Skip'}
-      </button>
     </div>
   )
 }
