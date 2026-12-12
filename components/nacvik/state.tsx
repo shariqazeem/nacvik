@@ -110,7 +110,8 @@ type Hx = {
   home: 'today' | 'trade' | 'wait'
   /** The trade screen is on screen: Trade, or home for a visitor. */
   onTrade: boolean
-  go: (v: View) => void
+  /** Go to a view; `hash` lands on a part of it (`#call`: the call to judge on the agent page). */
+  go: (v: View, hash?: string) => void
   seat: Seat
   /** Null when the next step can be taken now; otherwise the plain reason it can't yet. */
   locked: string | null
@@ -195,13 +196,13 @@ export function HxProvider({ children }: { children: ReactNode }) {
   const onTrade = view === 'desk' || (view === 'today' && home === 'trade')
   const marketId = v.marketId
   const go = useCallback(
-    (n: View) => {
+    (n: View, hash?: string) => {
       const href = n === 'agent' ? '/agent' : n === 'pass' ? '/account' : n === 'markets' ? '/markets' : n === 'replays' ? '/playbook' : n === 'desk' ? '/trade' : '/'
       const p = new URLSearchParams()
       if (demo) p.set('demo', demo)
       if (n === 'desk' && marketId !== 'pac-SOL') p.set('m', marketId)
       const qs = p.toString()
-      router.push(qs ? `${href}?${qs}` : href)
+      router.push((qs ? `${href}?${qs}` : href) + (hash ?? ''))
     },
     [router, demo, marketId],
   )

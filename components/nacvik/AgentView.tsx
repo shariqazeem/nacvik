@@ -1,7 +1,7 @@
 'use client'
 
 import { AnimatePresence, motion } from 'framer-motion'
-import { useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { compact, pct, px, usd } from '@/lib/client/format'
 import { reach } from '@/lib/client/hooks'
@@ -65,6 +65,19 @@ export function AgentPanel({ onClose }: { onClose?: () => void }) {
   const wide = useWide()
   const c = useCoaching()
   const a = useAgentNow('all', h.proposal ? null : c.reply)
+  // Arriving with #call (Today's "Judge it"): land on the call once it has drawn, under the bar.
+  useEffect(() => {
+    if (window.location.hash !== '#call') return
+    let n = 0
+    let id = 0
+    const land = () => {
+      const el = document.querySelector('[data-judge], [data-proposal]')
+      if (el) return document.getElementById('call')?.scrollIntoView({ block: 'start', behavior: 'smooth' })
+      if (++n < 24) id = window.setTimeout(land, 150)
+    }
+    id = window.setTimeout(land, 80)
+    return () => window.clearTimeout(id)
+  }, [])
   const sym = v.market?.symbol ?? 'SOL'
   const cg = useQuery({ queryKey: ['hx-cg', sym], queryFn: async () => fetch(`/api/market/context?symbol=${sym}`).then(r => (r.ok ? (r.json() as Promise<{ context: Cg | null }>) : { context: null })).then(d => d.context).catch(() => null), staleTime: 120_000 })
   const g = h.gates
@@ -150,7 +163,7 @@ export function AgentPanel({ onClose }: { onClose?: () => void }) {
 
   // ---- 2. what it says now -----------------------------------------------------------------------------
   const now = (
-    <section className="rounded-[20px] p-4 lg:p-5" style={{ background: 'var(--panel)' }} data-agent-now>
+    <section id="call" className="rounded-[20px] p-4 lg:p-5" style={{ background: 'var(--panel)', scrollMarginTop: 76 }} data-agent-now>
       <div className="flex items-center justify-between gap-3 text-[13px] font-medium" style={{ color: 'var(--agent-ink)' }}>
         <span className="flex items-center gap-2">
           <Ring size={11} live /> <span style={{ color: 'var(--agent)' }}>Now</span> · {a.state}

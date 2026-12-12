@@ -79,6 +79,8 @@ export function TodayView() {
   const act = () => {
     if (n.to === "deposit") return v.open("deposit");
     if (n.to === "connect") return v.connect();
+    // Judging lands on the call itself, not the top of the agent's page.
+    if (n.key === "judge") return h.go("agent", "#call");
     h.go(n.to === "agent" ? "agent" : "desk");
   };
   const loading = !h.example && v.loading;
