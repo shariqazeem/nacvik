@@ -292,3 +292,13 @@ html[data-night='1'] {
 @keyframes hx-inkmark { from { transform: scale(2.3); opacity: 0; } to { transform: scale(1); opacity: 1; } }
 .hx-inkmark { transform-box: fill-box; transform-origin: 50% 50%; animation: hx-inkmark .5s cubic-bezier(.2, .8, .2, 1) both; }
 @media (prefers-reduced-motion: reduce) { .hx-inkmark { animation: none; } }
+
+/* The agent's face (components/nacvik/kit/Face.tsx): its eye says what it is doing. */
+@keyframes hx-blink { 0%, 95%, 100% { transform: scaleY(1); } 97% { transform: scaleY(.12); } }
+.hx-blink { transform-box: fill-box; transform-origin: center; animation: hx-blink 5.9s infinite; }
+@keyframes hx-eye-read { to { stroke-dashoffset: -10.8; } }
+.hx-eye-read { animation: hx-eye-read 1.1s linear infinite; }
+@keyframes hx-eye-ask { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.16); } }
+.hx-eye-ask { transform-box: fill-box; transform-origin: center; animation: hx-eye-ask 1.5s ease-in-out infinite; }
+@keyframes hx-eye-land { from { transform: scale(0); } 60% { transform: scale(1.35); } to { transform: scale(1); } }
+.hx-eye-land { transform-box: fill-box; transform-origin: center; animation: hx-eye-land .45s cubic-bezier(.3,.7,.2,1) both; }

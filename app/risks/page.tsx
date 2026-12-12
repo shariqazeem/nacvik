@@ -100,6 +100,16 @@ export default function Page() {
           .
         </P>
       </Section>
+
+      <Section id="credits" title="Credits">
+        <P>
+          Market history and the second price check: Data by CoinGecko API. Charts: TradingView Lightweight Charts™, Copyright © 2025 TradingView, Inc.,{' '}
+          <a href="https://www.tradingview.com/" target="_blank" rel="noreferrer" className="font-semibold underline underline-offset-[3px]" style={{ color: 'var(--ink)' }}>
+            tradingview.com
+          </a>
+          .
+        </P>
+      </Section>
     </DocPage>
   )
 }

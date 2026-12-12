@@ -55,6 +55,19 @@ type Props = {
 }
 
 const sec = (ts: number) => (ts > 1e12 ? Math.floor(ts / 1000) : ts) as UTCTimestamp
+/** The index of the candle a moment falls in, or null before the first. */
+function barIndex(bs: Bar[], ts: number) {
+  const t = sec(ts)
+  if (!bs.length || t < bs[0].time) return null
+  let lo = 0
+  let hi = bs.length - 1
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1
+    if (bs[mid].time <= t) lo = mid
+    else hi = mid - 1
+  }
+  return lo
+}
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v))
 /** Where the candles' fraction 0 sits, from the left: the machine works in fractions from here to the live candle. */
 const L = 8
@@ -231,17 +244,8 @@ class Ink implements ISeriesPrimitive<Time> {
   }
   /** The x of the candle a moment falls in. */
   barX(ts: number) {
-    const t = sec(ts)
-    const bs = this.bars
-    if (!bs.length || t < bs[0].time) return null
-    let lo = 0
-    let hi = bs.length - 1
-    while (lo < hi) {
-      const mid = (lo + hi + 1) >> 1
-      if (bs[mid].time <= t) lo = mid
-      else hi = mid - 1
-    }
-    return this.chart?.timeScale().logicalToCoordinate(lo as Logical) ?? null
+    const i = barIndex(this.bars, ts)
+    return i == null ? null : (this.chart?.timeScale().logicalToCoordinate(i as Logical) ?? null)
   }
 
   private labels(): ISeriesPrimitiveAxisView[] {
@@ -289,7 +293,10 @@ class Ink implements ISeriesPrimitive<Time> {
         c.restore()
         if (!busy) halo(c, `Liquidation at ${lq.lev}×`, w - 8, long ? ly + 11 : ly - 10, p.down, p, 11.5, 700, 'right')
       } else if (!busy) {
-        const ey = long ? bot - 12 - (sc.atNow ? 0 : 44) : top + 10
+        // At the edge it lies past, clear of your lines (and of the Now button).
+        let ey = long ? bot - 12 - (sc.atNow ? 0 : 44) : top + 10
+        const ys = sc.lines.map(l => this.y(l.price)).filter((v): v is NonNullable<typeof v> => v != null).sort((a, b) => (long ? b - a : a - b))
+        for (const yy of ys) if (Math.abs(yy - ey) < 15) ey = long ? yy - 16 : yy + 16
         const ax = w - 12
         const words = `${sc.small ? 'Liquidation' : `At ${lq.lev}×, liquidation`} ${axisPx(lq.price)} · ${(lq.dist * 100).toFixed(1)}% ${long ? 'below' : 'above'}`
         halo(c, words, ax - 11, ey, p.down, p, 11.5, 700, 'right')
@@ -338,8 +345,10 @@ class Ink implements ISeriesPrimitive<Time> {
       c.moveTo(L - 4, ly)
       c.lineTo(xe, ly)
       c.stroke()
+      let earlier = 0
       for (const t of l.at) {
         const x = this.barX(t)
+        if (x == null || x < 2) earlier++
         if (x == null || x < 2 || x > w - 2) continue
         if ((x - L) / Math.max(1, nx - L) > d + 0.001) continue
         c.beginPath()
@@ -355,7 +364,7 @@ class Ink implements ISeriesPrimitive<Time> {
         const t1 = above ? ly - 10 : ly + 11
         const t2 = above ? ly + 11 : ly - 10
         const ty = !clash(t1) ? t1 : !clash(t2) ? t2 : null
-        if (ty != null) halo(c, `${above ? 'Resistance' : 'Support'} · ${l.touches} touches`, L + 2, ty, p.agent, p, 11.5, 700, 'left')
+        if (ty != null) halo(c, `${above ? 'Resistance' : 'Support'} · ${l.touches} touches${earlier ? (earlier >= l.touches ? ', all further back' : `, ${earlier} further back`) : ''}`, L + 2, ty, p.agent, p, 11.5, 700, 'left')
       }
     }
 
@@ -379,7 +388,7 @@ class Ink implements ISeriesPrimitive<Time> {
     }
     pills.sort((a, b) => a.y - b.y)
     for (let i = 1; i < pills.length; i++) if (pills[i].y - pills[i - 1].y < PILL_GAP) pills[i].y = pills[i - 1].y + PILL_GAP
-    for (const q of pills) pill(c, q.text, w - 6, q.y, q.fill, q.color, p, 'right', q.grip)
+    for (const q of pills) pill(c, q.text, L - 2, q.y, q.fill, q.color, p, 'left', q.grip)
 
     // You: the dot where you got in.
     if (sc.you) {
@@ -642,7 +651,6 @@ function LiveChart({ marketId, tf, live, levels, machine, lines = [], you = null
 
       // Your lines' handles follow their lines, frame by frame.
       ink.onLines = ys => {
-        const aw = chart.priceScale('right').width()
         for (const k of ['stop', 'target', 'entry'] as LineKey[]) {
           const g = grips.current[k]
           if (!g) continue
@@ -652,7 +660,6 @@ function LiveChart({ marketId, tf, live, levels, machine, lines = [], you = null
             continue
           }
           g.style.visibility = 'visible'
-          g.style.right = `${aw}px`
           g.style.transform = `translateY(${Math.round(yy - g.offsetHeight / 2)}px)`
         }
       }
@@ -817,6 +824,28 @@ function LiveChart({ marketId, tf, live, levels, machine, lines = [], you = null
     applyLive()
   }, [q.data, marketId, tf, ready]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // A market opens wide enough to show where price touched its levels, so you can count the rings yourself
+  // (as wide as candles stay readable: 4 px each on a phone, 5 on a desktop). Once per market and candle size.
+  const fitted = useRef('')
+  useEffect(() => {
+    const a = api.current
+    const key = `${marketId}:${tf}`
+    if (!a || !levels.length || keyRef.current !== key || fitted.current === key) return
+    const bars = a.ink.bars
+    if (bars.length < 10) return
+    fitted.current = key
+    let first = bars.length - 1
+    for (const l of levels) for (const t of l.at) {
+      const i = barIndex(bars, t)
+      if (i != null) first = Math.min(first, i)
+    }
+    const span = Math.floor(a.chart.timeScale().width() / (small ? 4 : 5))
+    const from = Math.max(first - 3, bars.length - span)
+    const r = a.chart.timeScale().getVisibleLogicalRange()
+    if (r && from >= r.from) return
+    a.chart.timeScale().setVisibleLogicalRange({ from, to: bars.length - 1 + (small ? 5 : 8) })
+  }, [levels, ready, q.data, marketId, tf, small])
+
   // The live price moves the live candle (a new one when its time comes).
   const applyLive = () => {
     const a = api.current
@@ -921,7 +950,7 @@ function LiveChart({ marketId, tf, live, levels, machine, lines = [], you = null
   const lastClose = (bs && bs.length ? bs[bs.length - 1].close : null) ?? live ?? 0
   return (
     <div ref={box} data-trade-chart data-chart="lw" className={`relative w-full select-none ${className}`}>
-      <div ref={host} className="absolute inset-0" role="img" aria-label="Price chart with your agent's levels and your trade. Drag to move back in time, pinch or scroll to zoom, double-tap to fit." />
+      <div ref={host} className="absolute inset-0 isolate" role="img" aria-label="Price chart with your agent's levels and your trade. Drag to move back in time, pinch or scroll to zoom, double-tap to fit." />
       <div
         ref={legend}
         aria-hidden
@@ -950,7 +979,7 @@ function LiveChart({ marketId, tf, live, levels, machine, lines = [], you = null
             aria-label={`${l.k === 'stop' ? 'Stop loss' : 'Take profit'}. Drag, or use the arrow keys, to move it.`}
             aria-valuenow={Math.round(l.price * 1e4) / 1e4}
             className="absolute hx-handle outline-none rounded-full focus-visible:ring-2"
-            style={{ top: 0, left: small ? '34%' : 0, right: axisW, height: handleH, visibility: 'hidden', touchAction: 'none', cursor: drag === l.k ? 'grabbing' : 'ns-resize' }}
+            style={{ top: 0, left: 0, right: small ? '34%' : axisW, height: handleH, visibility: 'hidden', touchAction: 'none', cursor: drag === l.k ? 'grabbing' : 'ns-resize' }}
             onPointerDown={grab(l.k)}
             onPointerMove={move}
             onPointerUp={up}

@@ -16,7 +16,8 @@ import { cx, Dot, Ex, priceChecks, Ring, signed, tone } from '../bits'
 import { verdictOf } from '@/lib/agent/judge'
 import { useNow } from '@/components/kit'
 import { useHx } from '../state'
-import { TradeChart, levelsOf, type ChartLine, type LiqMark, type RunbackView } from './TradeChart'
+import { levelsOf, type ChartLine, type LiqMark, type RunbackView } from './TradeChart'
+import { CandleToggle, NChart } from './NChart'
 import { useArm, useMachineRef, type ArmDraft, type ArmTrade } from './useArm'
 import { useTicket } from './useTicket'
 import { useExampleClose } from './useExampleClose'
@@ -212,7 +213,8 @@ export function TradeScreen() {
   }
 
   const chart = (
-    <TradeChart
+    <NChart
+      eye={asked ? 'asking' : undefined}
       marketId={v.marketId}
       tf={tf}
       live={v.price}
@@ -245,11 +247,15 @@ export function TradeScreen() {
           ))}
         </div>
       )}
-      <span className="flex items-center gap-1.5 text-[12.5px] font-semibold shrink-0 whitespace-nowrap" style={{ color: 'var(--agent)' }}>
-        <svg width="16" height="4" aria-hidden>
-          <line x1="1" x2="15" y1="2" y2="2" stroke="var(--agent)" strokeWidth="1.6" strokeDasharray="2 3" strokeLinecap="round" />
-        </svg>
-        {runback ? 'Its trace' : 'Its levels'}
+      <span className="flex items-center gap-1 shrink-0">
+        <span className="flex items-center gap-1.5 text-[12.5px] font-semibold whitespace-nowrap" style={{ color: 'var(--agent)' }}>
+          <svg width="16" height="8" aria-hidden>
+            <line x1="1" x2="15" y1="4" y2="4" stroke="var(--agent)" strokeWidth="1.5" strokeLinecap="round" />
+            <circle cx="8" cy="4" r="2.6" fill="var(--paper)" stroke="var(--agent)" strokeWidth="1.4" />
+          </svg>
+          {runback ? 'Its trace' : 'Its levels'}
+        </span>
+        {!runback && <CandleToggle />}
       </span>
     </div>
   )
