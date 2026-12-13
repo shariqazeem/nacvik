@@ -10,11 +10,13 @@
 - **CoinGecko, inside the trade:** before you place, [How it moves](#how-it-moves-a-year-of-coingecko-data-on-your-ticket) prices the coin's last year of daily closes on your own size and leverage: "A normal SOL day moves 1.6%. At 3×, that's about $0.97 of your $20, up or down." Every real order also passes a CoinGecko price check, and every setup your agent judges carries CoinGecko market context.
 - **Built in December 2026.** The repository's first commit is from 30 November. The perps build ran 1 to 8 December; How it moves, the CoinGecko feature, was built on 12 December as its own feature. What was carried over is named in [What was built](#what-was-built).
 
-<p align="center"><img src="docs/screens/machine.gif" width="390" alt="Your agent at work on the live SOL chart: its head reads the hourly candles, draws the two levels price turned at (resistance, 4 touches; support, 2 touches), then measures the 2.1% between them, one line under the chart at each step"></p>
+![Three phone screens. Home for a visitor: Train the agent that trades for you, with your agent's two levels on live SOL and Start here. Start here, step 2 of 7, Leverage: at 20×, liquidation is 2.5% below, a normal SOL day moves 1.6% and a rough one 6.8%, so a rough day would wipe it out, data by CoinGecko API. The Agent page in the example account: Learning, Ready, Trading, I'm ready, its four checks with their evidence, and Hold to unlock](docs/screens/phone.jpg)
+
+<sub>Home for a visitor; Start here's leverage step, priced on a year of CoinGecko data; your agent saying it's ready, with its evidence (the example account, labelled on screen). Live SOL data, 13 December 2026.</sub>
 
 **The whole loop, in one paragraph.** New to perps, you begin with Start here: seven steps on the live chart with example money, where leverage is priced against a year of CoinGecko data, and your answers write your agent's first strategy. Then you trade for real, from $10 with a stop on every order, and your first five trades are a course. Your agent learns from what you do: your closed trades (your Pacifica history counts), the levels and zones you draw and how wide you draw them, and what you do mid-trade, like moving a stop to break-even. It writes your strategy from them, practises it all day with practice money on live prices, and tests it on the last 30 days of prices. When its rules lose there, it looks for one change that holds up on days it never saw. If you're experienced, you edit its rules yourself and watch past prices rerun. When its practice holds up, it tells you it's ready, with the evidence. Unlock is your hold: it then trades your balance inside your limits, or asks before each trade, and one tap takes it back. **Every trade teaches you, and every lesson trains it.**
 
-It works on the chart in plain sight: a small machine on a rail reads the candles, draws the levels price respected, measures each trade before you place it, and prices one changed move after every close.
+It works on the chart in plain sight: it draws the levels price respected, with the touches that made them, answers every mark you draw with what price did there, measures each trade before you place it, and runs every close back second by second, a small machine on a rail drawing as it goes.
 
 ## The loop
 
@@ -28,10 +30,6 @@ The rule is the wire between the two halves: it holds your next ticket and your 
 6. **The agent practises.** It learns from what you do: your closed trades (your Pacifica history counts), the marks you draw on the chart and how you draw them (zones your width become its levels on every chart), the changes you make to an order. Once it has your strategy it practises it all the time with practice money on live prices, each practice trade sized like its real one and held to the same limits as yours. On an open practice trade you can say whether you'd take it, and your answer is kept as evidence. When it asks first with real money, each proposal names the rule of yours it keeps: "Your rule, from trade 3: go in at a level price has respected." It tests the strategy on the last 30 days of prices, looks for one change when that loses, and lets you edit its rules with past prices rerunning as you tap.
 7. **It says when it's ready.** When its practice holds up, it tells you itself, in its work and on your phone, with the evidence: "I'm ready. I learned your strategy and practised it 10 times: the last 10 won 6, +$4.06 after fees." Unlocking is your hold. It then trades your balance inside your limits, and one tap takes it back.
 
-![On a phone: home for a visitor, with your agent's two levels on live SOL and lesson one; Today in the example account, with its sentence, the one next step and the way there; What if on lesson one, with no trade against the trade as it was](docs/screens/phone.jpg)
-
-<sub>Home for a visitor, Today, and What if. Live SOL data, 12 December 2026; the middle and right screens are the example account, labelled on screen.</sub>
-
 Four tabs: **Desk**, your account, where your agent is and the record of what each of you did; **Trade**, the chart and the ticket; **Agent**, its checks, what it learned from you, its practice and its work; **Learn**, the course and every closed trade. Once you're signed in, your agent's state (Learning, Ready or Trading) sits in the header.
 
 ## How it moves: a year of CoinGecko data on your ticket
@@ -42,7 +40,7 @@ Leverage is only a number until you see it in dollars. Before you place, the tic
 
 Open it and the year lines up against your trade on one scale: a normal day (±1.6%, ±$0.97), a rough day that comes 1 day in 20 (±6.8%, ±$4.11), the worst day this year for your side (−16.4%, −$9.82), and where your leverage liquidates (−30.8%, all $20). Then one plain verdict: "Even its worst day this year stops short of where 3× liquidates." When a rough day or the year's worst day would reach your liquidation, it says which, and that your stop is set to close the trade before that.
 
-<p align="center"><img src="docs/screens/how-it-moves.jpg" width="360" alt="How it moves on a phone ticket: a long SOL with $20 at 3×; a normal SOL day moves 1.6%, about $0.97; normal, rough and worst on one scale with where 3× liquidates; the table of normal day, rough day 1 in 20, worst day this year and liquidation at 3×; Data by CoinGecko API"></p>
+<p align="center"><img src="docs/screens/how-it-moves.jpg" width="360" alt="How it moves on the phone ticket: a long SOL with $20 at 3×, the stop at 2% and −$1.56 if it fills; a normal SOL day moves 1.6%, about $0.97 of your $20; normal, rough and worst on one scale with where 3× liquidates; the table of normal day ±1.6% ±$0.97, rough day 1 in 20 ±6.8% ±$4.11, worst day this year −16.4% −$9.82 and liquidation at 3× −30.8%, all $20; Even its worst day this year stops short of where 3× liquidates; Data by CoinGecko API"></p>
 
 - **The data:** CoinGecko Pro `GET /coins/{id}/market_chart?vs_currency=usd&days=365&interval=daily`, read on the server with the key from the environment (`dailyCloses` in `lib/coingecko.ts`, `app/api/moves/route.ts`). Today's partial close is dropped. Each coin is read at most every 12 hours, since a year of daily closes changes once a day.
 - **The math** (`lib/markets/moves.ts`, pure and tested): daily moves are close-to-close changes; a normal day is the median absolute move, a rough day the 95th percentile, the worst day the largest fall for a long or the largest rise for a short. Dollars are the move times your leverage times your margin, never more than the margin. With fewer than 20 daily moves it shows nothing.
@@ -171,7 +169,7 @@ npm run engine               # marking, agents, history, notifications
 npm test
 ```
 
-![The desktop, production, signed out: every market on the left; the chart with your agent's rail, its two levels and the try ticket's stop; the ticket with the machine's measure (this long is against SOL's 1-hour trend) and Wait; the log of what your agent did](docs/screens/desktop.jpg)
+![The desktop, signed out: every market on the left; the chart with your agent's two levels (resistance, 4 touches; support, 3 touches), the try ticket's stop and where 3× liquidates, and its line under the chart; the ticket with its measure (this long is against SOL's 1-hour trend), Wait, and How it moves open](docs/screens/desktop.jpg)
 
 ## What is not there yet
 

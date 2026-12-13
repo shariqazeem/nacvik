@@ -212,7 +212,8 @@ export function Ticket({ t, onPlaced, wide = false }: { t: TicketState; onPlaced
           </>
         )}
       </p>
-      {wide && n && (
+      {/* How it moves, a year of CoinGecko daily closes on this trade: on the phone ticket too, one line until opened. */}
+      {n && (
         <div className="mt-4 pt-3" style={{ borderTop: '1px solid var(--line)' }}>
           <HowItMoves sym={sym} lev={lev} margin={d.amount} side={d.side} liqDist={n.liqDist} focus={open === 'lev'} compact />
         </div>
