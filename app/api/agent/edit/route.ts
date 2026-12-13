@@ -3,7 +3,7 @@ import { fail, json, perHour, signedIn } from '@/lib/api'
 import { changeWords } from '@/lib/agent/adapt'
 import { cleanEdit } from '@/lib/agent/edit'
 import { takenOf } from '@/lib/agent/change'
-import { keepEdit, tryEdit } from '@/lib/agent/past'
+import { keepEdit, stayWithEdit, tryEdit } from '@/lib/agent/past'
 
 export const dynamic = 'force-dynamic'
 
@@ -18,7 +18,15 @@ export async function POST(req: NextRequest) {
   const wallet = signedIn(req)
   if (!wallet || wallet.startsWith('guest_')) return fail('Connect a wallet first.', 401)
   if (!tries(wallet)) return fail('That’s a lot of edits for one hour. Try again in a while.', 429)
-  const body = (await req.json().catch(() => null)) as { change?: unknown; keep?: unknown } | null
+  const body = (await req.json().catch(() => null)) as { change?: unknown; keep?: unknown; stay?: unknown } | null
+  // Keep my edit, after it told you what your trades changed under it.
+  if (body?.stay === true) {
+    try {
+      return json({ ok: true, said: stayWithEdit(wallet), taken: takenOf(wallet) })
+    } catch (e) {
+      return fail(e instanceof Error ? e.message : 'That didn’t go through. Try again.', 409)
+    }
+  }
   const c = cleanEdit(body?.change)
   if (!c) return fail('Pick which way, how it goes in, a stop and a take profit.', 400)
   try {

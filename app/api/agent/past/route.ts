@@ -1,7 +1,7 @@
 import type { NextRequest } from 'next/server'
 import { fail, json, signedIn } from '@/lib/api'
 import { takenOf } from '@/lib/agent/change'
-import { answerChange, editNow, pastStateOf, testPastSoon } from '@/lib/agent/past'
+import { answerChange, editDrift, editNow, pastStateOf, testPastSoon } from '@/lib/agent/past'
 
 export const dynamic = 'force-dynamic'
 
@@ -19,8 +19,9 @@ export async function GET(req: NextRequest) {
     const p = pastStateOf(wallet)
     const taken = takenOf(wallet)
     const now = editNow(wallet)
-    if (p.state !== 'ok') return json({ ...p, taken, now })
-    return json({ ...p, run: { ...p.run, list: p.run.list.slice(0, 12) }, taken, now })
+    const drift = editDrift(wallet)
+    if (p.state !== 'ok') return json({ ...p, taken, now, drift })
+    return json({ ...p, run: { ...p.run, list: p.run.list.slice(0, 12) }, taken, now, drift })
   } catch (e) {
     console.error('past', e instanceof Error ? e.message : e)
     return fail('Its test on past prices didn’t load. Try again.', 500)

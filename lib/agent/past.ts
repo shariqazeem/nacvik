@@ -6,8 +6,9 @@ import { mayCall } from '@/lib/markets/pacbudget'
 import { REAL_LIMITS } from '@/lib/live/limits'
 import { adaptOf, changeWords, CHECK_DAYS, type Adapted, type Change } from './adapt'
 import { pastRun, PAST_DAYS, type PastMarket, type PastRun } from './backtest'
-import { dropChange, takeChange, withTaken } from './change'
-import { editOf, foundOfEdit, sameEdit } from './edit'
+import { dropChange, editWallets, restampTaken, takeChange, takenOf, withTaken } from './change'
+import { driftOf, editOf, foundOfEdit, sameEdit, type Drift, type Since } from './edit'
+import { lessonsOf } from '../live/realtrades'
 import { coached } from './coach'
 import type { Strategy } from './learn'
 import { allMarks, yourLevels, type MarkRow } from './marks'
@@ -132,7 +133,7 @@ async function candlesOf(symbol: string): Promise<{ m15: Candle[]; h1: Candle[] 
  * Where its candles come from (Pacifica, cached; tests swap it), and whether this process looks for a change when its
  * rules lose: the engine does (engine/main.ts); the web, which serves screens, only runs the test itself.
  */
-export const pastDeps = { candlesOf, adapt: false }
+export const pastDeps = { candlesOf, adapt: false, lessonsOf }
 
 /** Its markets' candles, for the test and for trying a change (lib/agent/adapt.ts). Markets with none are left out. */
 export async function pastMarketsOf(s: Strategy): Promise<PastMarket[]> {
@@ -180,6 +181,64 @@ export async function testPast(wallet: string): Promise<PastRun | null> {
 }
 
 /** What it trades by now, as an edit (lib/agent/edit.ts): where the Agent page's editor starts. Null without a strategy. */
+/** What it learned from your trades and rules, without your edit or a change you took. */
+function learnedNow(wallet: string): Change | null {
+  const s = agentOf(wallet)?.learned?.strategy
+  return s ? editOf(coached(wallet, s, 'practice', { taken: false }).strategy) : null
+}
+
+/** Your trades opened after `from` (seconds), as their context recorded them, oldest first. */
+function sinceOf(wallet: string, from: number): Since[] {
+  const out: Since[] = []
+  for (const p of pastDeps.lessonsOf(wallet)) {
+    if (p.opened_at <= from) continue
+    let c: Partial<Since> | null = null
+    try {
+      c = p.context ? (JSON.parse(p.context) as Partial<Since>) : null
+    } catch {
+      c = null
+    }
+    out.push({ side: p.side, stopPct: c?.stopPct ?? null, targetPct: c?.targetPct ?? null, withTrend: c?.withTrend ?? null, atLevel: c?.atLevel ?? null })
+  }
+  return out.reverse()
+}
+
+/**
+ * Under your edit, how you traded since it (or since you last kept it) went against it, with what it learned
+ * leaning the same way (lib/agent/edit.ts, driftOf). Null without an edit of yours, or before a few trades.
+ */
+export function editDrift(wallet: string): Drift | null {
+  const t = takenOf(wallet)
+  if (!t || t.found.by !== 'you') return null
+  const learned = learnedNow(wallet)
+  return learned ? driftOf(t.change, learned, sinceOf(wallet, t.found.kept ?? t.at)) : null
+}
+
+/** You keep your edit after it told you how you traded since: it trades by your edit, and counts your trades from here. */
+export function stayWithEdit(wallet: string): string {
+  const t = takenOf(wallet)
+  if (!t || t.found.by !== 'you') throw new Error('There’s no edit of yours to keep.')
+  const at = now()
+  restampTaken(wallet, { ...t.found, kept: at })
+  step(wallet, 'practice', 'learn', 'You kept your edit. I trade by it, and tell you if your next trades go against it again.', { key: `stay:${at}` })
+  return 'It keeps your edit.'
+}
+
+/** The engine's turn: says in its work, once each time, how you traded against your edit. */
+export function driftAll(): number {
+  let n = 0
+  for (const wallet of editWallets()) {
+    const d = editDrift(wallet)
+    const t = d && takenOf(wallet)
+    if (!d || !t) continue
+    // One line each time it notices: the count in it grows with your trades, and keeping your edit starts a new one.
+    const key = `drift:${t.at}:${t.found.kept ?? 0}:${d.fields.join(',')}`
+    step(wallet, 'practice', 'learn', `Since your edit, your ${d.n} trades ${d.used}. You set ${d.yours}; from all your trades I learned ${d.its}. I still trade by your edit. Keep it, or trade what I learned, on the Agent page.`, { key })
+    n++
+  }
+  return n
+}
+
 export function editNow(wallet: string): Change | null {
   const i = inputsOf(wallet)
   return i ? editOf(i.s) : null

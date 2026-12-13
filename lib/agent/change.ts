@@ -33,6 +33,18 @@ export function takenOf(wallet: string): Taken | null {
   return { change: found.change, words: found.words, found, at: r.at }
 }
 
+/** The accounts whose agent trades by an edit of theirs. */
+export function editWallets(): string[] {
+  table()
+  return (db().prepare("SELECT wallet FROM agent_change WHERE json_extract(found, '$.by') = 'you'").all() as { wallet: string }[]).map(r => r.wallet)
+}
+
+/** Rewrites what is kept with your edit (what it had learned, and when you kept it), not when you made it. */
+export function restampTaken(wallet: string, found: Found) {
+  table()
+  db().prepare('UPDATE agent_change SET found = ? WHERE wallet = ?').run(JSON.stringify(found), wallet)
+}
+
 export function takeChange(wallet: string, found: Found) {
   table()
   db().prepare('INSERT INTO agent_change (wallet, found, at) VALUES (?, ?, ?) ON CONFLICT(wallet) DO UPDATE SET found = excluded.found, at = excluded.at').run(wallet, JSON.stringify(found), now())

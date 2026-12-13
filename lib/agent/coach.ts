@@ -278,7 +278,7 @@ export type Coached = {
 }
 
 /** The strategy as your agent trades it on this account, with your rules laid over it. */
-export function coached(wallet: string, s: Strategy, account: Account): Coached {
+export function coached(wallet: string, s: Strategy, account: Account, o: { taken?: boolean } = {}): Coached {
   const rows = rowsOf(wallet)
   const on = new Map([...explicitOf(rows)].filter(([, r]) => r.active))
   const off = new Set(rows.filter(r => r.source === 'trades' && !r.active).map(r => r.key))
@@ -312,8 +312,9 @@ export function coached(wallet: string, s: Strategy, account: Account): Coached 
 
   for (const r of on.values()) rules.push(r.text ?? (r.source === 'lesson' ? ruleText(r.key, r.value) : correctionText(r.key, r.value ?? 1)))
   // A change it found on past prices and you took comes last: you chose it after these rules, and it was tested on them.
-  const taken = takenOf(wallet)
-  if (taken) rules.push(`${taken.words}: the change your agent found on past prices, which you took.`)
+  // Leave it out (`taken: false`) for what it learned under your edit or the change you took.
+  const taken = o.taken === false ? null : takenOf(wallet)
+  if (taken) rules.push(taken.found.by === 'you' ? `${taken.words}: your edit to its rules.` : `${taken.words}: the change your agent found on past prices, which you took.`)
   return { strategy: withTaken(out, taken), maxMarginUsd, rules }
 }
 

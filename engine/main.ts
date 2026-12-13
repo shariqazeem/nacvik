@@ -2,7 +2,7 @@ import './env'
 import { budgetNotice } from '@/lib/agent/budget'
 import { afterClose, agentsTick } from '@/lib/agent/trader'
 import { announceAll } from '@/lib/agent/gates'
-import { pastAll, pastDeps } from '@/lib/agent/past'
+import { driftAll, pastAll, pastDeps } from '@/lib/agent/past'
 import { beat, LOOK_SEC } from '@/lib/agent/steps'
 import { now } from '@/lib/db'
 import { watchReal } from '@/lib/live/closes'
@@ -58,6 +58,8 @@ async function look() {
     try {
       const tested = await pastAll(2)
       if (tested) log(`past prices tested: ${tested}`)
+      // Under an edit of yours, what your newer trades changed: said once each (a step's key keeps it to one line).
+      driftAll()
     } catch (e) {
       log('past prices failed', e instanceof Error ? e.message : e)
     }

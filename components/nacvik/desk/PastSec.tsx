@@ -5,8 +5,8 @@ import type { Adapted, Change, Found } from '@/lib/agent/adapt'
 import type { PastRun, PastTrade } from '@/lib/agent/backtest'
 import type { Taken } from '@/lib/agent/change'
 import { PAST_TO_JUDGE } from '@/lib/agent/readiness'
-import { sameEdit } from '@/lib/agent/edit'
-import { useAnswerChange, useKeepEdit, usePast, useTryEdit } from '@/lib/client/agent'
+import { sameEdit, type Drift } from '@/lib/agent/edit'
+import { useAnswerChange, useKeepEdit, usePast, useStayEdit, useTryEdit } from '@/lib/client/agent'
 import { px } from '@/lib/client/format'
 import { cx, signed, tone } from '../bits'
 import { EX_PAST, useHx } from '../state'
@@ -25,13 +25,13 @@ export function PastSec() {
   const h = useHx()
   const q = usePast()
   const ex = h.example
-  const p = ex ? { state: 'ok' as const, run: EX_PAST, at: 0, adapt: null, answer: null, taken: null } : q.data
+  const p = ex ? { state: 'ok' as const, run: EX_PAST, at: 0, adapt: null, answer: null, taken: null, drift: null } : q.data
   if (!p) return null
   const lost = p.state === 'ok' && p.run.trades >= PAST_TO_JUDGE && p.run.pnl < 0
   return (
     <div data-agent-past data-state={p.state}>
       <Hd l="Past prices" r="its rules · last 30 days" />
-      {p.taken && <TakenRow t={p.taken} />}
+      {p.taken && <TakenRow t={p.taken} drift={p.drift ?? null} />}
       {p.state === 'ok' ? (
         <>
           <Result run={p.run} at={p.at} ex={ex} />
@@ -146,9 +146,17 @@ function NoneHeld({ a }: { a: Adapted }) {
 }
 
 /** The change you took, laid over your strategy, with the way back. */
-function TakenRow({ t }: { t: Taken }) {
+/**
+ * The change you took, or your edit. Under your edit it keeps learning from your trades; when the ones since go
+ * against your edit, with what it learned leaning the same way (lib/agent/edit.ts, driftOf), it says so here:
+ * keep your edit, or trade what it learned.
+ */
+function TakenRow({ t, drift }: { t: Taken; drift: Drift | null }) {
   const m = useAnswerChange()
+  const stay = useStayEdit()
   const mine = t.found.by === 'you'
+  const moved = mine ? drift : null
+  const err = m.error ?? stay.error
   return (
     <div className="px-4 pb-3" data-agent-taken data-by={mine ? 'you' : 'it'}>
       <p className="text-[15px] leading-[21px] font-semibold flex items-start gap-2">
@@ -162,12 +170,36 @@ function TakenRow({ t }: { t: Taken }) {
           ? `When you made it: ${signed(t.found.all.pnl)} after fees on ${span(t.found.picked.from, t.found.picked.to)}, ${t.found.all.trades} trade${t.found.all.trades === 1 ? '' : 's'}.`
           : `Picked on ${span(t.found.picked.from, t.found.picked.to)} (${signed(t.found.picked.pnl)}), checked on ${span(t.found.checked.from, t.found.checked.to)} (${signed(t.found.checked.pnl)}).`}
       </p>
-      <button type="button" className="k-btn line sm mt-2.5 press" disabled={m.isPending} onClick={() => m.mutate({ answer: 'back' })} data-agent-change-back>
-        {mine ? 'Undo my edit' : 'Back to yours'}
-      </button>
-      {m.error && (
+      {moved ? (
+        <div className="mt-3 pt-3" style={{ borderTop: '1px solid var(--line)' }} data-agent-drift={moved.fields.join(' ')}>
+          <p className="text-[15px] leading-[21px] flex items-start gap-2">
+            <span className="mt-[5px]">
+              <Its />
+            </span>
+            <span>
+              Since your edit, your {moved.n} trades {moved.used}.
+            </span>
+          </p>
+          <p className="k-small mt-1">
+            Your edit: {moved.yours}. What it learned from all your trades: {moved.its}. It still trades by your edit.
+          </p>
+          <div className="flex gap-2.5 mt-2.5">
+            <button type="button" className={cx('k-btn line sm press', stay.isPending && 'opacity-60')} disabled={stay.isPending || m.isPending} onClick={() => stay.mutate()} data-agent-drift-stay>
+              Keep my edit
+            </button>
+            <button type="button" className="k-btn line sm press" disabled={stay.isPending || m.isPending} onClick={() => m.mutate({ answer: 'back' })} data-agent-change-back>
+              Trade what it learned
+            </button>
+          </div>
+        </div>
+      ) : (
+        <button type="button" className="k-btn line sm mt-2.5 press" disabled={m.isPending} onClick={() => m.mutate({ answer: 'back' })} data-agent-change-back>
+          {mine ? 'Undo my edit' : 'Back to yours'}
+        </button>
+      )}
+      {err && (
         <p className="k-small mt-1.5" style={{ color: 'var(--down)' }}>
-          {m.error.message}
+          {err.message}
         </p>
       )}
     </div>

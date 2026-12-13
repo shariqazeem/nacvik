@@ -24,6 +24,8 @@ export type Found = {
   all: Part
   /** Your own edit (lib/agent/edit.ts), tested on the whole window, rather than a change it found. */
   by?: 'you'
+  /** For your edit: when you last kept it after it told you how you traded since (lib/agent/edit.ts, driftOf), in seconds. */
+  kept?: number
 }
 /** `best` is its pick on the first 20 days with how it did on the last 10; `found` is the same, only when it held up. */
 export type Adapted = { found: Found | null; best: Found | null; tried: number; base: Part; at: number }

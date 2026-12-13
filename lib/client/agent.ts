@@ -6,6 +6,7 @@ import type { PastRun } from '@/lib/agent/backtest'
 import { post, reach, useSession } from './hooks'
 import type { PastState } from '@/lib/agent/past'
 import type { Taken } from '@/lib/agent/change'
+import type { Drift } from '@/lib/agent/edit'
 
 /**
  * Your agent, for the screens: what it did (the step log), what it asks (proposals, practice and real, one
@@ -259,11 +260,13 @@ export function useCoach(): UseQueryResult<{ rules: CoachRule[]; waits: Record<s
 }
 
 /** Its rules on past prices: the last test of the rules it trades now (lib/agent/past.ts), checked often while it's testing. */
-export function usePast(): UseQueryResult<(PastState & { taken?: Taken | null; now?: Change | null }) | null> {
+type PastView = PastState & { taken?: Taken | null; now?: Change | null; drift?: Drift | null }
+
+export function usePast(): UseQueryResult<PastView | null> {
   const wallet = useWallet()
   return useQuery({
     queryKey: ['agent', 'past', wallet],
-    queryFn: () => soft<(PastState & { taken?: Taken | null; now?: Change | null }) | null>('/api/agent/past', null),
+    queryFn: () => soft<PastView | null>('/api/agent/past', null),
     enabled: Boolean(wallet),
     staleTime: 15_000,
     refetchInterval: q => (q.state.data?.state === 'testing' ? 15_000 : 120_000),
@@ -300,6 +303,17 @@ export function useTryEdit(c: Change | null): UseQueryResult<{ run: EditRun | nu
 }
 
 /** Keeps your edit: it practises it, and tests it again. */
+/** Keep my edit, after it told you what your trades changed under it: the notice goes at once. */
+export function useStayEdit(): UseMutationResult<{ ok: true; said: string; taken: Taken | null }, Error, void> {
+  const qc = useQueryClient()
+  const wallet = useWallet()
+  return useMutation({
+    mutationFn: () => post<{ ok: true; said: string; taken: Taken | null }>('/api/agent/edit', { stay: true }),
+    onSuccess: r => qc.setQueryData<PastView | null>(['agent', 'past', wallet], d => (d ? { ...d, taken: r.taken, drift: null } : d)),
+    onSettled: () => refreshAll(qc),
+  })
+}
+
 export function useKeepEdit(): UseMutationResult<{ ok: true; said: string; taken: Taken | null }, Error, Change> {
   const qc = useQueryClient()
   const wallet = useWallet()
