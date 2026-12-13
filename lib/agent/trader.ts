@@ -16,6 +16,11 @@ import { verdictFor } from './verdict'
 import { MIN_PRACTICE_MARGIN } from './limits'
 import { withInherited } from './inherit'
 import { ensureProposals, expirePractice, practiceRecentlyAnswered, practiceWaiting, proposePractice } from './proposals'
+import { BASICS_WORDS, basicsOn } from './basics'
+import { busyPairs, ELSEWHERE_PER_DAY, pairNews, pairRecords, practicePairs } from './pairs'
+import { mayCall } from '@/lib/markets/pacbudget'
+import { lowerFirst } from '@/lib/course/rules'
+import { LOOK_SEC } from './steps'
 
 /**
  * Your agent's life: it learns from every real trade you close, and as soon as it has a strategy it makes
@@ -89,6 +94,8 @@ export function afterClose(p: Position) {
   const at = p.closed_at ?? undefined
   // A call closing is its record, not news: no notice. Real money sends its own (lib/live/real.ts).
   if (p.who === 'agent') step(p.wallet, 'practice', 'close', practiceCloseText(p), { key: `p-close:${p.id}`, at, ref, money: p.pnl })
+  // A pair that starts resting, or one its practice earned, is said once.
+  if (p.who === 'agent' && !p.wallet.startsWith('guest_')) pairNews(p)
   const debrief = debriefText(p, note)
   if (debrief) step(p.wallet, 'practice', 'debrief', debrief, { key: `p-note:${p.id}`, at, ref })
   // An old practice session's last open trade can still close at its stop; its agent learns nothing from it.
@@ -96,30 +103,44 @@ export function afterClose(p: Position) {
 }
 
 /**
- * One look at the market for one agent's calls. It opens at most one call per market, each the size its real
- * trade would be on your account; an older agent left asking you first proposes instead. Your rules are laid over the strategy first, Claude says yes or no
- * to each setup (remembered while the setup lasts), and the last check before a trade or a proposal shares
- * one write transaction with it, so the engine and the web app can't both act on the same market.
+ * One look at the market for one agent's practice. Before it has your strategy it practises the basics on the
+ * busiest pairs (lib/agent/basics.ts), which never count toward ready. With your strategy it practises on your
+ * pairs, and on a few of the busiest in turn, two trades a day at most there; a pair where its last trades lost
+ * rests for a week (lib/agent/pairs.ts). Each trade is the size its real trade would be on your account, or its
+ * first real trade while there's no USDC yet. Your rules are laid over your strategy first, Claude says yes or no
+ * to each setup of yours (remembered while the setup lasts; the basics are the rules alone), and the last check
+ * before a trade or a proposal shares one write transaction with it, so the engine and the web app can't both
+ * act on the same market.
  */
-export async function agentTick(wallet: string): Promise<number> {
+export async function agentTick(wallet: string, look = Math.floor(now() / LOOK_SEC)): Promise<number> {
   const a = agentOf(wallet)
-  const learnedStrategy = a?.learned?.strategy
-  if (!a || a.status === 'paused' || a.status === 'learning' || !learnedStrategy) return 0
-  const asking = a.status === 'asking'
-  const { strategy: s, maxMarginUsd, rules } = coached(wallet, learnedStrategy, 'practice')
+  if (!a || a.status === 'paused') return 0
+  const learnedStrategy = a.learned?.strategy ?? null
+  const basics = !learnedStrategy
+  if (basics ? a.status !== 'learning' : a.status === 'learning') return 0
+  const asking = !basics && a.status === 'asking'
+  const { strategy: s, maxMarginUsd, rules } = learnedStrategy ? coached(wallet, learnedStrategy, 'practice') : { strategy: practiceDeps.basics([]), maxMarginUsd: null, rules: [] as string[] }
   expirePractice(wallet)
   const open = positionsOf(wallet, 'agent', 'open')
   const today = Math.floor(now() / 86_400) * 86_400
-  const opensToday = (db().prepare("SELECT COUNT(*) AS n FROM positions WHERE wallet = ? AND who = 'agent' AND opened_at >= ?").get(wallet, today) as { n: number }).n
+  const opened = db().prepare("SELECT market_id FROM positions WHERE wallet = ? AND who = 'agent' AND opened_at >= ?").all(wallet, today) as { market_id: string }[]
+  const opensToday = opened.length
   const waiting = practiceWaiting(wallet)
   if (opensToday + waiting.length >= s.maxPerDay) return 0
   const last = lastClosed(wallet, 'agent')
   if (last && last.pnl < 0 && now() - last.closedAt < s.cooldownMin * 60) return 0
+  if (basics) saidBasics(wallet)
+  // Its practice goes where its real trades can: Pacifica's markets. Yours first, then the busiest in turn.
+  const own = s.markets.filter(x => x.id.startsWith('pac-'))
+  const mine = new Set(own.map(m => m.id))
+  let elsewhere = opened.filter(o => !mine.has(o.market_id)).length
+  const pairs = practicePairs(own, await busyPairs(), pairRecords(wallet, { basics }), look)
   let acted = 0
-  // Calls only where its real trades go: Pacifica's markets.
-  for (const m of s.markets.filter(x => x.id.startsWith('pac-'))) {
+  for (const { pair: m, yours } of pairs) {
     if (open.some(p => p.market_id === m.id) || waiting.includes(m.id)) continue
     if (opensToday + waiting.length + acted >= s.maxPerDay) break
+    // Beyond your pairs: a few trades a day, and only while Pacifica's budget has room for the extra reads.
+    if (!yours && ((!basics && elsewhere >= ELSEWHERE_PER_DAY) || !mayCall('background', 4))) continue
     if (asking && practiceRecentlyAnswered(wallet, m.id)) continue
     const market = await getMarket(m.id)
     if (!market?.price) continue
@@ -129,8 +150,8 @@ export async function agentTick(wallet: string): Promise<number> {
     const call = decide(s, read)
     if (!call) continue
     readStep(wallet, 'practice', m.symbol, call.side, call.why)
-    // A call is the real trade it would place on your account now (lib/live/callsize.ts), sized before Claude
-    // is asked. A setup it couldn't take for real says why, once per setup each half hour, and asks Claude
+    // A practice trade is the real trade it would place on your account now (lib/live/callsize.ts), sized before
+    // Claude is asked. A setup it couldn't take for real says why, once per setup each half hour, and asks Claude
     // nothing; the key is the one its real trades use, so the same reason is one step.
     const symbol = m.id.slice(4)
     const size = await callSize(wallet, { symbol, marginPct: s.marginPct, leverage: s.leverage, stopPct: s.stopPct, maxMarginUsd })
@@ -140,21 +161,24 @@ export async function agentTick(wallet: string): Promise<number> {
       continue
     }
     // Claude decides whether this is a setup you'd take now, from your strategy, your rules, the read and
-    // CoinGecko's context. It only says yes or no and why; size, stop and leverage stay the strategy's.
-    const verdict = await verdictFor({
-      wallet,
-      account: 'practice',
-      marketId: m.id,
-      symbol: m.symbol,
-      side: call.side,
-      found: call.why,
-      strategy: s,
-      rules,
-      read,
-      mark: market.price,
-      recentTrades: positionsOf(wallet, 'agent', 'closed', 5).map(p => ({ symbol: p.symbol, side: p.side, pnl: p.pnl, how: p.reason })),
-      money: { openCalls: open.length, thisCall: { marginUsd: size.marginUsd, leverage: size.leverage, sizedAs: 'its real trade on your account now' } },
-    })
+    // CoinGecko's context. It only says yes or no and why; size, stop and leverage stay the strategy's. The
+    // basics are the textbook, not yours, so they're the rules alone.
+    const verdict = basics
+      ? { take: true as const, why: `The basics: ${lowerFirst(call.why)}`, by: 'rules' as const, fresh: false }
+      : await verdictFor({
+          wallet,
+          account: 'practice',
+          marketId: m.id,
+          symbol: m.symbol,
+          side: call.side,
+          found: call.why,
+          strategy: s,
+          rules,
+          read,
+          mark: market.price,
+          recentTrades: positionsOf(wallet, 'agent', 'closed', 5).map(p => ({ symbol: p.symbol, side: p.side, pnl: p.pnl, how: p.reason })),
+          money: { openCalls: open.length, thisCall: { marginUsd: size.marginUsd, leverage: size.leverage, sizedAs: size.starting ? 'its first real trade: there’s no USDC on your account yet' : 'its real trade on your account now' } },
+        })
     if (!verdict) continue
     if (!verdict.take) {
       if (verdict.fresh) passed(wallet, 'practice', m.symbol, verdict.why)
@@ -174,7 +198,10 @@ export async function agentTick(wallet: string): Promise<number> {
     if (asking) {
       const { size: sizeRule, leverage: leverageRule } = correctionValues(wallet)
       const id = proposePractice({ wallet, market, side: call.side, marginUsd: Math.floor(margin * 100) / 100, leverage, mark, stop, target, why, by, read, balance, sizeRule, leverageRule })
-      if (id != null) acted++
+      if (id != null) {
+        acted++
+        if (!yours) elsewhere++
+      }
       continue
     }
     try {
@@ -189,16 +216,29 @@ export async function agentTick(wallet: string): Promise<number> {
         target,
         mark,
         equity,
-        context: (entry, eq) => ({ ...tradeContext(read, { side: call.side, leverage, margin, equity: eq, entry, stop, target }, last, now()), why, by }),
+        context: (entry, eq) => ({ ...tradeContext(read, { side: call.side, leverage, margin, equity: eq, entry, stop, target }, last, now()), why, by, ...(basics ? { basics: true } : {}) }),
         guard: () => taken() ?? (practiceWaiting(wallet).includes(m.id) ? `Your agent is already asking you about ${m.symbol}.` : null),
       })
       step(wallet, 'practice', 'place', practicePlaceText(p, why), { key: `p-open:${p.id}`, at: p.opened_at, ref: { positionId: p.id, symbol: p.symbol }, by })
       acted++
+      if (!yours) elsewhere++
     } catch {
       // A stop that would sit past liquidation, too little balance, or this market taken a moment ago: skip it.
     }
   }
   return acted
+}
+
+/** The basics' rules (lib/agent/basics.ts); a test swaps them to fire on its own candles. */
+export const practiceDeps = { basics: basicsOn }
+
+// The first look on the basics says what it's doing, once.
+const basicsSaid = new Set<string>()
+function saidBasics(wallet: string) {
+  if (basicsSaid.has(wallet)) return
+  basicsSaid.add(wallet)
+  if (basicsSaid.size > 20_000) basicsSaid.clear()
+  step(wallet, 'practice', 'learn', `Until I have your strategy, I practise the basics on the busiest pairs: ${BASICS_WORDS}. They don’t count toward ready, and your trades replace them.`, { key: 'basics:start' })
 }
 
 // Each fresh no is a step (a verdict stands half an hour, so that's at most twice an hour per market). The
@@ -226,7 +266,7 @@ export function readStep(wallet: string, account: 'practice' | 'real', symbol: s
   step(wallet, account, 'read', `I read ${symbol}: ${why.charAt(0).toLowerCase()}${why.slice(1)}`, { ref: { symbol } })
 }
 
-/** Every agent with a strategy, one look each for its calls. */
+/** Every agent that practises, one look each: with your strategy, or on the basics before it. */
 export async function agentsTick(): Promise<number> {
   expirePractice()
   // Agents from before calls started on their own (ready to start, paused, or asking you first about calls)
@@ -236,8 +276,14 @@ export async function agentsTick(): Promise<number> {
   db()
     .prepare("UPDATE agents SET status = 'trading', started_at = COALESCE(started_at, ?), updated_at = ? WHERE status IN ('ready', 'paused', 'asking') AND json_extract(learned, '$.strategy') IS NOT NULL AND substr(wallet, 1, 6) != 'guest_'")
     .run(now(), now())
-  const rows = db().prepare("SELECT wallet FROM agents WHERE status IN ('trading', 'asking') AND substr(wallet, 1, 6) != 'guest_'").all() as { wallet: string }[]
+  // Agents with your strategy practise always; before it, the basics, while you've been here in the last week.
+  const rows = db()
+    .prepare(
+      "SELECT a.wallet FROM agents a WHERE substr(a.wallet, 1, 6) != 'guest_' AND (a.status IN ('trading', 'asking') OR (a.status = 'learning' AND json_extract(a.learned, '$.strategy') IS NULL AND EXISTS (SELECT 1 FROM users u WHERE u.wallet = a.wallet AND u.last_seen >= ?)))",
+    )
+    .all(now() - 7 * 86_400) as { wallet: string }[]
+  const look = Math.floor(now() / LOOK_SEC)
   let n = 0
-  for (const r of rows) n += await agentTick(r.wallet).catch(() => 0)
+  for (const r of rows) n += await agentTick(r.wallet, look).catch(() => 0)
   return n
 }

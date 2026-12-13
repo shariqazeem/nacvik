@@ -12,6 +12,7 @@ import { claudeBackAt } from '@/lib/agent/budget'
 import { publicOf } from '@/lib/agent/public'
 import { lessonsOf, realTrades } from '@/lib/live/realtrades'
 import { historyState } from '@/lib/live/learnreal'
+import { pairRecords } from '@/lib/agent/pairs'
 
 export const dynamic = 'force-dynamic'
 
@@ -61,6 +62,8 @@ export async function GET(req: NextRequest) {
       learned: agent?.learned ?? null,
       startedAt: agent?.started_at ?? null,
       version: agent?.version ?? 0,
+      // Its practice by pair: the basics before your strategy, then your strategy (lib/agent/pairs.ts).
+      pairs: guest ? [] : pairRecords(wallet, { basics: !agent?.learned?.strategy }),
     },
     readiness: guest ? null : readinessFor(wallet),
     events,

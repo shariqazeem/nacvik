@@ -319,6 +319,22 @@ export function agentSize(o: { equity: number; available: number; marginPct: num
 }
 
 /**
+ * With no USDC on the account, the size of its first real trade: its earned size ($25 to start) at 3× at most,
+ * under your size rule, and never below the market's smallest order. Its practice is sized this way until you add
+ * USDC; then it's sized like its real trade on your account (agentSize).
+ */
+export function startingSize(o: { market: MarketSpec; mark: number; leverage: number; maxMarginUsd?: number | null; perTradeUsd?: number | null }): { marginUsd: number; leverage: number } | { why: string } | null {
+  const m = o.market
+  if (!(o.mark > 0) || !(m.lot > 0)) return null
+  const leverage = Math.max(1, Math.min(Math.floor(o.leverage) || 1, REAL_LIMITS.maxLeverage, Math.floor(m.maxLeverage) || 1))
+  const own = ownSize(o.perTradeUsd)
+  const least = leastMargin(m, o.mark, leverage)
+  if (least > own) return { why: `The smallest ${m.symbol} order needs ${money(least)} at ${leverage}×, more than my ${money(own)} a trade.` }
+  const cap = Math.min(own, ok(o.maxMarginUsd) && o.maxMarginUsd > 0 ? o.maxMarginUsd : Infinity)
+  return { marginUsd: Math.max(least, Number.isFinite(cap) ? cap : REAL_LIMITS.perTradeUsd), leverage }
+}
+
+/**
  * Why agentSize found no size, in your agent's words, so a setup it can't take never passes in silence;
  * null when it found one. On a small account the usual reason is your risk limit: Pacifica's smallest
  * order would lose more at the strategy's stop than your limit allows one trade to lose.

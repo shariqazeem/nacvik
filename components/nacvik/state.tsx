@@ -15,6 +15,7 @@ import { useVenue } from '@/components/venue/store'
 import { readyOf, type Ready } from '@/lib/agent/ready'
 import { callRule } from '@/lib/course/rules'
 import { lossAtStop } from '@/lib/live/limits'
+import { pairRecord, type PairRecord } from '@/lib/agent/pairrecord'
 
 /**
  * You and your agent, as one model every screen reads. It learns from what you do and practises with practice
@@ -99,6 +100,14 @@ const EX_LEARNED: Learned = {
 const EX_PRACTICE = [0.76, -0.48, 1.2, -0.7, 1.2, 0.92, -0.8, 1.1, 1.2, -0.34]
 /** The example's last n practice trades, newest first: what each made after fees. */
 export const exPractice = (n: number): number[] => EX_PRACTICE.slice(EX_PRACTICE.length - n).reverse()
+/** The pair of the example's practice trade i (newest first): its own SOL, or ETH, one of the busiest pairs. */
+export const exPairOf = (i: number) => (i % 2 ? 'ETH' : 'SOL')
+/** The example's practice by pair, from the same ten trades. */
+export const exPairs = (n: number): PairRecord[] => {
+  const by = new Map<string, number[]>()
+  exPractice(n).forEach((pnl, i) => by.set(exPairOf(i), [...(by.get(exPairOf(i)) ?? []), pnl]))
+  return [...by].map(([symbol, list]) => pairRecord(symbol, list.map(pnl => ({ pnl, closedAt: 0 })), Infinity))
+}
 /** The EXAMPLE agent's rules on past prices: nine trades at $25 and 3×, four won, each stop −$1.59 and take profit +$2.91. */
 export const EX_PAST: PastRun = { days: 30, trades: 9, wins: 4, pnl: 3.69, worstDay: -1.59, markets: ['SOL'], from: 0, to: 0, list: [], open: 0, marginUsd: 25, leverage: 3, curve: [0, -1.59, 1.32, -0.27, 2.64, 1.05, -0.54, 2.37, 0.78, 3.69] }
 /** An example agent's readiness after n of its ten practice trades: labelled as an example wherever it shows. */

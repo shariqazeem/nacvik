@@ -143,6 +143,8 @@ export type TradeContext = Partial<MarketRead> & {
   /** Bought near support, or shorted near resistance. */
   atLevel: boolean | null
   hourUtc: number
+  /** A practice trade on the basics, before it had your strategy: never counted toward ready. */
+  basics?: boolean
 }
 
 export function tradeContext(

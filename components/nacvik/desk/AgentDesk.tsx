@@ -17,10 +17,12 @@ import { sourceWords } from '@/lib/course/rules'
 import type { CoachRule } from '@/lib/client/agent'
 import { PublicSwitch } from '../PublicAgent'
 import { signed, tone } from '../bits'
-import { exPractice, useHx } from '../state'
+import { exPairOf, exPractice, useHx } from '../state'
 import { StateSec } from './AgentState'
 import { PastSec } from './PastSec'
 import { Cells, Hd, hm, Lab, Mark, Rec, RuleRow, useFresh } from './kit'
+import { PairsSec } from './PairsSec'
+import { BASICS_WORDS } from '@/lib/agent/basics'
 
 /**
  * The Agent page, as the desk draws it: what your agent is (the plate), where it is (Learning, Ready, Trading, with
@@ -219,9 +221,12 @@ export function AgentDesk() {
         </div>
       ) : (
         <p className="px-4 pb-3 k-small" data-agent-practice-none>
-          {L?.strategy ? 'It opens a practice trade when your strategy fits the market. Each one lands here, open or closed.' : 'Its practice starts when it has your strategy. Each practice trade lands here.'}
+          {L?.strategy
+            ? 'It opens a practice trade when your strategy fits the market, on your pairs and the busiest ones. Each one lands here, open or closed.'
+            : `Until it has your strategy, it practises the basics on the busiest pairs: ${BASICS_WORDS}. They don’t count toward ready. Each one lands here.`}
         </p>
       )}
+      <PairsSec />
     </div>
   )
 
@@ -328,7 +333,7 @@ function exItems(n: number): JudgeItem[] {
     .map((pnl, i) => ({
       key: `ex-practice-${n - i}`,
       positionId: null,
-      symbol: 'SOL',
+      symbol: exPairOf(i),
       side: i % 3 === 2 ? ('short' as const) : ('long' as const),
       margin: 25,
       leverage: 3,
@@ -377,6 +382,7 @@ function PracticeRow({ i }: { i: JudgeItem }) {
       <div className="mt-1 flex items-center justify-between gap-3">
         <span className="k-small min-w-0 truncate">
           {how}
+          {i.basics ? ' · the basics' : ''}
           {said ? ` · you’d ${said === 'yes' ? 'take it' : 'skip it'}` : ''}
         </span>
         {i.open && !said && (

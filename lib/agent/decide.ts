@@ -32,5 +32,5 @@ export function decide(s: Strategy, r: MarketRead): { side: Side; why: string } 
   return null
 }
 
-const fmt = (p: number) => (p >= 1 ? `$${p.toFixed(p >= 100 ? 2 : 3)}` : `$${Number(p.toPrecision(4))}`)
+const fmt = (p: number) => (p >= 1000 ? `$${p.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : p >= 1 ? `$${p.toFixed(p >= 100 ? 2 : 3)}` : `$${Number(p.toPrecision(4))}`)
 

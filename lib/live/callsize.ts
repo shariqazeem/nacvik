@@ -1,7 +1,7 @@
 import { db, now } from '@/lib/db'
 import { pacMarkets, pacPrices } from '@/lib/markets/pacifica'
 import { TAKER_FEE } from '@/lib/practice/math'
-import { agentSize, agentSizeWhy, myLimitsNow, utcDay } from './limits'
+import { agentSize, agentSizeWhy, myLimitsNow, startingSize, utcDay } from './limits'
 import { pacAccount, type PacAccount } from './pacifica'
 import { earnedFor } from './earnedof'
 import { feeWith } from './builder'
@@ -22,10 +22,9 @@ function accountOf(wallet: string): Promise<PacAccount | null> {
   return p
 }
 
-export const NO_USDC_FOR_CALLS = 'Your account has no USDC right now. My calls are the size my real trades would be, so they start again when you add some.'
-
 /**
- * The size of one of your agent's calls: the real trade it would place on your Pacifica account right now.
+ * The size of one of your agent's calls: the real trade it would place on your Pacifica account right now, or,
+ * with no USDC there yet, its first real trade ($25 to start at 3×; `starting`).
  * It counts what its real trades count (agentSize): your equity and free USDC, your risk and leverage limits,
  * its earned size ($25 to start) and 3×, the strategy's stop and Pacifica's smallest order. A call sized this way makes or
  * loses what that real trade would have, so its line and yours compare in dollars. When the real trade
@@ -35,7 +34,7 @@ export const NO_USDC_FOR_CALLS = 'Your account has no USDC right now. My calls a
 export async function callSize(
   wallet: string,
   o: { symbol: string; marginPct: number; leverage: number; stopPct: number; maxMarginUsd?: number | null },
-): Promise<{ marginUsd: number; leverage: number } | { why: string } | null> {
+): Promise<{ marginUsd: number; leverage: number; starting?: true } | { why: string } | null> {
   let read: [Awaited<ReturnType<typeof pacMarkets>>, Awaited<ReturnType<typeof pacPrices>>, PacAccount | null]
   try {
     read = await Promise.all([pacMarkets(), pacPrices(3_000), accountOf(wallet)])
@@ -47,7 +46,11 @@ export async function callSize(
   const mark = prices.get(o.symbol)?.mark
   if (!market || !mark || !(mark > 0)) return null
   const equity = Number(account?.account_equity)
-  if (!account || !(equity > 0)) return { why: NO_USDC_FOR_CALLS }
+  // No USDC yet: it practises at the size of its first real trade, so it practises from the moment you connect.
+  if (!account || !(equity > 0)) {
+    const first = startingSize({ market, mark, leverage: o.leverage, maxMarginUsd: o.maxMarginUsd, perTradeUsd: earnedFor(wallet).perTradeUsd })
+    return first && 'marginUsd' in first ? { ...first, starting: true } : first
+  }
   liveTables()
   const row = db().prepare('SELECT mine FROM live_accounts WHERE wallet = ?').get(wallet) as { mine: string | null } | undefined
   // Pacifica's taker fee, and Nacvik's when the account approved it: calls are sized like real orders.

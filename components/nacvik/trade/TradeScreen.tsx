@@ -792,7 +792,7 @@ function BelowChart({ holding }: { holding: Pos | null }) {
                   </tr>
                 ))
               ) : (
-                <Empty>{h.learned?.strategy ? 'No practice trade open. It opens one when your strategy fits the market.' : 'Its practice starts when it writes your strategy, after your first 5 trades. Practice money, no real money.'}</Empty>
+                <Empty>{h.learned?.strategy ? 'No practice trade open. It opens one when your strategy fits the market.' : 'No practice trade open. Until it writes your strategy, it practises the basics on the busiest pairs. Practice money, no real money.'}</Empty>
               ))}
             {tab === 'history' &&
               (hist.length ? (

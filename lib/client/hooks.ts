@@ -7,6 +7,7 @@ import type { PositionView } from '@/lib/views'
 import type { HistoryState } from '@/lib/live/learnreal'
 import type { Readiness } from '@/lib/agent/readiness'
 import type { PublicSetting } from './agent'
+import type { PairRecord } from '@/lib/agent/pairrecord'
 
 /** One of its real trades, closed: what the handover shows as evidence. Times in ms. */
 export type RealYes = { key: string; symbol: string; side: 'long' | 'short'; pnl: number; reason: 'stop' | 'target' | 'manual' | 'liquidated'; stop: boolean; widened?: boolean; closedAt: number }
@@ -31,6 +32,8 @@ export type Me = {
     learned: Learned | null
     startedAt: number | null
     version: number
+    /** Its practice by pair: on the basics before your strategy, then on your strategy. */
+    pairs?: PairRecord[]
   }
   /** Whether your agent is ready to trade your balance, check by check (lib/agent/readiness.ts). Null for an old practice session. */
   readiness: Readiness | null

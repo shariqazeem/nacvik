@@ -9,7 +9,8 @@ import { pastStateOf } from './past'
 
 /**
  * The gate for real money: your agent's readiness, read from this account (lib/agent/readiness.ts holds the
- * arithmetic). Its practice counts from the moment it had your strategy, or took one passed on to you: an agent
+ * arithmetic). Its practice counts from the moment it had your strategy, or took one passed on to you (never
+ * its practice on the basics before that): an agent
  * given someone's skill becomes ready again on your account, from its practice here. Unlock is open once it's
  * ready (lib/live/real.ts setAgentMode); taking it back is always open. Its rules on past prices are read as last
  * tested (lib/agent/past.ts); pass `past` to judge a given result instead (tests).
@@ -21,9 +22,9 @@ export function readinessFor(wallet: string, past?: PastResult | null): Readines
   const theirs = inh && inh.keep === 'theirs' ? inh : null
   const from = theirs ? theirs.since : (a?.started_at ?? 0)
   const practice = db()
-    .prepare("SELECT pnl, reason FROM positions WHERE wallet = ? AND who = 'agent' AND status = 'closed' AND opened_at >= ? ORDER BY closed_at DESC, id DESC LIMIT 200")
+    .prepare("SELECT pnl, reason FROM positions WHERE wallet = ? AND who = 'agent' AND status = 'closed' AND opened_at >= ? AND COALESCE(CASE WHEN json_valid(context) THEN json_extract(context, '$.basics') END, 0) = 0 ORDER BY closed_at DESC, id DESC LIMIT 200")
     .all(wallet, from) as { pnl: number | null; reason: string | null }[]
-  const open = (db().prepare("SELECT COUNT(*) AS n FROM positions WHERE wallet = ? AND who = 'agent' AND status = 'open'").get(wallet) as { n: number }).n
+  const open = (db().prepare("SELECT COUNT(*) AS n FROM positions WHERE wallet = ? AND who = 'agent' AND status = 'open' AND COALESCE(CASE WHEN json_valid(context) THEN json_extract(context, '$.basics') END, 0) = 0").get(wallet) as { n: number }).n
   const strategy = Boolean(L?.strategy)
   return readinessOf({
     strategy,

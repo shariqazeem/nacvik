@@ -3,10 +3,11 @@
 import { pct } from '@/lib/client/format'
 import { PAST_TO_JUDGE } from '@/lib/agent/readiness'
 import { HoldButton, signed } from '../bits'
-import { useHx } from '../state'
+import { exPairs, useHx } from '../state'
 import { Checks, Its, States } from './kit'
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
+const andList = (xs: string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`)
 
 /**
  * Where your agent is, and the one thing that moves it.
@@ -26,6 +27,10 @@ export function StateSec({ full = false }: { full?: boolean }) {
   const inh = h.learned?.inherited ?? null
   const blocked = r.state === 'ready' ? h.lockedFor('agent') : null
   const rec = rd?.practice.recent
+  // Where: your pairs, and any pair where its practice of your strategy holds up (lib/agent/pairs.ts).
+  const own = (h.learned?.strategy?.markets ?? []).map(m => m.symbol)
+  const earned = (ex ? exPairs(rd?.practice.n ?? 10) : (v.me?.agent.pairs ?? [])).filter(p => p.earned && !own.includes(p.symbol)).map(p => p.symbol)
+  const where = own.length ? `, on ${andList(own)}${earned.length ? `, and on ${andList(earned)}, where its practice holds up` : ''}` : ''
   const said =
     rd && rec
       ? `I learned ${inh && inh.keep === 'theirs' ? `${inh.name}’s strategy` : `your strategy from ${plural(rd.yours, 'trade')}${rd.marks ? ` and ${plural(rd.marks, 'mark')}` : ''}`}, and practised it ${plural(rd.practice.n, 'time')}: the last ${rec.n} won ${rec.wins}, ${signed(rec.pnl)} after fees.${rd.past && rd.past.trades >= PAST_TO_JUDGE ? ` On the last ${rd.past.days} days of prices my rules made ${signed(rd.past.pnl)}.` : ''}`
@@ -49,7 +54,7 @@ export function StateSec({ full = false }: { full?: boolean }) {
             <HoldButton label="Hold to unlock" onDone={() => h.setSeat('agent')} className="k-btn w-full mt-3" data-unlock="1" />
           )}
           <p className="k-small mt-2">
-            It trades your balance on its own: {per != null ? `$${per} a trade to start` : 'your size'}, {lev}× at most, a stop on every order, inside your limits ({pct(lim.riskPct, { dp: 0 })} a trade, −{pct(lim.dailyPct, { dp: 0 })} a day). One tap takes it back. {rd?.past ? 'Practice and past prices' : 'Its practice'}, not a promise.
+            It trades your balance on its own{where}: {per != null ? `$${per} a trade to start` : 'your size'}, {lev}× at most, a stop on every order, inside your limits ({pct(lim.riskPct, { dp: 0 })} a trade, −{pct(lim.dailyPct, { dp: 0 })} a day). One tap takes it back. {rd?.past ? 'Practice and past prices' : 'Its practice'}, not a promise.
           </p>
         </div>
       ) : r.state === 'trading' ? (

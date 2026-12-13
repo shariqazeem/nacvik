@@ -38,7 +38,7 @@ let accountReads = 0
 globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
   const url = String(input instanceof Request ? input.url : input)
   if ((init?.method ?? 'GET').toUpperCase() !== 'GET') throw new Error(`blocked write ${url}`)
-  if (url.includes('/info/prices')) return reply([{ symbol: 'SOL', mark: String(MARK), mid: String(MARK), oracle: String(MARK), funding: '0.0000125', open_interest: '1', volume_24h: '1', yesterday_price: '70', timestamp: now }])
+  if (url.includes('/info/prices')) return reply([{ symbol: 'SOL', mark: String(MARK), mid: String(MARK), oracle: String(MARK), funding: '0.0000125', open_interest: '1', volume_24h: '5000000', yesterday_price: '70', timestamp: now }])
   if (/\/info(\?|$)/.test(url)) return reply([{ symbol: 'SOL', instrument_type: 'perpetual', max_leverage: 20, min_order_size: '10', tick_size: '0.01', lot_size: '0.01', funding_rate: '0' }])
   if (/\/kline(\/mark)?\?/.test(url)) return reply(kline(url.includes('interval=1h') ? h1 : m15))
   if (url.includes('/account?')) {
@@ -56,7 +56,6 @@ const { ensureUser, positionsOf } = await import('../lib/practice/book')
 const { verdictDeps } = await import('../lib/agent/verdict')
 const trader = await import('../lib/agent/trader')
 const { stepsOf } = await import('../lib/agent/steps')
-const { NO_USDC_FOR_CALLS } = await import('../lib/live/callsize')
 const { leastMargin } = await import('../lib/live/limits')
 const { pacMarkets } = await import('../lib/markets/pacifica')
 
@@ -114,13 +113,14 @@ test('on $10 at a 2% stop, Pacifica’s smallest order could lose more than your
   assert.match(steps[0].text, /^I passed on SOL: The smallest SOL order could lose \$0\.2\d at my 2% stop, more than your \$0\.20 a trade\./)
 })
 
-test('with no USDC on Pacifica there are no calls, and its step says when they start again', async () => {
+test('with no USDC on Pacifica it still practises, at the size of its first real trade: $25 at 3×', async () => {
   const w = 'CallsNone11111111111111111111111111111111111'
   agent(w, 'none')
-  const before = asked
-  assert.equal(await trader.agentTick(w), 0)
-  assert.equal(asked, before)
-  assert.deepEqual(passes(w).map(s => s.text), [`I passed on SOL: ${NO_USDC_FOR_CALLS}`])
+  assert.equal(await trader.agentTick(w), 1)
+  const [p] = positionsOf(w, 'agent', 'open')
+  assert.equal(p.margin, 25)
+  assert.equal(p.leverage, 3)
+  assert.equal(passes(w).length, 0)
 })
 
 test('when Pacifica doesn’t answer, nothing happens this look: no call, no step, no Claude', async () => {
@@ -132,4 +132,33 @@ test('when Pacifica doesn’t answer, nothing happens this look: no call, no ste
   assert.ok(accountReads > before.reads)
   assert.equal(passes(w).length, 0)
   assert.equal(positionsOf(w, 'agent', 'open').length, 0)
+})
+
+test('before it has your strategy it practises the basics: the rules alone, no Claude, $25 at 3×, never counted toward ready', async () => {
+  const { basicsOn } = await import('../lib/agent/basics')
+  const { readinessFor } = await import('../lib/agent/gates')
+  const w = 'CallsBasics111111111111111111111111111111111'
+  ensureUser(w)
+  accounts.set(w, 'none')
+  // The test's candles fire the trend entry; the basics trade at levels.
+  trader.practiceDeps.basics = m => ({ ...basicsOn(m), entry: 'trend', sides: ['long'] })
+  const before = asked
+  try {
+    assert.equal(await trader.agentTick(w, 0), 1)
+  } finally {
+    trader.practiceDeps.basics = basicsOn
+  }
+  assert.equal(asked, before, 'Claude isn’t asked about the basics')
+  const [p] = positionsOf(w, 'agent', 'open')
+  assert.equal(p.symbol, 'SOL', 'on the busiest pairs')
+  assert.equal(p.margin, 25)
+  assert.equal(p.leverage, 3)
+  assert.equal(JSON.parse(p.context ?? '{}').basics, true)
+  const said = stepsOf(w).map(s => s.text)
+  assert.ok(said.some(t => t.startsWith('Until I have your strategy, I practise the basics')))
+  assert.ok(said.some(t => /^I opened a practice trade: long SOL, \$25 at 3×.*The basics: /.test(t)))
+  // Closed in profit, then your strategy arrives: still not counted, even read from before it began.
+  db().prepare("UPDATE positions SET status = 'closed', closed_at = ?, pnl = 1.2, exit = entry WHERE id = ?").run(nowSec(), p.id)
+  db().prepare("UPDATE agents SET status = 'trading', learned = ?, started_at = 0 WHERE wallet = ?").run(JSON.stringify({ trades: 5, wins: 3, pnl: 4, best: [], mistakes: [], strategy, needed: 0 }), w)
+  assert.equal(readinessFor(w).practice.n, 0)
 })

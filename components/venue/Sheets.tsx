@@ -162,7 +162,7 @@ function MeetAgent() {
         <ol className="mt-4 grid gap-2 text-[14px] leading-snug" data-earns>
           {[
             ['You trade. It learns.', 'Your first five trades teach one basic each: the stop, leverage, cost, the level, the exit.'],
-            ['It practises. You check.', 'Your strategy, with practice money on live prices. Its losses count too.'],
+            ['It practises. You check.', 'The basics from the start, then your strategy, with practice money on live prices. Its losses count too.'],
             ['It says it’s ready. You decide.', 'With the evidence. Unlock it, and it trades inside your limits. One tap takes it back.'],
           ].map(([k, rest], i) => (
             <li key={k} className="flex items-start gap-2.5">

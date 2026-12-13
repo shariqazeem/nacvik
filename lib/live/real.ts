@@ -47,6 +47,7 @@ import {
   type PacPosition,
   type Signer,
 } from './pacifica'
+import { busyPairs, earnedPairs, pairRecords } from '@/lib/agent/pairs'
 import {
   agentCap,
   agentSize,
@@ -1240,7 +1241,7 @@ export async function liveTick(): Promise<{ placed: number; proposed: number }> 
   db().prepare("UPDATE live_proposals SET status = 'expired' WHERE status = 'pending' AND expires_at <= ?").run(t)
   const rows = db().prepare("SELECT * FROM live_accounts WHERE status IN ('auto', 'on', 'ask') AND bound_at IS NOT NULL AND agent_sealed != ''").all() as AccountRow[]
   if (!rows.length) return { placed: 0, proposed: 0 }
-  const [markets, prices] = await Promise.all([pacMarkets(), pacPrices(3_000)])
+  const [markets, prices, busy] = await Promise.all([pacMarkets(), pacPrices(3_000), busyPairs()])
   let placed = 0
   let proposed = 0
   for (const r of rows) {
@@ -1269,7 +1270,9 @@ export async function liveTick(): Promise<{ placed: number; proposed: number }> 
       let risk: OpenRisk | null = null
       const openNow = async () => (risk ??= openRisk(open, await pacOpenOrders(r.wallet), x => prices.get(x)?.mark, fee))
       const halfHour = Math.floor(now() / 1800)
-      for (const m of s.markets.filter(x => x.id.startsWith('pac-'))) {
+      // Your pairs, then any pair where its practice of your strategy holds up (lib/agent/pairs.ts): same limits, same size.
+      const own = s.markets.filter(x => x.id.startsWith('pac-'))
+      for (const m of [...own, ...earnedPairs(own, busy, pairRecords(r.wallet, { basics: false }))]) {
         if (room <= 0) break
         const symbol = m.id.slice(4)
         if (open.some(p => p.symbol === symbol) || waiting.includes(symbol) || recentlyFailed(r.wallet, symbol, t)) continue
