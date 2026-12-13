@@ -10,7 +10,7 @@ import { CallChart, PlanChart } from './Judge'
 import { Checks, Its, Mark, States, type AgentState } from './desk/kit'
 import { ReplayChart, useLessons, useReducedMotion, useReplayData } from './Replay'
 import { cx, HoldButton, signed, tone } from './bits'
-import { exReadiness, useHx } from './state'
+import { EX_PAST, exReadiness, useHx } from './state'
 
 /**
  * The front door, for someone who hasn't connected: not a page about Nacvik but its whole loop, played in a
@@ -193,7 +193,8 @@ export function Landing() {
     says = !done ? (
       <>
         I learned your strategy from 5 trades and 3 marks, and practised it 10 times: the last 10 won {rec.wins},{' '}
-        <span className="num font-semibold whitespace-nowrap" style={{ color: tone(rec.pnl) }}>{signed(rec.pnl)}</span> after fees. I’m ready when you are.
+        <span className="num font-semibold whitespace-nowrap" style={{ color: tone(rec.pnl) }}>{signed(rec.pnl)}</span> after fees, and on the last 30 days of prices my rules made{' '}
+        <span className="num font-semibold whitespace-nowrap" style={{ color: tone(EX_PAST.pnl) }}>{signed(EX_PAST.pnl)}</span>. I’m ready when you are.
       </>
     ) : (
       'Example: nothing was unlocked. With real USDC, I’d trade your balance on my own now, inside your limits.'

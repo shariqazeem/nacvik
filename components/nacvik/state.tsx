@@ -5,6 +5,7 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import type { Learned } from '@/lib/agent/learn'
 import type { RealProposal } from '@/lib/client/real'
 import { readinessOf, type Readiness } from '@/lib/agent/readiness'
+import type { PastRun } from '@/lib/agent/backtest'
 import { useAnswer, useCoach, useMakeRule, useProposals, useSetRule, useWaited, type Answer, type AnswerResult, type CoachRule, type Proposal } from '@/lib/client/agent'
 import { tell } from '@/components/venue/bits'
 import { px } from '@/lib/client/format'
@@ -98,8 +99,11 @@ const EX_LEARNED: Learned = {
 const EX_PRACTICE = [0.76, -0.48, 1.2, -0.7, 1.2, 0.92, -0.8, 1.1, 1.2, -0.34]
 /** The example's last n practice trades, newest first: what each made after fees. */
 export const exPractice = (n: number): number[] => EX_PRACTICE.slice(EX_PRACTICE.length - n).reverse()
+/** The EXAMPLE agent's rules on past prices: nine trades at $25 and 3×, four won, each stop −$1.59 and take profit +$2.91. */
+export const EX_PAST: PastRun = { days: 30, trades: 9, wins: 4, pnl: 3.69, worstDay: -1.59, markets: ['SOL'], from: 0, to: 0, list: [], open: 0, marginUsd: 25, leverage: 3, curve: [0, -1.59, 1.32, -0.27, 2.64, 1.05, -0.54, 2.37, 0.78, 3.69] }
 /** An example agent's readiness after n of its ten practice trades: labelled as an example wherever it shows. */
-export const exReadiness = (n: number, yours = 14, marks = 9, open = 0): Readiness => readinessOf({ strategy: true, yours, need: 0, marks, practice: exPractice(n).map(pnl => ({ pnl, reason: pnl > 0 ? 'target' : 'stop' })), open })
+export const exReadiness = (n: number, yours = 14, marks = 9, open = 0): Readiness =>
+  readinessOf({ strategy: true, yours, need: 0, marks, practice: exPractice(n).map(pnl => ({ pnl, reason: pnl > 0 ? 'target' : 'stop' })), open, past: EX_PAST })
 const exCurve = (pnls: number[]) => {
   let x = 0
   return [0, ...[...pnls].reverse().map(p => (x = Math.round((x + p) * 100) / 100))]

@@ -19,6 +19,7 @@ import { PublicSwitch } from '../PublicAgent'
 import { signed, tone } from '../bits'
 import { exPractice, useHx } from '../state'
 import { StateSec } from './AgentState'
+import { PastSec } from './PastSec'
 import { Cells, Hd, hm, Lab, Mark, Rec, RuleRow, useFresh } from './kit'
 
 /**
@@ -284,6 +285,7 @@ export function AgentDesk() {
         {inh && <Inherited inh={inh} />}
         {!stranger && cells}
         {rules}
+        {!stranger && <PastSec />}
         {!stranger && practice}
         {limits}
         {buttons}
@@ -309,6 +311,7 @@ export function AgentDesk() {
         {call}
         {!stranger && cells}
         {rules}
+        {!stranger && <PastSec />}
         {!stranger && practice}
         {reads}
         {ask}

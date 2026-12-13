@@ -155,6 +155,11 @@ test('it tells you itself: once when its practice holds up, quietly when it stop
       )
       .run(wallet, at - 600, at - 600, at, pnl, pnl > 0 ? 'target' : 'stop')
   for (let i = 0; i < 5; i++) close(0.1, since + 1_000 + i * 60)
+  // Practice holds up, but its rules haven't been tested on past prices yet: it says nothing until they have.
+  assert.equal(readinessFor(wallet).ready, false)
+  assert.equal(announceReady(wallet), null, 'it never said ready, so there is nothing to take back')
+  const { savePast } = await import('../lib/agent/past')
+  savePast(wallet, { days: 30, trades: 8, wins: 5, pnl: 2.4, worstDay: -1.59, markets: ['SOL'], from: 0, to: 0, list: [], open: 0, marginUsd: 25, leverage: 3, curve: [0, 2.4] })
   assert.equal(readinessFor(wallet).ready, true)
   assert.equal(announceReady(wallet), 'ready')
   assert.equal(announceReady(wallet), null, 'said once')

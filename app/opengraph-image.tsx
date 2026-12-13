@@ -103,7 +103,7 @@ export default function OpenGraphImage() {
                   { halves: ['It practises.', 'You check.'], kind: 'ring', n: 10, on: 7 },
                 ]}
               />
-              <State name="Ready" beats={[{ halves: ['It says so.', 'You unlock.'], kind: 'check', n: 3, on: 1 }]} />
+              <State name="Ready" beats={[{ halves: ['It says so.', 'You unlock.'], kind: 'check', n: 4, on: 1 }]} />
               <State name="Trading" beats={[{ halves: ['It trades.', 'You watch.'] }]} />
             </div>
           </div>

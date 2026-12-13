@@ -141,6 +141,7 @@ db().exec(`
 `)
 
 const real = await import('../lib/live/real')
+const { savePast } = await import('../lib/agent/past')
 const { messageFor } = await import('../lib/live/sign')
 const inbox = await import('../lib/agent/inbox')
 const coach = await import('../lib/agent/coach')
@@ -161,6 +162,12 @@ const notices = (kind: string) => db().prepare('SELECT key, title, body FROM pus
 const aMinuteLater = () => db().prepare('UPDATE live_orders SET at = at - 60 WHERE wallet = ?').run(wallet)
 
 /** Its practice trades: closed, with practice money on live prices, each one you answered ("Would you take it?"). */
+/** A passing test on past prices for the rules it trades now, then the switch: unlocking needs both. */
+const PAST_OK = { days: 30, trades: 8, wins: 5, pnl: 2.4, worstDay: -1.59, markets: ['SOL'], from: 0, to: 0, list: [], open: 0, marginUsd: 25, leverage: 3, curve: [0, 2.4] }
+function unlock(mode: Parameters<typeof real.setAgentMode>[1]) {
+  savePast(wallet, PAST_OK)
+  real.setAgentMode(wallet, mode)
+}
 function agentCalls(n: number) {
   const t = nowSec() - 20_000
   for (let i = 0; i < n; i++)
@@ -392,6 +399,9 @@ test('your agent: learning, ready, unlocked; asking first is yours to choose; a 
   assert.throws(() => real.setAgentMode(wallet, 'auto'), /1 more practice trade,/)
   assert.equal((await real.realView(wallet)).agentMode, 'off')
   agentCalls(1)
+  // Its rules are tested on past prices before it says it's ready.
+  assert.throws(() => real.setAgentMode(wallet, 'ask'), /testing my rules on the last 30 days/)
+  savePast(wallet, PAST_OK)
   // Ready: you unlock it, here asking you before each trade.
   real.setAgentMode(wallet, 'ask')
   assert.equal((await real.realView(wallet)).agentMode, 'ask')
@@ -429,7 +439,7 @@ test('your agent: learning, ready, unlocked; asking first is yours to choose; a 
   db().prepare('UPDATE live_proposals SET expires_at = ? WHERE id = ?').run(nowSec() - 1, c)
   await assert.rejects(real.answerProposal(wallet, c, 'place'), /expired/)
   // Unlocked, on its own or asking first is yours to choose: nothing more to earn.
-  real.setAgentMode(wallet, 'auto')
+  unlock('auto')
   assert.equal((await real.realView(wallet)).agentMode, 'auto')
   real.setAgentMode(wallet, 'off')
   assert.equal((await real.realView(wallet)).agentMode, 'off')
@@ -518,7 +528,7 @@ test('no Claude, no trade: without Claude the agent proposes nothing and places 
     return { take: true, why: 'Never asked.' }
   }
   for (const mode of ['ask', 'auto'] as const) {
-    real.setAgentMode(wallet, mode)
+    unlock(mode)
     aMinuteLater()
     assert.deepEqual(await real.liveTick(), { placed: 0, proposed: 0 })
   }
@@ -546,7 +556,7 @@ test('the engine: off does nothing; ask writes one proposal and never orders; au
   const before = writes()
   assert.deepEqual(await real.liveTick(), { placed: 0, proposed: 0 })
 
-  real.setAgentMode(wallet, 'ask')
+  unlock('ask')
   assert.deepEqual(await real.liveTick(), { placed: 0, proposed: 1 })
   assert.deepEqual(await real.liveTick(), { placed: 0, proposed: 0 })
   assert.equal(writes(), before)
@@ -561,7 +571,7 @@ test('the engine: off does nothing; ask writes one proposal and never orders; au
   assert.deepEqual([ask.length, ask[0].key, ask[0].title], [1, `ask:real:${p[0].id}`, 'Your agent asks: long SOL'])
   assert.match(ask[0].body, /^Real money: \$3\.55 at 3×, at most −\$0\.\d\d\. It waits 10 minutes for your answer\.$/)
 
-  real.setAgentMode(wallet, 'auto')
+  unlock('auto')
   assert.equal((await real.realView(wallet)).proposals.length, 0)
   aMinuteLater()
   assert.deepEqual(await real.liveTick(), { placed: 1, proposed: 0 })
@@ -589,7 +599,7 @@ test('switching your agent while its look is still asking Claude: to ask first, 
   let asked = 0
   verdictDeps.callTrade = async setup => {
     asked++
-    if (switchTo) real.setAgentMode(wallet, switchTo)
+    if (switchTo) unlock(switchTo)
     return { take: true, why: (setup as { setup: { found: string } }).setup.found }
   }
   const orderRows = () => (db().prepare('SELECT COUNT(*) AS n FROM live_orders WHERE wallet = ?').get(wallet) as { n: number }).n
@@ -603,7 +613,7 @@ test('switching your agent while its look is still asking Claude: to ask first, 
     const before = { writes: writes(), rows: orderRows(), asks: notices('ask').length }
     // On its own, switched to ask first while Claude was answering: the order that look was about to send isn't sent.
     fresh()
-    real.setAgentMode(wallet, 'auto')
+    unlock('auto')
     switchTo = 'ask'
     assert.deepEqual(await real.liveTick(), { placed: 0, proposed: 0 })
     assert.equal(asked, 1, 'the look got as far as Claude')
@@ -611,7 +621,7 @@ test('switching your agent while its look is still asking Claude: to ask first, 
     // Asking first, switched off while Claude was answering: no proposal, and nothing sent to your phone.
     fresh()
     switchTo = 'off'
-    real.setAgentMode(wallet, 'ask')
+    unlock('ask')
     assert.deepEqual(await real.liveTick(), { placed: 0, proposed: 0 })
     assert.equal(asked, 2, 'the look got as far as Claude')
     assert.equal((await real.realView(wallet)).proposals.length, 0)
@@ -636,7 +646,7 @@ test('your agent’s trade with no stop on Pacifica is closed at once, and you h
   aMinuteLater()
   positions = []
   openOrders = []
-  real.setAgentMode(wallet, 'auto')
+  unlock('auto')
   const ask = { symbol: 'SOL', side: 'long' as const, marginUsd: 6, leverage: 3, stopPct: 0.02, targetPct: 0.04, why: 'Trend intact.', by: 'rules' as const }
   const firstRow = (db().prepare('SELECT COALESCE(MAX(id), 0) AS id FROM live_orders').get() as { id: number }).id
   try {
@@ -681,7 +691,7 @@ test('a setup your agent can’t size inside your limits is one step that says w
   try {
     // 0.5% of the $30 account is $0.15 a trade, and Pacifica's smallest SOL order loses more than that at a 2% stop.
     real.setMyLimits(wallet, { riskPct: 0.005 })
-    real.setAgentMode(wallet, 'ask')
+    unlock('ask')
     aMinuteLater()
     assert.deepEqual(await real.liveTick(), { placed: 0, proposed: 0 })
     assert.deepEqual(await real.liveTick(), { placed: 0, proposed: 0 })
@@ -750,7 +760,7 @@ test('no trade takes the day past its stop: what the open positions could still 
     assert.equal(writes(), n)
 
     // Your agent: the same room under its day stop, checked before Claude is asked. No room: a step that says why.
-    real.setAgentMode(wallet, 'ask')
+    unlock('ask')
     assert.deepEqual(await real.liveTick(), { placed: 0, proposed: 0 })
     assert.equal(asked, 0, 'Claude is asked nothing')
     const pass = stepsOf(wallet, { account: 'real' }).find(x => x.job === 'propose' && x.skipped && x.text.startsWith('I passed on SOL: if it'))
@@ -798,7 +808,7 @@ test('real money with Claude: a no is a step with its reason; a yes is a proposa
   const strategy = { markets: [{ id: 'pac-SOL', symbol: 'SOL', maxLeverage: 20 }], sides: ['long'], withTrendOnly: false, entry: 'trend', maxMove1h: 0.03, leverage: 3, marginPct: 0.7, stopPct: 0.02, targetPct: 0.04, cooldownMin: 30, maxPerDay: 3, rules: [] }
   db().prepare('UPDATE agents SET learned = ? WHERE wallet = ?').run(JSON.stringify({ strategy }), wallet)
   db().prepare('DELETE FROM live_proposals WHERE wallet = ?').run(wallet)
-  real.setAgentMode(wallet, 'ask')
+  unlock('ask')
   aMinuteLater()
   const before = writes()
 
@@ -1037,7 +1047,7 @@ test('when Pacifica’s balance history doesn’t answer, no day stop is decided
 })
 
 test('take the key back: our only copy is deleted, the agent is off, a new approval makes a new key', async () => {
-  real.setAgentMode(wallet, 'ask')
+  unlock('ask')
   const res = real.takeKeyBack(wallet)
   assert.deepEqual(res, { took: true })
   const row = db().prepare('SELECT agent_sealed, bound_at, status, taken_back_at FROM live_accounts WHERE wallet = ?').get(wallet) as { agent_sealed: string; bound_at: number | null; status: string; taken_back_at: number | null }

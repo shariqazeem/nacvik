@@ -4,13 +4,15 @@ import { notify, readyNotice } from '@/lib/push/notify'
 import { signed, step } from './steps'
 import { allMarks } from './marks'
 import { agentOf } from './trader'
-import { readinessOf, type PastResult, type Readiness } from './readiness'
+import { PAST_TO_JUDGE, readinessOf, type PastResult, type Readiness } from './readiness'
+import { pastStateOf } from './past'
 
 /**
  * The gate for real money: your agent's readiness, read from this account (lib/agent/readiness.ts holds the
  * arithmetic). Its practice counts from the moment it had your strategy, or took one passed on to you: an agent
  * given someone's skill becomes ready again on your account, from its practice here. Unlock is open once it's
- * ready (lib/live/real.ts setAgentMode); taking it back is always open.
+ * ready (lib/live/real.ts setAgentMode); taking it back is always open. Its rules on past prices are read as last
+ * tested (lib/agent/past.ts); pass `past` to judge a given result instead (tests).
  */
 export function readinessFor(wallet: string, past?: PastResult | null): Readiness {
   const a = agentOf(wallet)
@@ -30,7 +32,7 @@ export function readinessFor(wallet: string, past?: PastResult | null): Readines
     marks: allMarks(wallet).length,
     practice,
     open,
-    past,
+    ...pastIn(wallet, past),
     from: theirs ? { name: theirs.name, trades: theirs.trades } : null,
   })
 }
@@ -63,7 +65,8 @@ export function announceReady(wallet: string): 'ready' | 'not' | null {
     const was = lastSaid(wallet)
     if (r.ready && was?.kind !== 'ready') {
       const rec = r.practice.recent
-      const text = `I’m ready. I learned your strategy and practised it ${r.practice.n} times: the last ${rec.n} won ${rec.wins}, ${signed(rec.pnl)} after fees. Unlock me when you want me to trade your balance, inside your limits.`
+      const past = r.past && r.past.trades >= PAST_TO_JUDGE ? ` On the last ${r.past.days} days of prices my rules made ${signed(r.past.pnl)}.` : ''
+      const text = `I’m ready. I learned your strategy and practised it ${r.practice.n} times: the last ${rec.n} won ${rec.wins}, ${signed(rec.pnl)} after fees.${past} Unlock me when you want me to trade your balance, inside your limits.`
       const id = event(wallet, 'agent_says_ready', text)
       step(wallet, 'practice', 'learn', text, { key: `e:${id}` })
       const lastTold = (db().prepare("SELECT MAX(at) AS at FROM events WHERE wallet = ? AND kind = 'agent_says_ready' AND id < ?").get(wallet, id) as { at: number | null }).at
@@ -89,4 +92,15 @@ export function announceAll(): number {
   let n = 0
   for (const r of rows) if (announceReady(r.wallet) === 'ready') n++
   return n
+}
+
+/** Its past-prices line: the given result, or its last test of the rules it trades now (testing, or couldn't). */
+function pastIn(wallet: string, past: PastResult | null | undefined): { past: PastResult | null; pastNote?: 'testing' | 'failed' } {
+  if (past !== undefined) return { past }
+  const p = pastStateOf(wallet)
+  if (p.state === 'ok') {
+    const { days, trades, wins, pnl, worstDay, markets, from, to } = p.run
+    return { past: { days, trades, wins, pnl, worstDay, markets, from, to } }
+  }
+  return { past: null, pastNote: p.state === 'failed' ? 'failed' : 'testing' }
 }

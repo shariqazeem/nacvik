@@ -1,0 +1,188 @@
+import type { Candle } from '@/lib/markets/types'
+import { fillPrice, grossPnl, liquidationPrice, PERP_SLIPPAGE, stopProblem, TAKER_FEE, type Side } from '@/lib/practice/math'
+import { decide } from './decide'
+import type { Strategy } from './learn'
+import { readCandles } from './market-read'
+import type { YourLevel } from './marks'
+import type { PastResult } from './readiness'
+
+/**
+ * Past prices: your agent's rules on the last days of its markets, traded the way it trades them live.
+ *
+ * - One look per 15-minute candle. The engine looks every minute, but a setup is read on the last closed
+ *   15-minute candle, so a look at each candle's open sees the same moments.
+ * - The same read (readCandles: 119 closed candles and the one forming; 160 closed hours and the one forming,
+ *   built from the 15-minute candles so far, never the finished hour) and the same decision (decide).
+ * - Entry at that candle's open with the practice book's slippage; the strategy's stop and take profit from that
+ *   price; in a candle that touches both, the stop counts first; the taker fee both ways.
+ * - One trade per market at a time, its trades-a-day limit and its wait after a loss, as live.
+ * - Your marks count from the moment you drew them until you moved or removed them, never before: a mark drawn
+ *   today can't trade last week's bounce.
+ *
+ * What it leaves out, and every screen says so: Claude's yes or no, which every live setup also needs, and funding.
+ * Pure (no database, no network), so the server, the example and the tests run the same arithmetic.
+ */
+
+export const PAST_DAYS = 30
+const M15 = 900_000
+const H1 = 3_600_000
+const DAY = 86_400_000
+
+export type PastMarket = { id: string; symbol: string; maxLeverage: number; m15: Candle[]; h1: Candle[] }
+
+/** One trade its rules took on past prices. Times in seconds; `exit`, `how` and `pnl` stay null while it's open at the end. */
+export type PastTrade = {
+  symbol: string
+  side: Side
+  at: number
+  entry: number
+  stop: number
+  target: number
+  exitAt: number | null
+  exit: number | null
+  how: 'stop' | 'target' | null
+  pnl: number | null
+  why: string
+}
+
+export type PastRun = PastResult & {
+  /** Every trade, newest first. */
+  list: PastTrade[]
+  /** Trades still open at the end of the window: not counted. */
+  open: number
+  /** The size each trade was: its starting real size. */
+  marginUsd: number
+  leverage: number
+  /** What its closed trades made, added up in the order they closed, from 0. */
+  curve: number[]
+}
+
+export type PastIn = {
+  s: Strategy
+  markets: PastMarket[]
+  /** The end of the window, in milliseconds. */
+  to: number
+  days?: number
+  marginUsd: number
+  leverage: number
+  fee?: number
+  slip?: number
+  /** Your marks on a market as places it trades, as they stood at a moment (seconds). */
+  yours?: (symbol: string, price: number, sec: number) => YourLevel[]
+}
+
+type Open = { t: PastTrade; k: number; qty: number; fill: number; fee0: number }
+
+const round2 = (n: number) => Math.round(n * 100) / 100
+
+export function pastRun(o: PastIn): PastRun {
+  const { s } = o
+  const days = o.days ?? PAST_DAYS
+  const fee = o.fee ?? TAKER_FEE
+  const slip = o.slip ?? PERP_SLIPPAGE
+  const to = Math.floor(o.to / M15) * M15
+  const from = to - days * DAY
+  const notional = o.marginUsd * o.leverage
+  const markets = o.markets
+    .filter(m => m.m15.length && m.h1.length)
+    .map(m => ({ ...m, at: new Map(m.m15.map((c, i) => [c.ts, i])), hours: 0 }))
+  const open = new Map<string, Open>()
+  const list: PastTrade[] = []
+  const opened = new Map<number, number>()
+  let lastLoss = -Infinity
+
+  const close = (p: Open, c: Candle, how: 'stop' | 'target') => {
+    const side = p.t.side
+    const price = how === 'stop' ? p.t.stop : p.t.target
+    const exit = fillPrice(price, side, slip, false)
+    const pnl = grossPnl(side, p.qty, p.fill, exit) - p.fee0 - p.qty * exit * fee
+    const ms = c.ts + M15 / 2
+    p.t.exitAt = Math.floor(ms / 1000)
+    p.t.exit = exit
+    p.t.how = how
+    p.t.pnl = pnl
+    if (pnl < 0) lastLoss = Math.max(lastLoss, ms)
+  }
+
+  for (let T = from; T < to; T += M15) {
+    // What closed in the candles before this look: the stop first in a candle that touches both.
+    for (const m of markets) {
+      const p = open.get(m.symbol)
+      if (!p) continue
+      while (p.k < m.m15.length && m.m15[p.k].ts + M15 <= T) {
+        const c = m.m15[p.k++]
+        const long = p.t.side === 'long'
+        if (long ? c.l <= p.t.stop : c.h >= p.t.stop) close(p, c, 'stop')
+        else if (long ? c.h >= p.t.target : c.l <= p.t.target) close(p, c, 'target')
+        if (p.t.how) {
+          open.delete(m.symbol)
+          break
+        }
+      }
+    }
+    const day = Math.floor(T / DAY)
+    if ((opened.get(day) ?? 0) >= s.maxPerDay || T - lastLoss < s.cooldownMin * 60_000) continue
+    for (const m of markets) {
+      if (open.has(m.symbol) || (opened.get(day) ?? 0) >= s.maxPerDay) continue
+      while (m.hours < m.h1.length && m.h1[m.hours].ts + H1 <= T) m.hours++
+      const i = m.at.get(T)
+      if (i == null || i < 40 || m.hours < 50) continue
+      const price = m.m15[i].o
+      const m15 = [...m.m15.slice(Math.max(0, i - 119), i), { ts: T, o: price, h: price, l: price, c: price, v: 0 }]
+      const call = decide(s, readCandles(m15, hourly(m, T, price), price, 15, o.yours?.(m.symbol, price, Math.floor(T / 1000)) ?? []))
+      if (!call) continue
+      const side = call.side
+      const stop = side === 'long' ? price * (1 - s.stopPct) : price * (1 + s.stopPct)
+      const target = side === 'long' ? price * (1 + s.targetPct) : price * (1 - s.targetPct)
+      const fill = fillPrice(price, side, slip, true)
+      if (stopProblem(side, fill, liquidationPrice(fill, side, o.leverage, m.maxLeverage), stop, target)) continue
+      const t: PastTrade = { symbol: m.symbol, side, at: Math.floor(T / 1000), entry: fill, stop, target, exitAt: null, exit: null, how: null, pnl: null, why: call.why }
+      list.push(t)
+      open.set(m.symbol, { t, k: i, qty: notional / fill, fill, fee0: notional * fee })
+      opened.set(day, (opened.get(day) ?? 0) + 1)
+    }
+  }
+
+  const closed = list.filter(t => t.pnl != null).sort((a, b) => (a.exitAt ?? 0) - (b.exitAt ?? 0))
+  const byDay = new Map<number, number>()
+  let run = 0
+  const curve = [0]
+  for (const t of closed) {
+    const d = Math.floor((t.exitAt ?? 0) / 86_400)
+    byDay.set(d, (byDay.get(d) ?? 0) + (t.pnl ?? 0))
+    run += t.pnl ?? 0
+    curve.push(round2(run))
+  }
+  return {
+    days,
+    trades: closed.length,
+    wins: closed.filter(t => (t.pnl ?? 0) > 0).length,
+    pnl: round2(run),
+    worstDay: byDay.size ? round2(Math.min(...byDay.values())) : null,
+    markets: markets.map(m => m.symbol),
+    from: Math.floor(from / 1000),
+    to: Math.floor(to / 1000),
+    list: list.reverse(),
+    open: open.size,
+    marginUsd: o.marginUsd,
+    leverage: o.leverage,
+    curve,
+  }
+}
+
+/** The hours as they stood at a look: the last 160 closed, then the one forming, built from its 15-minute candles so far. */
+function hourly(m: PastMarket & { at: Map<number, number>; hours: number }, T: number, price: number): Candle[] {
+  const closed = m.h1.slice(Math.max(0, m.hours - 160), m.hours)
+  const start = Math.floor(T / H1) * H1
+  let o = price
+  let h = price
+  let l = price
+  for (let ts = start; ts < T; ts += M15) {
+    const c = m.m15[m.at.get(ts) ?? -1]
+    if (!c) continue
+    if (ts === start) o = c.o
+    h = Math.max(h, c.h)
+    l = Math.min(l, c.l)
+  }
+  return [...closed, { ts: start, o, h, l, c: price, v: 0 }]
+}

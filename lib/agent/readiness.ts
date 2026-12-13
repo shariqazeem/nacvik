@@ -42,8 +42,10 @@ export type ReadinessIn = {
   practice: PracticeTrade[]
   /** Its practice trades open now. */
   open?: number
-  /** Its rules on past prices; undefined while no test has run, null when one couldn't. */
+  /** Its rules on past prices (lib/agent/past.ts); undefined leaves the line out, null while it's testing or when it couldn't. */
   past?: PastResult | null
+  /** Why there's no result yet: it's testing now, or the last try couldn't run. */
+  pastNote?: 'testing' | 'failed'
   /** When it trades by a strategy someone passed on to you: whose, and from how many of their trades. */
   from?: { name: string; trades: number } | null
 }
@@ -110,8 +112,8 @@ export function readinessOf(i: ReadinessIn): Readiness {
       key: 'past',
       ok: learned && pastOk,
       text: 'Past prices agree',
-      v: past == null ? 'not tested yet' : pastJudged ? usd(past.pnl) : plural(past.trades, 'trade'),
-      s: past == null ? 'its rules on the last days of prices' : pastJudged ? `${plural(past.trades, 'trade')} · last ${past.days} days` : `too few in ${past.days} days to judge`,
+      v: past != null ? (pastJudged ? usd(past.pnl) : plural(past.trades, 'trade')) : !learned ? 'not tested yet' : i.pastNote === 'failed' ? 'couldn’t test' : 'testing now',
+      s: past == null ? 'its rules on the last 30 days of prices' : pastJudged ? `${plural(past.trades, 'trade')} · ${past.wins} won · last ${past.days} days` : `too few in ${past.days} days to judge`,
     })
 
   const ready = checks.every(c => c.ok)
@@ -119,7 +121,13 @@ export function readinessOf(i: ReadinessIn): Readiness {
   if (!learned) next = i.yours ? `I write your strategy after ${plural(Math.max(1, i.need), 'more trade')} of yours.` : `I learn from your trades and the marks you draw. I write your strategy after your first ${MIN_TRADES} trades.`
   else if (!practised) next = `I’m practising your strategy: ${plural(PRACTICE_TO_READY - n, 'more practice trade')}, then I’ll tell you if I’m ready.`
   else if (!holds) next = recent.liquidated ? 'Not yet: one of my last practice trades was liquidated. I keep practising.' : `Not yet: my last ${PRACTICE_TO_READY} practice trades are ${usd(recent.pnl)} after fees. I keep practising.`
-  else if (!pastOk) next = past == null ? 'Not yet: I couldn’t test my rules on past prices. I’ll try again.' : `Not yet: on the last ${past.days} days of prices my rules made ${usd(past.pnl)}. I keep practising.`
+  else if (!pastOk)
+    next =
+      past != null
+        ? `Not yet: on the last ${past.days} days of prices my rules made ${usd(past.pnl)} after fees. I keep practising, and your next trades rewrite them.`
+        : i.pastNote === 'failed'
+          ? 'Not yet: I couldn’t test my rules on past prices. I’ll try again.'
+          : 'Almost: I’m testing my rules on the last 30 days of prices.'
 
   return {
     ready,

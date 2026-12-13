@@ -1,6 +1,7 @@
 'use client'
 
 import { pct } from '@/lib/client/format'
+import { PAST_TO_JUDGE } from '@/lib/agent/readiness'
 import { HoldButton, signed } from '../bits'
 import { useHx } from '../state'
 import { Checks, Its, States } from './kit'
@@ -27,7 +28,7 @@ export function StateSec({ full = false }: { full?: boolean }) {
   const rec = rd?.practice.recent
   const said =
     rd && rec
-      ? `I learned ${inh && inh.keep === 'theirs' ? `${inh.name}’s strategy` : `your strategy from ${plural(rd.yours, 'trade')}${rd.marks ? ` and ${plural(rd.marks, 'mark')}` : ''}`}, and practised it ${plural(rd.practice.n, 'time')}: the last ${rec.n} won ${rec.wins}, ${signed(rec.pnl)} after fees.`
+      ? `I learned ${inh && inh.keep === 'theirs' ? `${inh.name}’s strategy` : `your strategy from ${plural(rd.yours, 'trade')}${rd.marks ? ` and ${plural(rd.marks, 'mark')}` : ''}`}, and practised it ${plural(rd.practice.n, 'time')}: the last ${rec.n} won ${rec.wins}, ${signed(rec.pnl)} after fees.${rd.past && rd.past.trades >= PAST_TO_JUDGE ? ` On the last ${rd.past.days} days of prices my rules made ${signed(rd.past.pnl)}.` : ''}`
       : null
 
   return (

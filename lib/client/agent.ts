@@ -2,6 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient, type QueryClient, type UseMutationResult, type UseQueryResult } from '@tanstack/react-query'
 import { post, reach, useSession } from './hooks'
+import type { PastState } from '@/lib/agent/past'
 
 /**
  * Your agent, for the screens: what it did (the step log), what it asks (proposals, practice and real, one
@@ -249,6 +250,18 @@ export function useCoach(): UseQueryResult<{ rules: CoachRule[]; waits: Record<s
     placeholderData: EMPTY_RULES,
     staleTime: 10_000,
     refetchInterval: 60_000,
+  })
+}
+
+/** Its rules on past prices: the last test of the rules it trades now (lib/agent/past.ts), checked often while it's testing. */
+export function usePast(): UseQueryResult<PastState | null> {
+  const wallet = useWallet()
+  return useQuery({
+    queryKey: ['agent', 'past', wallet],
+    queryFn: () => soft<PastState | null>('/api/agent/past', null),
+    enabled: Boolean(wallet),
+    staleTime: 15_000,
+    refetchInterval: q => (q.state.data?.state === 'testing' ? 15_000 : 120_000),
   })
 }
 
