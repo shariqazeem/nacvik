@@ -1,14 +1,14 @@
 import type { NextRequest } from 'next/server'
 import { fail, json, signedIn } from '@/lib/api'
 import { takenOf } from '@/lib/agent/change'
-import { answerChange, pastStateOf, testPastSoon } from '@/lib/agent/past'
+import { answerChange, editNow, pastStateOf, testPastSoon } from '@/lib/agent/past'
 
 export const dynamic = 'force-dynamic'
 
 /**
  * Its rules on past prices. GET: the last test of the rules it trades now (its result, its curve, its newest trades,
  * and when they didn't hold up, the one change it found), or that it's testing, couldn't, or has no strategy yet;
- * and the change you took, if any. A test that's due starts here too, so the screen doesn't wait for the engine.
+ * the change you took, if any, and what it trades by now (where the editor starts). A test that's due starts here too, so the screen doesn't wait for the engine.
  * POST { answer: 'take' | 'keep' | 'back' }: your answer to the change it found, or back to your rules.
  */
 export async function GET(req: NextRequest) {
@@ -18,8 +18,9 @@ export async function GET(req: NextRequest) {
     testPastSoon(wallet)
     const p = pastStateOf(wallet)
     const taken = takenOf(wallet)
-    if (p.state !== 'ok') return json({ ...p, taken })
-    return json({ ...p, run: { ...p.run, list: p.run.list.slice(0, 12) }, taken })
+    const now = editNow(wallet)
+    if (p.state !== 'ok') return json({ ...p, taken, now })
+    return json({ ...p, run: { ...p.run, list: p.run.list.slice(0, 12) }, taken, now })
   } catch (e) {
     console.error('past', e instanceof Error ? e.message : e)
     return fail('Its test on past prices didn’t load. Try again.', 500)

@@ -4,9 +4,10 @@ import type { Candle } from '@/lib/markets/types'
 import { pacCandlesBetween } from '@/lib/markets/pacifica'
 import { mayCall } from '@/lib/markets/pacbudget'
 import { REAL_LIMITS } from '@/lib/live/limits'
-import { adaptOf, CHECK_DAYS, type Adapted } from './adapt'
+import { adaptOf, changeWords, CHECK_DAYS, type Adapted, type Change } from './adapt'
 import { pastRun, PAST_DAYS, type PastMarket, type PastRun } from './backtest'
-import { dropChange, takeChange } from './change'
+import { dropChange, takeChange, withTaken } from './change'
+import { editOf, foundOfEdit, sameEdit } from './edit'
 import { coached } from './coach'
 import type { Strategy } from './learn'
 import { allMarks, yourLevels, type MarkRow } from './marks'
@@ -87,6 +88,15 @@ export function pastStateOf(wallet: string): PastState {
   return { state: 'failed', at: r.at }
 }
 
+const lost = (run: PastRun) => run.trades >= PAST_TO_JUDGE && run.pnl < 0
+
+/** Tested on these rules, they lost, and no change has been looked for yet: the engine's to do. */
+function adaptDue(wallet: string): boolean {
+  const i = inputsOf(wallet)
+  const r = i ? rowOf(wallet) : undefined
+  return Boolean(i && r && r.sig === i.sig && r.run && !r.adapt && lost(JSON.parse(r.run) as PastRun))
+}
+
 /** Due for a test: never tested on these rules, tested over 6 hours ago, or a failed try over 30 minutes ago. */
 function due(wallet: string): boolean {
   const i = inputsOf(wallet)
@@ -118,11 +128,17 @@ async function candlesOf(symbol: string): Promise<{ m15: Candle[]; h1: Candle[] 
   return p
 }
 
+/**
+ * Where its candles come from (Pacifica, cached; tests swap it), and whether this process looks for a change when its
+ * rules lose: the engine does (engine/main.ts); the web, which serves screens, only runs the test itself.
+ */
+export const pastDeps = { candlesOf, adapt: false }
+
 /** Its markets' candles, for the test and for trying a change (lib/agent/adapt.ts). Markets with none are left out. */
 export async function pastMarketsOf(s: Strategy): Promise<PastMarket[]> {
   const out: PastMarket[] = []
   for (const m of s.markets.filter(x => x.id.startsWith('pac-'))) {
-    const c = await candlesOf(m.id.slice(4)).catch(() => null)
+    const c = await pastDeps.candlesOf(m.id.slice(4)).catch(() => null)
     if (c && c.m15.length > 200 && c.h1.length > 200) out.push({ id: m.id, symbol: m.symbol, maxLeverage: m.maxLeverage, m15: c.m15, h1: c.h1 })
   }
   return out
@@ -144,8 +160,9 @@ export async function testPast(wallet: string): Promise<PastRun | null> {
     const run = markets.length ? pastRun(input) : null
     savePast(wallet, run, i.sig)
     // Its rules didn't hold up: it looks for one change that does, and tells you either way, once for these rules.
-    if (run && run.trades >= PAST_TO_JUDGE && run.pnl < 0) {
-      const a = await adaptOf(input, run)
+    // About 50 runs: one at a time, letting everything else in between.
+    if (pastDeps.adapt && run && lost(run)) {
+      const a = await adaptOf(input, run, { yieldEvery: 1 })
       db().prepare('UPDATE agent_past SET adapt = ? WHERE wallet = ? AND sig = ?').run(JSON.stringify(a), wallet, i.sig)
       const where = `the last ${run.days} days of ${run.markets.join(' and ')}`
       const text = a.found
@@ -160,6 +177,39 @@ export async function testPast(wallet: string): Promise<PastRun | null> {
   } finally {
     running.delete(wallet)
   }
+}
+
+/** What it trades by now, as an edit (lib/agent/edit.ts): where the Agent page's editor starts. Null without a strategy. */
+export function editNow(wallet: string): Change | null {
+  const i = inputsOf(wallet)
+  return i ? editOf(i.s) : null
+}
+
+/** Your edit, tested on the same 30 days the way its rules are, with your marks. Nothing is kept. */
+export async function tryEdit(wallet: string, c: Change): Promise<PastRun | null> {
+  const i = inputsOf(wallet)
+  if (!i) return null
+  const s = withTaken(i.s, { change: c })
+  const markets = await pastMarketsOf(s)
+  return markets.length ? pastRun({ s, markets, to: Date.now(), ...pastSize(s), yours: marksAt(i.marks), zoneHalf: i.zoneHalf }) : null
+}
+
+/**
+ * You keep your edit: laid over its strategy like a change it found (practice and real, lib/agent/coach.ts), said in
+ * its work with what it made on past prices, and tested again. Back to yours drops it, as it drops a change it found.
+ */
+export async function keepEdit(wallet: string, c: Change, retest: (wallet: string) => void = testPastSoon): Promise<string> {
+  const i = inputsOf(wallet)
+  if (!i) throw new Error('Your agent has no strategy to edit yet.')
+  if (sameEdit(editOf(i.s), c)) throw new Error('That’s how it trades now.')
+  const run = await tryEdit(wallet, c)
+  if (!run) throw new Error('It couldn’t test your edit on past prices just now. Try again in a minute.')
+  const found = foundOfEdit(c, run, changeWords(c, run.markets))
+  takeChange(wallet, found)
+  const id = event(wallet, 'agent_edit', `You edited your agent’s rules: ${found.words}. It practises them now, and tests them on past prices.`)
+  step(wallet, 'practice', 'learn', `You edited my rules: ${found.words}. On the last ${run.days} days of ${run.markets.join(' and ')} they made ${signed(run.pnl)} after fees, in ${run.trades} trade${run.trades === 1 ? '' : 's'}. I practise them now. My practice, not past prices, is what makes me ready.`, { key: `e:${id}` })
+  retest(wallet)
+  return 'It practises your edit now.'
 }
 
 /** Keeps a test's result for the rules it ran on (the current ones when `sig` is left out: tests). */
@@ -185,7 +235,7 @@ export async function pastAll(max = 2): Promise<number> {
   let n = 0
   for (const r of rows) {
     if (n >= max || !mayCall('background', 4)) break
-    if (!due(r.wallet)) continue
+    if (!due(r.wallet) && !(pastDeps.adapt && adaptDue(r.wallet))) continue
     n++
     await testPast(r.wallet)
   }

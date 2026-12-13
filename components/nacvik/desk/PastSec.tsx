@@ -1,14 +1,16 @@
 'use client'
 
-import type { Adapted, Found } from '@/lib/agent/adapt'
+import { useEffect, useState, type ReactNode } from 'react'
+import type { Adapted, Change, Found } from '@/lib/agent/adapt'
 import type { PastRun, PastTrade } from '@/lib/agent/backtest'
 import type { Taken } from '@/lib/agent/change'
 import { PAST_TO_JUDGE } from '@/lib/agent/readiness'
-import { useAnswerChange, usePast } from '@/lib/client/agent'
+import { sameEdit } from '@/lib/agent/edit'
+import { useAnswerChange, useKeepEdit, usePast, useTryEdit } from '@/lib/client/agent'
 import { px } from '@/lib/client/format'
 import { cx, signed, tone } from '../bits'
 import { EX_PAST, useHx } from '../state'
-import { awayFor, Cells, Hd, Its, RuleRow, Spark } from './kit'
+import { awayFor, Cells, Hd, Its, RuleRow, Spark, WhoMark } from './kit'
 
 const date = (sec: number) => new Date(sec * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
 const list = (xs: string[]) => (xs.length < 2 ? (xs[0] ?? '') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`)
@@ -34,6 +36,7 @@ export function PastSec() {
         <>
           <Result run={p.run} at={p.at} ex={ex} />
           {lost && p.adapt && (p.adapt.found ? p.answer !== 'kept' && <Offer f={p.adapt.found} a={p.adapt} /> : <NoneHeld a={p.adapt} />)}
+          {!ex && p.now && <EditRules now={p.now} run={p.run} />}
         </>
       ) : (
         <p className="px-4 pb-3 k-small" data-agent-past-none>
@@ -145,21 +148,22 @@ function NoneHeld({ a }: { a: Adapted }) {
 /** The change you took, laid over your strategy, with the way back. */
 function TakenRow({ t }: { t: Taken }) {
   const m = useAnswerChange()
+  const mine = t.found.by === 'you'
   return (
-    <div className="px-4 pb-3" data-agent-taken>
+    <div className="px-4 pb-3" data-agent-taken data-by={mine ? 'you' : 'it'}>
       <p className="text-[15px] leading-[21px] font-semibold flex items-start gap-2">
-        <span className="mt-[5px]">
-          <Its />
-        </span>
+        <span className="mt-[5px]">{mine ? <WhoMark who="you" /> : <Its />}</span>
         <span>
-          {t.words}. <span className="k-small font-normal">Its change, which you took on {date(t.at)}.</span>
+          {t.words}. <span className="k-small font-normal">{mine ? `Your edit, on ${date(t.at)}.` : `Its change, which you took on ${date(t.at)}.`}</span>
         </span>
       </p>
       <p className="k-small mt-1">
-        Picked on {span(t.found.picked.from, t.found.picked.to)} ({signed(t.found.picked.pnl)}), checked on {span(t.found.checked.from, t.found.checked.to)} ({signed(t.found.checked.pnl)}).
+        {mine
+          ? `When you made it: ${signed(t.found.all.pnl)} after fees on ${span(t.found.picked.from, t.found.picked.to)}, ${t.found.all.trades} trade${t.found.all.trades === 1 ? '' : 's'}.`
+          : `Picked on ${span(t.found.picked.from, t.found.picked.to)} (${signed(t.found.picked.pnl)}), checked on ${span(t.found.checked.from, t.found.checked.to)} (${signed(t.found.checked.pnl)}).`}
       </p>
       <button type="button" className="k-btn line sm mt-2.5 press" disabled={m.isPending} onClick={() => m.mutate({ answer: 'back' })} data-agent-change-back>
-        Back to yours
+        {mine ? 'Undo my edit' : 'Back to yours'}
       </button>
       {m.error && (
         <p className="k-small mt-1.5" style={{ color: 'var(--down)' }}>
@@ -169,3 +173,122 @@ function TakenRow({ t }: { t: Taken }) {
     </div>
   )
 }
+
+const pctOf = (x: number) => `${Number((x * 100).toFixed(2))}%`
+/** The usual choices, with the one it has now among them. */
+const choices = (usual: number[], now: number) => [...new Set([...usual, Math.round(now * 10_000) / 10_000])].sort((a, b) => a - b)
+
+/**
+ * Edit its rules: which way, how it goes in, the 1-hour trend, the stop and the take profit. Each change runs past
+ * prices again on the server (lib/agent/edit.ts, `tryEdit`), and the last answer stays on screen while the next one
+ * comes. Practise this lays your edit over its strategy, as yours.
+ */
+function EditRules({ now, run }: { now: Change; run: PastRun }) {
+  const [open, setOpen] = useState(false)
+  const [c, setC] = useState<Change>(now)
+  const key = JSON.stringify(now)
+  useEffect(() => {
+    if (!open) setC(now)
+  }, [open, key]) // eslint-disable-line react-hooks/exhaustive-deps
+  const changed = !sameEdit(c, now)
+  // A run of taps asks once: the test runs on the server, so it waits for a quarter-second pause.
+  const [asked, setAsked] = useState<Change>(now)
+  const cKey = JSON.stringify(c)
+  useEffect(() => {
+    const id = setTimeout(() => setAsked(c), 250)
+    return () => clearTimeout(id)
+  }, [cKey]) // eslint-disable-line react-hooks/exhaustive-deps
+  const settled = sameEdit(asked, c)
+  const q = useTryEdit(open && changed && settled ? asked : null)
+  const keep = useKeepEdit()
+  if (!open)
+    return (
+      <div className="px-4 pb-3" data-agent-edit-closed>
+        <button type="button" className="k-btn line sm press" onClick={() => setOpen(true)} data-agent-edit-open>
+          Edit its rules
+        </button>
+      </div>
+    )
+  const set = (x: Partial<Change>) => setC(p => ({ ...p, ...x }))
+  const way = c.sides.length === 2 ? 'both' : c.sides[0]
+  const res = changed ? (q.data?.run ?? null) : null
+  const testing = changed && (!settled || q.isFetching)
+  const err = keep.error?.message ?? (changed && q.error ? q.error.message : null)
+  const seg = (label: string, items: { k: string; l: string; on: boolean; go: () => void }[], data: string) => (
+    <Row l={label}>
+      <div className="k-seg" role="group" aria-label={label}>
+        {items.map(x => (
+          <button key={x.k} type="button" aria-pressed={x.on} onClick={x.go} {...{ [`data-edit-${data}`]: x.k }}>
+            {x.l}
+          </button>
+        ))}
+      </div>
+    </Row>
+  )
+  return (
+    <div style={{ borderTop: '1px solid var(--line)' }} data-agent-edit>
+      <div className="px-4 pt-3 flex items-center justify-between gap-3">
+        <span className="k-lab">Edit its rules</span>
+        <button type="button" className="k-small underline underline-offset-2" onClick={() => (setOpen(false), keep.reset())} data-agent-edit-cancel>
+          Cancel
+        </button>
+      </div>
+      <div className="px-4 pt-2.5 grid gap-3 lg:grid-cols-2 lg:gap-x-5">
+        {seg('Which way', (['long', 'short', 'both'] as const).map(k => ({ k, l: k === 'long' ? 'Long' : k === 'short' ? 'Short' : 'Both ways', on: way === k, go: () => set({ sides: k === 'both' ? ['long', 'short'] : [k] }) })), 'way')}
+        {seg('How it goes in', [
+          { k: 'level', l: 'At a level', on: c.entry === 'level', go: () => set({ entry: 'level' }) },
+          { k: 'trend', l: 'With the trend', on: c.entry === 'trend', go: () => set({ entry: 'trend', withTrendOnly: true }) },
+        ], 'entry')}
+        {c.entry === 'level' &&
+          seg('The 1-hour trend', [
+            { k: 'with', l: 'Only with it', on: c.withTrendOnly, go: () => set({ withTrendOnly: true }) },
+            { k: 'either', l: 'Either way', on: !c.withTrendOnly, go: () => set({ withTrendOnly: false }) },
+          ], 'trend')}
+        {seg('Stop', choices([0.005, 0.01, 0.015, 0.02, 0.03], now.stopPct).map(x => ({ k: String(x), l: pctOf(x), on: Math.abs(c.stopPct - x) < 1e-6, go: () => set({ stopPct: x }) })), 'stop')}
+        {seg('Take profit', choices([0.01, 0.02, 0.03, 0.04, 0.06], now.targetPct).map(x => ({ k: String(x), l: pctOf(x), on: Math.abs(c.targetPct - x) < 1e-6, go: () => set({ targetPct: x }) })), 'target')}
+      </div>
+      {changed ? (
+        <>
+          <p className="px-4 pt-3 text-[15px] leading-[21px]" style={testing ? { opacity: 0.6 } : undefined} data-agent-edit-words>
+            {q.data?.words ? `${q.data.words}.` : 'Testing your edit on the last 30 days.'}
+          </p>
+          <Cells
+            className="mt-2.5"
+            items={[
+              res
+                ? { l: testing ? 'Your edit · testing' : 'Your edit', v: res.trades ? signed(res.pnl) : '$0.00', tone: res.trades ? tone(res.pnl) : undefined, s: res.trades ? `${res.wins} of ${res.trades} won` : 'no setups' }
+                : { l: 'Your edit', v: q.data && !q.data.run ? 'no prices' : 'testing', s: 'last 30 days' },
+              { l: 'Its rules now', v: run.trades ? signed(run.pnl) : '$0.00', tone: run.trades ? tone(run.pnl) : undefined, s: run.trades ? `${run.wins} of ${run.trades} won` : 'no setups' },
+              { l: 'Worst day', v: res?.worstDay != null ? signed(res.worstDay) : res ? 'none' : 'testing', tone: res?.worstDay != null ? tone(res.worstDay) : undefined, s: 'your edit' },
+            ]}
+          />
+        </>
+      ) : (
+        <p className="px-4 pt-3 k-small" data-agent-edit-same>
+          This is how it trades now. Change one, and past prices run again.
+        </p>
+      )}
+      <div className="px-4 pt-3 pb-3">
+        <button
+          type="button"
+          className={cx('k-btn w-full lg:w-auto lg:px-6 press', keep.isPending && 'opacity-60')}
+          disabled={!changed || !res || testing || keep.isPending}
+          onClick={() => keep.mutate(c, { onSuccess: () => setOpen(false) })}
+          data-agent-edit-keep
+        >
+          Practise this
+        </button>
+        <p className="k-small mt-2" style={err ? { color: 'var(--down)' } : undefined}>
+          {err ?? 'Past prices, not a promise. It practises your edit with practice money first, and its practice decides when it’s ready.'}
+        </p>
+      </div>
+    </div>
+  )
+}
+
+const Row = ({ l, children }: { l: string; children: ReactNode }) => (
+  <div className="min-w-0">
+    <p className="k-small mb-1">{l}</p>
+    {children}
+  </div>
+)

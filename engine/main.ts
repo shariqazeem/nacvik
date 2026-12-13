@@ -2,7 +2,7 @@ import './env'
 import { budgetNotice } from '@/lib/agent/budget'
 import { afterClose, agentsTick } from '@/lib/agent/trader'
 import { announceAll } from '@/lib/agent/gates'
-import { pastAll } from '@/lib/agent/past'
+import { pastAll, pastDeps } from '@/lib/agent/past'
 import { beat, LOOK_SEC } from '@/lib/agent/steps'
 import { now } from '@/lib/db'
 import { watchReal } from '@/lib/live/closes'
@@ -11,6 +11,9 @@ import { liveTick } from '@/lib/live/live'
 import { pricesFor } from '@/lib/markets/universe'
 import { allOpen, tick } from '@/lib/practice/book'
 import { drainPush } from '@/lib/push/send'
+
+// The engine looks for a change when its rules lose on past prices; the web leaves that work here.
+pastDeps.adapt = true
 
 /**
  * The engine, always on: every few seconds it marks every open practice position to the live price

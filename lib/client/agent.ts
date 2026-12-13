@@ -1,6 +1,8 @@
 'use client'
 
-import { useMutation, useQuery, useQueryClient, type QueryClient, type UseMutationResult, type UseQueryResult } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery, useQueryClient, type QueryClient, type UseMutationResult, type UseQueryResult } from '@tanstack/react-query'
+import type { Change } from '@/lib/agent/adapt'
+import type { PastRun } from '@/lib/agent/backtest'
 import { post, reach, useSession } from './hooks'
 import type { PastState } from '@/lib/agent/past'
 import type { Taken } from '@/lib/agent/change'
@@ -257,11 +259,11 @@ export function useCoach(): UseQueryResult<{ rules: CoachRule[]; waits: Record<s
 }
 
 /** Its rules on past prices: the last test of the rules it trades now (lib/agent/past.ts), checked often while it's testing. */
-export function usePast(): UseQueryResult<(PastState & { taken?: Taken | null }) | null> {
+export function usePast(): UseQueryResult<(PastState & { taken?: Taken | null; now?: Change | null }) | null> {
   const wallet = useWallet()
   return useQuery({
     queryKey: ['agent', 'past', wallet],
-    queryFn: () => soft<(PastState & { taken?: Taken | null }) | null>('/api/agent/past', null),
+    queryFn: () => soft<(PastState & { taken?: Taken | null; now?: Change | null }) | null>('/api/agent/past', null),
     enabled: Boolean(wallet),
     staleTime: 15_000,
     refetchInterval: q => (q.state.data?.state === 'testing' ? 15_000 : 120_000),
@@ -271,8 +273,40 @@ export function usePast(): UseQueryResult<(PastState & { taken?: Taken | null })
 /** Your answer to the change it found on past prices: take it, keep yours, or go back to yours. */
 export function useAnswerChange(): UseMutationResult<{ ok: true; said: string }, Error, { answer: 'take' | 'keep' | 'back' }> {
   const qc = useQueryClient()
+  const wallet = useWallet()
   return useMutation({
     mutationFn: (b: { answer: 'take' | 'keep' | 'back' }) => post<{ ok: true; said: string }>('/api/agent/past', b),
+    // Back to yours shows at once; the test that follows lands with the refresh.
+    onSuccess: (_r, b) => {
+      if (b.answer === 'back') qc.setQueryData<(PastState & { taken?: Taken | null }) | null>(['agent', 'past', wallet], d => (d ? { ...d, taken: null } : d))
+    },
+    onSettled: () => refreshAll(qc),
+  })
+}
+
+export type EditRun = Pick<PastRun, 'trades' | 'wins' | 'pnl' | 'days' | 'markets' | 'from' | 'to' | 'worstDay' | 'curve'>
+
+/** Your edit to its rules tested on past prices as you make it: asked again on every change, the last answer kept on screen meanwhile. */
+export function useTryEdit(c: Change | null): UseQueryResult<{ run: EditRun | null; words?: string }> {
+  const wallet = useWallet()
+  return useQuery({
+    queryKey: ['agent', 'edit', wallet, c],
+    queryFn: () => post<{ run: EditRun | null; words?: string }>('/api/agent/edit', { change: c }),
+    enabled: Boolean(wallet && c),
+    staleTime: 10 * 60_000,
+    placeholderData: keepPreviousData,
+    retry: false,
+  })
+}
+
+/** Keeps your edit: it practises it, and tests it again. */
+export function useKeepEdit(): UseMutationResult<{ ok: true; said: string; taken: Taken | null }, Error, Change> {
+  const qc = useQueryClient()
+  const wallet = useWallet()
+  return useMutation({
+    mutationFn: (c: Change) => post<{ ok: true; said: string; taken: Taken | null }>('/api/agent/edit', { change: c, keep: true }),
+    // Your edit shows at once, on top of its result; the test on it lands with the refresh.
+    onSuccess: r => qc.setQueryData<(PastState & { taken?: Taken | null }) | null>(['agent', 'past', wallet], d => (d ? { ...d, taken: r.taken } : d)),
     onSettled: () => refreshAll(qc),
   })
 }

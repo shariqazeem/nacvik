@@ -45,7 +45,7 @@ export function dropChange(wallet: string): boolean {
 }
 
 /** The strategy with the change you took laid over it, inside the agent's limits. */
-export function withTaken(s: Strategy, t: Taken | null): Strategy {
+export function withTaken(s: Strategy, t: Pick<Taken, 'change'> | null): Strategy {
   if (!t) return s
   const c = t.change
   const clamp = (x: number, [lo, hi]: readonly [number, number]) => Math.min(hi, Math.max(lo, x))

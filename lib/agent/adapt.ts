@@ -22,6 +22,8 @@ export type Found = {
   picked: Part & { from: number; to: number }
   checked: Part & { from: number; to: number }
   all: Part
+  /** Your own edit (lib/agent/edit.ts), tested on the whole window, rather than a change it found. */
+  by?: 'you'
 }
 /** `best` is its pick on the first 20 days with how it did on the last 10; `found` is the same, only when it held up. */
 export type Adapted = { found: Found | null; best: Found | null; tried: number; base: Part; at: number }
