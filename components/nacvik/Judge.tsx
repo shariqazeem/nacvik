@@ -11,7 +11,6 @@ import { TAKER_FEE } from '@/lib/practice/math'
 import { lossAtStop } from '@/lib/live/limits'
 import { awaiting, JUDGED_FROM, verdictOf, type Verdict } from '@/lib/agent/judge'
 import { useLessons, useReplayData, type Ready } from './Replay'
-import { Face } from './kit/Face'
 import { useCandles } from '@/components/venue/Chart'
 import { cx, Ex, Ring, signed, tone, Voice } from './bits'
 import { useHx, type ReplayRef } from './state'
@@ -347,7 +346,7 @@ export function CallChart({ d, hidden }: { d: Ready; hidden: boolean }) {
   const seen = cs.slice(i0, i1 + 1)
   const padL = 4
   const padR = 54
-  const top = 46
+  const top = 16
   const bot = H - 14
   const right = W - padR + 4
   const step = W > 0 ? (W - padL - padR) / Math.max(1, seen.length) : 0
@@ -366,7 +365,6 @@ export function CallChart({ d, hidden }: { d: Ready; hidden: boolean }) {
   const path = open ? [] : pathOf(t, cs, tf).pts
   const xOut = open ? xIn : Math.min(right - 6, xm(t.closedAt * 1000))
   const yOut = t.exit != null ? y(t.exit) : y(t.entry)
-  const headX = hidden ? cut : xOut
   const ticks = [0.2, 0.5, 0.8].map(k => lo + (hi - lo) * k)
   const candle = (c: (typeof cs)[number], i: number) => {
     const x = xi(i)
@@ -398,14 +396,6 @@ export function CallChart({ d, hidden }: { d: Ready; hidden: boolean }) {
               </text>
             </g>
           ))}
-          {/* the rail, and its head: over the entry while it waits for you, over the exit once you've judged */}
-          <line x1={0} x2={right} y1={10} y2={10} stroke="var(--ink)" />
-          <g style={{ transform: `translateX(${headX}px)`, transition: 'transform .9s cubic-bezier(.2,.7,.2,1)' }}>
-            <rect x={-7} y={7} width={14} height={6} rx={2} fill="var(--ink)" />
-            <foreignObject x={-16} y={14} width={32} height={26}>
-              <Face eye={hidden ? 'asking' : 'learning'} size={22} blink={hidden} />
-            </foreignObject>
-          </g>
           {before.map(x => candle(x.c, x.i))}
           {hidden ? (
             <g data-judge-cover>
@@ -489,7 +479,7 @@ export function PlanChart({ marketId, stop, target }: { marketId: string; stop: 
   if (!ready) return <div className="skel mt-3 rounded-[14px]" style={{ height: H }} />
   const padL = 4
   const padR = 54
-  const top = 46
+  const top = 16
   const bot = H - 14
   const right = W - padR + 4
   const ahead = Math.max(52, (right - padL) * 0.22)
@@ -519,12 +509,6 @@ export function PlanChart({ marketId, stop, target }: { marketId: string; stop: 
               </text>
             </g>
           ))}
-          <line x1={0} x2={right} y1={10} y2={10} stroke="var(--ink)" />
-          <rect x={xNow - 7} y={7} width={14} height={6} rx={2} fill="var(--ink)" />
-          <foreignObject x={xNow - 16} y={14} width={32} height={26}>
-            <Face eye="asking" size={22} blink />
-          </foreignObject>
-          <line x1={xNow} x2={xNow} y1={41} y2={Math.max(41, y(entry) - 7)} stroke="var(--ink-3)" />
           {cs.map((c, i) => {
             const x = xi(i)
             const bw = Math.max(1, step * 0.62)

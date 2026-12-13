@@ -198,7 +198,7 @@ html[data-night='1'] {
   .hx-orbit { animation: hx-orbit 5s linear infinite; transform-box: fill-box; transform-origin: center; }
   .hx-draw { stroke-dasharray: 1; animation: hx-draw 1.2s cubic-bezier(.3, .7, .2, 1) backwards; }
   /* Waiting is drawn in ink, never a blank frame. */
-  .skel { background: var(--ink); border-radius: 8px; animation: hx-skel 1.4s ease-in-out infinite; }
+  .skel { background: var(--ink); opacity: .08; border-radius: 8px; animation: hx-skel 1.4s ease-in-out infinite; }
   .skel-q { animation: hx-skel-q 1.8s ease-in-out infinite; }
 
   /* A ticket's tear line, edge to edge between its padded sections; the notches take the page's colour. */
