@@ -1,0 +1,158 @@
+import crypto from 'node:crypto'
+import { db, event, now } from '@/lib/db'
+import { lessonsOf } from '@/lib/live/realtrades'
+import { isGuest } from '@/lib/session'
+import { coached } from './coach'
+import { ensureInherit, inheritRow, inheritedOf, snapshotById, type Inherited, type PassTrade, type Snapshot } from './inherit'
+import type { Learned } from './learn'
+import { publicOf, setPublic } from './public'
+import { step } from './steps'
+
+/**
+ * Passing your agent on: a link for one person you choose (a child, a student), made from a dated snapshot of
+ * your agent's skill. They connect their own wallet and accept; their agent then trades by your strategy and
+ * learns from your trades, and earns every step again on their account (lib/agent/inherit.ts). Each link works
+ * once and can be taken back until it is used. Your wallet never shows.
+ */
+
+/** Links waiting to be used, per person: enough for a family or a class, not a broadcast. */
+export const OPEN_PASSES = 10
+
+const CODE = /^[A-Za-z0-9_-]{12}$/
+export const isCode = (c: unknown): c is string => typeof c === 'string' && CODE.test(c)
+
+const SITE = () => (process.env.NEXT_PUBLIC_SITE_URL ?? 'http://localhost:3100').replace(/\/+$/, '')
+export const passUrl = (code: string) => `${SITE()}/pass/${code}`
+
+const dayOf = (sec: number) => new Date(sec * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' })
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
+
+type AgentLearned = { learned: Learned | null }
+function learnedOf(wallet: string): Learned | null {
+  const r = db().prepare('SELECT learned FROM agents WHERE wallet = ?').get(wallet) as { learned: string | null } | undefined
+  try {
+    return r?.learned ? (JSON.parse(r.learned) as AgentLearned['learned']) : null
+  } catch {
+    return null
+  }
+}
+
+/** Takes the dated snapshot a link carries: the strategy as it trades on your account, the record, and the trades. */
+function takeSnapshot(wallet: string, name: string): Snapshot {
+  ensureInherit()
+  const learned = learnedOf(wallet)
+  // Only your own skill passes on: an agent that was itself passed on keeps its teacher's name, not yours.
+  if (!learned?.strategy || learned.inherited?.keep === 'theirs') throw new Error('Your agent passes on once it has a strategy from your own trades.')
+  const strategy = coached(wallet, learned.strategy, 'real').strategy
+  const lessons = lessonsOf(wallet)
+  const trades: PassTrade[] = lessons
+    .filter(p => p.exit != null && p.closed_at != null && p.pnl != null)
+    .slice(0, 60)
+    .map(p => ({ symbol: p.symbol, side: p.side, entry: p.entry, exit: p.exit!, stop: p.stop, target: p.target, opened_at: p.opened_at, closed_at: p.closed_at!, pnl: p.pnl!, reason: p.reason }))
+  const since = lessons.length ? Math.min(...lessons.map(p => p.opened_at)) : null
+  const body: Omit<Snapshot, 'id' | 'name' | 'at'> = {
+    strategy,
+    record: { trades: learned.trades, wins: learned.wins, pnl: learned.pnl, since },
+    best: learned.best.map(f => ({ title: f.title, detail: f.detail, impact: f.impact })),
+    mistakes: learned.mistakes.map(f => ({ title: f.title, detail: f.detail, impact: f.impact })),
+    trades,
+  }
+  const at = now()
+  const id = Number(db().prepare('INSERT INTO agent_snapshots (wallet, name, at, body) VALUES (?, ?, ?, ?)').run(wallet, name, at, JSON.stringify(body)).lastInsertRowid)
+  return { ...body, id, name, at }
+}
+
+export type PassOut = { code: string; url: string; madeAt: number; usedAt: number | null; revokedAt: number | null; name: string; trades: number }
+
+/** Makes a link that passes your agent on to one person. It needs a name: your agent's public name, or one you give it now (it stays private). */
+export function makePass(wallet: string, name?: string): PassOut {
+  if (isGuest(wallet)) throw new Error('Connect your Solana wallet to pass your agent on.')
+  ensureInherit()
+  const open = (db().prepare('SELECT COUNT(*) AS n FROM agent_passes WHERE wallet = ? AND used_at IS NULL AND revoked_at IS NULL').get(wallet) as { n: number }).n
+  if (open >= OPEN_PASSES) throw new Error(`${OPEN_PASSES} links are waiting to be used. Take one back first.`)
+  const pub = publicOf(wallet)
+  const named = pub?.name ?? (name ? setPublic(wallet, { on: false, name: name.trim().toLowerCase() }).name : null)
+  if (!named) throw new Error('Give your agent a name first. It shows as where the skill came from.')
+  const snap = takeSnapshot(wallet, named)
+  const code = crypto.randomBytes(9).toString('base64url')
+  const t = now()
+  db().prepare('INSERT INTO agent_passes (code, snapshot, wallet, made_at) VALUES (?, ?, ?, ?)').run(code, snap.id, wallet, t)
+  return { code, url: passUrl(code), madeAt: t, usedAt: null, revokedAt: null, name: named, trades: snap.record.trades }
+}
+
+type PassRow = { code: string; snapshot: number; wallet: string; made_at: number; used_by: string | null; used_at: number | null; revoked_at: number | null }
+
+export function passesOf(wallet: string): PassOut[] {
+  ensureInherit()
+  const rows = db().prepare('SELECT * FROM agent_passes WHERE wallet = ? ORDER BY made_at DESC LIMIT 30').all(wallet) as PassRow[]
+  return rows.map(r => {
+    const s = snapshotById(r.snapshot)
+    return { code: r.code, url: passUrl(r.code), madeAt: r.made_at, usedAt: r.used_at, revokedAt: r.revoked_at, name: s?.name ?? '', trades: s?.record.trades ?? 0 }
+  })
+}
+
+/** Takes a link back while it is unused. A used link stays used: the skill already passed on. */
+export function revokePass(wallet: string, code: string): boolean {
+  ensureInherit()
+  return db().prepare('UPDATE agent_passes SET revoked_at = ? WHERE code = ? AND wallet = ? AND used_at IS NULL AND revoked_at IS NULL').run(now(), code, wallet).changes > 0
+}
+
+/** What a link shows before it is accepted: the skill and its record, never the wallet. */
+export type PassInfo = {
+  status: 'open' | 'used' | 'revoked'
+  name: string
+  at: number
+  record: Snapshot['record']
+  headline: string | null
+  rules: { text: string; impact: number | null }[]
+  best: Snapshot['best']
+  mistakes: Snapshot['mistakes']
+  lessons: number
+}
+
+export function passInfo(code: string): PassInfo | null {
+  if (!isCode(code)) return null
+  ensureInherit()
+  const r = db().prepare('SELECT * FROM agent_passes WHERE code = ?').get(code) as PassRow | undefined
+  const s = r ? snapshotById(r.snapshot) : null
+  if (!r || !s) return null
+  const rules = s.strategy.lines?.length ? s.strategy.lines.map(l => ({ text: l.text, impact: l.impact ?? null })) : s.strategy.rules.map(text => ({ text, impact: null }))
+  return {
+    status: r.revoked_at ? 'revoked' : r.used_at ? 'used' : 'open',
+    name: s.name,
+    at: s.at,
+    record: s.record,
+    headline: s.strategy.headline ?? null,
+    rules,
+    best: s.best,
+    mistakes: s.mistakes,
+    lessons: s.trades.length,
+  }
+}
+
+/**
+ * Accepts a link: your agent takes the skill it carries. Any skill passed on to you before is replaced; your
+ * own trades and record stay. Relearn afterwards (lib/agent/trader.ts relearn) so the strategy is in force.
+ */
+export function acceptPass(wallet: string, code: string): Inherited {
+  if (isGuest(wallet)) throw new Error('Connect your Solana wallet to take this agent’s skill.')
+  if (!isCode(code)) throw new Error('That link isn’t right. Ask for a new one.')
+  ensureInherit()
+  const d = db()
+  const r = d.prepare('SELECT * FROM agent_passes WHERE code = ?').get(code) as PassRow | undefined
+  if (!r) throw new Error('That link isn’t right. Ask for a new one.')
+  if (r.wallet === wallet) throw new Error('That’s your own agent. Send the link to the person you made it for.')
+  if (r.revoked_at) throw new Error('This link was taken back.')
+  if (r.used_at) throw new Error(r.used_by === wallet ? 'You already took this skill.' : 'This link was already used. Ask for a new one.')
+  const s = snapshotById(r.snapshot)
+  if (!s) throw new Error('That link isn’t right. Ask for a new one.')
+  d.transaction(() => {
+    const used = d.prepare('UPDATE agent_passes SET used_by = ?, used_at = ? WHERE code = ? AND used_at IS NULL AND revoked_at IS NULL').run(wallet, now(), code)
+    if (used.changes !== 1) throw new Error('This link was already used. Ask for a new one.')
+    inheritRow(wallet, s.id, code)
+  })()
+  const text = `I start from ${s.name}’s skill: ${plural(s.record.trades, 'trade')} as of ${dayOf(s.at)}. I make calls on live prices with no money, and you judge them. Trust starts again with you, inside your limits.`
+  event(wallet, 'agent_inherit', text)
+  step(wallet, 'practice', 'learn', text, { key: `inherit:${code}` })
+  return inheritedOf(wallet)!
+}

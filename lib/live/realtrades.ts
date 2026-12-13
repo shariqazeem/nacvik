@@ -4,6 +4,7 @@ import { BECAUSE, type Because } from '@/lib/practice/draft'
 import { readCandles, tradeContext, type MarketRead } from '@/lib/agent/read'
 import { pacCandlesBetween } from '@/lib/markets/pacifica'
 import { equityAt, fillsOf, keepRead, leveragesOf, ordersOf, readOf, type KeptOrder } from './history'
+import { allMarks, markTolerance, marksAt, nearMarks } from '@/lib/agent/marks'
 import { tripsFrom, type Trip } from './roundtrips'
 import { ensure as liveTables } from './store'
 
@@ -131,6 +132,8 @@ export function lessonsOf(wallet: string, trades: RealTrade[] = realTrades(walle
   const yours = trades.filter(t => t.who === 'you' && t.closedAt != null && !t.truncated && t.exit != null)
   const out: Position[] = []
   let prev: { closedAt: number; pnl: number; margin: number } | null = null
+  // Your own marks on the chart, read once: each trade is read against the ones that stood when it opened.
+  const marks = allMarks(wallet)
   for (const t of yours.sort((a, b) => a.openedAt - b.openedAt)) {
     // Without the leverage, the position against the account is the leverage the account actually ran.
     const exposure = t.equity && t.equity > 0 ? t.notional / t.equity : null
@@ -146,6 +149,8 @@ export function lessonsOf(wallet: string, trades: RealTrade[] = realTrades(walle
     }
     // Unknown is not "nothing at risk".
     if (!(t.equity && t.equity > 0)) delete ctx.riskPct
+    const near = marks.length ? nearMarks(marksAt(marks, t.symbol, t.openedAt), { entry: t.entry, stop: t.stop, target: t.target }, markTolerance(t.read?.atr1h)) : null
+    if (near) ctx.marks = near
     const liq = t.liquidated ? t.exit! : t.side === 'long' ? t.entry * (1 - 1 / leverage) : t.entry * (1 + 1 / leverage)
     out.push({
       id: t.fillIds[0],

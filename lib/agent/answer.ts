@@ -1,4 +1,5 @@
 import { positionsOf } from '@/lib/practice/book'
+import { withInherited } from './inherit'
 import { lessonsOf } from '@/lib/live/realtrades'
 import { learn, type Finding } from './learn'
 import { overlay } from './mind'
@@ -20,7 +21,7 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
 export function recordAnswer(wallet: string, question: string): string {
   const q = question.toLowerCase()
   const closed = lessonsOf(wallet).slice(0, 60)
-  const learned = overlay(learn(closed), wallet)
+  const learned = withInherited(overlay(learn(closed), wallet), wallet)
   const worst = learned.mistakes[0]
   const best = learned.best[0]
   const totals = learned.trades

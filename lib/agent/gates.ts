@@ -1,3 +1,4 @@
+import { inheritedOf } from './inherit'
 import { db } from '@/lib/db'
 import { realTrades, type RealTrade } from '@/lib/live/realtrades'
 import { awaiting, counts, JUDGED_FROM, type JudgeCall } from './judge'
@@ -39,10 +40,13 @@ export type Gates = {
 export function gatesOf(wallet: string, trades: RealTrade[] = realTrades(wallet)): Gates {
   const a = agentOf(wallet)
   const strategy = Boolean(a?.learned?.strategy)
-  const rows = db().prepare("SELECT status, closed_at, pnl, context FROM positions WHERE wallet = ? AND who = 'agent'").all(wallet) as JudgeCall[]
+  // A skill passed on to you earns every step again: only the calls and real trades since you took it count.
+  const inh = inheritedOf(wallet)
+  const from = inh && inh.keep === 'theirs' ? inh.since : 0
+  const rows = (db().prepare("SELECT status, opened_at, closed_at, pnl, context FROM positions WHERE wallet = ? AND who = 'agent'").all(wallet) as (JudgeCall & { opened_at: number })[]).filter(r => r.opened_at >= from)
   const calls = rows.filter(r => counts(r)).length
   const toJudge = rows.filter(r => awaiting(r)).length
-  const approved = trades.filter(t => t.who === 'agent' && t.closedAt != null).length
+  const approved = trades.filter(t => t.who === 'agent' && t.closedAt != null && t.openedAt >= from * 1000).length
   const canAsk = strategy && calls >= CALLS_TO_ASK
   return {
     strategy,

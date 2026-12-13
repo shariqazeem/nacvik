@@ -65,11 +65,15 @@ export type Learned = {
   needed: number
   /** The six skills (lib/agent/skills.ts), when computed from your real trades. */
   skills?: import('./skills').Skill[]
+  /** Where its skill came from, when an agent was passed on to you (lib/agent/inherit.ts). */
+  inherited?: import('./inherit').Inherited
 }
 
 /** The read at entry, plus what was logged with the decision: your reason, what you changed, the advice you kept. */
 type Ctx = TradeContext & {
   because?: Because | null
+  /** Your own marks on the chart that the trade used (lib/agent/marks.ts). */
+  marks?: import('./marks').NearMarks | null
   draft?: { edits?: { word: string; from: unknown; to: unknown }[]; nudges?: { word: string; action: string }[] } | null
   widened?: boolean
 }
@@ -111,10 +115,34 @@ const median = (xs: number[]) => {
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 const holdOf = (t: T) => (t.closed_at ?? t.opened_at) - t.opened_at
 
+/**
+ * Trades whose entry was at a level you had marked on the chart yourself, against the trades you took on a market
+ * where you had marks but entered away from them. Two of yours at your marks make a finding either way: what you
+ * draw is the analysis your agent learns to trade like.
+ */
+function ownLevels(all: T[]): Finding | null {
+  const mine = all.filter(t => t.ctx?.marks?.entry != null)
+  if (mine.length < 2) return null
+  const away = all.filter(t => t.ctx?.marks && t.ctx.marks.entry == null)
+  const good = sum(mine) > 0
+  const tail = away.length >= 2 ? ` Away from them you won ${winsOf(away)} of ${away.length}: ${money(sum(away))}.` : ''
+  return {
+    key: 'own-levels',
+    kind: good ? 'best' : 'mistake',
+    title: good ? 'Your own levels work' : 'Your own levels haven’t held yet',
+    detail: `At levels you marked yourself you won ${winsOf(mine)} of ${mine.length}: ${money(sum(mine))}.${tail}`,
+    trades: ids(mine),
+    impact: sum(mine),
+  }
+}
+
 function mistakes(all: T[]): Finding[] {
   const out: Finding[] = []
   const losers = all.filter(t => !won(t))
   const lossTotal = Math.abs(sum(losers))
+
+  const own = ownLevels(all)
+  if (own && own.impact < 0) out.push(own)
 
   const liquidated = all.filter(t => t.reason === 'liquidated')
   if (liquidated.length) {
@@ -290,6 +318,9 @@ function bestMoves(all: T[]): Finding[] {
       impact: sum(along),
     })
   }
+
+  const own = ownLevels(all)
+  if (own && own.impact > 0) out.push(own)
 
   const atLevel = all.filter(t => t.ctx?.atLevel === true)
   if (atLevel.length >= 2 && sum(atLevel) > 0) {

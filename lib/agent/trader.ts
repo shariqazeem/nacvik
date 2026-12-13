@@ -13,6 +13,7 @@ import { debriefText, practiceCloseText, practicePlaceText, signed, step } from 
 import { coached, correctionValues } from './coach'
 import { verdictFor } from './verdict'
 import { MIN_PRACTICE_MARGIN } from './limits'
+import { withInherited } from './inherit'
 import { ensureProposals, expirePractice, practiceRecentlyAnswered, practiceWaiting, proposePractice } from './proposals'
 
 /**
@@ -40,7 +41,8 @@ export function relearn(wallet: string): Learned {
   const lessons = lessonsOf(wallet)
   const raw = learn(lessons)
   // Claude's strategy, written from your record, when it has one; it rewrites it in the background below.
-  const learned = withSkills(overlay(raw, wallet), lessons)
+  // A skill passed on to you, laid in while you trade by it (lib/agent/inherit.ts).
+  const learned = withInherited(withSkills(overlay(raw, wallet), lessons), wallet)
   const cur = agentOf(wallet)
   const seen = new Set((cur?.learned?.mistakes ?? []).map(f => f.key))
   // Calls start on their own once there's a strategy, and never ask: asking you first is for real money.
@@ -50,7 +52,8 @@ export function relearn(wallet: string): Learned {
   db()
     .prepare('UPDATE agents SET learned = ?, trained_on = ?, version = version + ?, status = ?, started_at = CASE WHEN ? THEN COALESCE(started_at, ?) ELSE started_at END, updated_at = ? WHERE wallet = ?')
     .run(JSON.stringify(learned), learned.trades, changed && learned.strategy ? 1 : 0, status, status === 'trading' ? 1 : 0, now(), now(), wallet)
-  if ((cur?.status ?? 'learning') === 'learning' && learned.strategy) {
+  // An inherited skill says where it came from when it is accepted (lib/agent/pass.ts), not here.
+  if ((cur?.status ?? 'learning') === 'learning' && learned.strategy && !learned.inherited) {
     const id = event(wallet, 'agent_ready', 'Your agent has a strategy from your trades. It starts making calls: trades with no money, on live prices, sized like its real ones.')
     step(wallet, 'practice', 'learn', 'I have a strategy from your trades. I make calls now: no money, live prices, sized like my real trades.', { key: `e:${id}` })
   }
@@ -60,7 +63,7 @@ export function relearn(wallet: string): Learned {
   }
   refreshMind(wallet, raw, () => {
     const again = lessonsOf(wallet)
-    const fresh = withSkills(overlay(learn(again), wallet), again)
+    const fresh = withInherited(withSkills(overlay(learn(again), wallet), again), wallet)
     db().prepare('UPDATE agents SET learned = ?, version = version + 1, updated_at = ? WHERE wallet = ?').run(JSON.stringify(fresh), now(), wallet)
   })
   return learned
