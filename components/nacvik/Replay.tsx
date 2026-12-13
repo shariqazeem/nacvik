@@ -383,7 +383,7 @@ export function ReplayOverlay() {
   return (
     <AnimatePresence>
       {ref && (
-        <motion.div key={ref.kind === 'trade' ? `t${ref.id}` : ref.key} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.25 }} className="fixed inset-0 z-[80]" data-replay role="dialog" aria-modal aria-label="Replay">
+        <motion.div key={ref.kind === 'trade' ? `t${ref.id}` : ref.key} initial={{ y: '100%' }} animate={{ y: 0 }} exit={{ y: '100%' }} transition={{ duration: 0.28, ease: [0.3, 0.7, 0.2, 1] }} className="fixed inset-0 z-[80]" data-replay role="dialog" aria-modal aria-label="Replay">
           {d.ready ? (
             <Safe reset={ref.kind === 'trade' ? `t${ref.id}` : ref.key} fallback={<Waiting failed broke onClose={close} />}>
               {d.t.who === 'agent' || d.t.call ? (
@@ -796,7 +796,7 @@ function Player({ d, lesson, onClose, fresh }: { d: Ready; lesson: PositionView 
             <div className="mt-3 pt-4 min-h-[118px]" style={{ borderTop: '1px solid var(--line)' }} data-replay-caption aria-live="polite">
               <AnimatePresence mode="wait" initial={false}>
                 {s.say && (
-                  <motion.div key={s.say.key} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.22 }} className="flex items-start gap-3">
+                  <motion.div key={s.say.key} initial={{ y: 6 }} animate={{ y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.22 }} className="flex items-start gap-3">
                     <span className="pt-[7px] shrink-0">
                       <Ring size={11} />
                     </span>
@@ -827,7 +827,7 @@ function Player({ d, lesson, onClose, fresh }: { d: Ready; lesson: PositionView 
       </div>
       <AnimatePresence>
         {lit && (
-          <motion.div key="lit" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: reduced ? 0 : 0.3 }} className="absolute inset-0 overflow-y-auto" style={{ background: 'var(--paper)' }} data-replay-lesson>
+          <motion.div key="lit" initial={{ y: reduced ? 0 : 24 }} animate={{ y: 0 }} transition={{ duration: reduced ? 0 : 0.26, ease: 'easeOut' }} className="absolute inset-0 overflow-y-auto" style={{ background: 'var(--paper)' }} data-replay-lesson>
             <EndCard d={d} b={b} deb={deb} generic={generic} fresh={fresh} onAgain={() => (setLit(false), setPaused(false), setStill(0), setMs(0), setRun(x => x + 1))} onClose={onClose} />
           </motion.div>
         )}
@@ -1216,7 +1216,7 @@ function ItsLines({ l, call }: { l: ReturnType<typeof lessonOf>; call: boolean }
   return (
     <div className="grid gap-1.5" data-its-lines>
       {rows.map((r, i) => (
-        <motion.div key={r.k} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.28, delay: i * 0.35 }} className="grid grid-cols-[20px_1fr] gap-x-1.5 items-start">
+        <motion.div key={r.k} initial={{ y: -6 }} animate={{ y: 0 }} transition={{ duration: 0.18, ease: 'easeOut', delay: i * 0.35 }} className="grid grid-cols-[20px_1fr] gap-x-1.5 items-start">
           <span className="h-[20px] flex items-center justify-center">{r.mark}</span>
           <p className="text-[14.5px] leading-[1.38] num" style={{ color: 'var(--ink-2)' }}>
             <b className="font-semibold" style={{ color: r.color ?? 'var(--ink)' }}>

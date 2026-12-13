@@ -131,7 +131,7 @@ export function ProposalCard({ p, c, actions = true, className = '' }: { p: Prop
 
       <div className="mt-3 min-h-[46px]">
         <AnimatePresence mode="wait" initial={false}>
-          <motion.div key={reply ?? p.why} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }} data-reply={reply ? '1' : '0'}>
+          <motion.div key={reply ?? p.why} initial={{ y: 6 }} animate={{ y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }} data-reply={reply ? '1' : '0'}>
             <Voice size={18}>{reply ?? p.why}</Voice>
             {!reply && p.rule && (
               <div className="mt-1.5 flex items-start gap-1.5 text-[13px] font-medium leading-snug" style={{ color: 'var(--ink)' }} data-proposal-rule>
@@ -242,7 +242,7 @@ export function Rules({ rules, fresh, onSet }: { rules: CoachRule[]; fresh?: str
     <div className="mt-1" data-rules>
       <AnimatePresence initial={false}>
         {rules.map(r => (
-          <motion.div key={r.key} layout initial={{ opacity: 0, y: -14 }} animate={{ opacity: 1, y: 0 }} transition={SPRING} className="flex items-start gap-3 py-3 px-2.5 -mx-2.5 rounded-[14px]" style={{ boxShadow: 'inset 0 1px 0 var(--line)', background: fresh === r.key ? 'var(--line-2)' : undefined, opacity: r.active ? 1 : 0.55, transition: 'background .6s ease' }} data-rule={r.key} data-source={r.source}>
+          <motion.div key={r.key} layout initial={{ y: -14 }} animate={{ y: 0 }} transition={SPRING} className="flex items-start gap-3 py-3 px-2.5 -mx-2.5 rounded-[14px]" style={{ boxShadow: 'inset 0 1px 0 var(--line)', background: fresh === r.key ? 'var(--line-2)' : undefined, opacity: r.active ? 1 : 0.55, transition: 'background .6s ease' }} data-rule={r.key} data-source={r.source}>
             <span className="mt-[3px]">
               <RuleMark size={14} inked={r.active} />
             </span>

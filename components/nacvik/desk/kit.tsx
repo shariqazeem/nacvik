@@ -1,6 +1,6 @@
 'use client'
 
-import type { CSSProperties, ReactNode } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { cx } from '../bits'
 
 /**
@@ -10,6 +10,29 @@ import { cx } from '../bits'
  */
 
 export type StepN = 0 | 1 | 2 | 3
+
+/**
+ * Which lines arrived after the list first showed with something in it: those slide down from under the
+ * section label (`.k-rec.fresh`), so a live record shows where its new line came from. The first lines the
+ * list loads with never move.
+ */
+export function useFresh(keys: string[]): (key: string) => boolean {
+  const seen = useRef<Set<string> | null>(null)
+  const [fresh, setFresh] = useState<ReadonlySet<string>>(() => new Set())
+  const sig = keys.join('\u0001')
+  useEffect(() => {
+    if (!seen.current) {
+      if (keys.length) seen.current = new Set(keys)
+      return
+    }
+    const add = keys.filter(k => !seen.current!.has(k))
+    if (!add.length) return
+    for (const k of add) seen.current.add(k)
+    setFresh(new Set(add))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sig])
+  return (key: string) => fresh.has(key)
+}
 export type Who = 'you' | 'it' | 'both'
 
 export const You = ({ title }: { title?: string }) => <i className="k-you" aria-hidden={!title} aria-label={title} role={title ? 'img' : undefined} />

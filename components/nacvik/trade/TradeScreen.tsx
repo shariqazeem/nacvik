@@ -77,11 +77,13 @@ export function TradeScreen({ home = false }: { home?: boolean }) {
     if (process.env.NODE_ENV === 'development') (window as unknown as { __machine?: unknown }).__machine = machine
   }, [machine])
   const c = useCoaching()
-  // From the landing's Start lesson one: the ticket opens on the live chart, lesson one in it. Nothing is placed.
+  // From the landing's Start lesson one (#lesson), or the Desk's Long or Short (#long, #short): the ticket opens on
+  // the live chart with that side picked. Nothing is placed.
   useEffect(() => {
-    if (window.location.hash !== '#lesson') return
+    const hash = window.location.hash
+    if (hash !== '#lesson' && hash !== '#long' && hash !== '#short') return
     history.replaceState(history.state, '', window.location.pathname + window.location.search)
-    t.set({ side: 'long' })
+    t.set({ side: hash === '#short' ? 'short' : 'long' })
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   // The price this browser sees, every two seconds and on every change, kept for an hour: what a short trade's
@@ -543,7 +545,7 @@ function BelowChart({ holding }: { holding: Pos | null }) {
           </button>
         ))}
         <button onClick={() => h.go('replays')} className="press h-10 text-[14px] font-medium" style={{ color: 'var(--ink-3)' }}>
-          Playbook
+          Learn
         </button>
       </div>
       <div style={{ borderTop: '1px solid var(--line)' }}>

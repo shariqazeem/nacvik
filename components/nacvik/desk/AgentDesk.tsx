@@ -8,7 +8,7 @@ import { compact, pct, px } from '@/lib/client/format'
 import { REAL_LIMITS } from '@/lib/live/limits'
 import { useWide } from '@/components/venue/lib'
 import { useNow } from '@/components/kit'
-import { Ask } from '../AgentView'
+import { Ask } from '../Ask'
 import { useAgentNow } from '../Desk'
 import { JudgeCard, useJudge, type JudgeItem } from '../Judge'
 import { ProposalCard, useCoaching, whyAfterSource } from '../Proposal'
@@ -18,7 +18,7 @@ import { PublicSwitch } from '../PublicAgent'
 import { signed, tone } from '../bits'
 import { useHx } from '../state'
 import { SwitchSec } from './DeskView'
-import { Cells, Hd, hm, Lab, Mark, Rec, RuleRow, type StepN } from './kit'
+import { Cells, Hd, hm, Lab, Mark, Rec, RuleRow, useFresh, type StepN } from './kit'
 
 /**
  * The Agent page, as the desk draws it: what your agent is (the plate), what it may do (the switch), what it has
@@ -41,6 +41,9 @@ export function AgentDesk() {
   const j = useJudge()
   const c = useCoaching()
   const a = useAgentNow('all', h.proposal ? null : c.reply)
+  // A step's own words and time name it, so a new one slides in at the top and the rest keep their rows.
+  const stepKey = (st: { at: number; text: string }) => `${st.at}-${st.text.slice(0, 32)}`
+  const isFresh = useFresh(a.steps.slice(0, 16).map(stepKey))
   const ex = h.example
   const stranger = !ex && !v.preview && (!v.signedIn || v.guest)
   const step = h.step as StepN
@@ -250,7 +253,7 @@ export function AgentDesk() {
       <Hd l="Its work" r="trades, calls and skips" />
       {a.steps.length ? (
         a.steps.slice(0, n).map((st, k) => (
-          <Rec key={`${st.at}-${k}`} t={hm(st.at)} who="it" v={st.money != null ? signed(st.money) : undefined} tone={st.money != null ? tone(st.money) : undefined}>
+          <Rec key={`${stepKey(st)}-${k}`} t={hm(st.at)} who="it" v={st.money != null ? signed(st.money) : undefined} tone={st.money != null ? tone(st.money) : undefined} fresh={isFresh(stepKey(st))}>
             <span style={st.skipped ? { color: 'var(--ink-3)' } : undefined}>{st.text}</span>
           </Rec>
         ))

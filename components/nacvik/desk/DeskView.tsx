@@ -17,7 +17,7 @@ import { ProposalCard, useCoaching } from '../Proposal'
 import { useLastVisit } from '../Since'
 import { useHx } from '../state'
 import { pnlNow } from '../trade/Cards'
-import { awayFor, Cells, dayOf, Hd, hm, Lab, PosRow, Rec, RuleRow, Spark, Switch, type StepN, type Who } from './kit'
+import { awayFor, Cells, dayOf, Hd, hm, Lab, PosRow, Rec, RuleRow, Spark, Switch, useFresh, type StepN, type Who } from './kit'
 
 /**
  * The Desk: home for your own account. Your money at the top, what your agent may do under it, then the one
@@ -463,10 +463,10 @@ function MarketCol() {
         </Rec>
       </div>
       <div className="px-5 py-3.5 flex gap-2.5">
-        <button type="button" className="k-btn up w-[160px]" onClick={() => h.go('desk')}>
+        <button type="button" className="k-btn up w-[160px]" onClick={() => h.go('desk', '#long')} data-desk-side="long">
           Long
         </button>
-        <button type="button" className="k-btn down w-[160px]" onClick={() => h.go('desk')}>
+        <button type="button" className="k-btn down w-[160px]" onClick={() => h.go('desk', '#short')} data-desk-side="short">
           Short
         </button>
       </div>
@@ -479,6 +479,7 @@ function RecordSec({ d }: { d: D }) {
   const away = d.since != null && d.after.length > 0
   const now = Date.now() / 1000
   const shown = d.lines.slice(0, 14)
+  const isFresh = useFresh(shown.map(l => l.key))
   let last: string | null = null
   return (
     <div data-desk-record>
@@ -512,7 +513,7 @@ function RecordSec({ d }: { d: D }) {
             return (
               <div key={l.key}>
                 {head && <div className="k-day k-lab">{head}</div>}
-                <Rec t={hm(l.at)} who={l.who} v={l.v} tone={l.tone} why={l.why} acts={l.acts}>
+                <Rec t={hm(l.at)} who={l.who} v={l.v} tone={l.tone} why={l.why} acts={l.acts} fresh={isFresh(l.key)}>
                   {l.text}
                 </Rec>
               </div>

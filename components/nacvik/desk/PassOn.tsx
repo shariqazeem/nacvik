@@ -35,7 +35,7 @@ function Picture({ className = '' }: { className?: string }) {
   return (
     // The object: an agent is something you hand on. Rendered in Blender; no names or numbers on it.
     // eslint-disable-next-line @next/next/no-img-element
-    <img src="/object/pair.jpg" alt="Two agent objects, one handed on to the other" width={960} height={600} className={`block w-full h-auto rounded-[6px] ${className}`} style={{ background: 'var(--panel)' }} />
+    <img src="/object/pair.jpg" alt="Two agent objects, one handed on to the other" width={960} height={600} className={`k-photo block w-full h-auto rounded-[6px] ${className}`} style={{ background: 'var(--panel)' }} />
   )
 }
 

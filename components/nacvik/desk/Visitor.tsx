@@ -130,7 +130,7 @@ function PassCard({ children }: { children?: ReactNode }) {
   return (
     <div className="flex items-center gap-4 p-3 rounded-[6px]" style={{ boxShadow: 'inset 0 0 0 1px var(--line)' }} data-visitor-pass>
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src="/object/pair.jpg" alt="Two agent objects: one learned from your trades, the other passed on" width={150} height={94} className="block w-[150px] h-[94px] object-cover rounded-[4px] shrink-0" style={{ background: 'var(--panel)' }} />
+      <img src="/object/pair.jpg" alt="Two agent objects: one learned from your trades, the other passed on" width={150} height={94} className="k-photo block w-[150px] h-[94px] object-cover rounded-[4px] shrink-0" style={{ background: 'var(--panel)' }} />
       <div className="min-w-0">
         <p className="text-[14px] font-bold leading-[19px]">An agent is made to be passed on.</p>
         <p className="k-small mt-1">A parent to a child, a teacher to a student. They get its rules and its record; their agent starts again with calls and no money.</p>

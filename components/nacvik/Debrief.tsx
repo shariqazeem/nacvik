@@ -96,7 +96,7 @@ function Cost({ text }: { text: string }) {
 
 function Line({ mark, k, kColor, children, delay = 0, markRef }: { mark: ReactNode; k: string; kColor?: string; children: ReactNode; delay?: number; markRef?: RefObject<HTMLSpanElement | null> }) {
   return (
-    <motion.div initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.28, delay }} className="grid grid-cols-[20px_1fr] gap-x-1.5 items-start">
+    <motion.div initial={{ y: -6 }} animate={{ y: 0 }} transition={{ duration: 0.18, ease: 'easeOut', delay }} className="grid grid-cols-[20px_1fr] gap-x-1.5 items-start">
       <span ref={markRef} className="h-[20px] flex items-center justify-center">{mark}</span>
       <p className="text-[14.5px] leading-[1.38] num" style={{ color: 'var(--ink-2)' }}>
         <b className="font-semibold" style={{ color: kColor ?? 'var(--ink)' }}>
@@ -181,7 +181,7 @@ function DebriefInner({ d, n, t, example = false, onMade, stagger = false, offer
       )}
       <AnimatePresence initial={false}>
         {offer && landed && (
-          <motion.div key="offer" initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} transition={{ duration: 0.22 }} className="pl-[26px] overflow-hidden">
+          <motion.div key="offer" initial={{ height: 0 }} animate={{ height: 'auto' }} exit={{ height: 0 }} transition={{ duration: 0.22 }} className="pl-[26px] overflow-hidden">
             <div className="flex items-center gap-3 pt-1">
               <button data-make-rule onClick={make} disabled={busy} className="press h-9 pl-2.5 pr-3.5 rounded-full text-[14px] font-semibold flex items-center gap-2 whitespace-nowrap" style={{ boxShadow: 'inset 0 0 0 1.5px var(--ink)', opacity: busy ? 0.6 : 1 }}>
                 <RuleMark size={13} inked={false} /> {busy ? 'Writing it' : 'Make it a rule'}

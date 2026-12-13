@@ -290,7 +290,7 @@ export function LearnDesk() {
     return (
       <div className="k-page" data-learn>
         <div className="px-4 pt-3 pb-3">
-          <div className="k-seg" role="group" aria-label="Learn">
+          <div className="k-seg slide" role="group" aria-label="Learn" style={{ ['--n' as string]: VIEWS.length, ['--i' as string]: Math.max(0, VIEWS.findIndex(x => x.k === view)) }}>
             {VIEWS.map(x => (
               <button key={x.k} type="button" aria-pressed={view === x.k} onClick={() => setView(x.k)} data-learn-view={x.k}>
                 {x.l}
