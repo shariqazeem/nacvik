@@ -112,7 +112,7 @@ function Line({ mark, k, kColor, children, delay = 0, markRef }: { mark: ReactNo
  * The block itself. `onMade` runs once the rule is written (the strip says so). `stagger` plays the three lines
  * in one after another, for the replay's end card.
  */
-function DebriefInner({ d, n, t, example = false, onMade, stagger = false, offer: canOffer = true, className = '', land = false }: { d: Debrief; n: number; t: DebriefTrade; example?: boolean; onMade?: (r: CoachRule) => void; land?: boolean; stagger?: boolean; /** False on a lesson with no trade behind it: the third line, without Make it a rule. */ offer?: boolean; className?: string }) {
+function DebriefInner({ d, n, t, example = false, onMade, stagger = false, offer: canOffer = true, className = '', land = false, lead = null }: { d: Debrief; n: number; t: DebriefTrade; example?: boolean; onMade?: (r: CoachRule) => void; land?: boolean; stagger?: boolean; /** False on a lesson with no trade behind it: the third line, without Make it a rule. */ offer?: boolean; className?: string; /** The lesson in full, under its label (Learn shows it). */ lead?: ReactNode }) {
   const h = useHx()
   // The lesson lands: what you learned first; a dot carries it into its eye; then what it learned.
   const reduced = useReducedMotion()
@@ -154,6 +154,7 @@ function DebriefInner({ d, n, t, example = false, onMade, stagger = false, offer
       <div className="cap text-[11.5px] font-semibold" style={{ letterSpacing: '.08em', color: 'var(--ink-3)' }} data-debrief-label>
         {d.label}
       </div>
+      {lead}
       <Line mark={<Dot size={9} />} k="You learned" delay={0} markRef={youMark}>
         {d.you}
       </Line>

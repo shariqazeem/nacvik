@@ -624,7 +624,7 @@ function pathLine(t: ReplayTrade, b: Beats): string {
 // ---- the player ----------------------------------------------------------------------------------------
 
 /** A trade of the replay shaped for the debrief, for lessons with no record behind them (examples, its trades). */
-function asDebrief(t: ReplayTrade): DebriefTrade {
+export function asDebrief(t: ReplayTrade): DebriefTrade {
   return {
     id: t.id ?? -1,
     symbol: t.symbol,
