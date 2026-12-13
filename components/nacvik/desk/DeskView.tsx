@@ -373,7 +373,9 @@ function RulesSec() {
       )}
       <div role="list">
         {lines.slice(0, 3).map(l => (
-          <RuleRow key={l.key} r={l.text} f={l.why} v={l.impact != null ? signed(l.impact) : undefined} tone={l.impact != null ? tone(l.impact) : undefined} />
+          // A rule's money is what your record says: made by keeping it (green), or lost when it was broken (grey,
+          // with the reason under it), so a good rule never reads as a losing one.
+          <RuleRow key={l.key} r={l.text} f={l.why} v={l.impact != null ? signed(l.impact) : undefined} tone={l.impact == null ? undefined : l.impact > 0 ? 'var(--up)' : 'var(--ink-3)'} />
         ))}
       </div>
       {lines.length > 3 && (
