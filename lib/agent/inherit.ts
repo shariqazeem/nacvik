@@ -2,6 +2,7 @@ import { db, now } from '@/lib/db'
 import type { Side } from '@/lib/practice/math'
 import type { Because } from '@/lib/practice/draft'
 import type { Learned, Strategy } from './learn'
+import { theirSource } from './learn'
 
 /**
  * An agent passed on: a parent's or a teacher's skill, received by someone they chose. What passes is the
@@ -136,7 +137,8 @@ export function withInherited(learned: Learned, wallet: string): Learned {
   if (!r || !s) return learned
   const inherited: Inherited = { name: s.name, at: s.at, trades: s.record.trades, wins: s.record.wins, pnl: s.record.pnl, keep: r.keep, since: r.at }
   if (r.keep === 'mine') return { ...learned, inherited }
-  return { ...learned, strategy: s.strategy, needed: 0, inherited }
+  const lines = s.strategy.lines?.map(l => (l.from ? { ...l, from: theirSource(l.from, s.name) } : l))
+  return { ...learned, strategy: { ...s.strategy, ...(lines ? { lines } : {}) }, needed: 0, inherited }
 }
 
 /** Trade by the inherited strategy, or by the one written from your own trades (it needs five of them). */

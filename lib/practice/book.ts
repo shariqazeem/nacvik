@@ -210,8 +210,11 @@ export function setStops(p: Position, stop: number | null, target: number | null
   if (problem) throw new TradeError(problem)
   // Moving the stop further away, or taking it off, is something the agent learns from.
   const widened = p.stop != null && (stop == null || (p.side === 'long' ? stop < p.stop : stop > p.stop))
+  // Moving it closer is one too: each becomes a finding with its dollars.
+  const tightened = p.stop != null && stop != null && (p.side === 'long' ? stop > p.stop : stop < p.stop)
   db().prepare('UPDATE positions SET stop = ?, target = ? WHERE id = ?').run(stop, target, p.id)
   if (widened) mergeContext(p.id, { widened: true })
+  if (tightened) mergeContext(p.id, { tightened: true })
   return positionById(p.id)!
 }
 

@@ -24,6 +24,8 @@ export type Finding = {
   trades: number[]
   /** What it made (positive) or cost (negative), in USD. */
   impact: number
+  /** Where it came from: "from your SOL trades, 11–13 Dec". */
+  from?: string
 }
 
 export type Strategy = {
@@ -52,7 +54,7 @@ export type Strategy = {
 }
 
 /** One short rule of the strategy, with what your own trades say about it. */
-export type Rule = { key: string; text: string; why?: string; impact?: number }
+export type Rule = { key: string; text: string; why?: string; impact?: number; from?: string }
 
 export type Learned = {
   trades: number
@@ -76,6 +78,10 @@ type Ctx = TradeContext & {
   marks?: import('./marks').NearMarks | null
   draft?: { edits?: { word: string; from: unknown; to: unknown }[]; nudges?: { word: string; action: string }[] } | null
   widened?: boolean
+  /** A stop moved closer to the price mid-trade. */
+  tightened?: boolean
+  /** A stop moved to the entry or past it mid-trade. */
+  breakeven?: boolean
 }
 type T = Position & { ctx: Ctx | null }
 
@@ -114,6 +120,101 @@ const median = (xs: number[]) => {
 }
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 const holdOf = (t: T) => (t.closed_at ?? t.opened_at) - t.opened_at
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+/** "13 Dec", "11–13 Dec", "28 Nov – 3 Dec": the days a set of trades opened on (UTC). */
+function daysOf(secs: number[]): string {
+  const a = new Date(Math.min(...secs) * 1000)
+  const b = new Date(Math.max(...secs) * 1000)
+  const day = (x: Date) => `${x.getUTCDate()} ${MONTHS[x.getUTCMonth()]}`
+  if (day(a) === day(b)) return day(a)
+  if (a.getUTCMonth() === b.getUTCMonth() && a.getUTCFullYear() === b.getUTCFullYear()) return `${a.getUTCDate()}–${day(b)}`
+  return `${day(a)} – ${day(b)}`
+}
+
+/**
+ * Where a lesson came from, in a few words (its evidence gives the count): "from your SOL trade, 13 Dec", "from your SOL
+ * trades, 11–13 Dec", "from your trades on SOL and ETH, 11–13 Dec", or with `where`: "from your SOL trades at your marks, 12 Dec".
+ */
+export function sourceOf(ts: { symbol: string; opened_at: number }[], where = ''): string | undefined {
+  if (!ts.length) return undefined
+  const n = new Map<string, number>()
+  for (const t of ts) n.set(t.symbol, (n.get(t.symbol) ?? 0) + 1)
+  const syms = [...n].sort((a, b) => b[1] - a[1]).map(([sym]) => sym)
+  const at = where ? ` ${where}` : ''
+  const when = daysOf(ts.map(t => t.opened_at))
+  if (ts.length === 1) return `from your ${syms[0]} trade${at}, ${when}`
+  if (syms.length === 1) return `from your ${syms[0]} trades${at}, ${when}`
+  const named = syms.length === 2 ? `${syms[0]} and ${syms[1]}` : `${syms[0]}, ${syms[1]} and ${plural(syms.length - 2, 'more pair')}`
+  return `from your trades${at} on ${named}, ${when}`
+}
+
+/** A source in someone else's words, for a strategy passed on: "from Sam’s SOL trades, 11–13 Dec". */
+export const theirSource = (from: string | undefined, name: string) => from?.replace(/\byour\b/g, `${name}’s`)
+
+/**
+ * What you did mid-trade, each with its dollars: a stop moved to your entry or past it, a stop moved closer, trades
+ * closed by hand before their stop or target against the ones left to them, and take profits that filled. (A stop
+ * moved further away is its own mistake.) Each is a finding, a good move or a costly one by its dollars.
+ */
+function actionsOf(all: T[]): Finding[] {
+  const out: Finding[] = []
+  const be = all.filter(t => t.ctx?.breakeven)
+  if (be.length >= 2 && sum(be) > 0) {
+    out.push({
+      key: 'breakeven',
+      kind: 'best',
+      title: 'Moving your stop to break-even',
+      detail: `${plural(be.length, 'time')} you moved a stop to your entry or past it mid-trade. Those trades made ${money(sum(be))}, and ${winsOf(be)} of them won.`,
+      trades: ids(be),
+      impact: sum(be),
+    })
+  }
+
+  const closer = all.filter(t => t.ctx?.tightened && !t.ctx?.breakeven)
+  if (closer.length >= 2 && Math.abs(sum(closer)) >= 0.01) {
+    const good = sum(closer) > 0
+    const hit = closer.filter(t => t.reason === 'stop').length
+    out.push({
+      key: 'tightened',
+      kind: good ? 'best' : 'mistake',
+      title: good ? 'Moving your stop closer pays' : 'Moving your stop closer',
+      detail: `${plural(closer.length, 'time')} you moved a stop closer to the price mid-trade. Those trades ${good ? 'made' : 'lost'} ${dollars(sum(closer))}${hit ? `, and ${hit} closed at that stop` : ''}.`,
+      trades: ids(closer),
+      impact: sum(closer),
+    })
+  }
+
+  const byHand = all.filter(t => t.reason === 'manual' && (t.stop != null || t.target != null))
+  const ran = all.filter(t => t.reason === 'stop' || t.reason === 'target')
+  if (byHand.length >= 2 && ran.length >= 2) {
+    const avg = (ts: T[]) => sum(ts) / ts.length
+    const better = avg(byHand) >= avg(ran)
+    if (better ? sum(byHand) > 0 : sum(byHand) < 0) {
+      out.push({
+        key: 'by-hand',
+        kind: better ? 'best' : 'mistake',
+        title: better ? 'You close well by hand' : 'Closing early by hand',
+        detail: `${plural(byHand.length, 'trade')} you closed by hand before the stop or the target: you won ${winsOf(byHand)} and ${sum(byHand) >= 0 ? 'made' : 'lost'} ${dollars(sum(byHand))}. Left to the stop or the target, ${plural(ran.length, 'trade')} ${sum(ran) >= 0 ? 'made' : 'lost'} ${dollars(sum(ran))}.`,
+        trades: ids(byHand),
+        impact: sum(byHand),
+      })
+    }
+  }
+
+  const filled = all.filter(t => t.reason === 'target')
+  if (filled.length >= 2 && sum(filled) > 0) {
+    out.push({
+      key: 'targets',
+      kind: 'best',
+      title: 'Your take profits fill',
+      detail: `${plural(filled.length, 'trade')} reached the take profit you set: ${money(sum(filled))}.`,
+      trades: ids(filled),
+      impact: sum(filled),
+    })
+  }
+  return out
+}
 
 /**
  * Trades whose entry was at one of your own marks on the chart (a level, a zone, a line where it ran then), against
@@ -286,6 +387,8 @@ function mistakes(all: T[]): Finding[] {
     })
   }
 
+  out.push(...actionsOf(all).filter(f => f.kind === 'mistake'))
+
   const worst = byReason(all)
     .filter(r => sum(r.ts) < 0)
     .sort((a, b) => sum(a.ts) - sum(b.ts))[0]
@@ -410,6 +513,8 @@ function bestMoves(all: T[]): Finding[] {
     })
   }
 
+  out.push(...actionsOf(all).filter(f => f.kind === 'best'))
+
   return out.sort((a, b) => b.impact - a.impact)
 }
 
@@ -495,7 +600,7 @@ function plainLines(
   const f = (key: string) => bad.find(x => x.key === key) ?? best.find(x => x.key === key)
   const n = (x: Finding) => plural(x.trades.length, 'trade')
   const out: Rule[] = []
-  const add = (key: string, text: string, from?: Finding, why?: string) => out.push({ key, text, why: why ?? from?.detail, impact: from?.impact })
+  const add = (key: string, text: string, from?: Finding, why?: string) => out.push({ key, text, why: why ?? from?.detail, impact: from?.impact, ...(from?.from ? { from: from.from } : {}) })
 
   if (s.withTrendOnly) {
     const a = bad.find(x => x.key === 'against-trend')
@@ -532,6 +637,18 @@ function plainLines(
     const side = s.sides.length === 2 ? 'long and short' : `${s.sides[0]} only`
     add('where', `${s.list}, ${side}. ${s.maxPerDay} trades a day at most.`, o ?? m, o ? `${o.trades.length} trades in one hour lost ${dollars(o.impact)}.` : m ? `${m.title}: ${dollars(m.impact)}.` : undefined)
   }
+  {
+    // Your marks come first in its read (lib/agent/market-read.ts): when they pay you, that is a rule it keeps.
+    const own = best.find(y => y.key === 'own-levels')
+    if (own) add('marks', 'Trade at your own marks first.', own, `At your marks you ${own.detail.match(/won \d+ of \d+/)?.[0] ?? 'did best'}.`)
+  }
+  {
+    // It never closes by hand or moves a stop further away: when yours cost you, those are rules too.
+    const hand = bad.find(y => y.key === 'by-hand')
+    if (hand) add('exits', 'Let the stop or the target close each trade.', hand, `${n(hand)} closed early by hand lost ${dollars(hand.impact)}.`)
+    const wide = bad.find(y => y.key === 'widened')
+    if (wide) add('stop-hold', 'Never move a stop further away.', wide, `${n(wide)} where you did lost ${dollars(wide.impact)}.`)
+  }
   // Rules that cut a mistake first (most expensive first), then the rest in order.
   return out
     .map((r, i) => ({ r, i }))
@@ -542,8 +659,14 @@ function plainLines(
 /** Everything the agent can say about your closed trades. */
 export function learn(closed: Position[]): Learned {
   const all: T[] = closed.filter(p => p.status === 'closed' && p.pnl != null).map(p => ({ ...p, ctx: ctxOf(p) }))
-  const bad = mistakes(all)
-  const best = bestMoves(all)
+  const byId = new Map(all.map(t => [t.id, t]))
+  const sourced = (fs: Finding[]) =>
+    fs.map(f => {
+      const from = sourceOf(f.trades.map(id => byId.get(id)).filter((t): t is T => t != null), f.key === 'own-levels' ? 'at your marks' : '')
+      return from ? { ...f, from } : f
+    })
+  const bad = sourced(mistakes(all))
+  const best = sourced(bestMoves(all))
   const needed = Math.max(0, MIN_TRADES - all.length)
   return {
     trades: all.length,

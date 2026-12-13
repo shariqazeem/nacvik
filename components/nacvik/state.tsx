@@ -87,11 +87,11 @@ const EX_LEARNED: Learned = {
     headline: 'You are good at one thing: buying SOL at a level it has held, with a stop under it.',
     by: 'claude',
     lines: [
-      { key: 'level', text: 'Buy SOL at a level it has held.', why: '6 trades like this made $11.40.', impact: 11.4 },
-      { key: 'wait', text: 'After a loss, wait an hour.', why: '4 trades straight after a loss lost $9.60.', impact: -9.6 },
-      { key: 'trend', text: 'Trade with the 1-hour trend.', why: '4 trades against it lost $6.12.', impact: -6.12 },
-      { key: 'stop', text: 'A stop loss on every trade, about 2% away.', why: 'You set one 14 times out of 14.' },
-      { key: 'leverage', text: '3× on real money. Never 20×.', why: 'Two 20× trades were liquidated: $2.50.', impact: -2.5 },
+      { key: 'level', text: 'Buy SOL at a level it has held.', why: '6 trades like this made $11.40.', impact: 11.4, from: 'from your SOL trades' },
+      { key: 'wait', text: 'After a loss, wait an hour.', why: '4 trades straight after a loss lost $9.60.', impact: -9.6, from: 'from your SOL trades' },
+      { key: 'trend', text: 'Trade with the 1-hour trend.', why: '4 trades against it lost $6.12.', impact: -6.12, from: 'from your SOL trades' },
+      { key: 'stop', text: 'A stop loss on every trade, about 2% away.', why: 'You set one 14 times out of 14.', from: 'from all your trades' },
+      { key: 'leverage', text: '3× on real money. Never 20×.', why: 'Two 20× trades were liquidated: $2.50.', impact: -2.5, from: 'from your SOL trades' },
     ],
   },
   needed: 0,
@@ -397,7 +397,7 @@ export function HxProvider({ children }: { children: ReactNode }) {
   const liveRules = coach.data?.rules
   const rules: CoachRule[] = useMemo(() => {
     if (!demo) return [...(liveRules ?? [])].sort((x, y) => Number(y.source !== 'trades') - Number(x.source !== 'trades') || y.at - x.at)
-    const mine = (EX_LEARNED.strategy?.lines ?? []).filter(l => !exRules.some(r => r.key === l.key)).map(l => ({ key: l.key, text: l.text, why: l.why ?? '', source: 'trades' as const, at: 0, active: true, impact: l.impact, locked: l.key === 'stop' }))
+    const mine = (EX_LEARNED.strategy?.lines ?? []).filter(l => !exRules.some(r => r.key === l.key)).map(l => ({ key: l.key, text: l.text, why: l.why ?? '', source: 'trades' as const, at: 0, active: true, impact: l.impact, locked: l.key === 'stop', from: l.from }))
     return [...exRules, ...mine].map(r => ({ ...r, active: !exOff.includes(r.key) }))
   }, [demo, liveRules, exRules, exOff])
   // The EXAMPLE proposal names the example playbook's rule it keeps, the way a real one names yours.

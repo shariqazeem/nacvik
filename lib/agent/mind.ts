@@ -2,7 +2,7 @@ import { db, event, now } from '@/lib/db'
 import { maintenanceRate } from '@/lib/practice/math'
 import type { Position } from '@/lib/practice/book'
 import { lessonsOf } from '@/lib/live/realtrades'
-import { learn, MIN_TRADES, type Learned, type Strategy } from './learn'
+import { learn, MIN_TRADES, sourceOf, type Learned, type Strategy } from './learn'
 import { budgetLeft } from './budget'
 import { ClaudeBudgetError, claudeOn, writeStrategy, type StrategyDraft } from './claude'
 import type { TradeContext } from './read'
@@ -40,7 +40,7 @@ const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, N
 const r2 = (x: number | null | undefined) => (x == null ? null : Math.round(x * 100) / 100)
 const r4 = (x: number | null | undefined) => (x == null ? null : Math.round(x * 1e4) / 1e4)
 
-type Ctx = Partial<TradeContext> & { because?: string | null; draft?: { edits?: { word: string; from: unknown; to: unknown }[]; nudges?: { word: string; action: string }[] } | null; widened?: boolean }
+type Ctx = Partial<TradeContext> & { because?: string | null; draft?: { edits?: { word: string; from: unknown; to: unknown }[]; nudges?: { word: string; action: string }[] } | null; widened?: boolean; tightened?: boolean; breakeven?: boolean }
 const ctxOf = (p: Position): Ctx | null => {
   try {
     return p.context ? (JSON.parse(p.context) as Ctx) : null
@@ -52,9 +52,10 @@ const ctxOf = (p: Position): Ctx | null => {
 /** Your record as the agent reads it: compact, numbers rounded, no ids it doesn't need. */
 export function recordOf(wallet: string, closed = lessonsOf(wallet).slice(0, 60), learned: Learned = learn(closed)) {
   return {
-    trades: closed.map(p => {
+    trades: closed.map((p, i) => {
       const c = ctxOf(p)
       return {
+        n: i + 1,
         closed: p.closed_at ? new Date(p.closed_at * 1000).toISOString().slice(0, 16) : null,
         market: p.market_id,
         symbol: p.symbol,
@@ -68,6 +69,8 @@ export function recordOf(wallet: string, closed = lessonsOf(wallet).slice(0, 60)
         agentAdvice: (c?.draft?.nudges ?? []).map(n => `${n.word}: ${n.action === 'fix' ? 'took it' : 'kept mine'}`),
         read: { trend: c?.trend ?? null, move1h: r4(c?.move1h), rsi1h: r2(c?.rsi1h), withTrend: c?.withTrend ?? null, nearLevel: c?.atLevel ?? null, chased: c?.chased ?? null, minutesAfterALoss: c?.lastResult === 'loss' ? (c?.sinceLastMin ?? null) : null },
         stopMovedAway: Boolean(c?.widened),
+        stopMovedCloser: Boolean(c?.tightened),
+        stopMovedToEntry: Boolean(c?.breakeven),
         result: { pnl: r2(p.pnl), how: p.reason, heldMinutes: p.closed_at ? Math.round((p.closed_at - p.opened_at) / 60) : null },
       }
     }),
@@ -85,7 +88,7 @@ export function recordOf(wallet: string, closed = lessonsOf(wallet).slice(0, 60)
 }
 
 /** Claude's draft, clamped to the limits and to markets you've actually traded. */
-export function clampDraft(d: StrategyDraft, base: Strategy): Strategy {
+export function clampDraft(d: StrategyDraft, base: Strategy, tradeAt: (n: number) => Position | undefined = () => undefined): Strategy {
   const known = new Map(base.markets.map(m => [m.id, m]))
   const markets = d.markets.map(id => known.get(id)).filter((m): m is Strategy['markets'][number] => Boolean(m)).slice(0, 3)
   const mk = markets.length ? markets : base.markets
@@ -109,7 +112,11 @@ export function clampDraft(d: StrategyDraft, base: Strategy): Strategy {
     cooldownMin: Math.round(clamp(d.cooldownMin, ...AGENT_LIMITS.cooldownMin)),
     maxPerDay: Math.round(clamp(d.maxPerDay, ...AGENT_LIMITS.maxPerDay)),
     rules: rules.map(r => r.text),
-    lines: rules.map((r, i) => ({ key: `mind-${i}`, text: r.text, why: r.why })),
+    lines: rules.map((r, i) => {
+      // Where it came from, worked out from the trades it points at.
+      const from = sourceOf((r.trades ?? []).map(tradeAt).filter((t): t is Position => t != null))
+      return { key: `mind-${i}`, text: r.text, why: r.why, ...(from ? { from } : {}) }
+    }),
     headline: d.headline.slice(0, 140),
     by: 'claude',
   }
@@ -146,9 +153,10 @@ export function refreshMind(wallet: string, learned: Learned, onDone?: () => voi
   if (m && ((m.trades >= learned.trades && told < ANSWERS_TO_REWRITE) || now() - m.written_at < 120)) return
   inflight.add(wallet)
   const base = learned.strategy
-  writeStrategy(recordOf(wallet))
+  const closed = lessonsOf(wallet).slice(0, 60)
+  writeStrategy(recordOf(wallet, closed))
     .then(d => {
-      const s = clampDraft(d, base)
+      const s = clampDraft(d, base, n => closed[n - 1])
       table()
       db().prepare('INSERT INTO agent_minds (wallet, strategy, trades, written_at) VALUES (?, ?, ?, ?) ON CONFLICT(wallet) DO UPDATE SET strategy = excluded.strategy, trades = excluded.trades, written_at = excluded.written_at').run(wallet, JSON.stringify(s), learned.trades, now())
       const words = `${m ? 'rewrote' : 'wrote'} your strategy from your ${learned.trades} trades${told >= ANSWERS_TO_REWRITE ? ` and your ${told} latest answers` : ''}.`

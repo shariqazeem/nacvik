@@ -141,7 +141,7 @@ export function AgentDesk() {
       {count ? (
         <div role="list">
           {lines.map(l => (
-            <RuleRow key={l.key} r={l.text} f={l.why} v={l.impact != null ? signed(l.impact) : undefined} tone={l.impact == null ? undefined : l.impact > 0 ? 'var(--up)' : 'var(--ink-3)'} />
+            <RuleRow key={l.key} r={l.text} f={[l.from, l.why].filter(Boolean).join(' · ') || undefined} v={l.impact != null ? signed(l.impact) : undefined} tone={l.impact == null ? undefined : l.impact > 0 ? 'var(--up)' : 'var(--ink-3)'} />
           ))}
           {kept.map(r => (
             <RuleLine key={r.key} r={r} fresh={c.fresh === r.key} onSet={h.setRule} />
@@ -405,8 +405,8 @@ function PracticeRow({ i }: { i: JudgeItem }) {
 
 /** A rule it keeps with you: where it came from, what it made or cost, and its switch. */
 function RuleLine({ r, fresh, onSet }: { r: CoachRule; fresh: boolean; onSet: (key: string, active: boolean) => void }) {
-  // The header says they come from your trades; a rule says where it came from only when it was a correction or a lesson.
-  const f = [r.source === 'trades' ? '' : sourceWords(r), whyAfterSource(r.why), r.kept && r.kept.of > 0 ? `you kept it ${r.kept.kept} of ${r.kept.of}` : ''].filter(Boolean).join(' · ')
+  // Where each rule came from: the trades behind it, the lesson's trade, or you.
+  const f = [r.source === 'trades' ? (r.from ?? '') : sourceWords(r), whyAfterSource(r.why), r.kept && r.kept.of > 0 ? `you kept it ${r.kept.kept} of ${r.kept.of}` : ''].filter(Boolean).join(' · ')
   return (
     <div className="k-rule" role="listitem" style={{ background: fresh ? 'var(--panel)' : undefined, transition: 'background .6s ease' }} data-rule={r.key} data-source={r.source}>
       <span className="min-w-0" style={{ opacity: r.active ? 1 : 0.55 }}>

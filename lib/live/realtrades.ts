@@ -33,6 +33,10 @@ export type RealTrade = Trip & {
   target: number | null
   /** A later stop sat further from the entry than the first: more at risk than planned. */
   widened: boolean
+  /** A later stop sat closer to the price than the first. */
+  tightened?: boolean
+  /** A later stop sat at the entry or past it: the trade could no longer lose more than fees. */
+  breakeven?: boolean
   reason: 'stop' | 'target' | 'manual' | 'liquidated'
   /** The leverage set on the order (Nacvik) or on the market (Pacifica's settings); null if neither says. */
   leverage: number | null
@@ -70,6 +74,8 @@ function protection(t: Trip, orders: KeptOrder[]) {
   const first = stops[0]
   const stop = first && first.at - t.openedAt <= WITH_OPEN_MS ? first.stop : null
   const widened = first != null && stops.slice(1).some(o => room(t.side, t.entry, o.stop!) > room(t.side, t.entry, first.stop!) * 1.05 + t.entry * 1e-6)
+  const tightened = first != null && stops.slice(1).some(o => room(t.side, t.entry, o.stop!) < room(t.side, t.entry, first.stop!) * 0.95 - t.entry * 1e-6)
+  const breakeven = first != null && stops.slice(1).some(o => room(t.side, t.entry, o.stop!) <= t.entry * 0.0005)
   const target = targets[0] && targets[0].at - t.openedAt <= WITH_OPEN_MS ? targets[0].stop : null
 
   // How it ended. When a stop or take profit triggers, Pacifica cancels it and closes with a new market
@@ -85,7 +91,7 @@ function protection(t: Trip, orders: KeptOrder[]) {
     if (liveStop != null && (long ? t.exit <= liveStop + tol : t.exit >= liveStop - tol)) reason = 'stop'
     else if (liveTarget != null && (long ? t.exit >= liveTarget - tol : t.exit <= liveTarget + tol)) reason = 'target'
   }
-  return { stop, target, widened, reason }
+  return { stop, target, widened, tightened, breakeven, reason }
 }
 
 const isBecause = (v: string | null): v is Because => v != null && (BECAUSE as readonly string[]).includes(v)
@@ -114,6 +120,8 @@ export function realTrades(wallet: string): RealTrade[] {
       stop: mine?.stop ?? p.stop,
       target: mine?.target ?? p.target,
       widened: p.widened,
+      tightened: p.tightened,
+      breakeven: p.breakeven,
       reason: p.reason,
       leverage: mine?.leverage ?? levs[t.symbol] ?? null,
       equity: equityAt(wallet, t.openedAt),
@@ -145,6 +153,8 @@ export function lessonsOf(wallet: string, trades: RealTrade[] = realTrades(walle
       ...tradeContext(t.read, { side: t.side, leverage, margin, equity: t.equity ?? 0, entry: t.entry, stop: t.stop, target: t.target }, prev && prev.closedAt <= openedSec ? prev : null, openedSec),
       because: t.because,
       widened: t.widened,
+      tightened: t.tightened,
+      breakeven: t.breakeven,
       source: t.source,
     }
     // Unknown is not "nothing at risk".

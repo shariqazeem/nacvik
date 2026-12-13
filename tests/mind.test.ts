@@ -20,7 +20,7 @@ const base: Strategy = {
 
 test('whatever Claude proposes, the strategy stays inside the hard limits', () => {
   const s = clampDraft(
-    { headline: 'You trade SOL at 20×', rules: [{ text: 'Go big', why: 'It worked once' }], markets: ['pac-DOGE'], sides: ['long', 'short'], entry: 'level', withTrendOnly: false, leverage: 20, marginPct: 0.9, stopPct: 0.5, targetPct: 0.01, cooldownMin: 0, maxPerDay: 50 },
+    { headline: 'You trade SOL at 20×', rules: [{ text: 'Go big', why: 'It worked once', trades: [] }], markets: ['pac-DOGE'], sides: ['long', 'short'], entry: 'level', withTrendOnly: false, leverage: 20, marginPct: 0.9, stopPct: 0.5, targetPct: 0.01, cooldownMin: 0, maxPerDay: 50 },
     base,
   )
   assert.ok(s.leverage <= AGENT_LIMITS.maxLeverage, `leverage ${s.leverage}`)

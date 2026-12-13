@@ -26,7 +26,7 @@ delete process.env.CLAUDE_ASK_HOURLY
 
 /** What reached the fake Claude: one entry per request, with the last thing asked. */
 const reached: { stream: boolean; asked: string }[] = []
-const STRATEGY = { headline: 'You make money on SOL with the trend.', rules: [{ text: 'Trade with the 1-hour trend.', why: 'Against it you lost $3.10.' }], markets: ['pac-SOL'], sides: ['long'], entry: 'trend', withTrendOnly: true, leverage: 3, marginPct: 0.08, stopPct: 0.02, targetPct: 0.04, cooldownMin: 30, maxPerDay: 3 }
+const STRATEGY = { headline: 'You make money on SOL with the trend.', rules: [{ text: 'Trade with the 1-hour trend.', why: 'Against it you lost $3.10.', trades: [1] }], markets: ['pac-SOL'], sides: ['long'], entry: 'trend', withTrendOnly: true, leverage: 3, marginPct: 0.08, stopPct: 0.02, targetPct: 0.04, cooldownMin: 30, maxPerDay: 3 }
 const sse = (events: Record<string, unknown>[]) => events.map(e => `event: ${String(e.type)}\ndata: ${JSON.stringify(e)}\n\n`).join('')
 const server = http.createServer(async (req, res) => {
   let raw = ''

@@ -93,6 +93,8 @@ export type CoachRule = {
   value?: number | null
   /** "From trade 3": which of your trades it came from, counted from your first. */
   fromTrade?: number | null
+  /** A rule from your trades: "from your SOL trades, 11–13 Dec". */
+  from?: string
   /** That trade's id, for its replay. */
   tradeId?: number | null
   /** The trades it applied to since it was made, and how many kept it (waiting at the ticket counts). */

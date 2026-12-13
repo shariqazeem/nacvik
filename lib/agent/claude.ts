@@ -56,7 +56,13 @@ const cached = [{ type: 'text' as const, text: VOICE, cache_control: { type: 'ep
 export const StrategyDraft = z.object({
   headline: z.string().describe('One sentence on how this person trades, from their record, under 110 characters.'),
   rules: z
-    .array(z.object({ text: z.string().describe('A short rule, under 70 characters.'), why: z.string().describe('The evidence from their record, with their numbers, under 140 characters.') }))
+    .array(
+      z.object({
+        text: z.string().describe('A short rule, under 70 characters.'),
+        why: z.string().describe('The evidence from their record, with their numbers, under 140 characters.'),
+        trades: z.array(z.number()).describe('The n of each trade in their record this rule comes from.'),
+      }),
+    )
     .describe('Three to six rules, the ones that cut a costly habit first.'),
   markets: z.array(z.string()).describe('Up to three market ids from their record to trade, the ones that pay them.'),
   sides: z.array(z.enum(['long', 'short'])).describe('The sides to trade.'),

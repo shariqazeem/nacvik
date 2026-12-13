@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { learn, noteFor, MIN_TRADES } from '../lib/agent/learn'
+import { learn, noteFor, sourceOf, theirSource, MIN_TRADES } from '../lib/agent/learn'
 import type { Position } from '../lib/practice/book'
 
 let n = 0
@@ -109,4 +109,34 @@ test('losing “pump” trades make the agent skip big moves', () => {
   const s = learn([...pumps, ...rest]).strategy!
   assert.equal(s.maxMove1h, 0.02)
   assert.ok(s.rules.some(r => r.includes('“pump” trades lost')))
+})
+
+test('what you do mid-trade becomes findings with their dollars, and every lesson says where it came from', () => {
+  const day = (d: number, h: number) => Date.UTC(2026, 11, d, h) / 1000
+  // Two stops moved to the entry or past it, both won; two moved closer, both stopped out; two closed early by
+  // hand at a loss; two left to their take profit.
+  const be = [11, 12].map(d => trade({ pnl: 4, stop: 98, target: 104, reason: 'target', opened_at: day(d, 9), closed_at: day(d, 11), ctx: { breakeven: true, tightened: true } }))
+  const closer = [12, 13].map(d => trade({ pnl: -1.2, stop: 98, reason: 'stop', opened_at: day(d, 9), closed_at: day(d, 10), ctx: { tightened: true } }))
+  const hand = [12, 13].map(d => trade({ symbol: 'ETH', market_id: 'pac-ETH', pnl: -2, stop: 98, target: 104, reason: 'manual', opened_at: day(d, 14), closed_at: day(d, 15) }))
+  const l = learn([...be, ...closer, ...hand])
+  const best = Object.fromEntries(l.best.map(f => [f.key, f]))
+  const bad = Object.fromEntries(l.mistakes.map(f => [f.key, f]))
+  assert.match(best.breakeven.detail, /^2 times you moved a stop to your entry or past it mid-trade\. Those trades made \+\$8\.00, and 2 of them won\.$/)
+  assert.equal(best.breakeven.from, 'from your SOL trades, 11–12 Dec')
+  assert.equal(bad.tightened.title, 'Moving your stop closer')
+  assert.match(bad.tightened.detail, /lost \$2\.40, and 2 closed at that stop\.$/)
+  assert.equal(bad['by-hand'].title, 'Closing early by hand')
+  assert.match(bad['by-hand'].detail, /^2 trades you closed by hand before the stop or the target: you won 0 and lost \$4\.00\. Left to the stop or the target, 4 trades made \$5\.60\.$/)
+  assert.equal(bad['by-hand'].from, 'from your ETH trades, 12–13 Dec')
+  assert.equal(best.targets.detail, '2 trades reached the take profit you set: +$8.00.')
+  // Its rules carry the source of what put them there, and say what it does instead of your costly move.
+  const exits = l.strategy!.lines!.find(x => x.key === 'exits')!
+  assert.equal(exits.text, 'Let the stop or the target close each trade.')
+  assert.equal(exits.from, 'from your ETH trades, 12–13 Dec')
+  // One trade, and trades across pairs and months.
+  assert.equal(sourceOf([{ symbol: 'SOL', opened_at: day(13, 9) }]), 'from your SOL trade, 13 Dec')
+  assert.equal(sourceOf([{ symbol: 'SOL', opened_at: Date.UTC(2026, 10, 28) / 1000 }, { symbol: 'ETH', opened_at: day(3, 9) }, { symbol: 'SOL', opened_at: day(2, 9) }]), 'from your trades on SOL and ETH, 28 Nov – 3 Dec')
+  assert.equal(sourceOf([{ symbol: 'SOL', opened_at: day(12, 9) }, { symbol: 'SOL', opened_at: day(12, 20) }], 'at your marks'), 'from your SOL trades at your marks, 12 Dec')
+  assert.equal(theirSource('from your SOL trades at your marks, 12 Dec', 'Sam'), 'from Sam’s SOL trades at Sam’s marks, 12 Dec')
+  assert.equal(sourceOf([]), undefined)
 })

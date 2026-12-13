@@ -37,6 +37,8 @@ export type CoachRule = {
   value?: number | null
   /** "From trade 3": which of your trades it came from, counted from your first. */
   fromTrade?: number | null
+  /** A rule from your trades: "from your SOL trades, 11–13 Dec". */
+  from?: string
   /** That trade's id, for its replay. */
   tradeId?: number | null
   /** Since it was made: the trades it applied to, and how many kept it (waiting at the ticket counts). */
@@ -186,7 +188,7 @@ export function rulesFor(wallet: string, s: Strategy | null, strategyAt: number)
     const line = (k: string) => lines.find(l => l.key === k)
     const trades = (key: RuleKey, text: string, from: string, extra: Partial<CoachRule> = {}): CoachRule => {
       const l = line(from)
-      return { key, text, why: l?.why ?? 'From your trades.', source: 'trades', at: strategyAt, active: switched.get(key) ?? true, ...(l?.impact != null ? { impact: Math.round(l.impact * 100) / 100 } : {}), ...extra }
+      return { key, text, why: l?.why ?? 'From your trades.', source: 'trades', at: strategyAt, active: switched.get(key) ?? true, ...(l?.impact != null ? { impact: Math.round(l.impact * 100) / 100 } : {}), ...(l?.from ? { from: l.from } : {}), ...extra }
     }
     const theirs: CoachRule[] = []
     if (!has.has('trend') && (s.withTrendOnly || switched.has('trend'))) theirs.push(trades('trend', 'Trade with the 1-hour trend.', 'trend'))

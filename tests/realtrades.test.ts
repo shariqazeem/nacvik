@@ -160,6 +160,7 @@ test('the history is read once, page by page, and reading it again changes nothi
   const [a, b] = trades
   assert.deepEqual([a.reason, a.stop, a.target, a.widened, a.source, a.who], ['stop', 98, 106, false, 'pacifica', 'you'])
   assert.deepEqual([b.reason, b.stop, b.widened], ['manual', 97, true])
+  assert.deepEqual([a.tightened, a.breakeven, b.tightened, b.breakeven], [false, false, false, false], 'a stop moved further away is neither closer nor at the entry')
   assert.equal(a.leverage, 4, "the market's leverage from Pacifica's settings")
   assert.equal(a.equity, 1000)
 
