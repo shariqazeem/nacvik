@@ -6,9 +6,8 @@ import { px, usd } from '@/lib/client/format'
 import { lossAtStop, MY_DEFAULTS, REAL_LIMITS } from '@/lib/client/real'
 import type { ReplayTrade } from '@/lib/client/replay'
 import { useWide } from '@/components/venue/lib'
-import { Face } from './kit/Face'
 import { CallChart, PlanChart } from './Judge'
-import { Track } from './Ready'
+import { Its, Mark, Switch } from './desk/kit'
 import { ReplayChart, useLessons, useReducedMotion, useReplayData } from './Replay'
 import { cx, HoldButton, signed, tone } from './bits'
 import { MODE_LINES, MODES, useHx, type StepN } from './state'
@@ -36,6 +35,10 @@ function trackOf(beat: Beat, done: boolean): { you: number; calls: number; yes: 
 type Ask = { p: number; sup: number; held: boolean; stop: number; target: number; worst: number; best: number }
 
 const SIZE = 20 * 3
+/** A hold button at the kit's size: the shared one is taller and rounder. */
+const KIT_HOLD = 'h-[48px]! rounded-[6px]! text-[15px]!'
+/** What each step means, under the switch: the same four steps every account has. */
+const TRACK_NOTE = ['Five of your trades write its rules.', 'Its calls carry no money.', 'Nothing opens without your yes.', 'One tap takes it back.'] as const
 /** Where it trades on its own: the size it starts at and its leverage cap. */
 const DOCK = '$' + REAL_LIMITS.perTradeUsd + ' · ' + REAL_LIMITS.maxLeverage + '×'
 
@@ -121,13 +124,11 @@ export function Landing() {
   // ---- each beat: the picture, what it says, and your one action -------------------------------------------
   let stage: ReactNode = null
   let says: ReactNode = null
-  let eye: 'watching' | 'learning' | 'asking' | 'own' = 'watching'
   let act: ReactNode = null
 
   if (beat === 0) {
     const t = dA.ready ? dA.t : null
     stage = dA.ready ? <ReplayChart d={dA} until={u ?? Math.max(2, dA.iIn - 10)} height={H} variant="card" /> : <Waiting h={H} failed={dA.failed || L.failed} />
-    eye = done ? 'learning' : 'watching'
     says = !t ? (
       'Reading the candles…'
     ) : !done ? (
@@ -146,7 +147,6 @@ export function Landing() {
   } else if (beat === 1) {
     const t = dB.ready ? dB.t : null
     stage = dB.ready ? <CallChart d={dB} hidden={verdict == null} /> : <Waiting h={H} failed={dB.failed} />
-    eye = verdict == null ? 'asking' : 'learning'
     says = !t ? (
       'Reading the candles…'
     ) : verdict == null ? (
@@ -164,7 +164,7 @@ export function Landing() {
       verdict == null ? (
         <div className="grid grid-cols-2 gap-2.5">
           {[false, true].map(x => (
-            <button key={String(x)} type="button" disabled={!t} onClick={() => (setVerdict(x), setDone(true))} className="press h-[56px] rounded-[18px] text-[16px] font-semibold disabled:opacity-40" style={x ? { background: 'var(--ink)', color: 'var(--on-ink)' } : { boxShadow: 'inset 0 0 0 1.5px var(--line)' }} data-landing-judge={x ? 'yes' : 'no'}>
+            <button key={String(x)} type="button" disabled={!t} onClick={() => (setVerdict(x), setDone(true))} className={cx('k-btn press disabled:opacity-40', !x && 'q')} data-landing-judge={x ? 'yes' : 'no'}>
               {x ? 'Yes, I’d take it' : 'No'}
             </button>
           ))}
@@ -188,7 +188,6 @@ export function Landing() {
     ) : (
       <Waiting h={H} failed={false} />
     )
-    eye = done ? 'learning' : 'asking'
     says = !ask ? (
       'Reading the price…'
     ) : !done ? (
@@ -198,12 +197,11 @@ export function Landing() {
     ) : (
       'Example: nothing was placed. With real USDC, that would be your third yes. Once it closes, I’ve earned the next step.'
     )
-    act = !done ? <HoldButton label={ask ? `Hold to say yes · ${usd(ask.worst)}` : 'Hold to say yes'} disabled={!ask} onDone={() => setDone(true)} hint="Keep holding to say yes" data-landing-yes="" /> : <Next on={() => go(3)} ready label="Next: the handover" />
+    act = !done ? <HoldButton label={ask ? `Hold to say yes · ${usd(ask.worst)}` : 'Hold to say yes'} disabled={!ask} onDone={() => setDone(true)} hint="Keep holding to say yes" className={KIT_HOLD} data-landing-yes="" /> : <Next on={() => go(3)} ready label="Next: the handover" />
   } else if (beat === 3) {
     stage = <Handover over={done} h={H} />
-    eye = done ? 'own' : 'asking'
     says = !done ? `After three real yeses I can trade on my own: $${per} a trade to start, ${lev}× at most, inside your limits. You see every trade.` : 'I’ll trade your way, inside your limits. One tap takes it back.'
-    act = !done ? <HoldButton label="Hold to hand it over" onDone={() => setDone(true)} ms={1200} data-landing-hand="" /> : <Next on={() => go(4)} ready label="Next: yours" />
+    act = !done ? <HoldButton label="Hold to hand it over" onDone={() => setDone(true)} ms={1200} className={KIT_HOLD} data-landing-hand="" /> : <Next on={() => go(4)} ready label="Next: yours" />
   }
 
   const mi = Math.min(beat, 3) as 0 | 1 | 2 | 3
@@ -226,7 +224,9 @@ export function Landing() {
 
   const voice = says ? (
     <div className="flex items-start gap-3" data-landing-says>
-      <Face eye={eye} size={30} blink={eye === 'asking'} className="shrink-0 mt-0.5" />
+      <span className="shrink-0 mt-[7px]">
+        <Its title="Your agent" />
+      </span>
       <p key={`${beat}${done}${verdict}`} className="text-[16px] lg:text-[17px] leading-snug [text-wrap:pretty]" style={{ color: 'var(--ink)', animation: 'rise .3s cubic-bezier(.2,.7,.2,1)' }}>
         {says}
       </p>
@@ -234,14 +234,10 @@ export function Landing() {
   ) : null
 
   const card = beat < 4 && (
-    <div className="min-w-0 rounded-[22px] p-3 lg:p-4" style={{ boxShadow: 'inset 0 0 0 1px var(--line)', background: 'var(--paper)' }} data-landing-stage={beat}>
+    <div className="min-w-0 rounded-[8px] p-3 lg:p-4" style={{ boxShadow: 'inset 0 0 0 1px var(--line)', background: 'var(--paper)' }} data-landing-stage={beat}>
       <div className="flex items-center justify-between gap-3 mb-2">
-        <span className="text-[11.5px] font-semibold uppercase tracking-[0.06em]" style={{ color: 'var(--ink-3)' }}>
-          {beat === 0 ? 'Your trade' : beat === 1 ? 'Its call' : beat === 2 ? 'Its ask' : 'The handover'}
-        </span>
-        <span className="text-[11px] font-semibold uppercase tracking-[0.06em] rounded-[5px] px-1.5 py-[2px]" style={{ color: 'var(--ink-3)', border: '1px solid var(--line)' }}>
-          {wide ? `Example · ${beat === 2 ? 'live SOL price' : 'real SOL candles'} · no money` : 'Example · no money'}
-        </span>
+        <span className="k-lab">{beat === 0 ? 'Your trade' : beat === 1 ? 'Its call' : beat === 2 ? 'Its ask' : 'The handover'}</span>
+        <span className="k-ex">{wide ? `Example · ${beat === 2 ? 'live SOL price' : 'real SOL candles'} · no money` : 'Example · no money'}</span>
       </div>
       <div key={`s${beat}${run}`} style={{ animation: 'rise .32s cubic-bezier(.2,.7,.2,1)' }}>
         {stage}
@@ -254,10 +250,8 @@ export function Landing() {
       <section className="grid gap-5" style={{ animation: 'rise .34s cubic-bezier(.2,.7,.2,1)' }} data-landing-end>
         <div>
           <div className="flex items-center gap-3">
-            <Face eye="watching" size={40} />
-            <span className="text-[12px] font-semibold uppercase tracking-[0.08em]" style={{ color: 'var(--agent-ink)' }}>
-              That’s the whole way
-            </span>
+            <Mark size={16} />
+            <span className="k-lab">That’s the whole way</span>
           </div>
           <h2 className="wide text-[40px] lg:text-[46px] leading-[0.98] mt-3">Now train yours.</h2>
           <p className="text-[16px] lg:text-[18px] leading-snug mt-3 max-w-[520px]" style={{ color: 'var(--ink-2)' }}>
@@ -265,11 +259,10 @@ export function Landing() {
           </p>
         </div>
         <div className="grid gap-2.5 lg:max-w-[420px]">
-          <button type="button" onClick={lesson} className="press h-[58px] rounded-[20px] text-[17px] font-semibold flex items-center justify-center gap-2.5" style={{ background: 'var(--ink)', color: 'var(--on-ink)' }} data-landing-lesson>
+          <button type="button" onClick={lesson} className="k-btn press" data-landing-lesson>
             Start lesson one
           </button>
-          <button type="button" onClick={v.connect} className="press h-[58px] rounded-[20px] text-[17px] font-semibold flex items-center justify-center gap-2.5" style={{ boxShadow: 'inset 0 0 0 1.5px var(--ink)' }} data-landing-connect>
-            <span className="inline-block w-2.5 h-2.5 rounded-full" style={{ background: 'var(--ink)' }} />
+          <button type="button" onClick={v.connect} className="k-btn line press" data-landing-connect>
             Connect your Solana wallet
           </button>
           <button type="button" onClick={again} className="text-[14px] font-semibold underline underline-offset-[3px] justify-self-center mt-1" style={{ color: 'var(--ink-2)' }}>
@@ -289,13 +282,25 @@ export function Landing() {
       </p>
     </header>
   )
+  const tr = trackOf(beat, done)
+  const earned = tr.step === 0 ? `${tr.you} of 5 trades` : tr.step === 1 ? `${tr.calls} of 5 calls judged` : tr.step === 2 ? `${tr.yes} of 3 yeses` : `${DOCK} a trade to start`
+  const jump = (s: number) => {
+    if (s === Math.min(beat, 3)) return
+    if (s === 1) setVerdict(null)
+    if (s === 2) setAsk(null)
+    go(s as Beat)
+  }
   const track = (
     <div data-landing-track>
-      <Track r={trackOf(beat, done)} dock={DOCK} />
+      <Switch step={tr.step} onPick={jump} full={wide} />
+      <div className="mt-2 flex items-baseline justify-between gap-3">
+        <span className="k-small">{TRACK_NOTE[tr.step]}</span>
+        <span className="k-small k-num whitespace-nowrap shrink-0">{earned}</span>
+      </div>
     </div>
   )
   const finale = (
-    <div className="rounded-[22px] p-3 lg:p-4" style={{ boxShadow: 'inset 0 0 0 1px var(--line)' }}>
+    <div className="rounded-[8px] p-3 lg:p-4" style={{ boxShadow: 'inset 0 0 0 1px var(--line)' }}>
       <Handover over h={H} draw={false} />
     </div>
   )
@@ -359,7 +364,7 @@ export function Landing() {
 /** The beat's one action, once its moment has played: before that, what it's waiting on, so a tap never does nothing. */
 function Next({ on, ready, label, waiting = '' }: { on: () => void; ready: boolean; label: string; waiting?: string }) {
   return (
-    <button type="button" onClick={on} disabled={!ready} className={cx('press w-full h-[56px] rounded-[18px] text-[16px] font-semibold flex items-center justify-center gap-2.5')} style={ready ? { background: 'var(--ink)', color: 'var(--on-ink)' } : { boxShadow: 'inset 0 0 0 1.5px var(--line)', color: 'var(--ink-3)' }} data-landing-next>
+    <button type="button" onClick={on} disabled={!ready} className={cx('k-btn press w-full', !ready && 'q')} style={ready ? undefined : { color: 'var(--ink-3)' }} data-landing-next>
       {ready ? label : waiting}
       {ready && <span aria-hidden>→</span>}
     </button>
@@ -372,7 +377,7 @@ function Waiting({ h, failed }: { h: number; failed: boolean }) {
       The candles didn’t load. Try again in a moment, or go to the live chart.
     </div>
   ) : (
-    <div className="skel rounded-[14px]" style={{ height: h }} />
+    <div className="skel rounded-[6px]" style={{ height: h }} />
   )
 }
 
