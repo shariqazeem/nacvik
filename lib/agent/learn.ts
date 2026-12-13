@@ -116,9 +116,9 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 const holdOf = (t: T) => (t.closed_at ?? t.opened_at) - t.opened_at
 
 /**
- * Trades whose entry was at a level you had marked on the chart yourself, against the trades you took on a market
- * where you had marks but entered away from them. Two of yours at your marks make a finding either way: what you
- * draw is the analysis your agent learns to trade like.
+ * Trades whose entry was at one of your own marks on the chart (a level, a zone, a line where it ran then), against
+ * the trades you took on a market where you had marks but entered away from them. Two of yours at your marks make a
+ * finding either way: what you draw is the analysis your agent learns to trade like.
  */
 function ownLevels(all: T[]): Finding | null {
   const mine = all.filter(t => t.ctx?.marks?.entry != null)
@@ -129,8 +129,8 @@ function ownLevels(all: T[]): Finding | null {
   return {
     key: 'own-levels',
     kind: good ? 'best' : 'mistake',
-    title: good ? 'Your own levels work' : 'Your own levels haven’t held yet',
-    detail: `At levels you marked yourself you won ${winsOf(mine)} of ${mine.length}: ${money(sum(mine))}.${tail}`,
+    title: good ? 'Your own marks work' : 'Your own marks haven’t held yet',
+    detail: `Going in at your own marks you won ${winsOf(mine)} of ${mine.length}: ${money(sum(mine))}.${tail}`,
     trades: ids(mine),
     impact: sum(mine),
   }

@@ -89,7 +89,7 @@ function position(i: number, pnl: number, ctx: Record<string, unknown>) {
   } as unknown as Parameters<typeof learn>[0][number]
 }
 
-test('the agent learns from your own levels: what you drew, with what it made or cost', () => {
+test('the agent learns from your own marks: what you drew, with what it made or cost', () => {
   const won = learn([
     position(0, 1.2, { marks: { had: 2, entry: 100 } }),
     position(1, 0.9, { marks: { had: 2, entry: 100.2 } }),
@@ -98,11 +98,11 @@ test('the agent learns from your own levels: what you drew, with what it made or
     position(4, 0.3, {}),
   ])
   const own = won.best.find(f => f.key === 'own-levels')
-  assert.ok(own, 'a best move from your own levels')
-  assert.equal(own!.title, 'Your own levels work')
-  assert.match(own!.detail, /At levels you marked yourself you won 2 of 2: \+\$2\.10\. Away from them you won 0 of 2: −\$1\.10\./)
+  assert.ok(own, 'a best move from your own marks')
+  assert.equal(own!.title, 'Your own marks work')
+  assert.match(own!.detail, /Going in at your own marks you won 2 of 2: \+\$2\.10\. Away from them you won 0 of 2: −\$1\.10\./)
   const lost = learn([position(0, -1, { marks: { had: 1, entry: 100 } }), position(1, -0.4, { marks: { had: 1, entry: 100 } }), position(2, 0.5, {})])
-  assert.equal(lost.mistakes.find(f => f.key === 'own-levels')?.title, 'Your own levels haven’t held yet')
+  assert.equal(lost.mistakes.find(f => f.key === 'own-levels')?.title, 'Your own marks haven’t held yet')
   assert.equal(learn([position(0, 1, { marks: { had: 1, entry: 100 } })]).best.find(f => f.key === 'own-levels'), undefined, 'one trade is not a finding')
 })
 
@@ -119,6 +119,51 @@ test('marks over the API: yours only, signed in, per market', async () => {
   const gone = await (await marksRoute.POST(req('/api/marks', you, { id: moved.mark.id, remove: true, symbol: 'SOL' }))).json()
   assert.equal(gone.marks.length, 0)
   assert.equal((await marksRoute.POST(req('/api/marks', you, { symbol: 'not a market!', price: 1 }))).status, 400)
+})
+
+test('zones, lines and notes keep their shapes, and trades read them where they stood', () => {
+  const w = signIn().wallet
+  const t1 = 1_765_000_000
+  const t2 = t1 + 7_200
+  const z = marks.addMark(w, 'SOL', { kind: 'zone', price: 58.2, price2: 57.4 }, 1_000)
+  assert.deepEqual([z.kind, z.price, z.price2], ['zone', 57.4, 58.2], 'a zone is stored low edge first')
+  const l = marks.addMark(w, 'SOL', { kind: 'trend', price: 60, price2: 58, t1: t2, t2: t1 }, 1_000)
+  assert.deepEqual([l.price, l.t1, l.price2, l.t2], [58, t1, 60, t2], 'a line is stored in time order')
+  assert.equal(marks.lineAt(l, t1 + 3_600), 59)
+  assert.equal(marks.lineAt(l, t2 + 3_600), 61, 'it runs on past its second point')
+  const n = marks.addMark(w, 'SOL', { kind: 'note', price: 57.9, t1, text: '  waited   for the retest ' }, 1_000)
+  assert.equal(n.text, 'waited for the retest')
+  const all = marks.allMarks(w)
+  const at = (t1 + 3_600) * 1000
+  assert.deepEqual(marks.marksAt(all, 'SOL', at).sort((a, b) => a - b), [57.4, 58.2, 59], 'zone edges and the line where it ran; a note adds none')
+  assert.deepEqual(marks.zonesAt(all, 'SOL', at), [[57.4, 58.2]])
+  // A trade that went in inside your zone was at your mark: its nearer edge.
+  assert.deepEqual(marks.nearMarks([], { entry: 57.6, stop: 56.5, target: null }, 0.006, [[57.4, 58.2]]), { had: 0, entry: 57.4 })
+  assert.throws(() => marks.addMark(w, 'SOL', { kind: 'zone', price: 57, price2: 57 }), /two different prices/)
+  assert.throws(() => marks.addMark(w, 'SOL', { kind: 'trend', price: 57, price2: 58, t1, t2: t1 }), /different times/)
+  assert.throws(() => marks.addMark(w, 'SOL', { kind: 'note', price: 57, t1, text: ' ' }), /needs words/)
+  assert.throws(() => marks.addMark(w, 'SOL', { kind: 'note', price: 57, t1, text: 'x'.repeat(marks.NOTE_MAX + 1) }), /characters at most/)
+  // Moving one end of a line keeps the other where it was.
+  const l2 = marks.moveMark(w, l.id, { t2: t2 + 3_600, price2: 61 }, 2_000)
+  assert.deepEqual([l2.price, l2.t1, l2.price2, l2.t2], [58, t1, 61, t2 + 3_600])
+  // Where it trades: the zone's top with price above it, the line where it runs now; never a note.
+  const ys = marks.yourLevels(marks.marksOf(w, 'SOL'), 59.5, t1 + 3_600)
+  assert.deepEqual(ys.map(y => y.to).sort(), ['into your zone $57.400–$58.200', 'to your rising line at $59.000'])
+  assert.equal(ys.find(y => y.kind === 'zone')?.price, 58.2)
+  assert.deepEqual(marks.yourLevels([z], 57.8, t1), [], 'price inside a zone has nothing to bounce from')
+})
+
+test('zones, lines and notes over the API', async () => {
+  const you = signIn()
+  const t1 = 1_765_000_000
+  const zone = await (await marksRoute.POST(req('/api/marks', you, { symbol: 'SOL', kind: 'zone', price: 57.4, price2: 58.2 }))).json()
+  assert.equal(zone.mark.kind, 'zone')
+  const line = await (await marksRoute.POST(req('/api/marks', you, { symbol: 'SOL', kind: 'trend', price: 56, t1, price2: 57, t2: t1 + 3_600 }))).json()
+  const moved = await (await marksRoute.POST(req('/api/marks', you, { id: line.mark.id, price2: 57.5, t2: t1 + 7_200 }))).json()
+  assert.deepEqual([moved.mark.price, moved.mark.price2, moved.mark.t2], [56, 57.5, t1 + 7_200])
+  const note = await (await marksRoute.POST(req('/api/marks', you, { symbol: 'SOL', kind: 'note', price: 57, t1, text: 'Funding flipped' }))).json()
+  assert.equal(note.marks.length, 3)
+  assert.equal((await marksRoute.POST(req('/api/marks', you, { symbol: 'SOL', kind: 'circle', price: 57 }))).status, 400)
 })
 
 // ---- passing an agent on ----

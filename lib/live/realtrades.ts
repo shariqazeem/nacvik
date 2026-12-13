@@ -4,7 +4,7 @@ import { BECAUSE, type Because } from '@/lib/practice/draft'
 import { readCandles, tradeContext, type MarketRead } from '@/lib/agent/read'
 import { pacCandlesBetween } from '@/lib/markets/pacifica'
 import { equityAt, fillsOf, keepRead, leveragesOf, ordersOf, readOf, type KeptOrder } from './history'
-import { allMarks, markTolerance, marksAt, nearMarks } from '@/lib/agent/marks'
+import { allMarks, markTolerance, marksAt, nearMarks, zonesAt } from '@/lib/agent/marks'
 import { tripsFrom, type Trip } from './roundtrips'
 import { ensure as liveTables } from './store'
 
@@ -149,7 +149,7 @@ export function lessonsOf(wallet: string, trades: RealTrade[] = realTrades(walle
     }
     // Unknown is not "nothing at risk".
     if (!(t.equity && t.equity > 0)) delete ctx.riskPct
-    const near = marks.length ? nearMarks(marksAt(marks, t.symbol, t.openedAt), { entry: t.entry, stop: t.stop, target: t.target }, markTolerance(t.read?.atr1h)) : null
+    const near = marks.length ? nearMarks(marksAt(marks, t.symbol, t.openedAt), { entry: t.entry, stop: t.stop, target: t.target }, markTolerance(t.read?.atr1h), zonesAt(marks, t.symbol, t.openedAt)) : null
     if (near) ctx.marks = near
     const liq = t.liquidated ? t.exit! : t.side === 'long' ? t.entry * (1 - 1 / leverage) : t.entry * (1 + 1 / leverage)
     out.push({

@@ -18,10 +18,10 @@ import { useHx } from '../state'
 import { nextStep } from '@/lib/agent/next'
 import { NextCard } from '../Today'
 import { levelsOf, type ChartLine, type LiqMark, type RunbackView } from './TradeChart'
-import { CandleToggle, LevelsToggle, NChart, type YourMark } from './NChart'
+import { CandleToggle, LevelsToggle, NChart, type ChartPoint, type YourMark } from './NChart'
 import { useArm, useMachineRef, type ArmDraft, type ArmTrade } from './useArm'
 import { useTicket } from './useTicket'
-import { useMarks } from '@/lib/client/marks'
+import { lineAt, useMarks, type MarkKind, type MarkMove } from '@/lib/client/marks'
 import { useCandles } from '@/components/venue/Chart'
 import { useExampleClose } from './useExampleClose'
 import { Ticket } from '../desk/Ticket'
@@ -41,6 +41,37 @@ const TFS: Tf[] = ['15m', '1h', '4h', '1d']
 const TF_LABEL: Record<string, string> = { '15m': '15m', '1h': '1h', '4h': '4h', '1d': '1D' }
 
 /** Phone or desktop, known only in the browser: until then the screen waits as a skeleton, never the wrong layout. */
+/** What you are marking, before it's saved. */
+type Pend = { kind: MarkKind; price: number; price2: number | null; t1: number | null; t2: number | null }
+const TOOLS: { k: MarkKind; label: string }[] = [
+  { k: 'level', label: 'Level' },
+  { k: 'zone', label: 'Zone' },
+  { k: 'trend', label: 'Line' },
+  { k: 'note', label: 'Note' },
+]
+const TOOL_HINT: Record<MarkKind, string> = {
+  level: 'Touch where price turned.',
+  zone: 'Drag across the band price turned in.',
+  trend: 'Touch one turn, then the next.',
+  note: 'Touch the candle your note is about.',
+}
+/** "Mark $57.62", "Zone $57.40–$58.20", "Line from $56.10 to $57.30". */
+function pendWords(m: Pend): string {
+  if (m.kind === 'zone' && m.price2 != null) return `Zone ${px(Math.min(m.price, m.price2))}–${px(Math.max(m.price, m.price2))}`
+  if (m.kind === 'trend') return m.t2 == null || m.price2 == null ? 'Now touch the next turn.' : `Line from ${px(m.t1! <= m.t2 ? m.price : m.price2)} to ${px(m.t1! <= m.t2 ? m.price2 : m.price)}`
+  return `Mark ${px(m.price)}`
+}
+/** A mark you tapped, named: "Your mark at $57.62", "Your zone …", "Your line, at $57.30 now", or the note. */
+function markWords(m: YourMark): string {
+  if (m.kind === 'zone' && m.price2 != null) return `Your zone ${px(Math.min(m.price, m.price2))}–${px(Math.max(m.price, m.price2))}`
+  if (m.kind === 'trend') {
+    const now = lineAt(m, Date.now() / 1000)
+    return now != null ? `Your line, at ${px(now)} now` : 'Your line'
+  }
+  if (m.kind === 'note') return `“${m.text ?? ''}”`
+  return `Your mark at ${px(m.price)}`
+}
+
 function useLayout(): 'phone' | 'wide' | null {
   const [w, setW] = useState<boolean | null>(null)
   useEffect(() => {
@@ -120,11 +151,14 @@ export function TradeScreen({ home = false }: { home?: boolean }) {
   const sym = v.market?.symbol ?? 'SOL'
   const levels = useMemo(() => levelsOf(h.read, v.marketId), [h.read, v.marketId])
 
-  // Your marks: hold the chart, let go, Mark it. Saved when you're signed in; on this screen only otherwise.
+  // Your marks: pick a level, a zone, a line or a note, touch the chart, Mark it. Saved when you're signed in; on
+  // this screen only otherwise.
   const mk = useMarks(v.market?.symbol ?? null, ex || stranger)
   const [marking, setMarking] = useState(false)
-  const [pending, setPending] = useState<number | null>(null)
-  const [moving, setMoving] = useState<Record<string, number>>({})
+  const [tool, setTool] = useState<MarkKind>('level')
+  const [pending, setPending] = useState<Pend | null>(null)
+  const [note, setNote] = useState('')
+  const [moving, setMoving] = useState<Record<string, MarkMove>>({})
   const [asking, setAsking] = useState<string | null>(null)
   // Its answer to the mark you just made, kept in the bar until you touch the chart again.
   const [answer, setAnswer] = useState<string | null>(null)
@@ -138,14 +172,48 @@ export function TradeScreen({ home = false }: { home?: boolean }) {
   }, [hourly])
   const nearIts = (p: number) => levels.find(l => Math.abs(l.price - p) / p <= tol) ?? null
   const yours = useMemo(() => {
-    const out: YourMark[] = mk.marks.map(m => {
-      const price = moving[String(m.id)] ?? m.price
-      const its = levels.find(l => Math.abs(l.price - price) / price <= tol)
-      return { key: String(m.id), price, both: Boolean(its), on: its?.price }
+    const out: YourMark[] = mk.marks.map(m0 => {
+      const m = { ...m0, ...moving[String(m0.id)] }
+      const kind = m.kind ?? 'level'
+      const its = kind === 'level' ? levels.find(l => Math.abs(l.price - m.price) / m.price <= tol) : undefined
+      return { key: String(m.id), kind, price: m.price, price2: m.price2, t1: m.t1, t2: m.t2, text: m.text, both: Boolean(its), on: its?.price }
     })
-    if (marking && pending != null) out.push({ key: 'pending', price: pending, pending: true })
+    if (marking && pending) out.push({ key: 'pending', ...pending, text: pending.kind === 'note' ? note : null, pending: true })
     return out
-  }, [mk.marks, moving, marking, pending, levels, tol])
+  }, [mk.marks, moving, marking, pending, levels, tol, note])
+  // Where a touch puts what you are marking. A zone: a tap is a band a little either side, a drag sets its edges.
+  // A line: press on one turn and drag to the next, or touch one and then the other. Lines and notes take the wick
+  // a touch is on.
+  const onPend = (at: ChartPoint, phase: 'down' | 'move', from: ChartPoint) => {
+    setAsking(null)
+    setAnswer(null)
+    const snap = (q: ChartPoint) => q.wick ?? q.price
+    setPending(cur => {
+      if (tool === 'level') return { kind: 'level', price: at.price, price2: null, t1: null, t2: null }
+      if (tool === 'note') return { kind: 'note', price: snap(at), price2: null, t1: at.t, t2: null }
+      if (tool === 'zone') {
+        if (phase === 'down') return { kind: 'zone', price: at.price * (1 - tol / 2), price2: at.price * (1 + tol / 2), t1: null, t2: null }
+        if (Math.abs(at.price - from.price) / from.price < tol / 4) return cur
+        return { kind: 'zone', price: from.price, price2: at.price, t1: null, t2: null }
+      }
+      if (phase === 'down') {
+        if (cur?.kind === 'trend' && cur.t1 != null && (cur.t2 == null || cur.t2 === cur.t1)) return at.t != null && at.t !== cur.t1 ? { ...cur, price2: snap(at), t2: at.t } : cur
+        return { kind: 'trend', price: snap(at), price2: null, t1: at.t, t2: null }
+      }
+      if (!cur || cur.kind !== 'trend' || cur.t1 == null) return cur
+      return at.t != null && at.t !== cur.t1 ? { ...cur, price2: snap(at), t2: at.t } : { ...cur, price2: null, t2: null }
+    })
+  }
+  const pendReady = (m: Pend | null): boolean =>
+    !m
+      ? false
+      : m.kind === 'zone'
+        ? m.price2 != null && Math.abs(m.price2 - m.price) / Math.min(m.price, m.price2) >= 0.0005
+        : m.kind === 'trend'
+          ? m.t1 != null && m.t2 != null && m.price2 != null && m.t1 !== m.t2
+          : m.kind === 'note'
+            ? m.t1 != null && note.trim().length > 0
+            : true
   /** What your agent makes of a level you marked: its own, or what price did there, in its words. */
   const answerMark = (p: number) => {
     const f = (x: number) => px(x).replace('$', '')
@@ -165,15 +233,63 @@ export function TradeScreen({ home = false }: { home?: boolean }) {
     const on = new Date(last).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
     return `I don’t have ${f(p)}. Price came to it ${n === 1 ? 'once' : n === 2 ? 'twice' : `${n} times`}, last on ${on}. I’ll watch it.`
   }
+  /** What it makes of a zone, a line or a note you drew: what price did there, in its words. */
+  const answerFor = (m: Pend & { text?: string | null }): string => {
+    if (m.kind === 'level') return answerMark(m.price)
+    const f = (x: number) => px(x).replace('$', '')
+    const cs = (hourly ?? []).slice(-120)
+    const days = Math.max(1, Math.round(cs.length / 24))
+    const times = (n: number) => (n === 1 ? 'once' : n === 2 ? 'twice' : `${n} times`)
+    const day = (ms: number) => new Date(ms).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
+    if (m.kind === 'zone' && m.price2 != null) {
+      const lo = Math.min(m.price, m.price2)
+      const hi = Math.max(m.price, m.price2)
+      const its = levels.find(l => l.price >= lo * (1 - tol / 2) && l.price <= hi * (1 + tol / 2))
+      if (its) return `Your zone ${f(lo)}–${f(hi)} holds my level at ${f(its.price)}. One place, both of us.`
+      let n = 0
+      let last: number | null = null
+      let prev = false
+      for (const c of cs) {
+        const inZone = c.l <= hi && c.h >= lo
+        if (inZone && !prev) ((n += 1), (last = c.ts))
+        prev = inZone
+      }
+      if (!n || last == null) return `Price hasn’t been in ${f(lo)}–${f(hi)} in ${days} days. I’ll watch it.`
+      return `Price came into ${f(lo)}–${f(hi)} ${times(n)}, last on ${day(last)}. I’ll watch it.`
+    }
+    if (m.kind === 'trend' && m.t1 != null && m.t2 != null && m.price2 != null) {
+      const first = Math.min(m.t1, m.t2)
+      const since = cs.length && first * 1000 >= cs[0].ts
+      let n = 0
+      let prev = false
+      for (const c of cs) {
+        const lp = c.ts / 1000 >= first ? lineAt(m, c.ts / 1000) : null
+        const touch = lp != null && c.l <= lp * (1 + tol) && c.h >= lp * (1 - tol)
+        if (touch && !prev) n += 1
+        prev = touch
+      }
+      const now = lineAt(m, Date.now() / 1000)
+      const at = now != null ? ` It’s at ${f(now)} now.` : ''
+      const when = since ? 'since its first point' : `in ${days} days`
+      return n ? `Price came to your line ${times(n)} ${when}.${at} I’ll watch it.` : `Price hasn’t come to your line ${when}.${at} I’ll watch it.`
+    }
+    if (m.kind === 'note' && m.t1 != null) {
+      const d = new Date(m.t1 * 1000)
+      const time = d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
+      return `Noted, on the ${d.toDateString() === new Date().toDateString() ? time : `${day(d.getTime())} ${time}`} candle.`
+    }
+    return 'Noted.'
+  }
   const markIt = async () => {
-    if (pending == null) return
-    const p = pending
+    const pd = pending
+    if (!pd || !pendReady(pd)) return
     try {
-      await mk.add(p)
+      await mk.add({ kind: pd.kind, price: pd.price, price2: pd.price2, t1: pd.t1, t2: pd.t2, text: pd.kind === 'note' ? note : null })
       setPending(null)
-      const a = answerMark(p)
+      setNote('')
+      const a = answerFor(pd)
       setAnswer(a)
-      machine.say(a, 'Notes', `mark:${p.toFixed(6)}`)
+      machine.say(a, 'Notes', `mark:${pd.kind}:${pd.price.toFixed(6)}`)
     } catch (e) {
       tell(e instanceof Error ? e.message : 'That mark didn’t save. Try again.')
     }
@@ -302,16 +418,34 @@ export function TradeScreen({ home = false }: { home?: boolean }) {
       bare
       yours={yours}
       marking={marking && !runback}
-      onPend={p => (setAsking(null), setAnswer(null), setPending(p))}
-      onMoveMark={(k, p) => setMoving(m => ({ ...m, [k]: p }))}
+      onPend={onPend}
+      onMoveMark={(k, part, at) =>
+        setMoving(m => {
+          const cur = { ...mk.marks.find(x => String(x.id) === k), ...m[k] }
+          const snap = at.wick ?? at.price
+          // A line's two points stay on different candles.
+          const patch: MarkMove =
+            part === 'hi'
+              ? { price2: at.price }
+              : part === 'a'
+                ? { price: snap, ...(at.t != null && at.t !== cur.t2 ? { t1: at.t } : {}) }
+                : part === 'b'
+                  ? { price2: snap, ...(at.t != null && at.t !== cur.t1 ? { t2: at.t } : {}) }
+                  : part === 'n'
+                    ? { price: snap, ...(at.t != null ? { t1: at.t } : {}) }
+                    : { price: at.price }
+          return { ...m, [k]: { ...m[k], ...patch } }
+        })
+      }
       onMoveMarkEnd={k => {
         const p = moving[k]
-        if (p == null) return
+        const cur = mk.marks.find(x => String(x.id) === k)
+        if (p == null || !cur) return
         mk.move(Number(k), p)
           .then(() => {
-            const a = answerMark(p)
+            const a = answerFor({ ...cur, ...p })
             setAnswer(a)
-            machine.say(a, 'Notes', `mark:${p.toFixed(6)}`)
+            machine.say(a, 'Notes', `mark:${cur.kind}:${(p.price ?? cur.price).toFixed(6)}`)
           })
           .catch(e => tell(e instanceof Error ? e.message : 'That mark didn’t move. Try again.'))
           .finally(() => setMoving(m => {
@@ -350,10 +484,10 @@ export function TradeScreen({ home = false }: { home?: boolean }) {
         ) : (
           <>
             <LevelsToggle />
-            <button type="button" className="k-chip press" aria-pressed={marking} onClick={() => (setMarking(!marking), setPending(null), setAsking(null), setAnswer(null))} data-mark-toggle>
+            <button type="button" className="k-chip press" aria-pressed={marking} onClick={() => (setMarking(!marking), setPending(null), setNote(''), setAsking(null), setAnswer(null))} data-mark-toggle>
               <i className="k-you" />
               <span>
-                Mark<span className="max-lg:hidden"> a level</span>
+                Mark<span className="max-lg:hidden"> the chart</span>
               </span>
             </button>
           </>
@@ -368,8 +502,8 @@ export function TradeScreen({ home = false }: { home?: boolean }) {
   const markBar = asked2 ? (
     <div className="k-next" data-mark-ask>
       <div className="min-w-0 flex-1">
-        <p className="text-[14px] font-semibold k-num">Your mark at {px(asked2.price)}</p>
-        <p className="k-small">Remove it from the chart? Trades you took keep it in their record.</p>
+        <p className="text-[14px] font-semibold k-num truncate">{markWords(asked2)}</p>
+        <p className="k-small">{asked2.kind === 'note' ? 'Remove this note from the chart?' : 'Remove it from the chart? Trades you took keep it in their record.'}</p>
       </div>
       <button type="button" className="k-btn sm q" onClick={() => setAsking(null)}>
         Keep
@@ -388,7 +522,7 @@ export function TradeScreen({ home = false }: { home?: boolean }) {
         Remove
       </button>
     </div>
-  ) : marking && !runback && answer != null && pending == null ? (
+  ) : marking && !runback && answer != null && !pending ? (
     <div className="k-next" data-mark-answer>
       <i className="k-its self-start mt-[5px]" />
       <div className="min-w-0 flex-1">
@@ -400,24 +534,65 @@ export function TradeScreen({ home = false }: { home?: boolean }) {
       </button>
     </div>
   ) : marking && !runback ? (
-    <div className="k-next" data-mark-bar>
-      <div className="min-w-0 flex-1">
-        <p className="text-[14px] font-semibold k-num">{pending != null ? `Mark ${px(pending)}` : 'Touch the chart where price turned.'}</p>
-        <p className="k-small">{pending != null ? 'Drag to adjust it.' : mk.saved ? 'Your marks are saved, and every trade records the ones near it.' : stranger ? 'On this screen only until you connect.' : 'An example: kept on this screen only.'}</p>
+    <div className="k-next" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 10 }} data-mark-bar>
+      <div className="k-seg slide" style={{ '--n': TOOLS.length, '--i': TOOLS.findIndex(x => x.k === tool) } as React.CSSProperties} role="group" aria-label="What to mark">
+        {TOOLS.map(x => (
+          <button key={x.k} type="button" aria-pressed={tool === x.k} onClick={() => (setTool(x.k), setPending(null), setNote(''), setAnswer(null))} data-mark-tool={x.k}>
+            {x.label}
+          </button>
+        ))}
       </div>
-      <button type="button" className="k-btn sm q" onClick={() => (pending != null ? setPending(null) : setMarking(false))}>
-        {pending != null ? 'Cancel' : 'Done'}
-      </button>
-      {pending != null && (
-        <button type="button" className="k-btn sm" disabled={mk.busy} onClick={markIt} data-mark-it>
-          Mark it
+      <div className="flex items-center gap-3">
+        <div className="min-w-0 flex-1">
+          {pending?.kind === 'note' ? (
+            <input
+              value={note}
+              onChange={e => setNote(e.target.value.slice(0, 140))}
+              onKeyDown={e => {
+                if (e.key === 'Enter') markIt()
+              }}
+              maxLength={140}
+              placeholder="What you saw here"
+              aria-label="Your note"
+              className="h-9 w-full rounded-[6px] px-3 text-[14px] outline-none"
+              style={{ boxShadow: 'inset 0 0 0 1px var(--line)', background: 'var(--paper)', color: 'var(--ink)' }}
+              data-mark-note
+            />
+          ) : (
+            <>
+              <p className="text-[14px] font-semibold k-num">{pending ? pendWords(pending) : TOOL_HINT[tool]}</p>
+              <p className="k-small">
+                {pending
+                  ? pending.kind === 'trend' && pending.t2 == null
+                    ? 'Or press on the first and drag to the next.'
+                    : pending.kind === 'trend'
+                      ? 'It runs on to the right. Drag to adjust it.'
+                      : 'Drag to adjust it.'
+                  : !mk.saved
+                    ? stranger
+                      ? 'On this screen only until you connect.'
+                      : 'An example: kept on this screen only.'
+                    : tool === 'note'
+                      ? 'Saved with this chart, for you.'
+                      : 'Saved. Your agent looks at your marks before its own levels.'}
+              </p>
+            </>
+          )}
+        </div>
+        <button type="button" className="k-btn sm q" onClick={() => (pending ? (setPending(null), setNote('')) : setMarking(false))}>
+          {pending ? 'Cancel' : 'Done'}
         </button>
-      )}
+        {pending && (
+          <button type="button" className="k-btn sm" disabled={mk.busy || !pendReady(pending)} onClick={markIt} data-mark-it>
+            {pending.kind === 'note' ? 'Pin it' : 'Mark it'}
+          </button>
+        )}
+      </div>
     </div>
   ) : null
   // Its answer stands in for the now line while it shows: the same voice, said once.
-  const answering = marking && !runback && answer != null && pending == null && asking == null
-  // What your own levels have done for you, once two trades of yours were taken at them.
+  const answering = marking && !runback && answer != null && !pending && asking == null
+  // What your own marks have done for you, once two trades of yours were taken at them.
   const ownF = mk.marks.length ? ([...(h.learned?.best ?? []), ...(h.learned?.mistakes ?? [])].find(f => f.key === 'own-levels') ?? null) : null
   const finding = ownF ? (
     <div className="k-rec" data-own-levels>

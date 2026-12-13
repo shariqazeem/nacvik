@@ -1,6 +1,6 @@
 import type { NextRequest } from 'next/server'
 import { fail, json, perHour, signedIn } from '@/lib/api'
-import { addMark, marksOf, moveMark, removeMark } from '@/lib/agent/marks'
+import { addMark, MARK_KINDS, marksOf, moveMark, removeMark, type MarkKind } from '@/lib/agent/marks'
 
 export const dynamic = 'force-dynamic'
 
@@ -18,16 +18,23 @@ export async function GET(req: NextRequest) {
   return json({ marks: marksOf(wallet, symbol) })
 }
 
+const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined)
+const kindOf = (v: unknown): MarkKind | undefined => (typeof v === 'string' && (MARK_KINDS as readonly string[]).includes(v) ? (v as MarkKind) : undefined)
+
 /**
- * Marks a level, moves one or removes one:
- * `{ symbol, price }` marks, `{ id, price }` moves, `{ id, remove: true }` removes. Answers with the market's marks.
+ * Marks, moves or removes:
+ * - `{ symbol, price }` marks a level; `{ symbol, kind: 'zone', price, price2 }` a zone; `{ symbol, kind: 'trend',
+ *   price, t1, price2, t2 }` a line (times in seconds); `{ symbol, kind: 'note', price, t1, text }` a note.
+ * - `{ id, price }` moves a level or a note; `{ id, price, price2, t1, t2 }` moves any part of a zone or a line.
+ * - `{ id, remove: true }` removes.
+ * Answers with the market's marks.
  */
 export async function POST(req: NextRequest) {
   const wallet = signedIn(req)
   if (!wallet) return fail('Sign in first.', 401)
   if (!writes(wallet)) return fail('That’s a lot of marks for one hour. Try again in a while.', 429)
-  const b = (await req.json().catch(() => ({}))) as { symbol?: unknown; price?: unknown; id?: unknown; remove?: unknown }
-  const price = typeof b.price === 'number' ? b.price : NaN
+  const b = (await req.json().catch(() => ({}))) as { symbol?: unknown; kind?: unknown; price?: unknown; price2?: unknown; t1?: unknown; t2?: unknown; text?: unknown; id?: unknown; remove?: unknown }
+  const price = num(b.price) ?? NaN
   try {
     if (typeof b.id === 'number' && Number.isInteger(b.id)) {
       const symbol = symbolOf(b.symbol)
@@ -35,12 +42,14 @@ export async function POST(req: NextRequest) {
         removeMark(wallet, b.id)
         return json({ marks: symbol ? marksOf(wallet, symbol) : [] })
       }
-      const m = moveMark(wallet, b.id, price)
+      const geo = { price: num(b.price), price2: num(b.price2), t1: num(b.t1), t2: num(b.t2) }
+      const m = moveMark(wallet, b.id, geo.price2 == null && geo.t1 == null && geo.t2 == null ? price : geo)
       return json({ mark: m, marks: marksOf(wallet, m.symbol) })
     }
     const symbol = symbolOf(b.symbol)
     if (!symbol) return fail('Which market?')
-    const m = addMark(wallet, symbol, price)
+    if (b.kind != null && !kindOf(b.kind)) return fail('A mark is a level, a zone, a line or a note.')
+    const m = addMark(wallet, symbol, { kind: kindOf(b.kind) ?? 'level', price, price2: num(b.price2), t1: num(b.t1), t2: num(b.t2), text: typeof b.text === 'string' ? b.text : null })
     return json({ mark: m, marks: marksOf(wallet, symbol) })
   } catch (e) {
     return fail(e instanceof Error ? e.message : 'That mark didn’t save. Try again.')

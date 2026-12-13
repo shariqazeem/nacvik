@@ -10,7 +10,7 @@ import type { AgentRead } from '@/components/venue/lib'
 import { useWide } from '@/components/venue/lib'
 import { useNow } from '@/components/kit'
 import { Chart, type AgentLine, type Level } from '../Chart'
-import { useMarks } from '@/lib/client/marks'
+import { lineAt, useMarks } from '@/lib/client/marks'
 import { HoldButton, signed, tone } from '../bits'
 import { useJudge } from '../Judge'
 import { ProposalCard, useCoaching } from '../Proposal'
@@ -392,7 +392,12 @@ function RulesSec() {
 function useYourLines(): Level[] {
   const h = useHx()
   const mk = useMarks(h.v.market?.symbol ?? null, Boolean(h.demo || h.example))
-  return useMemo(() => mk.marks.map(m => ({ price: m.price, tone: 'entry' as const, who: 'you' as const })), [mk.marks])
+  // A level is its price, a zone its two edges, a line where it runs now; a note is no line.
+  return useMemo(() => {
+    const now = Date.now() / 1000
+    const prices = mk.marks.flatMap(m => (m.kind === 'zone' && m.price2 != null ? [m.price, m.price2] : m.kind === 'trend' ? [lineAt(m, now)] : m.kind === 'note' ? [] : [m.price]))
+    return prices.filter((x): x is number => x != null).map(price => ({ price, tone: 'entry' as const, who: 'you' as const }))
+  }, [mk.marks])
 }
 
 /** The market, small: its levels on the live chart, one tap from Trade. */

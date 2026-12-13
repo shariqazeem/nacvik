@@ -16,12 +16,15 @@ export function decide(s: Strategy, r: MarketRead): { side: Side; why: string } 
     const move = r.move1h ?? 0
     if (side === 'long' ? move > s.maxMove1h : move < -s.maxMove1h) continue
     const rsi = r.rsi15m ?? 50
-    if (s.entry === 'level') {
+    // Your marks are where you'd act, so a bounce at one is a setup whatever its usual entry: it trades at your marks.
+    const atYours = side === 'long' ? r.supportYours : r.resistanceYours
+    if (s.entry === 'level' || atYours) {
       if (side === 'long' && r.bouncedSupport && rsi < 45 && r.support)
-        return { side, why: `Price dipped to ${fmt(r.support)}, ${levelBefore(r.supportWas)}, and closed back above it${r.trend === 'up' ? ', with the 1-hour trend up' : ''}.` }
+        return { side, why: `Price dipped ${r.supportYours ?? `to ${fmt(r.support)}, ${levelBefore(r.supportWas)},`} and closed back above it${r.trend === 'up' ? ', with the 1-hour trend up' : ''}.` }
       if (side === 'short' && r.rejectedResistance && rsi > 55 && r.resistance)
-        return { side, why: `Price rose to ${fmt(r.resistance)}, ${levelBefore(r.resistanceWas)}, and closed back below it${r.trend === 'down' ? ', with the 1-hour trend down' : ''}.` }
-    } else {
+        return { side, why: `Price rose ${r.resistanceYours ?? `to ${fmt(r.resistance)}, ${levelBefore(r.resistanceWas)},`} and closed back below it${r.trend === 'down' ? ', with the 1-hour trend down' : ''}.` }
+    }
+    if (s.entry !== 'level') {
       if (side === 'long' && r.heldPullbackUp && rsi < 60) return { side, why: 'The 1-hour trend is up, and price dipped to its recent average and held.' }
       if (side === 'short' && r.heldPullbackDown && rsi > 40) return { side, why: 'The 1-hour trend is down, and price bounced up to its recent average and turned down.' }
     }

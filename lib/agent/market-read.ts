@@ -1,4 +1,5 @@
 import { atr, ema } from '@/lib/ta/indicators'
+import type { YourLevel } from './marks'
 import { levels } from '@/lib/ta/structure'
 import { levelWas, type LevelWas } from '@/lib/levels'
 import type { Candle } from '@/lib/markets/types'
@@ -30,6 +31,12 @@ export type MarketRead = {
   /** What price did at each of them before: held, turned down, or both (lib/levels.ts). */
   supportWas?: LevelWas | null
   resistanceWas?: LevelWas | null
+  /**
+   * When the level is one of your marks (a level, a zone's edge, a line where it runs now), how its reason names
+   * it: "to your mark at $57.62". Your marks come before its own levels.
+   */
+  supportYours?: string | null
+  resistanceYours?: string | null
   /** A normal hour's range (ATR 14 on 1h), as a fraction of price. */
   atr1h: number | null
   /** Events on the last closed 15-minute candle, the moments the agent acts on: */
@@ -67,7 +74,7 @@ export function rsi(candles: Candle[], period = 14): number | null {
  * `m15` is the fine timeframe with the forming candle last: 15-minute candles live, and on an hourly Hard
  * Day the hourly candles themselves (`fineMin` 60), so "the last hour" stays an hour either way.
  */
-export function readCandles(m15: Candle[], h1: Candle[], price: number, fineMin = 15): MarketRead {
+export function readCandles(m15: Candle[], h1: Candle[], price: number, fineMin = 15, yours: YourLevel[] = []): MarketRead {
   const e20 = h1.length >= 50 ? ema(h1, 20) : null
   const e50 = h1.length >= 50 ? ema(h1, 50) : null
   const trend = e20 != null && e50 != null ? (e20 > e50 * 1.002 ? 'up' : e20 < e50 * 0.998 ? 'down' : 'flat') : null
@@ -77,8 +84,11 @@ export function readCandles(m15: Candle[], h1: Candle[], price: number, fineMin 
   const found = h1.length >= 30 ? levels(h1.slice(-130)).filter(l => l.touches >= 2) : []
   const below = found.filter(l => l.price < price).sort((a, b) => b.price - a.price)[0]
   const above = found.filter(l => l.price > price).sort((a, b) => a.price - b.price)[0]
-  const support = below?.price ?? null
-  const resistance = above?.price ?? null
+  // Your marks come first: the nearest of yours below and above price stand in for its own.
+  const yb = yours.filter(l => l.price > 0 && l.price < price).sort((a, b) => b.price - a.price)[0]
+  const ya = yours.filter(l => l.price > price).sort((a, b) => a.price - b.price)[0]
+  const support = yb?.price ?? below?.price ?? null
+  const resistance = ya?.price ?? above?.price ?? null
   const a = h1.length >= 15 ? atr(h1, 14) : null
   // The last closed candle (the one still forming would change under the agent's feet).
   const k = m15.length >= 2 ? m15[m15.length - 2] : null
@@ -106,8 +116,10 @@ export function readCandles(m15: Candle[], h1: Candle[], price: number, fineMin 
     rsi1h: rsi(h1.slice(-100)),
     support,
     resistance,
-    supportWas: below ? levelWas(below) : null,
-    resistanceWas: above ? levelWas(above) : null,
+    supportWas: yb ? null : below ? levelWas(below) : null,
+    resistanceWas: ya ? null : above ? levelWas(above) : null,
+    supportYours: yb?.to ?? null,
+    resistanceYours: ya?.to ?? null,
     atr1h: a != null && price > 0 ? a / price : null,
   }
 }

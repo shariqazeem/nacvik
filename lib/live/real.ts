@@ -1,4 +1,5 @@
 import bs58 from 'bs58'
+import { yourLevelsFor } from '@/lib/agent/marks'
 import nacl from 'tweetnacl'
 import { db, event, now } from '@/lib/db'
 import { isGuest } from '@/lib/session'
@@ -1265,7 +1266,8 @@ export async function liveTick(): Promise<{ placed: number; proposed: number }> 
         const info = markets.find(x => x.symbol === symbol)
         const mark = prices.get(symbol)?.mark
         if (!info || !mark) continue
-        const read = await readMarket(m.id, mark)
+        // Its read of the market, with your marks there as the levels it trades at first.
+        const read = await readMarket(m.id, mark, yourLevelsFor(r.wallet, symbol, mark))
         if (!read) continue
         const call = decide(s, read)
         if (!call) continue

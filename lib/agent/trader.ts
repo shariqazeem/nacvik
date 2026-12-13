@@ -1,4 +1,5 @@
 import { db, event, now } from '@/lib/db'
+import { yourLevelsFor } from './marks'
 import { getMarket, pricesFor } from '@/lib/markets/universe'
 import { balanceOf, equityOf, lastClosed, openPosition, positionsOf, saveNote, type Position } from '@/lib/practice/book'
 import { lessonsOf } from '@/lib/live/realtrades'
@@ -122,7 +123,8 @@ export async function agentTick(wallet: string): Promise<number> {
     if (asking && practiceRecentlyAnswered(wallet, m.id)) continue
     const market = await getMarket(m.id)
     if (!market?.price) continue
-    const read = await readMarket(m.id, market.price)
+    // Its read of the market, with your marks there as the levels it trades at first.
+    const read = await readMarket(m.id, market.price, yourLevelsFor(wallet, m.symbol, market.price))
     if (!read) continue
     const call = decide(s, read)
     if (!call) continue

@@ -5,13 +5,35 @@ import { useState } from 'react'
 import { post, reach, useSession } from './hooks'
 
 /**
- * Your marks on one market (app/api/marks): the levels you draw yourself, in ink. Signed in they are saved, and
- * every trade you open records which ones stood near its entry, stop and target. Signed out, or in an example,
- * they live on this screen only, so you can try marking before you connect.
+ * Your marks on one market (app/api/marks), drawn in ink: levels, zones, lines and notes. Signed in they are saved,
+ * every trade you open records which ones stood near its entry, stop and target, and your agent trades at your
+ * levels, zones and lines first. Signed out, or in an example, they live on this screen only, so you can try
+ * marking before you connect.
  */
 
-export type ChartMark = { id: number; symbol: string; price: number; at: number }
+export type MarkKind = 'level' | 'zone' | 'trend' | 'note'
+/**
+ * `price` is a level, a zone's low edge, a line's first point or a note's price; `price2` a zone's high edge or a
+ * line's second point; `t1`/`t2` a line's two moments, `t1` a note's candle (seconds).
+ */
+export type ChartMark = { id: number; symbol: string; kind: MarkKind; price: number; price2: number | null; t1: number | null; t2: number | null; text: string | null; at: number }
+export type MarkInput = { kind?: MarkKind; price: number; price2?: number | null; t1?: number | null; t2?: number | null; text?: string | null }
+export type MarkMove = { price?: number; price2?: number; t1?: number; t2?: number }
 type Answer = { mark?: ChartMark; marks: ChartMark[] }
+
+/** A line's price at a moment (seconds), on and past its two points. */
+export function lineAt(m: { price: number; price2?: number | null; t1?: number | null; t2?: number | null }, sec: number): number | null {
+  if (m.price2 == null || m.t1 == null || m.t2 == null || m.t2 === m.t1) return null
+  const p = m.price + ((m.price2 - m.price) * (sec - m.t1)) / (m.t2 - m.t1)
+  return p > 0 ? p : null
+}
+
+/** The same shape the server keeps (lib/agent/marks.ts): a zone low edge first, a line in time order. */
+function shaped(m: ChartMark): ChartMark {
+  if (m.kind === 'zone' && m.price2 != null && m.price2 < m.price) return { ...m, price: m.price2, price2: m.price }
+  if (m.kind === 'trend' && m.t1 != null && m.t2 != null && m.t2 < m.t1) return { ...m, price: m.price2!, price2: m.price, t1: m.t2, t2: m.t1 }
+  return m
+}
 
 export function useMarks(symbol: string | null, local: boolean) {
   const wallet = useSession().data?.wallet ?? null
@@ -36,15 +58,17 @@ export function useMarks(symbol: string | null, local: boolean) {
   const [mine, setMine] = useState<ChartMark[]>([])
   const here = mine.filter(m => m.symbol === symbol)
   const marks = saved ? (q.data?.marks ?? []) : here
-  const add = async (price: number): Promise<ChartMark> => {
-    if (saved) return (await write.mutateAsync({ symbol, price })).mark!
-    const m = { id: Date.now(), symbol: symbol ?? '', price, at: Date.now() }
-    setMine(xs => [...xs, m])
-    return m
+  const add = async (input: number | MarkInput): Promise<ChartMark> => {
+    const m: MarkInput = typeof input === 'number' ? { price: input } : input
+    if (saved) return (await write.mutateAsync({ symbol, ...m, kind: m.kind ?? 'level' })).mark!
+    const made = shaped({ id: Date.now(), symbol: symbol ?? '', kind: m.kind ?? 'level', price: m.price, price2: m.price2 ?? null, t1: m.t1 ?? null, t2: m.t2 ?? null, text: m.text?.replace(/\s+/g, ' ').trim() || null, at: Date.now() })
+    setMine(xs => [...xs, made])
+    return made
   }
-  const move = async (id: number, price: number): Promise<void> => {
-    if (saved) await write.mutateAsync({ id, price, symbol })
-    else setMine(xs => xs.map(m => (m.id === id ? { ...m, price } : m)))
+  const move = async (id: number, to: number | MarkMove): Promise<void> => {
+    const patch: MarkMove = typeof to === 'number' ? { price: to } : to
+    if (saved) await write.mutateAsync({ id, symbol, ...patch })
+    else setMine(xs => xs.map(m => (m.id === id ? shaped({ ...m, ...patch }) : m)))
   }
   const remove = async (id: number): Promise<void> => {
     if (saved) await write.mutateAsync({ id, remove: true, symbol })

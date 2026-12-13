@@ -54,18 +54,46 @@ type Props = {
   eye?: Eye
   /** The desk's chart: no rail, head or pen over the candles; a reading ring on the last candle instead. */
   bare?: boolean
-  /** Your marks: ink lines with a dot handle at the right; one that agrees with its level carries both. */
+  /** Your marks in ink: levels (a dot handle at the right; one that agrees with its level carries both), zones, lines and notes. */
   yours?: YourMark[]
   /** Marking: a touch on the chart (held, then let go) proposes a mark where your finger is. */
   marking?: boolean
-  onPend?: (price: number) => void
-  onMoveMark?: (key: string, price: number) => void
+  /** Marking: where the touch is now, whether it just went down, and where it went down. */
+  onPend?: (at: ChartPoint, phase: 'down' | 'move', from: ChartPoint) => void
+  onMoveMark?: (key: string, part: GripPart, at: ChartPoint) => void
   onMoveMarkEnd?: (key: string) => void
   onTapMark?: (key: string) => void
 }
 
 /** A level you marked: `both` when it agrees with one of its levels, `pending` while you place it. */
-export type YourMark = { key: string; price: number; both?: boolean; pending?: boolean; /** Its level's price, when they agree. */ on?: number }
+export type YourMark = {
+  key: string
+  /** A level (the default), a zone (`price` to `price2`), a line (`price` at `t1` through `price2` at `t2`, seconds) or a note (`text` at `price`, `t1`). */
+  kind?: 'level' | 'zone' | 'trend' | 'note'
+  price: number
+  price2?: number | null
+  t1?: number | null
+  t2?: number | null
+  text?: string | null
+  both?: boolean
+  pending?: boolean
+  /** Its level's price, when they agree. */
+  on?: number
+}
+/** A point under a touch: its price, the candle's time (seconds) and, within 10 px of that candle's high or low, the wick's price. */
+export type ChartPoint = { price: number; t: number | null; wick: number | null }
+/** The part of a mark a handle holds: a level, a zone's low or high edge, a line's first or second point, a note. */
+export type GripPart = 'p' | 'lo' | 'hi' | 'a' | 'b' | 'n'
+const partsOf = (mk: YourMark): GripPart[] => (mk.kind === 'zone' ? ['hi', 'lo'] : mk.kind === 'trend' ? ['a', 'b'] : mk.kind === 'note' ? ['n'] : ['p'])
+/** Where a handle's part is: its price, and its time for the parts that sit on a candle. */
+const partAt = (mk: YourMark, part: GripPart): { price: number; t: number | null } =>
+  part === 'hi' || part === 'b' ? { price: mk.price2 ?? mk.price, t: part === 'b' ? (mk.t2 ?? null) : null } : { price: mk.price, t: part === 'a' || part === 'n' ? (mk.t1 ?? null) : null }
+/** A line's price at a moment (seconds), on and past its two points. */
+function lineAt(m: { price: number; price2?: number | null; t1?: number | null; t2?: number | null }, t: number): number | null {
+  if (m.price2 == null || m.t1 == null || m.t2 == null || m.t2 === m.t1) return null
+  const v = m.price + ((m.price2 - m.price) * (t - m.t1)) / (m.t2 - m.t1)
+  return v > 0 ? v : null
+}
 
 const sec = (ts: number) => (ts > 1e12 ? Math.floor(ts / 1000) : ts) as UTCTimestamp
 /** The index of the candle a moment falls in, or null before the first. */
@@ -237,8 +265,8 @@ class Ink implements ISeriesPrimitive<Time> {
   sc: Scene
   /** Where each of your draggable lines sits, in pixels from the pane's top, so its handle can follow it. */
   onLines: (ys: Partial<Record<LineKey, number>>) => void = () => {}
-  /** Where each of your marks sits, so its handle can follow it. */
-  onMarks: (ys: Record<string, number>) => void = () => {}
+  /** Where each handle of your marks sits (x null: at the right edge), so it can follow its mark. */
+  onMarks: (at: Record<string, { x: number | null; y: number }>) => void = () => {}
   private axis: ISeriesPrimitiveAxisView[] = []
   private pane: IPrimitivePaneView
 
@@ -329,6 +357,22 @@ class Ink implements ISeriesPrimitive<Time> {
     const i = barIndex(this.bars, ts)
     return i == null ? null : (this.chart?.timeScale().logicalToCoordinate(i as Logical) ?? null)
   }
+  /** The x of a moment (seconds): between candles too, and before the first or past the live one. */
+  xAt(t: number) {
+    const bs = this.bars
+    const n = bs.length
+    if (!n || !this.chart) return null
+    const step = n > 1 ? bs[n - 1].time - bs[n - 2].time : 60
+    if (!(step > 0)) return null
+    let lg: number
+    if (t >= bs[n - 1].time) lg = n - 1 + (t - bs[n - 1].time) / step
+    else if (t <= bs[0].time) lg = (t - bs[0].time) / step
+    else {
+      const i = barIndex(bs, t) ?? 0
+      lg = i + (t - bs[i].time) / step
+    }
+    return this.chart.timeScale().logicalToCoordinate(lg as Logical)
+  }
 
   private labels(): ISeriesPrimitiveAxisView[] {
     const p = this.pal
@@ -344,7 +388,21 @@ class Ink implements ISeriesPrimitive<Time> {
     for (const l of sc.lines) add(l.price, l.k === 'stop' ? p.down : l.k === 'target' ? p.up : p.ink2, '#FFFFFF')
     for (const l of sc.levels) if ((this.m.drawn[l.key] ?? 0) >= 1 && !onLine(sc.lines, l.price) && !sc.yours.some(y => y.on === l.price)) add(l.price, p.paper, p.agent)
     if (sc.liq) add(sc.liq.price, p.paper, p.down)
-    for (const mk of sc.yours) add(mk.price, mk.pending ? p.paper : p.ink, mk.pending ? p.ink : p.onInk)
+    const lastT = this.bars.length ? this.bars[this.bars.length - 1].time : null
+    for (const mk of sc.yours) {
+      const back = mk.pending ? p.paper : p.ink
+      const text = mk.pending ? p.ink : p.onInk
+      const kind = mk.kind ?? 'level'
+      if (kind === 'level') add(mk.price, back, text)
+      else if (kind === 'zone') {
+        add(mk.price, back, text)
+        if (mk.price2 != null) add(mk.price2, back, text)
+      } else if (kind === 'trend' && lastT != null) {
+        // A line's price now, where the agent reads it.
+        const at = lineAt(mk, lastT)
+        if (at != null) add(at, back, text)
+      }
+    }
     return out
   }
 
@@ -459,14 +517,121 @@ class Ink implements ISeriesPrimitive<Time> {
       }
     }
 
-    // Your marks, in ink: a line with a dot handle at the right. One that agrees with its level runs on its
-    // magenta line and ends in a dot and a ring: one level, both of you. A mark you are placing is dotted.
-    const markYs: Record<string, number> = {}
+    // Your marks, in ink. A level: a line with a dot handle at the right; one that agrees with its level runs on
+    // its magenta line and ends in a dot and a ring: one level, both of you. A zone: a band between its two edges.
+    // A line: through its two points and on to the right. A note: a dot on its candle with its first words.
+    // What you are placing is dotted.
+    const grips: Record<string, { x: number | null; y: number }> = {}
+    const inside = (yy: number) => yy >= top - 2 && yy <= bot + 2
+    c.save()
+    c.beginPath()
+    c.rect(0, top - 2, w, bot - top + 4)
+    c.clip()
     for (const mk of sc.yours) {
+      const kind = mk.kind ?? 'level'
+      const hx = w - 16
+      if (kind === 'zone') {
+        const ya = this.y(mk.price)
+        const yb = mk.price2 != null ? this.y(mk.price2) : null
+        if (ya == null || yb == null) continue
+        const y0 = Math.min(ya, yb)
+        const y1 = Math.max(ya, yb)
+        if (y1 < top - 2 || y0 > bot + 2) continue
+        c.save()
+        c.fillStyle = p.ink
+        // Ink over paper by day; light over dark at night needs a little more to read as a band.
+        const night = document.documentElement.dataset.night === '1'
+        c.globalAlpha = (mk.pending ? 0.05 : 0.075) * (night ? 1.6 : 1)
+        c.fillRect(0, y0, w, y1 - y0)
+        c.globalAlpha = 1
+        c.strokeStyle = p.ink
+        c.lineWidth = 1
+        if (mk.pending) c.setLineDash([2, 3])
+        for (const yy of [y0, y1]) {
+          const ry = Math.round(yy) + 0.5
+          c.beginPath()
+          c.moveTo(0, ry)
+          c.lineTo(mk.pending ? w : hx - 4, ry)
+          c.stroke()
+        }
+        c.setLineDash([])
+        if (!mk.pending)
+          for (const yy of [y0, y1]) {
+            c.beginPath()
+            c.arc(hx, Math.round(yy) + 0.5, 3.6, 0, Math.PI * 2)
+            c.fill()
+          }
+        c.restore()
+        if (!mk.pending) {
+          if (inside(ya)) grips[`${mk.key}:lo`] = { x: null, y: ya }
+          if (inside(yb)) grips[`${mk.key}:hi`] = { x: null, y: yb }
+        }
+        continue
+      }
+      if (kind === 'trend') {
+        if (mk.t1 == null) continue
+        const pts: [number, number][] = []
+        const xa = this.xAt(mk.t1)
+        const ya = this.y(mk.price)
+        if (xa == null || ya == null) continue
+        pts.push([xa, ya])
+        const xb = mk.t2 != null ? this.xAt(mk.t2) : null
+        const yb = mk.price2 != null ? this.y(mk.price2) : null
+        if (xb != null && yb != null && mk.t2 !== mk.t1) pts.push([xb, yb])
+        c.save()
+        c.strokeStyle = p.ink
+        c.fillStyle = mk.pending ? p.paper : p.ink
+        c.lineWidth = 1.5
+        if (pts.length === 2) {
+          // From the earlier point, through the later one, on to the right edge.
+          const [[x0, y0], [x1, y1]] = pts[0][0] <= pts[1][0] ? pts : [pts[1], pts[0]]
+          if (mk.pending) c.setLineDash([2, 3])
+          c.beginPath()
+          c.moveTo(x0, y0)
+          if (x1 - x0 > 0.5) c.lineTo(w + 2, y0 + ((y1 - y0) / (x1 - x0)) * (w + 2 - x0))
+          else c.lineTo(x1, y1)
+          c.stroke()
+          c.setLineDash([])
+        }
+        for (const [x, yy] of pts) {
+          c.beginPath()
+          c.arc(x, yy, 3.6, 0, Math.PI * 2)
+          c.fill()
+          if (mk.pending) c.stroke()
+        }
+        c.restore()
+        if (!mk.pending) {
+          if (xa >= 0 && xa <= w && inside(ya)) grips[`${mk.key}:a`] = { x: xa, y: ya }
+          if (xb != null && yb != null && xb >= 0 && xb <= w && inside(yb)) grips[`${mk.key}:b`] = { x: xb, y: yb }
+        }
+        continue
+      }
+      if (kind === 'note') {
+        if (mk.t1 == null) continue
+        const x = this.xAt(mk.t1)
+        const yy = this.y(mk.price)
+        if (x == null || yy == null || x < -4 || x > w + 4 || !inside(yy)) continue
+        c.save()
+        c.beginPath()
+        c.arc(x, yy, 4.2, 0, Math.PI * 2)
+        c.fillStyle = mk.pending ? p.paper : p.ink
+        c.fill()
+        c.lineWidth = 1.6
+        c.strokeStyle = mk.pending ? p.ink : p.paper
+        c.stroke()
+        c.restore()
+        const words = (mk.text ?? '').trim()
+        if (words && !cramped) {
+          const short = words.length > 26 ? `${words.slice(0, 25).trimEnd()}…` : words
+          const right = x < w - 160
+          halo(c, short, right ? x + 9 : x - 9, yy, p.ink, p, 11.5, 650, right ? 'left' : 'right')
+        }
+        if (!mk.pending) grips[`${mk.key}:n`] = { x, y: yy }
+        continue
+      }
       const my = this.y(mk.price)
       if (my == null || my < top - 2 || my > bot + 2) continue
       const yy = Math.round(my) + 0.5
-      const hx = w - 16
       c.save()
       if (mk.pending) {
         c.strokeStyle = p.ink
@@ -524,9 +689,10 @@ class Ink implements ISeriesPrimitive<Time> {
         c.fill()
       }
       c.restore()
-      if (!mk.pending) markYs[mk.key] = my
+      if (!mk.pending) grips[`${mk.key}:p`] = { x: null, y: my }
     }
-    this.onMarks(markYs)
+    c.restore()
+    this.onMarks(grips)
 
     // Your lines, each with its pill at the right: the pill is what you hold to drag it.
     const pills: { y: number; text: string; fill: string; color: string; grip: boolean }[] = []
@@ -765,12 +931,35 @@ export function NChart(props: Props) {
   return <LiveChart {...props} />
 }
 
+/** Puts a mark's handle on its place: at the right edge (x null), or centred on its point; hidden off the chart. */
+function placeGrip(g: HTMLDivElement | null, q: { x: number | null; y: number } | undefined) {
+  if (!g) return
+  if (!q) {
+    g.style.visibility = 'hidden'
+    return
+  }
+  g.style.visibility = 'visible'
+  const ty = Math.round(q.y - g.offsetHeight / 2)
+  g.style.transform = q.x == null ? `translateY(${ty}px)` : `translate(${Math.round(q.x - g.offsetWidth / 2)}px, ${ty}px)`
+}
+
+/** What a handle holds, for a screen reader. */
+function gripWords(mk: YourMark, part: GripPart): string {
+  const at = axisPx(partAt(mk, part).price)
+  if (part === 'lo' || part === 'hi') return `Your zone's ${part === 'hi' ? 'top' : 'bottom'} edge at ${at}. Drag to move it, tap to remove the zone.`
+  if (part === 'a' || part === 'b') return `Your line's ${part === 'a' ? 'first' : 'second'} point at ${at}. Drag to move it, tap to remove the line.`
+  if (part === 'n') return `Your note at ${at}: ${mk.text ?? ''}. Drag to move it, tap to remove it.`
+  return `Your mark at ${at}. Drag to move it, tap to remove it.`
+}
+
 function LiveChart({ marketId, tf, live, levels, machine, lines = [], you = null, onDrag, onDragEnd, marks = null, liq = null, sheet = false, className = '', eye, bare = false, yours = [], marking = false, onPend, onMoveMark, onMoveMarkEnd, onTapMark }: Props) {
   const box = useRef<HTMLDivElement>(null)
   const host = useRef<HTMLDivElement>(null)
   const legend = useRef<HTMLDivElement>(null)
   const grips = useRef<Partial<Record<LineKey, HTMLDivElement | null>>>({})
   const markGrips = useRef<Record<string, HTMLDivElement | null>>({})
+  // Where the last frame put each handle, so a handle that mounts between frames takes its place at once.
+  const gripsAt = useRef<Record<string, { x: number | null; y: number }>>({})
   const api = useRef<Api | null>(null)
   const [ready, setReady] = useState(false)
   const [sz, setSz] = useState({ w: 0, h: 0 })
@@ -837,18 +1026,10 @@ function LiveChart({ marketId, tf, live, levels, machine, lines = [], you = null
       const a: Api = { chart, series, ink, host: el }
       api.current = a
 
-      // Your marks' handles follow their marks.
-      ink.onMarks = ys => {
-        for (const [k, g] of Object.entries(markGrips.current)) {
-          if (!g) continue
-          const yy = ys[k]
-          if (yy == null) {
-            g.style.visibility = 'hidden'
-            continue
-          }
-          g.style.visibility = 'visible'
-          g.style.transform = `translateY(${Math.round(yy - g.offsetHeight / 2)}px)`
-        }
+      // Your marks' handles follow their marks: at the right edge, or on the point they hold.
+      ink.onMarks = at => {
+        gripsAt.current = at
+        for (const [k, g] of Object.entries(markGrips.current)) placeGrip(g, at[k])
       }
       // Your lines' handles follow their lines, frame by frame.
       ink.onLines = ys => {
@@ -1147,34 +1328,53 @@ function LiveChart({ marketId, tf, live, levels, machine, lines = [], you = null
     onDragEnd?.(d.k)
   }
 
-  // Marking: where a finger (or the pointer) is on the chart, as a price; it follows while held.
-  const pend = useRef<number | null>(null)
-  const priceAt = (clientY: number) => {
+  // Marking: where a finger (or the pointer) is on the chart: its price, its candle's time, and the wick it is
+  // on, if it's within 10 px of one. It follows while held.
+  const pend = useRef<{ id: number; from: ChartPoint } | null>(null)
+  const pointAt = (clientX: number, clientY: number): ChartPoint | null => {
     const a = api.current
     if (!a) return null
     const r = a.host.getBoundingClientRect()
-    const p = a.series.coordinateToPrice(clientY - r.top)
-    return p != null && p > 0 ? p : null
+    const yy = clientY - r.top
+    const price = a.series.coordinateToPrice(yy)
+    if (price == null || !(price > 0)) return null
+    const bs = a.ink.bars
+    const n = bs.length
+    const lg = a.chart.timeScale().coordinateToLogical(clientX - r.left)
+    let t: number | null = null
+    let wick: number | null = null
+    if (lg != null && n) {
+      const i = Math.round(lg)
+      const step = n > 1 ? bs[n - 1].time - bs[n - 2].time : 60
+      t = i < 0 ? bs[0].time + i * step : i > n - 1 ? bs[n - 1].time + (i - (n - 1)) * step : bs[i].time
+      if (i >= 0 && i < n) {
+        const hy = a.series.priceToCoordinate(bs[i].high)
+        const ly = a.series.priceToCoordinate(bs[i].low)
+        if (hy != null && Math.abs(hy - yy) <= 10) wick = bs[i].high
+        else if (ly != null && Math.abs(ly - yy) <= 10) wick = bs[i].low
+      }
+    }
+    return { price, t, wick }
   }
   // A mark's handle: drag to move it, tap to ask about removing it.
-  const mHeld = useRef<{ key: string; id: number; y: number; moved: boolean; auto: boolean } | null>(null)
-  const mGrab = (key: string) => (e: React.PointerEvent<HTMLDivElement>) => {
+  const mHeld = useRef<{ key: string; part: GripPart; id: number; x: number; y: number; moved: boolean; auto: boolean } | null>(null)
+  const mGrab = (key: string, part: GripPart) => (e: React.PointerEvent<HTMLDivElement>) => {
     const a = api.current
     if (!a) return
     e.preventDefault()
     e.stopPropagation()
     e.currentTarget.setPointerCapture(e.pointerId)
     const auto = a.series.priceScale().options().autoScale
-    mHeld.current = { key, id: e.pointerId, y: e.clientY, moved: false, auto }
+    mHeld.current = { key, part, id: e.pointerId, x: e.clientX, y: e.clientY, moved: false, auto }
     a.series.priceScale().applyOptions({ autoScale: false })
   }
   const mMove = (e: React.PointerEvent<HTMLDivElement>) => {
     const d = mHeld.current
     if (!d || e.pointerId !== d.id) return
-    if (!d.moved && Math.abs(e.clientY - d.y) < 4) return
+    if (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 4) return
     d.moved = true
-    const p = priceAt(e.clientY)
-    if (p != null) onMoveMark?.(d.key, p)
+    const at = pointAt(e.clientX, e.clientY)
+    if (at) onMoveMark?.(d.key, d.part, at)
   }
   const mUp = (e: React.PointerEvent<HTMLDivElement>) => {
     const d = mHeld.current
@@ -1241,14 +1441,15 @@ function LiveChart({ marketId, tf, live, levels, machine, lines = [], you = null
           data-marking
           onPointerDown={e => {
             e.currentTarget.setPointerCapture(e.pointerId)
-            const p = priceAt(e.clientY)
-            pend.current = e.pointerId
-            if (p != null) onPend?.(p)
+            const at = pointAt(e.clientX, e.clientY)
+            pend.current = at ? { id: e.pointerId, from: at } : null
+            if (at) onPend?.(at, 'down', at)
           }}
           onPointerMove={e => {
-            if (pend.current !== e.pointerId) return
-            const p = priceAt(e.clientY)
-            if (p != null) onPend?.(p)
+            const d = pend.current
+            if (!d || d.id !== e.pointerId) return
+            const at = pointAt(e.clientX, e.clientY)
+            if (at) onPend?.(at, 'move', d.from)
           }}
           onPointerUp={() => (pend.current = null)}
           onPointerCancel={() => (pend.current = null)}
@@ -1256,34 +1457,50 @@ function LiveChart({ marketId, tf, live, levels, machine, lines = [], you = null
       )}
       {yours
         .filter(mk => !mk.pending)
-        .map(mk => (
-          <div
-            key={mk.key}
-            ref={el => {
-              markGrips.current[mk.key] = el
-            }}
-            data-mark-handle={mk.key}
-            role="slider"
-            tabIndex={0}
-            aria-label={`Your mark at ${axisPx(mk.price)}. Drag to move it, tap to remove it.`}
-            aria-valuenow={Math.round(mk.price * 1e4) / 1e4}
-            className="absolute outline-none rounded-full focus-visible:ring-2"
-            style={{ top: 0, right: axisW, width: 44, height: 32, visibility: 'hidden', touchAction: 'none', cursor: 'ns-resize' }}
-            onPointerDown={mGrab(mk.key)}
-            onPointerMove={mMove}
-            onPointerUp={mUp}
-            onPointerCancel={mUp}
-            onKeyDown={e => {
-              if (e.key === 'Delete' || e.key === 'Backspace') return onTapMark?.(mk.key)
-              if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return
-              e.preventDefault()
-              onMoveMark?.(mk.key, mk.price + (e.key === 'ArrowUp' ? 1 : -1) * lastClose * (e.shiftKey ? 0.01 : 0.001))
-            }}
-            onKeyUp={e => {
-              if (e.key === 'ArrowUp' || e.key === 'ArrowDown') onMoveMarkEnd?.(mk.key)
-            }}
-          />
-        ))}
+        .flatMap(mk =>
+          partsOf(mk).map(part => {
+            const key = `${mk.key}:${part}`
+            const point = part === 'a' || part === 'b' || part === 'n'
+            const at = partAt(mk, part)
+            return (
+              <div
+                key={key}
+                ref={el => {
+                  markGrips.current[key] = el
+                  placeGrip(el, gripsAt.current[key])
+                }}
+                data-mark-handle={mk.key}
+                data-part={part}
+                role="slider"
+                tabIndex={0}
+                aria-label={gripWords(mk, part)}
+                aria-valuenow={Math.round(at.price * 1e4) / 1e4}
+                className="absolute outline-none rounded-full focus-visible:ring-2"
+                style={point ? { top: 0, left: 0, width: 40, height: 40, visibility: 'hidden', touchAction: 'none', cursor: 'move' } : { top: 0, right: axisW, width: 44, height: 32, visibility: 'hidden', touchAction: 'none', cursor: 'ns-resize' }}
+                onPointerDown={mGrab(mk.key, part)}
+                onPointerMove={mMove}
+                onPointerUp={mUp}
+                onPointerCancel={mUp}
+                onKeyDown={e => {
+                  if (e.key === 'Delete' || e.key === 'Backspace') return onTapMark?.(mk.key)
+                  if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+                    e.preventDefault()
+                    onMoveMark?.(mk.key, part, { price: at.price + (e.key === 'ArrowUp' ? 1 : -1) * lastClose * (e.shiftKey ? 0.01 : 0.001), t: at.t, wick: null })
+                  } else if (point && at.t != null && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+                    // Points on a candle move a candle at a time.
+                    e.preventDefault()
+                    const n = bs?.length ?? 0
+                    const step = bs && n > 1 ? bs[n - 1].time - bs[n - 2].time : 3600
+                    onMoveMark?.(mk.key, part, { price: at.price, t: at.t + (e.key === 'ArrowRight' ? 1 : -1) * step, wick: null })
+                  }
+                }}
+                onKeyUp={e => {
+                  if (e.key.startsWith('Arrow')) onMoveMarkEnd?.(mk.key)
+                }}
+              />
+            )
+          }),
+        )}
       {ready && !atNow && (
         <button
           type="button"
