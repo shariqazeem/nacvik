@@ -16,6 +16,9 @@ import { asDebrief, ReplayChart, useLessons, useReplayData } from '../Replay'
 import { HowItMoves } from '../trade/HowItMoves'
 import { useHx } from '../state'
 import { Cells, dayOf, Hd, hm, Lab, WhoMark } from './kit'
+import { useRouter } from 'next/navigation'
+import { useStart } from '@/lib/client/start'
+import { START_N } from '@/lib/course/start'
 
 /**
  * Learn, as the desk draws it: your last trade turned into something you keep. Its result, its replay strip,
@@ -140,6 +143,8 @@ export function LearnDesk() {
   const ex = h.example
   const stranger = !ex && !v.preview && (!v.signedIn || v.guest)
   const loadingMe = !ex && v.signedIn && !v.guest && !v.me
+  const router = useRouter()
+  const start = useStart()
   const rate = feeRate(v.real)
 
   // Your closed trades, newest first, each with its number counted from your first.
@@ -265,9 +270,17 @@ export function LearnDesk() {
 
   // ---- what to do next, while the course isn't done -----------------------------------------------------------
   const sym = v.market?.symbol ?? 'SOL'
+  const begin = () => router.push('/trade?start')
   const next: { eyebrow: string; title: string; cta: string; act: () => void } | null = loadingMe
     ? null
-    : stranger
+    : !ex && !start.done && !start.skipped && done === 0
+      ? {
+          eyebrow: start.begun ? `Start here · step ${Math.min(start.step + 1, START_N)} of ${START_N}` : `Start here · ${START_N} steps`,
+          title: 'Long and short, leverage, the stop, size, costs and the chart, on the live chart with example money. Your agent learns from your choices.',
+          cta: start.begun ? 'Continue' : 'Start',
+          act: begin,
+        }
+      : stranger
       ? { eyebrow: 'The course', title: 'Your first five trades are the course. Each one lands here with its lesson.', cta: 'Connect a wallet', act: () => v.connect() }
       : !ex && done < COURSE_N
         ? { eyebrow: `Next · lesson ${done + 1} of ${COURSE_N} · ${BASIC_NAME[BASICS[done]]}`, title: done === 0 ? 'Your first trade carries it. A stop on every order.' : 'Your next trade carries it.', cta: `Open ${sym}`, act: () => h.go('desk') }

@@ -24,6 +24,8 @@ import { Cells, Hd, hm, Lab, Mark, Rec, RuleRow, useFresh } from './kit'
 import { PairsSec } from './PairsSec'
 import { StyleSec } from './StyleSec'
 import { BASICS_WORDS } from '@/lib/agent/basics'
+import { useStart } from '@/lib/client/start'
+import { hasLessons, lessonsWords } from '@/lib/course/start'
 
 /**
  * The Agent page, as the desk draws it: what your agent is (the plate), where it is (Learning, Ready, Trading, with
@@ -123,6 +125,9 @@ export function AgentDesk() {
   // ---- what it trades by: its rules, with the dollars behind them, and the rules you made -------------------
   // One list: its strategy's lines, then the rules it keeps with you (each with its switch), never the same rule twice.
   const kept = h.rules
+  // Start here (lib/course/start.ts): once you've answered enough, its practice before your trades is your lessons'.
+  const start = useStart()
+  const lessons = !ex && !start.skipped && hasLessons(start.answers)
   const keys = new Set(kept.map(r => r.key))
   const texts = new Set(kept.map(r => r.text.trim().toLowerCase()))
   const lines = (L?.strategy?.lines ?? []).filter(l => !keys.has(l.key) && !texts.has(l.text.trim().toLowerCase()))
@@ -224,7 +229,9 @@ export function AgentDesk() {
         <p className="px-4 pb-3 k-small" data-agent-practice-none>
           {L?.strategy
             ? 'It opens a practice trade when your strategy fits the market, on your pairs and the busiest ones. Each one lands here, open or closed.'
-            : `Until it has your strategy, it practises the basics on the busiest pairs: ${BASICS_WORDS}. They don’t count toward ready. Each one lands here.`}
+            : lessons
+              ? `Until your trades write its strategy, it practises the one your lessons wrote, on the busiest pairs: ${lessonsWords(start.answers)}. It doesn’t count toward ready. Each one lands here.`
+              : `Until it has your strategy, it practises the basics on the busiest pairs: ${BASICS_WORDS}. They don’t count toward ready. Each one lands here.`}
         </p>
       )}
       <PairsSec />
@@ -385,7 +392,7 @@ function PracticeRow({ i }: { i: JudgeItem }) {
       <div className="mt-1 flex items-center justify-between gap-3">
         <span className="k-small min-w-0 truncate">
           {how}
-          {i.basics ? ' · the basics' : ''}
+          {i.lessons ? ' · your lessons' : i.basics ? ' · the basics' : ''}
           {said ? ` · you’d ${said === 'yes' ? 'take it' : 'skip it'}` : ''}
         </span>
         {i.open && !said && (

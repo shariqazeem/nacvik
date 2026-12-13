@@ -17,6 +17,8 @@ import { useHx } from '../state'
 import { pnlNow } from '../trade/Cards'
 import { StateSec } from './AgentState'
 import { awayFor, Cells, dayOf, Hd, hm, Lab, PosRow, Rec, RuleRow, Spark, useFresh, type Who } from './kit'
+import { useRouter } from 'next/navigation'
+import { useStart } from '@/lib/client/start'
 
 /**
  * The Desk: home for your own account. Your money at the top, where your agent is under it (Learning, Ready,
@@ -73,6 +75,7 @@ export function DeskView() {
 
 function useDesk() {
   const h = useHx()
+  const start = useStart()
   const { v } = h
   const now = useNow()
   const r = h.ready
@@ -113,9 +116,10 @@ function useDesk() {
     state: r.state,
     count: r.count,
     says: r.next,
+    start: ex || start.skipped || start.done ? null : start.step,
   })
   // The strip carries a next step only when nothing else on the desk already says it: where your agent is has its own section.
-  const next = ['lesson', 'fund', 'coming'].includes(n.key) ? n : null
+  const next = ['start', 'lesson', 'fund', 'coming'].includes(n.key) ? n : null
 
   // ---- the record: its lines and yours, newest first ----
   const lines: Line[] = []
@@ -214,7 +218,9 @@ function NextStrip({ d }: { d: D }) {
   const h = useHx()
   const { v } = h
   const n = d.next!
+  const router = useRouter()
   const act = () => {
+    if (n.to === 'start') return router.push('/trade?start')
     if (n.to === 'deposit') return v.open('deposit')
     if (n.to === 'connect') return v.connect()
     h.go(n.to === 'agent' ? 'agent' : 'desk')

@@ -146,6 +146,8 @@ export type TradeContext = Partial<MarketRead> & {
   hourUtc: number
   /** A practice trade on the basics, before it had your strategy: never counted toward ready. */
   basics?: boolean
+  /** Practice on the strategy your Start here lessons wrote (also `basics`: it never counts toward ready). */
+  lessons?: boolean
 }
 
 export function tradeContext(

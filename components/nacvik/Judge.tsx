@@ -44,6 +44,8 @@ export type JudgeItem = {
   example: boolean
   /** Practice on the basics, before it had your strategy: never counted toward ready. */
   basics?: boolean
+  /** Practice on the strategy your Start here lessons wrote (also counted as `basics`). */
+  lessons?: boolean
   /** The call on its candles: the lesson's own for an example, else read from the record. */
   trade: ReplayTrade | null
 }
@@ -120,6 +122,7 @@ function fromCall(p: PositionView, from: number): JudgeItem {
     waiting: awaiting(p, from),
     example: false,
     basics: Boolean(p.context?.basics),
+    lessons: Boolean(p.context?.lessons),
     trade: p.status === 'closed' ? fromView(p) : openCall(p),
   }
 }

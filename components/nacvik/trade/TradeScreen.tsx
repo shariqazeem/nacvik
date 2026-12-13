@@ -27,6 +27,7 @@ import { useRemember } from './useRemember'
 import { RememberRow } from './Remember'
 import { CloseSheet, fine, livePnl, pnlNow, PositionCard, ResultCard } from './Cards'
 import { ArmLog, NowLine } from './Strip'
+import { StartHere } from './StartHere'
 import { zoneHalfOf } from '@/lib/agent/style'
 
 /**
@@ -156,6 +157,17 @@ export function TradeScreen({ home = false }: { home?: boolean }) {
   // this screen only otherwise.
   const mk = useMarks(v.market?.symbol ?? null, ex || stranger)
   const [marking, setMarking] = useState(false)
+  // Start here (/trade?start): its lesson card stands in for the now line, on this chart and this ticket.
+  const [startOpen, setStartOpen] = useState(false)
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).has('start')) setStartOpen(true)
+  }, [])
+  const leaveStart = useCallback(() => {
+    setStartOpen(false)
+    const u = new URL(window.location.href)
+    u.searchParams.delete('start')
+    window.history.replaceState(null, '', u)
+  }, [])
   const [tool, setTool] = useState<MarkKind>('level')
   const [pending, setPending] = useState<Pend | null>(null)
   const [note, setNote] = useState('')
@@ -497,7 +509,12 @@ export function TradeScreen({ home = false }: { home?: boolean }) {
       </span>
     </div>
   )
-  const strip = <NowLine machine={machine} onOpen={() => h.go('agent')} />
+  const lessonOn = startOpen && !holding && !closed
+  const strip = lessonOn ? (
+    <StartHere t={t} hourly={hourly} marks={mk.marks} onMark={() => (setMarking(true), setTool('level'), setPending(null), setNote(''), setAsking(null), setAnswer(null))} onLeave={leaveStart} />
+  ) : (
+    <NowLine machine={machine} onOpen={() => h.go('agent')} />
+  )
   // Marking: the mark you are placing, Mark it or Cancel; a mark you tapped, Remove or Keep.
   const asked2 = asking != null ? yours.find(y => y.key === asking) ?? null : null
   const markBar = asked2 ? (
@@ -640,9 +657,9 @@ export function TradeScreen({ home = false }: { home?: boolean }) {
           <div className="px-1">{tfRow}</div>
           <div className="tr-chart-box">{chart}</div>
           {markBar && <div className="-mx-1 mt-1" style={{ borderTop: '1px solid var(--line)' }}>{markBar}</div>}
-          {(!answering || finding) && (
+          {(!answering || finding || lessonOn) && (
             <div className={cx('-mx-1 k-strip', !markBar && 'mt-1')} style={{ borderTop: markBar ? undefined : '1px solid var(--line)', borderBottom: '1px solid var(--line)' }}>
-              {!answering && strip}
+              {(!answering || lessonOn) && strip}
               {finding}
             </div>
           )}
@@ -663,9 +680,9 @@ export function TradeScreen({ home = false }: { home?: boolean }) {
       {tfRow}
       <div className={cx('tr-chart-box', (holding || closed) && 'tr-chart-short', home && !holding && !closed && 'tr-chart-home')}>{chart}</div>
       {markBar && <div className="-mx-4" style={{ borderTop: '1px solid var(--line)' }}>{markBar}</div>}
-      {(!answering || finding) && (
+      {(!answering || finding || lessonOn) && (
         <div className="-mx-4 k-strip" style={{ borderTop: markBar ? undefined : '1px solid var(--line)', borderBottom: '1px solid var(--line)' }}>
-          {!answering && strip}
+          {(!answering || lessonOn) && strip}
           {finding}
         </div>
       )}
@@ -795,7 +812,7 @@ function BelowChart({ holding }: { holding: Pos | null }) {
                   </tr>
                 ))
               ) : (
-                <Empty>{h.learned?.strategy ? 'No practice trade open. It opens one when your strategy fits the market.' : 'No practice trade open. Until it writes your strategy, it practises the basics on the busiest pairs. Practice money, no real money.'}</Empty>
+                <Empty>{h.learned?.strategy ? 'No practice trade open. It opens one when your strategy fits the market.' : 'No practice trade open. Until your trades write its strategy, it practises the basics, or the strategy your Start here lessons wrote, on the busiest pairs. Practice money, no real money.'}</Empty>
               ))}
             {tab === 'history' &&
               (hist.length ? (

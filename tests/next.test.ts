@@ -11,6 +11,17 @@ test('signed out: lesson one, tried on the live chart with nothing placed', () =
   assert.equal(n.lesson, 1)
 })
 
+test('Start here before any money: signed out or not yet funded, with no trades, until it is done or skipped', () => {
+  const n = nextStep({ ...base, wallet: false, start: 0 })
+  assert.deepEqual([n.key, n.eyebrow, n.cta, n.to], ['start', 'Start here · 7 steps', 'Start here', 'start'])
+  assert.deepEqual([nextStep({ ...base, funded: false, start: 3 }).eyebrow, nextStep({ ...base, funded: false, start: 3 }).cta], ['Start here · step 4 of 7', 'Continue'])
+  assert.equal(nextStep({ ...base, funded: false, start: null }).key, 'fund', 'done or skipped')
+  assert.equal(nextStep({ ...base, funded: false, closed: 2, start: 0 }).key, 'fund', 'your trades already teach it')
+  assert.equal(nextStep({ ...base, start: 0 }).key, 'lesson', 'funded: lesson one, for real')
+  assert.equal(nextStep({ ...base, funded: false, start: 0, ask: { symbol: 'SOL', side: 'long' } }).key, 'answer', 'what is waiting still comes first')
+  assert.equal(nextStep({ ...base, funded: false, coming: true, start: 0 }).key, 'coming')
+})
+
 test('what is waiting comes first: its question, then your open trade, then its own', () => {
   const s = { ...base, ask: { symbol: 'SOL', side: 'long' as const }, open: { symbol: 'BTC', side: 'short' as const, pnl: -0.2 }, its: { symbol: 'ETH', side: 'long' as const, pnl: 0.1 } }
   assert.equal(nextStep(s).key, 'answer')

@@ -22,6 +22,8 @@ import { mayCall } from '@/lib/markets/pacbudget'
 import { lowerFirst } from '@/lib/course/rules'
 import { LOOK_SEC } from './steps'
 import { zoneHalfOf } from './style'
+import { startingFor, startOf } from './start'
+import { lessonsWords } from '@/lib/course/start'
 
 /**
  * Your agent's life: it learns from every real trade you close, and as soon as it has a strategy it makes
@@ -120,7 +122,10 @@ export async function agentTick(wallet: string, look = Math.floor(now() / LOOK_S
   const basics = !learnedStrategy
   if (basics ? a.status !== 'learning' : a.status === 'learning') return 0
   const asking = !basics && a.status === 'asking'
-  const { strategy: s, maxMarginUsd, rules } = learnedStrategy ? coached(wallet, learnedStrategy, 'practice') : { strategy: practiceDeps.basics([]), maxMarginUsd: null, rules: [] as string[] }
+  // Before your trades write it: the strategy your lessons wrote in Start here, else the basics (lib/agent/start.ts).
+  const start = basics ? startingFor(wallet, []) : null
+  const lessons = Boolean(start?.lessons)
+  const { strategy: s, maxMarginUsd, rules } = learnedStrategy ? coached(wallet, learnedStrategy, 'practice') : { strategy: lessons ? start!.s : practiceDeps.basics([]), maxMarginUsd: null, rules: [] as string[] }
   expirePractice(wallet)
   const open = positionsOf(wallet, 'agent', 'open')
   const today = Math.floor(now() / 86_400) * 86_400
@@ -130,7 +135,7 @@ export async function agentTick(wallet: string, look = Math.floor(now() / LOOK_S
   if (opensToday + waiting.length >= s.maxPerDay) return 0
   const last = lastClosed(wallet, 'agent')
   if (last && last.pnl < 0 && now() - last.closedAt < s.cooldownMin * 60) return 0
-  if (basics) saidBasics(wallet)
+  if (basics) (lessons ? saidLessons(wallet) : saidBasics(wallet))
   // How you analyse: when you draw zones, its touch is your zone's half-width (lib/agent/style.ts).
   const zoneHalf = zoneHalfOf(styleFor(wallet))
   // Its practice goes where its real trades can: Pacifica's markets. Yours first, then the busiest in turn.
@@ -167,7 +172,7 @@ export async function agentTick(wallet: string, look = Math.floor(now() / LOOK_S
     // CoinGecko's context. It only says yes or no and why; size, stop and leverage stay the strategy's. The
     // basics are the textbook, not yours, so they're the rules alone.
     const verdict = basics
-      ? { take: true as const, why: `The basics: ${lowerFirst(call.why)}`, by: 'rules' as const, fresh: false }
+      ? { take: true as const, why: `${lessons ? 'From your lessons' : 'The basics'}: ${lowerFirst(call.why)}`, by: 'rules' as const, fresh: false }
       : await verdictFor({
           wallet,
           account: 'practice',
@@ -219,7 +224,7 @@ export async function agentTick(wallet: string, look = Math.floor(now() / LOOK_S
         target,
         mark,
         equity,
-        context: (entry, eq) => ({ ...tradeContext(read, { side: call.side, leverage, margin, equity: eq, entry, stop, target }, last, now()), why, by, ...(basics ? { basics: true } : {}) }),
+        context: (entry, eq) => ({ ...tradeContext(read, { side: call.side, leverage, margin, equity: eq, entry, stop, target }, last, now()), why, by, ...(basics ? { basics: true, ...(lessons ? { lessons: true } : {}) } : {}) }),
         guard: () => taken() ?? (practiceWaiting(wallet).includes(m.id) ? `Your agent is already asking you about ${m.symbol}.` : null),
       })
       step(wallet, 'practice', 'place', practicePlaceText(p, why), { key: `p-open:${p.id}`, at: p.opened_at, ref: { positionId: p.id, symbol: p.symbol }, by })
@@ -234,6 +239,18 @@ export async function agentTick(wallet: string, look = Math.floor(now() / LOOK_S
 
 /** The basics' rules (lib/agent/basics.ts); a test swaps them to fire on its own candles. */
 export const practiceDeps = { basics: basicsOn }
+
+// The first look on your lessons' strategy says what it is, once for each version of it.
+function saidLessons(wallet: string) {
+  const st = startOf(wallet)
+  if (!st) return
+  const words = lessonsWords(st.answers)
+  try {
+    step(wallet, 'practice', 'learn', `Until your trades write your strategy, I practise the one your lessons wrote: ${words}. It doesn’t count toward ready, and your trades replace it.`, { key: `lessons:${words}` })
+  } catch {
+    // Said next time.
+  }
+}
 
 // The first look on the basics says what it's doing, once.
 const basicsSaid = new Set<string>()

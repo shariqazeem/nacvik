@@ -9,6 +9,8 @@ import { tone } from '../bits'
 import { useHx } from '../state'
 import { agentLines } from './DeskView'
 import { Lab, Rec } from './kit'
+import { useStart } from '@/lib/client/start'
+import { START_N } from '@/lib/course/start'
 
 /**
  * The front door, signed out: the live desk. A real SOL chart with your agent's levels on it, its read in one
@@ -22,6 +24,7 @@ const PARTS: { t: string; s: string }[] = [
 ]
 
 export function Visitor() {
+  const start = useStart()
   const h = useHx()
   const { v } = h
   const wide = useWide()
@@ -59,6 +62,19 @@ export function Visitor() {
       </Link>
     </div>
   )
+  // New to perps: Start here, the same strip as on Learn and the Desk, until it's done or skipped.
+  const startStrip = (inset: boolean) =>
+    start.done || start.skipped ? null : (
+      <div className={inset ? 'k-next mt-6 max-w-[520px] rounded-[6px]' : 'k-next'} style={inset ? { border: '1px solid var(--line)' } : undefined} data-visitor-start>
+        <div className="min-w-0 flex-1">
+          <Lab>{start.begun ? `New to perps · step ${Math.min(start.step + 1, START_N)} of ${START_N}` : 'New to perps · Start here'}</Lab>
+          <p className="mt-1 text-[14px] leading-[19px]">Long and short, leverage, the stop, size and costs, on the live chart with example money.</p>
+        </div>
+        <Link href="/trade?start" className="k-btn sm shrink-0" data-visitor-start-go>
+          {start.begun ? 'Continue' : 'Start'}
+        </Link>
+      </div>
+    )
   const limits = <p className="k-small">Your limits: 2% of the account a trade at its stop, 5× at most, −5% ends the day. A stop on every order. You can lose what you put in.</p>
   const headline = (
     <h1 className="k-disp">
@@ -80,6 +96,7 @@ export function Visitor() {
           <div style={{ borderTop: '1px solid var(--line)' }}>{read}</div>
         </div>
         <Parts />
+        {startStrip(false)}
         <div className="px-4 pt-4">{ways}</div>
         <div className="px-4 pt-3 pb-2">{limits}</div>
         <div className="px-4 pb-6">
@@ -99,6 +116,7 @@ export function Visitor() {
         <Link href="/how" className="k-small underline underline-offset-2 mt-3">
           See how it learns, played on a real trade
         </Link>
+        {startStrip(true)}
         <span className="flex-1 min-h-8" />
         <PassCard />
       </div>

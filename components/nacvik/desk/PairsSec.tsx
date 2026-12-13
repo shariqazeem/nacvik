@@ -24,7 +24,7 @@ export function PairsSec() {
   const states = new Set(shown.map(stateOf))
   return (
     <div data-agent-pairs>
-      <Hd l="By pair" r={strategy ? 'its practice, after fees' : 'the basics, after fees'} />
+      <Hd l="By pair" r={strategy ? 'its practice, after fees' : 'before your strategy, after fees'} />
       <div role="list">
         {shown.map(p => {
           const st = stateOf(p)

@@ -1,11 +1,13 @@
 'use client'
 
 import Link from 'next/link'
+import { useRouter } from 'next/navigation'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { px, usd } from '@/lib/client/format'
 import { lossAtStop, MY_DEFAULTS, REAL_LIMITS } from '@/lib/client/real'
 import type { ReplayTrade } from '@/lib/client/replay'
 import { useWide } from '@/components/venue/lib'
+import { useStart } from '@/lib/client/start'
 import { CallChart, PlanChart } from './Judge'
 import { Checks, Its, Mark, States, type AgentState } from './desk/kit'
 import { ReplayChart, useLessons, useReducedMotion, useReplayData } from './Replay'
@@ -124,6 +126,11 @@ export function Landing() {
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
   const lesson = () => h.go('desk', '#lesson')
+  // New to perps: Start here (seven steps, example money) leads; once done or skipped, lesson one on the live chart.
+  const router = useRouter()
+  const start = useStart()
+  const fresh = !start.done && !start.skipped
+  const begin = () => router.push('/trade?start')
 
   const H = wide ? 340 : 232
   const per = REAL_LIMITS.perTradeUsd
@@ -277,13 +284,21 @@ export function Landing() {
           </div>
           <h2 className="wide text-[40px] lg:text-[46px] leading-[0.98] mt-3">Now train yours.</h2>
           <p className="text-[16px] lg:text-[18px] leading-snug mt-3 max-w-[520px]" style={{ color: 'var(--ink-2)' }}>
-            Lesson one is a minute on the live chart, and nothing is placed. Connect your Solana wallet when you’re ready, and it starts watching how you trade.
+            {fresh
+              ? 'New to perps? Start here: long and short, leverage, the stop, size and costs, on the live chart with example money. Connect your Solana wallet when you’re ready, and it starts watching how you trade.'
+              : 'Lesson one is a minute on the live chart, and nothing is placed. Connect your Solana wallet when you’re ready, and it starts watching how you trade.'}
           </p>
         </div>
         <div className="grid gap-2.5 lg:max-w-[420px]">
-          <button type="button" onClick={lesson} className="k-btn press" data-landing-lesson>
-            Start lesson one
-          </button>
+          {fresh ? (
+            <button type="button" onClick={begin} className="k-btn press" data-landing-start>
+              {start.begun ? 'Continue Start here' : 'Start here'}
+            </button>
+          ) : (
+            <button type="button" onClick={lesson} className="k-btn press" data-landing-lesson>
+              Start lesson one
+            </button>
+          )}
           <button type="button" onClick={v.connect} className="k-btn line press" data-landing-connect>
             Connect your Solana wallet
           </button>

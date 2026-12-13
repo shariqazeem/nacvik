@@ -1,9 +1,10 @@
 import { BASICS, BASIC_NAME, COURSE_N } from '@/lib/course/debrief'
+import { START_N } from '@/lib/course/start'
 
 /**
  * The one next step, for the Desk. Pure: what is waiting comes first (its question, your open trade, its own
- * trade), then what the money needs, then the way there: the five lessons, then where your agent is (Learning,
- * Ready, Trading).
+ * trade), then what the money needs, then the way there: Start here before any money, the five lessons, then where
+ * your agent is (Learning, Ready, Trading).
  */
 
 export type Side = 'long' | 'short'
@@ -25,11 +26,13 @@ export type NextIn = {
   state: 'learning' | 'ready' | 'trading'
   count: string
   says: string
+  /** Start here (lib/course/start.ts): the step you're on, 0 before you begin; null once done or skipped. */
+  start?: number | null
 }
 
-export type NextTo = 'trade' | 'deposit' | 'connect' | 'agent'
+export type NextTo = 'trade' | 'deposit' | 'connect' | 'agent' | 'start'
 export type Next = {
-  key: 'connect' | 'answer' | 'open' | 'its-open' | 'coming' | 'fund' | 'lesson' | 'learning' | 'ready' | 'own'
+  key: 'start' | 'connect' | 'answer' | 'open' | 'its-open' | 'coming' | 'fund' | 'lesson' | 'learning' | 'ready' | 'own'
   /** "Next · Lesson 3 of 5 · Cost" */
   eyebrow: string
   title: string
@@ -51,7 +54,22 @@ export const LESSON_TITLE: Record<(typeof BASICS)[number], string> = {
 
 const money = (n: number) => `${n < -0.004 ? '−' : n > 0.004 ? '+' : ''}$${Math.abs(n).toFixed(2)}`
 
+/** Start here, while you have no trades and no USDC yet: seven steps on the live chart with example money. */
+function startHere(s: NextIn): Next | null {
+  if (s.start == null || s.closed > 0) return null
+  const begun = s.start > 0
+  return {
+    key: 'start',
+    eyebrow: begun ? `Start here · step ${Math.min(s.start + 1, START_N)} of ${START_N}` : `Start here · ${START_N} steps`,
+    title: 'Learn perps on the live chart, before any money.',
+    sub: 'Long and short, leverage, the stop, size and costs, with example money. Your agent learns from your choices.',
+    cta: begun ? 'Continue' : 'Start here',
+    to: 'start',
+  }
+}
+
 export function nextStep(s: NextIn): Next {
+  if (!s.wallet && startHere(s)) return startHere(s)!
   if (!s.wallet)
     return { key: 'connect', eyebrow: `Lesson 1 of ${COURSE_N} · The stop`, title: LESSON_TITLE.stop, sub: 'A minute on the live chart. Nothing is placed.', cta: 'Try lesson one', to: 'trade', lesson: 1 }
   if (s.ask)
@@ -61,6 +79,7 @@ export function nextStep(s: NextIn): Next {
   if (s.its)
     return { key: 'its-open', eyebrow: `Its trade · ${s.its.side} ${s.its.symbol}`, title: `Open, ${money(s.its.pnl)} now.`, sub: 'One tap takes it back.', cta: 'Watch it', to: 'trade' }
   if (s.coming) return { key: 'coming', eyebrow: 'Your USDC', title: 'On its way.', sub: 'Confirmed on Solana. Your account shows it within a minute.', cta: 'Open the chart', to: 'trade' }
+  if (!s.funded && startHere(s)) return startHere(s)!
   if (!s.funded) return { key: 'fund', eyebrow: 'Before lesson 1', title: 'Add USDC to start the course.', sub: 'From your wallet to your trading account. From $10.', cta: 'Add USDC', to: 'deposit' }
   if (s.closed < COURSE_N) {
     const n = s.closed + 1

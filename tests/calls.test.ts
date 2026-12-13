@@ -162,3 +162,24 @@ test('before it has your strategy it practises the basics: the rules alone, no C
   db().prepare("UPDATE agents SET status = 'trading', learned = ?, started_at = 0 WHERE wallet = ?").run(JSON.stringify({ trades: 5, wins: 3, pnl: 4, best: [], mistakes: [], strategy, needed: 0 }), w)
   assert.equal(readinessFor(w).practice.n, 0)
 })
+
+test('after Start here, its practice before your strategy is the one your lessons wrote: still the rules alone, never counted toward ready', async () => {
+  const { saveStart } = await import('../lib/agent/start')
+  const { readinessFor } = await import('../lib/agent/gates')
+  const w = 'CallsLessons1111111111111111111111111111111'
+  ensureUser(w)
+  accounts.set(w, 'none')
+  saveStart(w, { step: 7, skipped: false, answers: { sides: ['long'], lev: 2, stopPct: 0.02, risk: 0.01, tool: 'trend' } })
+  const before = asked
+  assert.equal(await trader.agentTick(w, 0), 1)
+  assert.equal(asked, before, 'the rules alone, no Claude')
+  const [p] = positionsOf(w, 'agent', 'open')
+  assert.equal(p.leverage, 2, 'your leverage')
+  assert.ok(Math.abs((p.entry - p.stop!) / p.entry - 0.02) < 0.002, 'your stop')
+  const ctx = JSON.parse(p.context ?? '{}')
+  assert.deepEqual([ctx.lessons, ctx.basics], [true, true])
+  const said = stepsOf(w).map(s => s.text)
+  assert.ok(said.includes('Until your trades write your strategy, I practise the one your lessons wrote: longs only, 2×, a stop about 2% away, at most 1% of the account at the stop. It doesn’t count toward ready, and your trades replace it.'), said.join(' | '))
+  assert.ok(said.some(t => / From your lessons: /.test(t)))
+  assert.equal(readinessFor(w).practice.n, 0)
+})
