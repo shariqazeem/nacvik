@@ -511,7 +511,7 @@ export function TradeScreen({ home = false }: { home?: boolean }) {
   )
   const lessonOn = startOpen && !holding && !closed
   const strip = lessonOn ? (
-    <StartHere t={t} hourly={hourly} marks={mk.marks} onMark={() => (setMarking(true), setTool('level'), setPending(null), setNote(''), setAsking(null), setAnswer(null))} onLeave={leaveStart} />
+    <StartHere t={t} hourly={hourly} marks={mk.marks} onMark={() => (setMarking(true), setTool('level'), setPending(null), setNote(''), setAsking(null), setAnswer(null))} onMarkEnd={() => (setPending(null), setNote(''), setMarking(false))} onLeave={leaveStart} />
   ) : (
     <NowLine machine={machine} onOpen={() => h.go('agent')} />
   )

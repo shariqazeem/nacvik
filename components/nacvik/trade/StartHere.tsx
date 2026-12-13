@@ -35,7 +35,7 @@ const whole = (x: number) => usd(x).replace(/\.00$/, '')
 const fee = (x: number) => (x >= 0.01 ? usd(x) : `$${x.toFixed(3)}`)
 const times = (n: number) => (n === 2 ? 'twice' : `${n} times`)
 
-export function StartHere({ t, hourly, marks, onMark, onLeave }: { t: TicketState; hourly: Candle[] | undefined; marks: ChartMark[]; onMark: () => void; onLeave: () => void }) {
+export function StartHere({ t, hourly, marks, onMark, onMarkEnd, onLeave }: { t: TicketState; hourly: Candle[] | undefined; marks: ChartMark[]; onMark: () => void; onMarkEnd: () => void; onLeave: () => void }) {
   const st = useStart()
   const { v } = useHx()
   const moves = useMoves(t.sym).data
@@ -46,6 +46,19 @@ export function StartHere({ t, hourly, marks, onMark, onLeave }: { t: TicketStat
   const said = (k: string) => learnedLines(a).find(l => l.key === k)?.text ?? null
   const set = (x: StartAnswers) => st.answer(x)
   const next = () => st.go(i + 1)
+  // Your first real trade: $25 at 3×, or at the leverage you chose if that's lower.
+  const firstLev = Math.min(3, a.lev ?? 3, t.maxLev)
+  const setFirst = () => t.set({ lev: firstLev, amount: Math.max(n?.least ?? 10, 25), stopPct: a.stopPct ?? t.d.stopPct })
+
+  // The marking this lesson opened closes when you move on; the ticket below matches step 7 when you reach it.
+  const marked = useRef(false)
+  useEffect(() => {
+    if (key !== 'chart' && marked.current) {
+      marked.current = false
+      onMarkEnd()
+    }
+    if (key === 'first') setFirst()
+  }, [key]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // The stop you drag on the chart is an answer too.
   const drags = useRef(t.dragSeq)
@@ -265,7 +278,7 @@ export function StartHere({ t, hourly, marks, onMark, onLeave }: { t: TicketStat
     title = 'Read the chart'
     line = 'A level is a price where the market turned more than once. Tap Mark, then tap where the price turned.'
     control = (
-      <button type="button" className="k-btn sm line press" onClick={onMark} data-start-mark>
+      <button type="button" className="k-btn sm line press" onClick={() => ((marked.current = true), onMark())} data-start-mark>
         Mark a level
       </button>
     )
@@ -289,9 +302,9 @@ export function StartHere({ t, hourly, marks, onMark, onLeave }: { t: TicketStat
     ready = Boolean(a.tool)
   } else if (key === 'first') {
     title = 'Your first real trade'
-    line = 'All of it, for real and small: $25 at 3×, with a stop. You place it, and your agent learns from it.'
+    line = `All of it, for real and small: $25 at ${firstLev}×, with a stop. You place it, and your agent learns from it.`
     const setUp = () => {
-      t.set({ lev: Math.min(3, t.maxLev), amount: Math.max(n.least, 25), stopPct: a.stopPct ?? t.d.stopPct })
+      setFirst()
       document.querySelector('[data-ticket]')?.scrollIntoView({ behavior: 'smooth', block: 'center' })
     }
     control = !st.connected ? (
@@ -300,7 +313,7 @@ export function StartHere({ t, hourly, marks, onMark, onLeave }: { t: TicketStat
       </button>
     ) : (
       <button type="button" className="k-btn sm press" onClick={setUp} data-start-setup>
-        Set up $25 at 3×
+        Set up $25 at {firstLev}×
       </button>
     )
     result = !st.connected ? <>Then add USDC, and the ticket below places it for real. Until you place it, nothing moves.</> : !t.ready ? <>Add USDC to your account first; $10 is the least.</> : <>The ticket below is set; the order is yours to place.</>
