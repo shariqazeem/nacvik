@@ -54,7 +54,18 @@ type Props = {
   eye?: Eye
   /** The desk's chart: no rail, head or pen over the candles; a reading ring on the last candle instead. */
   bare?: boolean
+  /** Your marks: ink lines with a dot handle at the right; one that agrees with its level carries both. */
+  yours?: YourMark[]
+  /** Marking: a touch on the chart (held, then let go) proposes a mark where your finger is. */
+  marking?: boolean
+  onPend?: (price: number) => void
+  onMoveMark?: (key: string, price: number) => void
+  onMoveMarkEnd?: (key: string) => void
+  onTapMark?: (key: string) => void
 }
+
+/** A level you marked: `both` when it agrees with one of its levels, `pending` while you place it. */
+export type YourMark = { key: string; price: number; both?: boolean; pending?: boolean; /** Its level's price, when they agree. */ on?: number }
 
 const sec = (ts: number) => (ts > 1e12 ? Math.floor(ts / 1000) : ts) as UTCTimestamp
 /** The index of the candle a moment falls in, or null before the first. */
@@ -213,6 +224,7 @@ type Scene = {
   small: boolean
   still: boolean
   bare: boolean
+  yours: YourMark[]
 }
 
 class Ink implements ISeriesPrimitive<Time> {
@@ -225,6 +237,8 @@ class Ink implements ISeriesPrimitive<Time> {
   sc: Scene
   /** Where each of your draggable lines sits, in pixels from the pane's top, so its handle can follow it. */
   onLines: (ys: Partial<Record<LineKey, number>>) => void = () => {}
+  /** Where each of your marks sits, so its handle can follow it. */
+  onMarks: (ys: Record<string, number>) => void = () => {}
   private axis: ISeriesPrimitiveAxisView[] = []
   private pane: IPrimitivePaneView
 
@@ -328,8 +342,9 @@ class Ink implements ISeriesPrimitive<Time> {
     const last = this.bars[this.bars.length - 1]
     if (last) add(last.close, p.ink, p.onInk)
     for (const l of sc.lines) add(l.price, l.k === 'stop' ? p.down : l.k === 'target' ? p.up : p.ink2, '#FFFFFF')
-    for (const l of sc.levels) if ((this.m.drawn[l.key] ?? 0) >= 1 && !onLine(sc.lines, l.price)) add(l.price, p.paper, p.agent)
+    for (const l of sc.levels) if ((this.m.drawn[l.key] ?? 0) >= 1 && !onLine(sc.lines, l.price) && !sc.yours.some(y => y.on === l.price)) add(l.price, p.paper, p.agent)
     if (sc.liq) add(sc.liq.price, p.paper, p.down)
+    for (const mk of sc.yours) add(mk.price, mk.pending ? p.paper : p.ink, mk.pending ? p.ink : p.onInk)
     return out
   }
 
@@ -343,6 +358,8 @@ class Ink implements ISeriesPrimitive<Time> {
     // A short price area (a phone with the ticket open) keeps only lines, rings and the axis: no words to pile up.
     const cramped = bot - top < 150
     const handles: Partial<Record<LineKey, number>> = {}
+    // Rows already holding words, so its level labels find another.
+    const taken: number[] = []
 
     // Where this leverage closes you out.
     if (sc.liq) {
@@ -361,7 +378,10 @@ class Ink implements ISeriesPrimitive<Time> {
         c.lineTo(w, ly)
         c.stroke()
         c.restore()
-        if (!busy) halo(c, `Liquidation at ${lq.lev}×`, w - 8, long ? ly + 11 : ly - 10, p.down, p, 11.5, 700, 'right')
+        if (!busy) {
+          halo(c, `Liquidation at ${lq.lev}×`, w - 8, long ? ly + 11 : ly - 10, p.down, p, 11.5, 700, 'right')
+          taken.push(long ? ly + 11 : ly - 10)
+        }
       } else if (!busy && !cramped) {
         // At the edge it lies past, clear of your lines (and of the Now button).
         let ey = long ? bot - 12 - (sc.atNow ? 0 : 44) : top + 10
@@ -370,6 +390,7 @@ class Ink implements ISeriesPrimitive<Time> {
         const ax = w - 12
         const words = `${sc.small ? 'Liquidation' : `At ${lq.lev}×, liquidation`} ${axisPx(lq.price)} · ${(lq.dist * 100).toFixed(1)}% ${long ? 'below' : 'above'}`
         halo(c, words, ax - 11, ey, p.down, p, 11.5, 700, 'right')
+        taken.push(ey)
         c.save()
         c.strokeStyle = p.down
         c.lineWidth = 1.6
@@ -400,7 +421,7 @@ class Ink implements ISeriesPrimitive<Time> {
       const yy = this.y(l.price)
       if (yy != null) yours.push(yy)
     }
-    const clash = (ty: number) => yours.some(yy => Math.abs(yy - ty) < 15)
+    const clash = (ty: number) => yours.some(yy => Math.abs(yy - ty) < 15) || taken.some(yy => Math.abs(yy - ty) < 14)
     const nx = this.nowX(w)
     for (const l of sc.levels) {
       const d = m.drawn[l.key] ?? 0
@@ -437,6 +458,75 @@ class Ink implements ISeriesPrimitive<Time> {
         if (ty != null && !cramped) halo(c, `${above ? 'Resistance' : 'Support'} · ${l.touches} touches${earlier ? (earlier >= l.touches ? ', all further back' : `, ${earlier} further back`) : ''}`, L + 2, ty, p.agent, p, 11.5, 700, 'left')
       }
     }
+
+    // Your marks, in ink: a line with a dot handle at the right. One that agrees with its level runs on its
+    // magenta line and ends in a dot and a ring: one level, both of you. A mark you are placing is dotted.
+    const markYs: Record<string, number> = {}
+    for (const mk of sc.yours) {
+      const my = this.y(mk.price)
+      if (my == null || my < top - 2 || my > bot + 2) continue
+      const yy = Math.round(my) + 0.5
+      const hx = w - 16
+      c.save()
+      if (mk.pending) {
+        c.strokeStyle = p.ink
+        c.lineWidth = 1.5
+        c.setLineDash([2, 3])
+        c.beginPath()
+        c.moveTo(0, yy)
+        c.lineTo(w, yy)
+        c.stroke()
+        c.setLineDash([])
+        c.globalAlpha = 0.1
+        c.beginPath()
+        c.arc(hx, yy, 17, 0, Math.PI * 2)
+        c.fillStyle = p.ink
+        c.fill()
+        c.globalAlpha = 1
+        c.beginPath()
+        c.arc(hx, yy, 4.5, 0, Math.PI * 2)
+        c.fillStyle = p.ink
+        c.fill()
+      } else if (mk.both) {
+        c.strokeStyle = p.agent
+        c.lineWidth = 1.5
+        c.beginPath()
+        c.moveTo(0, yy + 2)
+        c.lineTo(hx - 12, yy + 2)
+        c.stroke()
+        c.strokeStyle = p.ink
+        c.lineWidth = 2
+        c.beginPath()
+        c.moveTo(0, yy)
+        c.lineTo(hx - 16, yy)
+        c.stroke()
+        c.beginPath()
+        c.arc(hx - 12, yy, 4.5, 0, Math.PI * 2)
+        c.fillStyle = p.ink
+        c.fill()
+        c.beginPath()
+        c.arc(hx + 1, yy, 4.2, 0, Math.PI * 2)
+        c.fillStyle = p.paper
+        c.fill()
+        c.strokeStyle = p.agent
+        c.lineWidth = 1.8
+        c.stroke()
+      } else {
+        c.strokeStyle = p.ink
+        c.lineWidth = 1.5
+        c.beginPath()
+        c.moveTo(0, yy)
+        c.lineTo(hx - 4, yy)
+        c.stroke()
+        c.beginPath()
+        c.arc(hx, yy, 4.5, 0, Math.PI * 2)
+        c.fillStyle = p.ink
+        c.fill()
+      }
+      c.restore()
+      if (!mk.pending) markYs[mk.key] = my
+    }
+    this.onMarks(markYs)
 
     // Your lines, each with its pill at the right: the pill is what you hold to drag it.
     const pills: { y: number; text: string; fill: string; color: string; grip: boolean }[] = []
@@ -675,11 +765,12 @@ export function NChart(props: Props) {
   return <LiveChart {...props} />
 }
 
-function LiveChart({ marketId, tf, live, levels, machine, lines = [], you = null, onDrag, onDragEnd, marks = null, liq = null, sheet = false, className = '', eye, bare = false }: Props) {
+function LiveChart({ marketId, tf, live, levels, machine, lines = [], you = null, onDrag, onDragEnd, marks = null, liq = null, sheet = false, className = '', eye, bare = false, yours = [], marking = false, onPend, onMoveMark, onMoveMarkEnd, onTapMark }: Props) {
   const box = useRef<HTMLDivElement>(null)
   const host = useRef<HTMLDivElement>(null)
   const legend = useRef<HTMLDivElement>(null)
   const grips = useRef<Partial<Record<LineKey, HTMLDivElement | null>>>({})
+  const markGrips = useRef<Record<string, HTMLDivElement | null>>({})
   const api = useRef<Api | null>(null)
   const [ready, setReady] = useState(false)
   const [sz, setSz] = useState({ w: 0, h: 0 })
@@ -696,7 +787,7 @@ function LiveChart({ marketId, tf, live, levels, machine, lines = [], you = null
 
   // The scene the canvas draws, kept current on every render (the machine's frames don't need React).
   const shown = useLevelsShown()
-  const scene: Scene = { levels: shown ? levels : [], lines, liq, you, marks, eye, drag, bottom, atNow, small, still, bare }
+  const scene: Scene = { levels: shown ? levels : [], lines, liq, you, marks, eye, drag, bottom, atNow, small, still, bare, yours }
   const sceneRef = useRef(scene)
   sceneRef.current = scene
   useEffect(() => {
@@ -746,6 +837,19 @@ function LiveChart({ marketId, tf, live, levels, machine, lines = [], you = null
       const a: Api = { chart, series, ink, host: el }
       api.current = a
 
+      // Your marks' handles follow their marks.
+      ink.onMarks = ys => {
+        for (const [k, g] of Object.entries(markGrips.current)) {
+          if (!g) continue
+          const yy = ys[k]
+          if (yy == null) {
+            g.style.visibility = 'hidden'
+            continue
+          }
+          g.style.visibility = 'visible'
+          g.style.transform = `translateY(${Math.round(yy - g.offsetHeight / 2)}px)`
+        }
+      }
       // Your lines' handles follow their lines, frame by frame.
       ink.onLines = ys => {
         for (const k of ['stop', 'target', 'entry'] as LineKey[]) {
@@ -1043,6 +1147,44 @@ function LiveChart({ marketId, tf, live, levels, machine, lines = [], you = null
     onDragEnd?.(d.k)
   }
 
+  // Marking: where a finger (or the pointer) is on the chart, as a price; it follows while held.
+  const pend = useRef<number | null>(null)
+  const priceAt = (clientY: number) => {
+    const a = api.current
+    if (!a) return null
+    const r = a.host.getBoundingClientRect()
+    const p = a.series.coordinateToPrice(clientY - r.top)
+    return p != null && p > 0 ? p : null
+  }
+  // A mark's handle: drag to move it, tap to ask about removing it.
+  const mHeld = useRef<{ key: string; id: number; y: number; moved: boolean; auto: boolean } | null>(null)
+  const mGrab = (key: string) => (e: React.PointerEvent<HTMLDivElement>) => {
+    const a = api.current
+    if (!a) return
+    e.preventDefault()
+    e.stopPropagation()
+    e.currentTarget.setPointerCapture(e.pointerId)
+    const auto = a.series.priceScale().options().autoScale
+    mHeld.current = { key, id: e.pointerId, y: e.clientY, moved: false, auto }
+    a.series.priceScale().applyOptions({ autoScale: false })
+  }
+  const mMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const d = mHeld.current
+    if (!d || e.pointerId !== d.id) return
+    if (!d.moved && Math.abs(e.clientY - d.y) < 4) return
+    d.moved = true
+    const p = priceAt(e.clientY)
+    if (p != null) onMoveMark?.(d.key, p)
+  }
+  const mUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    const d = mHeld.current
+    if (!d || e.pointerId !== d.id) return
+    mHeld.current = null
+    if (d.auto) api.current?.series.priceScale().applyOptions({ autoScale: true })
+    if (d.moved) onMoveMarkEnd?.(d.key)
+    else onTapMark?.(d.key)
+  }
+
   const handleH = small ? 36 : 18
   const bs = api.current?.ink.bars
   const lastClose = (bs && bs.length ? bs[bs.length - 1].close : null) ?? live ?? 0
@@ -1089,6 +1231,56 @@ function LiveChart({ marketId, tf, live, levels, machine, lines = [], you = null
             }}
             onKeyUp={e => {
               if (e.key === 'ArrowUp' || e.key === 'ArrowDown') onDragEnd?.(l.k)
+            }}
+          />
+        ))}
+      {marking && (
+        <div
+          className="absolute inset-0"
+          style={{ touchAction: 'none', cursor: 'crosshair' }}
+          data-marking
+          onPointerDown={e => {
+            e.currentTarget.setPointerCapture(e.pointerId)
+            const p = priceAt(e.clientY)
+            pend.current = e.pointerId
+            if (p != null) onPend?.(p)
+          }}
+          onPointerMove={e => {
+            if (pend.current !== e.pointerId) return
+            const p = priceAt(e.clientY)
+            if (p != null) onPend?.(p)
+          }}
+          onPointerUp={() => (pend.current = null)}
+          onPointerCancel={() => (pend.current = null)}
+        />
+      )}
+      {yours
+        .filter(mk => !mk.pending)
+        .map(mk => (
+          <div
+            key={mk.key}
+            ref={el => {
+              markGrips.current[mk.key] = el
+            }}
+            data-mark-handle={mk.key}
+            role="slider"
+            tabIndex={0}
+            aria-label={`Your mark at ${axisPx(mk.price)}. Drag to move it, tap to remove it.`}
+            aria-valuenow={Math.round(mk.price * 1e4) / 1e4}
+            className="absolute outline-none rounded-full focus-visible:ring-2"
+            style={{ top: 0, right: axisW, width: 44, height: 32, visibility: 'hidden', touchAction: 'none', cursor: 'ns-resize' }}
+            onPointerDown={mGrab(mk.key)}
+            onPointerMove={mMove}
+            onPointerUp={mUp}
+            onPointerCancel={mUp}
+            onKeyDown={e => {
+              if (e.key === 'Delete' || e.key === 'Backspace') return onTapMark?.(mk.key)
+              if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return
+              e.preventDefault()
+              onMoveMark?.(mk.key, mk.price + (e.key === 'ArrowUp' ? 1 : -1) * lastClose * (e.shiftKey ? 0.01 : 0.001))
+            }}
+            onKeyUp={e => {
+              if (e.key === 'ArrowUp' || e.key === 'ArrowDown') onMoveMarkEnd?.(mk.key)
             }}
           />
         ))}

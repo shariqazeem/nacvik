@@ -9,7 +9,8 @@ import { MODE_LINES } from '@/lib/agent/ready'
 import type { AgentRead } from '@/components/venue/lib'
 import { useWide } from '@/components/venue/lib'
 import { useNow } from '@/components/kit'
-import { Chart, type AgentLine } from '../Chart'
+import { Chart, type AgentLine, type Level } from '../Chart'
+import { useMarks } from '@/lib/client/marks'
 import { HoldButton, signed, tone } from '../bits'
 import { useJudge } from '../Judge'
 import { ProposalCard, useCoaching } from '../Proposal'
@@ -387,11 +388,19 @@ function RulesSec() {
   )
 }
 
+/** Your marks on this market, as ink lines beside its levels. */
+function useYourLines(): Level[] {
+  const h = useHx()
+  const mk = useMarks(h.v.market?.symbol ?? null, Boolean(h.demo || h.example))
+  return useMemo(() => mk.marks.map(m => ({ price: m.price, tone: 'entry' as const, who: 'you' as const })), [mk.marks])
+}
+
 /** The market, small: its levels on the live chart, one tap from Trade. */
 function MiniChart() {
   const h = useHx()
   const { v } = h
   const lines = useMemo(() => agentLines(h.read), [h.read])
+  const yours = useYourLines()
   return (
     <button type="button" onClick={() => h.go('desk')} className="block w-full text-left press border-b" style={{ borderColor: 'var(--line)' }} data-desk-chart>
       <span className="flex items-baseline gap-2 px-4 pt-3">
@@ -403,12 +412,17 @@ function MiniChart() {
           </span>
         )}
         <span className="flex-1" />
+        {yours.length > 0 && (
+          <span className="k-small flex items-center gap-1.5">
+            <i className="k-you" /> yours
+          </span>
+        )}
         <span className="k-small flex items-center gap-1.5">
           <i className="k-its" /> its levels
         </span>
       </span>
       <span className="block h-[150px] mt-1">
-        <Chart market={v.marketId} tf="1h" live={v.price} agent={lines} agentKey={lines.map(l => l.price.toFixed(4)).join(',')} className="h-full" />
+        <Chart market={v.marketId} tf="1h" live={v.price} levels={yours} agent={lines} agentKey={lines.map(l => l.price.toFixed(4)).join(',')} className="h-full" />
       </span>
     </button>
   )
@@ -419,6 +433,7 @@ function MarketCol() {
   const h = useHx()
   const { v } = h
   const lines = useMemo(() => agentLines(h.read), [h.read])
+  const yours = useYourLines()
   return (
     <div className="flex flex-col min-h-[calc(100dvh-56px)]" data-desk-market>
       <div className="flex items-baseline gap-3 px-5 pt-3.5 pb-2">
@@ -430,12 +445,17 @@ function MarketCol() {
           </span>
         )}
         <span className="flex-1" />
+        {yours.length > 0 && (
+          <span className="k-small flex items-center gap-1.5">
+            <i className="k-you" /> yours
+          </span>
+        )}
         <span className="k-small flex items-center gap-1.5">
           <i className="k-its" /> its levels · 1h
         </span>
       </div>
       <div className="flex-1 min-h-[320px] px-2">
-        <Chart market={v.marketId} tf="1h" live={v.price} agent={lines} agentKey={lines.map(l => l.price.toFixed(4)).join(',')} className="h-full" />
+        <Chart market={v.marketId} tf="1h" live={v.price} levels={yours} agent={lines} agentKey={lines.map(l => l.price.toFixed(4)).join(',')} className="h-full" />
       </div>
       <div style={{ borderTop: '1px solid var(--line)' }}>
         <Rec t="now" who="it">

@@ -353,6 +353,8 @@ html[data-night='1'] {
 .k-rec > .x .why { display: block; color: var(--ink-3); font-size: 13px; line-height: 18px; }
 .k-rec > .v { font-size: 14px; font-weight: 660; font-stretch: 94%; text-align: right; padding-left: 8px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .k-rec.nt { grid-template-columns: 20px minmax(0, 1fr) auto; }
+/* A strip of record lines inside a bordered box: the box draws the last line. */
+.k-strip > .k-rec:last-child, .k-strip > .k-next:last-child { border-bottom: 0; }
 .k-rec .acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 @keyframes k-in { from { transform: translateY(-10px); } to { transform: none; } }
 .k-rec.fresh { animation: k-in .18s ease-out both; }
