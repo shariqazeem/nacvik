@@ -83,6 +83,14 @@ export function ensureInherit() {
       keep TEXT NOT NULL DEFAULT 'theirs'
     );
   `)
+  // Whether the person who took a link also sees its maker's later trades: off unless the maker turns it on.
+  const cols = new Set((db().prepare('PRAGMA table_info(agent_passes)').all() as { name: string }[]).map(c => c.name))
+  if (!cols.has('follow'))
+    try {
+      db().exec('ALTER TABLE agent_passes ADD COLUMN follow INTEGER NOT NULL DEFAULT 0')
+    } catch (e) {
+      if (!(e instanceof Error && /duplicate column/i.test(e.message))) throw e
+    }
   ready = true
 }
 

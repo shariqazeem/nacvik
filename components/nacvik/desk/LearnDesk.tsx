@@ -53,6 +53,8 @@ type GivenTrade = {
   atLevel?: boolean | null
   withTrend?: boolean | null
   chased?: boolean | null
+  /** Closed after the link was made, while the teacher shares their later trades. */
+  later?: boolean
 }
 /** The teacher's trades, newest first: only for an agent that was passed on to you. */
 function useGiven(on: boolean) {
@@ -61,8 +63,12 @@ function useGiven(on: boolean) {
     enabled: on,
     queryFn: async () => {
       const r = await reach('/api/agent/inherited', { cache: 'no-store' })
-      if (!r.ok) return [] as GivenTrade[]
-      return ((await r.json()) as { lessons?: GivenTrade[] }).lessons ?? []
+      if (!r.ok) return { trades: [] as GivenTrade[], follows: false, later: 0, laterPnl: 0 }
+      const j = (await r.json()) as { lessons?: GivenTrade[]; later?: GivenTrade[]; follows?: boolean }
+      // The ones closed since the link lead, marked; then the ones the link carried.
+      const later = (j.later ?? []).map(t => ({ ...t, later: true }))
+      const trades = [...later, ...(j.lessons ?? [])].sort((a, b) => b.closed_at - a.closed_at)
+      return { trades, follows: Boolean(j.follows), later: later.length, laterPnl: later.reduce((a, t) => a + t.pnl, 0) }
     },
     staleTime: 5 * 60_000,
   })
@@ -159,7 +165,7 @@ export function LearnDesk() {
   // An agent passed on to you: its teacher's real trades, as lessons in their name.
   const inh = !ex ? (h.learned?.inherited ?? null) : null
   const given = useGiven(Boolean(inh))
-  const gTrades = given.data ?? []
+  const gTrades = given.data?.trades ?? []
   const [pickG, setPickG] = useState<string | null>(null)
   // With no trades of your own yet, the teacher's newest leads instead of an example.
   const selG = pickG != null ? (gTrades.find(g => givenKey(g) === pickG) ?? null) : !real.length && !loadingMe ? (gTrades[0] ?? null) : null
@@ -381,7 +387,10 @@ export function LearnDesk() {
           { key: 'r', l: 'Result', v: signed(inh.pnl), tone: tone(inh.pnl) },
         ]}
       />
-      <p className="px-4 pb-3 k-small">Their real trades, losses included. Tap one to see it on its candles.</p>
+      <p className="px-4 pb-3 k-small">
+        Their real trades, losses included. Tap one to see it on its candles.
+        {given.data?.follows ? ` ${inh.name} shares their later trades: ${given.data.later ? `${given.data.later} since ${dayOf(inh.at) || 'today'}, ${signed(given.data.laterPnl)}` : 'none closed yet since the link'}.` : ''}
+      </p>
     </div>
   ) : null
   const givenList = inh ? (
@@ -408,6 +417,7 @@ export function LearnDesk() {
                     {g.leverage ? ` ${g.leverage}×` : ''}
                   </span>
                   <span className="s">
+                    {g.later ? 'after the link · ' : ''}
                     {when(g.closed_at)} · {HOW[g.reason ?? ''] ?? 'closed'}
                   </span>
                 </span>

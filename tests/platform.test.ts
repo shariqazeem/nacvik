@@ -191,15 +191,15 @@ function teach(wallet: string) {
   db().prepare("UPDATE agents SET learned = ?, status = 'trading', trained_on = 6 WHERE wallet = ?").run(JSON.stringify(learned), wallet)
 }
 /** One closed real trade of yours, made on Nacvik at 3× because of a level: Pacifica's two fills and the order we sent. */
-function realLevelTrade(wallet: string, atSec: number) {
+function realLevelTrade(wallet: string, atSec: number, id = 7_001) {
   syncState(wallet)
   ensureLive()
   const put = db().prepare('INSERT INTO pac_fills (id, wallet, order_id, symbol, side, amount, price, entry, fee, pnl, cause, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-  put.run(7_001, wallet, 7_001, 'SOL', 'open_long', 2, 70, 70, 0.06, -0.06, 'normal', (atSec - 3_600) * 1000)
-  put.run(7_002, wallet, 7_002, 'SOL', 'close_long', 2, 71.4, 70, 0.06, 2.74, 'normal', atSec * 1000)
+  put.run(id, wallet, id, 'SOL', 'open_long', 2, 70, 70, 0.06, -0.06, 'normal', (atSec - 3_600) * 1000)
+  put.run(id + 1, wallet, id + 1, 'SOL', 'close_long', 2, 71.4, 70, 0.06, 2.74, 'normal', atSec * 1000)
   db()
-    .prepare("INSERT INTO live_orders (wallet, who, symbol, side, amount, notional, leverage, stop, target, why, order_id, reduce_only, state, fill, at) VALUES (?, 'you', 'SOL', 'long', '2', 140, 3, '69', '71.4', 'level', 7001, 0, 'sent', 70, ?)")
-    .run(wallet, (atSec - 3_600) * 1000)
+    .prepare("INSERT INTO live_orders (wallet, who, symbol, side, amount, notional, leverage, stop, target, why, order_id, reduce_only, state, fill, at) VALUES (?, 'you', 'SOL', 'long', '2', 140, 3, '69', '71.4', 'level', ?, 0, 'sent', 70, ?)")
+    .run(wallet, id, (atSec - 3_600) * 1000)
 }
 function oldCalls(wallet: string, n: number) {
   for (let i = 0; i < n; i++) {
@@ -284,6 +284,47 @@ test('a parent passes their agent on: the skill passes, the wallet never shows, 
   assert.ok(!JSON.stringify(mine.lessons).includes(parent.wallet), 'the teacher’s wallet never shows')
   const dropped = await (await inheritedRoute.POST(req('/api/agent/inherited', child, { drop: true }))).json()
   assert.equal(dropped.inherited, null)
+})
+
+test('a teacher can share their later trades on a link, off unless they choose it, and stop any time', async () => {
+  const teacher = signIn()
+  const student = signIn()
+  const stranger = signIn()
+  teach(teacher.wallet)
+  realLevelTrade(teacher.wallet, now() - 7_200, 7_101)
+
+  // Off unless chosen.
+  const plain = (await (await passRoute.POST(req('/api/agent/pass', teacher, { name: 'oak-trader' }))).json()).pass
+  assert.equal(plain.follow, false)
+  const shared = (await (await passRoute.POST(req('/api/agent/pass', teacher, { follow: true }))).json()).pass
+  assert.equal(shared.follow, true)
+  assert.equal((await (await codeRoute.GET(req(`/api/pass/${shared.code}`), params(shared.code))).json()).pass.follow, true)
+  assert.equal((await (await passRoute.POST(req('/api/agent/pass', teacher, { follow: 'yes' }))).json()).error, 'Say whether they see your later trades.')
+
+  const took = await codeRoute.POST(req(`/api/pass/${shared.code}`, student, {}), params(shared.code))
+  assert.equal(took.status, 200)
+  const first = await (await inheritedRoute.GET(req('/api/agent/inherited', student))).json()
+  assert.equal(first.follows, true)
+  assert.deepEqual(first.later, [], 'nothing closed since the link was made')
+  assert.equal(first.lessons.length, 1, 'the trade before the link is in the snapshot')
+
+  // The teacher trades again: it reaches the student as a later lesson, with how it was made, never the wallet.
+  realLevelTrade(teacher.wallet, now() + 7_200, 7_201)
+  const next = await (await inheritedRoute.GET(req('/api/agent/inherited', student))).json()
+  assert.equal(next.later.length, 1)
+  assert.equal(next.later[0].because, 'level')
+  assert.equal(next.later[0].leverage, 3)
+  assert.equal(next.lessons.length, 1, 'the snapshot itself never changes')
+  assert.ok(!JSON.stringify(next).includes(teacher.wallet), 'the teacher’s wallet never shows')
+
+  // Only the teacher switches it, and stopping is immediate.
+  const nope = await passRoute.POST(req('/api/agent/pass', stranger, { code: shared.code, follow: true }))
+  assert.match((await nope.json()).error, /isn’t yours/)
+  const off = await (await passRoute.POST(req('/api/agent/pass', teacher, { code: shared.code, follow: false }))).json()
+  assert.equal(off.passes.find((p: { code: string }) => p.code === shared.code).follow, false)
+  const after = await (await inheritedRoute.GET(req('/api/agent/inherited', student))).json()
+  assert.equal(after.follows, false)
+  assert.deepEqual(after.later, [])
 })
 
 test('a link can be taken back until it is used; keeping your own strategy needs five of your trades', async () => {

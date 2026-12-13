@@ -18,7 +18,7 @@ import { Cells, Hd, Lab, RuleRow } from './kit'
 const dateOf = (sec: number) => new Date(sec * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 
-type PassOut = { code: string; url: string; madeAt: number; usedAt: number | null; revokedAt: number | null; name: string; trades: number }
+type PassOut = { code: string; url: string; madeAt: number; usedAt: number | null; revokedAt: number | null; name: string; trades: number; follow: boolean }
 type PassInfo = {
   status: 'open' | 'used' | 'revoked'
   name: string
@@ -29,6 +29,7 @@ type PassInfo = {
   best: { title: string; detail: string; impact: number }[]
   mistakes: { title: string; detail: string; impact: number }[]
   lessons: number
+  follow: boolean
 }
 
 function Picture({ className = '' }: { className?: string }) {
@@ -60,10 +61,11 @@ export function PassOn() {
     },
   })
   const [name, setName] = useState('')
+  const [follow, setFollow] = useState(false)
   const [made, setMade] = useState<PassOut | null>(null)
   const [copied, setCopied] = useState(false)
   const make = useMutation({
-    mutationFn: (b: { name?: string }) => post<{ pass: PassOut; passes: PassOut[] }>('/api/agent/pass', b),
+    mutationFn: (b: { name?: string; follow?: boolean }) => post<{ pass: PassOut; passes: PassOut[] }>('/api/agent/pass', b),
     onSuccess: j => {
       setMade(j.pass)
       qc.setQueryData(['passes', v.me?.wallet ?? null], { passes: j.passes })
@@ -73,6 +75,14 @@ export function PassOn() {
   const back = useMutation({
     mutationFn: (code: string) => post<{ passes: PassOut[] }>('/api/agent/pass', { revoke: code }),
     onSuccess: j => qc.setQueryData(['passes', v.me?.wallet ?? null], { passes: j.passes }),
+  })
+  // Your later trades, shared or not, link by link: off unless you choose it, and you can stop any time.
+  const share = useMutation({
+    mutationFn: (b: { code: string; follow: boolean }) => post<{ passes: PassOut[] }>('/api/agent/pass', b),
+    onSuccess: (j, b) => {
+      qc.setQueryData(['passes', v.me?.wallet ?? null], { passes: j.passes })
+      setMade(m => (m && m.code === b.code ? { ...m, follow: b.follow } : m))
+    },
   })
 
   const L = h.learned
@@ -159,7 +169,9 @@ export function PassOn() {
           Take it back
         </button>
       </div>
-      <p className="k-small mt-2.5">It opens as {made.name}’s agent, as of today. You can take it back until it’s used.</p>
+      <p className="k-small mt-2.5">
+        It opens as {made.name}’s agent, as of today.{made.follow ? ' Each trade you close from now on shows to them as a lesson.' : ''} You can take it back until it’s used.
+      </p>
     </div>
   ) : (
     <div className="px-4 py-4" data-pass-form>
@@ -185,7 +197,14 @@ export function PassOn() {
           <span className="k-small block mt-1">{named ? `They see ${named}’s agent.` : '3 to 24 letters, numbers or dashes.'} It stays private unless you make your agent public.</span>
         </label>
       )}
-      <button type="button" className="k-btn w-full mt-3" disabled={make.isPending || !named} onClick={() => make.mutate(pub ? {} : { name: named ?? undefined })} data-pass-make>
+      <label className="flex items-start gap-2.5 mt-3.5 cursor-pointer" data-pass-follow>
+        <input type="checkbox" checked={follow} onChange={e => setFollow(e.target.checked)} className="mt-[3px] w-4 h-4 shrink-0" style={{ accentColor: 'var(--ink)' }} />
+        <span className="min-w-0">
+          <span className="block text-[14px] leading-[19px] font-semibold">Share my later trades too</span>
+          <span className="k-small block">Each trade you close from now on shows to them as a lesson. You can stop it any time.</span>
+        </span>
+      </label>
+      <button type="button" className="k-btn w-full mt-3" disabled={make.isPending || !named} onClick={() => make.mutate(pub ? { follow } : { name: named ?? undefined, follow })} data-pass-make>
         {make.isPending ? 'Making the link…' : 'Make the link'}
       </button>
       {make.error && (
@@ -208,6 +227,11 @@ export function PassOn() {
               made {dateOf(p.madeAt)}
               {p.usedAt ? ` · used ${dateOf(p.usedAt)}` : p.revokedAt ? ' · taken back' : ' · waiting to be used'}
             </span>
+            {!p.revokedAt && (
+              <button type="button" className="k-small block underline underline-offset-2 mt-0.5 text-left" disabled={share.isPending} onClick={() => share.mutate({ code: p.code, follow: !p.follow })} data-pass-share={p.follow ? 'on' : 'off'}>
+                {p.follow ? 'Your later trades are shared. Stop sharing' : 'Share your later trades'}
+              </button>
+            )}
           </span>
           {!p.usedAt && !p.revokedAt ? (
             <button type="button" className="k-btn sm q" disabled={back.isPending} onClick={() => back.mutate(p.code)}>
@@ -357,9 +381,14 @@ export function Receive({ code }: { code: string }) {
         items={[
           { key: 'trades', l: 'Its trades', v: String(r.trades), s: `${r.wins} won · ${r.trades - r.wins} lost` },
           { key: 'pnl', l: 'Their result', v: signed(r.pnl), tone: tone(r.pnl), s: r.since ? `since ${dateOf(r.since)}` : 'fees in' },
-          { key: 'lessons', l: 'Lessons', v: String(p.lessons), s: 'their trades, to learn from' },
+          { key: 'lessons', l: 'Lessons', v: String(p.lessons), s: p.follow ? 'and each trade they close next' : 'their trades, to learn from' },
         ]}
       />
+      {p.follow && (
+        <p className="px-4 pb-3 k-small" data-receive-follow>
+          {p.name} shares their later trades too: each one they close shows in your Learn, as a lesson. They can stop it any time.
+        </p>
+      )}
       {(best || worst) && (
         <div data-receive-moves>
           {best && <RuleRow r={`Best move: ${best.title}`} f={best.detail} v={signed(best.impact)} tone="var(--up)" />}

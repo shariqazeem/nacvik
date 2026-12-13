@@ -47,6 +47,35 @@ const ctxOf = (raw: unknown): Record<string, unknown> => {
   }
 }
 
+type Lesson = ReturnType<typeof lessonsOf>[number]
+/** One closed real trade as it passes on: prices, result, size and why it was made. Never the wallet. */
+function passTradeOf(p: Lesson): PassTrade {
+  // The context it opened with: why you went in, and whether it was at a level, with the trend, after a run.
+  const c = ctxOf(p.context)
+  const flag = (k: string) => (typeof c[k] === 'boolean' ? (c[k] as boolean) : null)
+  const because = typeof c.because === 'string' && (BECAUSE as readonly string[]).includes(c.because) ? (c.because as Because) : null
+  return {
+    symbol: p.symbol,
+    side: p.side,
+    entry: p.entry,
+    exit: p.exit!,
+    stop: p.stop,
+    target: p.target,
+    opened_at: p.opened_at,
+    closed_at: p.closed_at!,
+    pnl: p.pnl!,
+    reason: p.reason,
+    leverage: p.leverage,
+    margin: p.margin,
+    size: p.size,
+    because,
+    atLevel: flag('atLevel'),
+    withTrend: flag('withTrend'),
+    chased: flag('chased'),
+  }
+}
+const closedOf = (lessons: Lesson[]) => lessons.filter(p => p.exit != null && p.closed_at != null && p.pnl != null)
+
 /** Takes the dated snapshot a link carries: the strategy as it trades on your account, the record, and the trades. */
 function takeSnapshot(wallet: string, name: string): Snapshot {
   ensureInherit()
@@ -55,34 +84,7 @@ function takeSnapshot(wallet: string, name: string): Snapshot {
   if (!learned?.strategy || learned.inherited?.keep === 'theirs') throw new Error('Your agent passes on once it has a strategy from your own trades.')
   const strategy = coached(wallet, learned.strategy, 'real').strategy
   const lessons = lessonsOf(wallet)
-  const trades: PassTrade[] = lessons
-    .filter(p => p.exit != null && p.closed_at != null && p.pnl != null)
-    .slice(0, 60)
-    .map(p => {
-      // The context it opened with: why you went in, and whether it was at a level, with the trend, after a run.
-      const c = ctxOf(p.context)
-      const flag = (k: string) => (typeof c[k] === 'boolean' ? (c[k] as boolean) : null)
-      const because = typeof c.because === 'string' && (BECAUSE as readonly string[]).includes(c.because) ? (c.because as Because) : null
-      return {
-        symbol: p.symbol,
-        side: p.side,
-        entry: p.entry,
-        exit: p.exit!,
-        stop: p.stop,
-        target: p.target,
-        opened_at: p.opened_at,
-        closed_at: p.closed_at!,
-        pnl: p.pnl!,
-        reason: p.reason,
-        leverage: p.leverage,
-        margin: p.margin,
-        size: p.size,
-        because,
-        atLevel: flag('atLevel'),
-        withTrend: flag('withTrend'),
-        chased: flag('chased'),
-      }
-    })
+  const trades: PassTrade[] = closedOf(lessons).slice(0, 60).map(passTradeOf)
   const since = lessons.length ? Math.min(...lessons.map(p => p.opened_at)) : null
   const body: Omit<Snapshot, 'id' | 'name' | 'at'> = {
     strategy,
@@ -96,10 +98,10 @@ function takeSnapshot(wallet: string, name: string): Snapshot {
   return { ...body, id, name, at }
 }
 
-export type PassOut = { code: string; url: string; madeAt: number; usedAt: number | null; revokedAt: number | null; name: string; trades: number }
+export type PassOut = { code: string; url: string; madeAt: number; usedAt: number | null; revokedAt: number | null; name: string; trades: number; follow: boolean }
 
 /** Makes a link that passes your agent on to one person. It needs a name: your agent's public name, or one you give it now (it stays private). */
-export function makePass(wallet: string, name?: string): PassOut {
+export function makePass(wallet: string, name?: string, follow = false): PassOut {
   if (isGuest(wallet)) throw new Error('Connect your Solana wallet to pass your agent on.')
   ensureInherit()
   const open = (db().prepare('SELECT COUNT(*) AS n FROM agent_passes WHERE wallet = ? AND used_at IS NULL AND revoked_at IS NULL').get(wallet) as { n: number }).n
@@ -110,19 +112,49 @@ export function makePass(wallet: string, name?: string): PassOut {
   const snap = takeSnapshot(wallet, named)
   const code = crypto.randomBytes(9).toString('base64url')
   const t = now()
-  db().prepare('INSERT INTO agent_passes (code, snapshot, wallet, made_at) VALUES (?, ?, ?, ?)').run(code, snap.id, wallet, t)
-  return { code, url: passUrl(code), madeAt: t, usedAt: null, revokedAt: null, name: named, trades: snap.record.trades }
+  db().prepare('INSERT INTO agent_passes (code, snapshot, wallet, made_at, follow) VALUES (?, ?, ?, ?, ?)').run(code, snap.id, wallet, t, follow ? 1 : 0)
+  return { code, url: passUrl(code), madeAt: t, usedAt: null, revokedAt: null, name: named, trades: snap.record.trades, follow }
 }
 
-type PassRow = { code: string; snapshot: number; wallet: string; made_at: number; used_by: string | null; used_at: number | null; revoked_at: number | null }
+type PassRow = { code: string; snapshot: number; wallet: string; made_at: number; used_by: string | null; used_at: number | null; revoked_at: number | null; follow: number }
 
 export function passesOf(wallet: string): PassOut[] {
   ensureInherit()
   const rows = db().prepare('SELECT * FROM agent_passes WHERE wallet = ? ORDER BY made_at DESC LIMIT 30').all(wallet) as PassRow[]
   return rows.map(r => {
     const s = snapshotById(r.snapshot)
-    return { code: r.code, url: passUrl(r.code), madeAt: r.made_at, usedAt: r.used_at, revokedAt: r.revoked_at, name: s?.name ?? '', trades: s?.record.trades ?? 0 }
+    return { code: r.code, url: passUrl(r.code), madeAt: r.made_at, usedAt: r.used_at, revokedAt: r.revoked_at, name: s?.name ?? '', trades: s?.record.trades ?? 0, follow: r.follow === 1 }
   })
+}
+
+/** Shares, or stops sharing, your later trades with the person a link is for. A link taken back shares nothing. */
+export function setFollow(wallet: string, code: string, on: boolean): boolean {
+  ensureInherit()
+  return db().prepare('UPDATE agent_passes SET follow = ? WHERE code = ? AND wallet = ? AND revoked_at IS NULL').run(on ? 1 : 0, code, wallet).changes > 0
+}
+
+/**
+ * The trades its teacher closed after the snapshot, newest first, while the teacher shares them on the link this
+ * skill came from. Empty when they don't, when the link was taken back, or when the skill was dropped.
+ */
+export function laterTradesOf(wallet: string): PassTrade[] {
+  ensureInherit()
+  const r = db().prepare('SELECT code, snapshot FROM agent_inherits WHERE wallet = ?').get(wallet) as { code: string | null; snapshot: number } | undefined
+  if (!r?.code) return []
+  const p = db().prepare('SELECT * FROM agent_passes WHERE code = ?').get(r.code) as PassRow | undefined
+  const s = snapshotById(r.snapshot)
+  if (!p || !s || p.follow !== 1 || p.revoked_at || p.used_by !== wallet) return []
+  return closedOf(lessonsOf(p.wallet))
+    .filter(t => t.opened_at > s.at)
+    .sort((a, b) => b.closed_at! - a.closed_at!)
+    .slice(0, 60)
+    .map(passTradeOf)
+}
+/** Whether the teacher shares their later trades with you, on the link your agent's skill came from. */
+export function followsOf(wallet: string): boolean {
+  ensureInherit()
+  const r = db().prepare('SELECT p.follow, p.revoked_at, p.used_by FROM agent_inherits i JOIN agent_passes p ON p.code = i.code WHERE i.wallet = ?').get(wallet) as { follow: number; revoked_at: number | null; used_by: string | null } | undefined
+  return Boolean(r && r.follow === 1 && !r.revoked_at && r.used_by === wallet)
 }
 
 /** Takes a link back while it is unused. A used link stays used: the skill already passed on. */
@@ -142,6 +174,8 @@ export type PassInfo = {
   best: Snapshot['best']
   mistakes: Snapshot['mistakes']
   lessons: number
+  /** Its maker shares the trades they close after it, as more lessons. */
+  follow: boolean
 }
 
 export function passInfo(code: string): PassInfo | null {
@@ -161,6 +195,7 @@ export function passInfo(code: string): PassInfo | null {
     best: s.best,
     mistakes: s.mistakes,
     lessons: s.trades.length,
+    follow: r.follow === 1 && !r.revoked_at,
   }
 }
 
