@@ -353,7 +353,7 @@ function DayCells({ d }: { d: D }) {
       items={[
         { l: 'Its day', v: signed(x.pnl), tone: tone(x.pnl), s: `of a −${usd(x.stop)} stop` },
         { l: 'Its trades', v: `${x.placed} of ${x.most}`, s: 'a day, at most' },
-        { l: 'Reading now', v: reading, s: x.reading.length > 1 ? `and ${x.reading.length - 1} more` : 'on the hour' },
+        { l: 'Reading', v: reading, s: x.reading.length > 1 ? `and ${x.reading.length - 1} more` : 'on the hour' },
       ]}
     />
   )
@@ -467,13 +467,16 @@ function MarketCol() {
           {h.readText || 'Reading the market.'}
         </Rec>
       </div>
-      <div className="px-5 py-3.5 flex gap-2.5">
-        <button type="button" className="k-btn up w-[160px]" onClick={() => h.go('desk', '#long')} data-desk-side="long">
+      <div className="px-5 py-3.5 flex items-center gap-2.5">
+        <button type="button" className="k-btn up flex-1 max-w-[200px]" onClick={() => h.go('desk', '#long')} data-desk-side="long">
           Long
         </button>
-        <button type="button" className="k-btn down w-[160px]" onClick={() => h.go('desk', '#short')} data-desk-side="short">
+        <button type="button" className="k-btn down flex-1 max-w-[200px]" onClick={() => h.go('desk', '#short')} data-desk-side="short">
           Short
         </button>
+        <p className="k-small flex-1 min-w-[150px] max-w-[260px] ml-auto text-right" data-desk-limits>
+          A stop on every order. Your limits: {pct(v.real.mine.now.riskPct, { dp: v.real.mine.now.riskPct < 0.01 ? 1 : 0 })} a trade, {v.real.mine.now.maxLeverage}× at most.
+        </p>
       </div>
     </div>
   )
@@ -515,9 +518,11 @@ function RecordSec({ d }: { d: D }) {
             const day = dayOf(l.at, now)
             const head = i > 0 && day !== last ? day : i === 0 && day ? day : null
             last = day
+            // Lines from before you left sit under their own head, so "since you left" means since you left.
+            const before = away && i > 0 && l.at < d.since! && shown[i - 1].at >= d.since!
             return (
               <div key={l.key}>
-                {head && <div className="k-day k-lab">{head}</div>}
+                {before ? <div className="k-day k-lab">{head ? `Before you left · ${head}` : 'Before you left'}</div> : head && <div className="k-day k-lab">{head}</div>}
                 <Rec t={hm(l.at)} who={l.who} v={l.v} tone={l.tone} why={l.why} acts={l.acts} fresh={isFresh(l.key)}>
                   {l.text}
                 </Rec>

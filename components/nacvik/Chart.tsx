@@ -78,6 +78,10 @@ export function Chart({ market, tf, live, levels = [], agent = [], marks = [], a
   const lay = useMemo(() => {
     if (!f) return null
     const pills = levels.map((l, k) => ({ k: `l${k}`, y: f.y(l.price) }))
+    // Its levels say their price on the edge too, kept apart from yours and the live price.
+    agent.forEach((a, k) => {
+      if (a.price >= f.lo && a.price <= f.hi && !levels.some(l => Math.abs(f.y(l.price) - f.y(a.price)) < 6)) pills.push({ k: `a${k}`, y: f.y(a.price) })
+    })
     if (live != null) pills.push({ k: 'live', y: f.y(live) })
     // A label sits over its own line; when another of your lines runs just above, it goes under instead.
     const tags = levels.map((l, k) => {
@@ -86,7 +90,7 @@ export function Chart({ market, tf, live, levels = [], agent = [], marks = [], a
       return { k: `l${k}`, y: yy + (crowded ? 15 : -7) }
     })
     return { pill: spread(pills, 22, f.T + 10, f.T + f.plotH - 10), tag: new Map(tags.map(t => [t.k, t.y])) }
-  }, [f, levels, live])
+  }, [f, levels, agent, live])
 
   return (
     <div ref={box} className={`relative ${className}`} role="img" aria-label="Price chart with your lines and your agent’s levels">
@@ -136,6 +140,17 @@ export function Chart({ market, tf, live, levels = [], agent = [], marks = [], a
                       <HaloText x={18} y={below ? yy + 16 : yy - 8} fontSize={12} fontWeight={700} className="num hx-pop" halo={4} paper={V.paper} style={{ fill: V.agent, animationDelay: `${1.2 + k * 0.25}s` }}>
                         {a.label}
                       </HaloText>
+                    )}
+                    {!quiet && lay?.pill.has(`a${k}`) && (
+                      <g transform={`translate(${f.plotW + 5} ${lay.pill.get(`a${k}`)!})`} data-agent-pill>
+                        {/* The pop scales the inner group, so it never replaces the move to the edge. */}
+                        <g className="hx-pop" style={{ animationDelay: `${1.2 + k * 0.25}s` }}>
+                          <rect x={0.75} y={-9.25} width={f.R - 8.5} height={18.5} rx={9.25} strokeWidth={1.5} style={{ fill: V.paper, stroke: V.agent }} />
+                          <text x={(f.R - 7) / 2} y={0.5} dominantBaseline="central" textAnchor="middle" fontSize={11} fontWeight={700} className="num" style={{ fill: V.agent }}>
+                            {px(a.price)}
+                          </text>
+                        </g>
+                      </g>
                     )}
                   </g>
                 )

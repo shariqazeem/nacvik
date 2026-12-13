@@ -531,6 +531,13 @@ export function HxProvider({ children }: { children: ReactNode }) {
         { at: t - 2540, job: 'propose', text: `Long SOL near ${px(sup)}. It fits your strategy.` },
         { at: t - 2600, job: 'read', text: `SOL came back to ${lvl}.` },
         { at: t - 9000, job: 'propose', text: 'Skipped a long 6 minutes after a loss. That habit is yours, not mine.', skipped: true },
+        // The day before you left: what it had already done, so coming back reads as one record.
+        { at: t - 88000, job: 'close', text: 'Take profit filled on the SOL long.', money: 0.92 },
+        { at: t - 96500, job: 'place', text: 'Placed a SOL long: $20 at 3×, stop in the order.' },
+        { at: t - 96600, job: 'read', text: `SOL came back to ${lvl}.` },
+        { at: t - 104000, job: 'propose', text: 'Skipped a long after SOL ran 2.4% in an hour. Your record says chasing loses.', skipped: true },
+        { at: t - 118000, job: 'close', text: 'Stop filled on a SOL long.', money: -0.48 },
+        { at: t - 125000, job: 'place', text: 'Placed a SOL long: $20 at 3×, stop in the order.' },
       ]
     return [
       { at: t - 1500, job: 'debrief', text: 'Two trades, both at a level you’d have picked. One skipped: too soon after a loss.' },

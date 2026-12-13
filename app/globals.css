@@ -332,6 +332,8 @@ html[data-night='1'] {
 .k-btn.sm { height: 32px; font-size: 13px; padding: 0 12px; border-radius: 5px; }
 .k-btn.up { background: var(--up); color: #fff; }
 .k-btn.down { background: var(--down); color: #fff; }
+/* At night the greens and oranges are bright: dark words on them read; white ones don't. */
+html[data-night='1'] .k-btn.up, html[data-night='1'] .k-btn.down, .hx-ink .k-btn.up, .hx-ink .k-btn.down { color: var(--on-ink); }
 .k-seg { display: flex; box-shadow: inset 0 0 0 1px var(--line); border-radius: 6px; overflow: hidden; height: 36px; }
 .k-seg > * { flex: 1; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 560; color: var(--ink-3); border-left: 1px solid var(--line); white-space: nowrap; padding: 0 10px; }
 .k-seg > *:first-child { border-left: 0; }
@@ -416,5 +418,5 @@ html[data-night='1'] .k-photo { filter: brightness(.88); }
   .k-cols { display: grid; min-height: calc(100dvh - 56px); }
   .k-cols > * { min-width: 0; border-right: 1px solid var(--line); }
   .k-cols > *:last-child { border-right: 0; }
-  .k-stick { position: sticky; top: 56px; max-height: calc(100dvh - 56px); overflow-y: auto; overscroll-behavior: contain; align-self: start; }
+  .k-stick { position: sticky; top: 56px; height: calc(100dvh - 56px); overflow-y: auto; overscroll-behavior: contain; align-self: start; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
 }
