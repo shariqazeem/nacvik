@@ -36,8 +36,8 @@ export const lineBand =
 /**
  * A visit starts at a candle touching the band and ends at the first candle clear of it by `away` (a share of
  * price), so an hour that steps just outside and back is still the same visit. It counts when its first candle
- * opens at or after `from` (ms). A visit whose start can't be placed (it opens the candles, or the line before it)
- * counts as came, nothing else.
+ * opens at or after `from` (ms). A visit whose start can't be placed (it opens the candles, or a line's first
+ * point) isn't counted, so came is always turned, went through and there now added up.
  */
 export function heldOf(bars: readonly Bar[], band: Band, o: { from?: number; away?: number } = {}): Held {
   const from = o.from ?? -Infinity
@@ -61,7 +61,7 @@ export function heldOf(bars: readonly Bar[], band: Band, o: { from?: number; awa
       visit = null
       side = s
     } else if (b.l <= hi && b.h >= lo) {
-      visit = { counted: b.ts >= from, from: side }
+      visit = { counted: b.ts >= from && side !== 0, from: side }
       if (visit.counted) r.came++
     } else side = b.l > hi ? 1 : -1 // a candle that doesn't touch lies wholly above or below
   }

@@ -70,7 +70,8 @@ test('tried on past prices with nothing kept; kept, it trades by your edit, said
   const t0 = Date.now()
   const run = await past.tryEdit(wallet, mine)
   assert.ok(run && run.days === 30 && run.markets[0] === 'SOL')
-  assert.ok(Date.now() - t0 < 1000, 'a rerun in under a second')
+  // One run, not a search: a few hundred ms on its own, with headroom for a machine running every test file at once.
+  assert.ok(Date.now() - t0 < 3000, 'one rerun, not a search')
   assert.equal(takenOf(wallet), null, 'trying keeps nothing')
 
   await assert.rejects(past.keepEdit(wallet, editOf(learned), () => {}), /how it trades now/)

@@ -260,7 +260,7 @@ export function TradeScreen({ home = false }: { home?: boolean }) {
       const since = cs.length && first * 1000 >= cs[0].ts
       const h = heldOf(cs, lineBand(sec => lineAt(m, sec), first, tol), { away: tol })
       const now = lineAt(m, Date.now() / 1000)
-      const at = now != null ? ` It’s at ${f(now)} now.` : ''
+      const at = now != null ? ` Your line is at ${f(now)}${h.now ? '' : ' now'}.` : ''
       const when = since ? 'since its first point' : `in ${days} days`
       const w = heldWords(h)
       return h.came ? `Price came to your line ${times(h.came)} ${when}${w ? `: ${w}` : ''}.${at} I’ll watch it.` : `Price hasn’t come to your line ${when}.${at} I’ll watch it.`
@@ -490,7 +490,7 @@ export function TradeScreen({ home = false }: { home?: boolean }) {
   )
   const lessonOn = startOpen && !holding && !closed
   const strip = lessonOn ? (
-    <StartHere t={t} hourly={hourly} marks={mk.marks} onMark={() => (setMarking(true), setTool('level'), setPending(null), setNote(''), setAsking(null), setAnswer(null))} onMarkEnd={() => (setPending(null), setNote(''), setMarking(false))} onLeave={leaveStart} />
+    <StartHere t={t} hourly={hourly} marks={mk.marks} onMark={k => (setMarking(true), setTool(k), setPending(null), setNote(''), setAsking(null), setAnswer(null))} onMarkEnd={() => (setPending(null), setNote(''), setMarking(false))} onLeave={leaveStart} />
   ) : (
     <NowLine machine={machine} onOpen={() => h.go('agent')} />
   )

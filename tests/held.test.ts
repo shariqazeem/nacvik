@@ -28,12 +28,12 @@ test('a level: a visit turns when price leaves the side it came from, goes throu
   assert.equal(heldWords(h), 'it turned once and went through once, and it’s there now')
 })
 
-test('only visits from the hour you drew it count, and a visit with no side before it is only came', () => {
+test('only visits from the hour you drew it count, and a visit with no side before it is not counted', () => {
   const band = levelBand(100, 0.005)
   const cs = bars([[100, 100.4], [101, 102], [100.1, 101], [101, 102], [100.3, 101], [102, 103]])
-  // The first candle touches with nothing before it: came, neither turned nor through.
-  assert.deepEqual(heldOf(cs, band), { came: 3, turned: 2, through: 0, now: false })
-  assert.equal(heldWords(heldOf(cs, band)), 'it turned twice')
+  // The first candle touches with nothing before it: where it came from can't be told, so it isn't counted.
+  assert.deepEqual(heldOf(cs, band), { came: 2, turned: 2, through: 0, now: false })
+  assert.equal(heldWords(heldOf(cs, band)), 'it turned both times')
   // Drawn at the third hour: the two visits after it turned, both times.
   const after2 = heldOf(cs, band, { from: T0 + 2 * H })
   assert.deepEqual(after2, { came: 2, turned: 2, through: 0, now: false })

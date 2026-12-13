@@ -8,7 +8,8 @@ import { liquidationPrice } from '@/lib/practice/math'
 import { levels } from '@/lib/ta/structure'
 import { pct, px, usd } from '@/lib/client/format'
 import type { Candle } from '@/lib/markets/types'
-import type { ChartMark } from '@/lib/client/marks'
+import { lineAt, type ChartMark } from '@/lib/client/marks'
+import { heldOf, levelBand, lineBand, touchTol, zoneBand } from '@/lib/agent/held'
 import { useHx } from '../state'
 import { Its, Lab } from '../desk/kit'
 import { useMoves } from './HowItMoves'
@@ -35,7 +36,9 @@ const whole = (x: number) => usd(x).replace(/\.00$/, '')
 const fee = (x: number) => (x >= 0.01 ? usd(x) : `$${x.toFixed(3)}`)
 const times = (n: number) => (n === 2 ? 'twice' : `${n} times`)
 
-export function StartHere({ t, hourly, marks, onMark, onMarkEnd, onLeave }: { t: TicketState; hourly: Candle[] | undefined; marks: ChartMark[]; onMark: () => void; onMarkEnd: () => void; onLeave: () => void }) {
+export type StartTool = 'level' | 'zone' | 'trend'
+
+export function StartHere({ t, hourly, marks, onMark, onMarkEnd, onLeave }: { t: TicketState; hourly: Candle[] | undefined; marks: ChartMark[]; onMark: (k: StartTool) => void; onMarkEnd: () => void; onLeave: () => void }) {
   const st = useStart()
   const { v } = useHx()
   const moves = useMoves(t.sym).data
@@ -96,6 +99,8 @@ export function StartHere({ t, hourly, marks, onMark, onMarkEnd, onLeave }: { t:
     [],
   )
 
+  // The chart step teaches three ways to read it: a level, a zone, a line.
+  const [tool, setTool] = useState<StartTool>('level')
   const [acct, setAcct] = useState(500)
   const [peek, setPeek] = useState<number | null>(null)
   if (!n || t.price == null || !t.market) return null
@@ -276,26 +281,63 @@ export function StartHere({ t, hourly, marks, onMark, onMarkEnd, onLeave }: { t:
     agent = 'counts fees and funding in every result it shows you.'
   } else if (key === 'chart') {
     title = 'Read the chart'
-    line = 'A level is a price where the market turned more than once. Tap Mark, then tap where the price turned.'
+    line =
+      tool === 'zone'
+        ? 'Price rarely turns at the exact cent. A zone is the band where it turned: drag across it.'
+        : tool === 'trend'
+          ? 'In an uptrend each dip stops higher, in a downtrend each bounce stops lower. Touch two of them for a line.'
+          : 'A level is a price where the market turned more than once. Tap where the price turned.'
     control = (
-      <button type="button" className="k-btn sm line press" onClick={() => ((marked.current = true), onMark())} data-start-mark>
-        Mark a level
-      </button>
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="k-seg" role="group" aria-label="How to read it">
+          {(['level', 'zone', 'trend'] as const).map(k => (
+            <button key={k} type="button" aria-pressed={tool === k} onClick={() => setTool(k)} data-start-tool={k}>
+              {k === 'level' ? 'Level' : k === 'zone' ? 'Zone' : 'Line'}
+            </button>
+          ))}
+        </div>
+        <button type="button" className="k-btn sm line press" onClick={() => ((marked.current = true), onMark(tool))} data-start-mark>
+          {tool === 'zone' ? 'Draw a zone' : tool === 'trend' ? 'Draw a line' : 'Mark a level'}
+        </button>
+      </div>
     )
-    if (drawn) {
-      const found = hourly && hourly.length >= 40 ? levels(hourly.slice(-130)).filter(l => l.touches >= 2) : []
-      const lo = drawn.kind === 'zone' && drawn.price2 != null ? Math.min(drawn.price, drawn.price2) : drawn.price * 0.994
-      const hi = drawn.kind === 'zone' && drawn.price2 != null ? Math.max(drawn.price, drawn.price2) : drawn.price * 1.006
-      const hit = found.filter(l => l.price >= lo && l.price <= hi).sort((x, y) => y.touches - x.touches)[0]
+    // What price did at what you drew, on the hourly chart: where it turned, or each visit turned or went through.
+    if (drawn && drawn.kind === tool && hourly && hourly.length >= 40) {
+      const cs = hourly.slice(-120)
+      const tol = touchTol(hourly)
+      const days = Math.max(1, Math.round(cs.length / 24))
+      const found = levels(hourly.slice(-130)).filter(l => l.touches >= 2)
+      const zone = drawn.kind === 'zone' && drawn.price2 != null
+      const lo = zone ? Math.min(drawn.price, drawn.price2!) : drawn.price * (1 - tol)
+      const hi = zone ? Math.max(drawn.price, drawn.price2!) : drawn.price * (1 + tol)
+      const hit = drawn.kind === 'trend' ? undefined : found.filter(l => l.price >= lo && l.price <= hi).sort((x, y) => y.touches - x.touches)[0]
+      const band =
+        drawn.kind === 'trend' && drawn.t1 != null && drawn.t2 != null
+          ? lineBand(sec => lineAt(drawn, sec), Math.min(drawn.t1, drawn.t2), tol)
+          : zone
+            ? zoneBand(lo, hi)
+            : levelBand(drawn.price, tol)
+      // Its answer above says what price did there; this says what that means.
+      const h = heldOf(cs, band, { away: tol })
+      const it = zone ? 'the zone' : 'it'
       result =
         drawn.kind === 'trend' ? (
-          <>A line. Your agent reads where it runs now, and trades at it.</>
+          <>While a line holds, so does the trend; a close through it is the first sign the trend is over. Your agent reads where it runs now, and trades at it.</>
         ) : hit ? (
           <>
-            Price turned at {px(hit.price)} <b>{times(hit.touches)}</b> on the hourly chart. That’s a level, and its levels are back on the chart to compare.
+            {zone ? 'Your zone holds' : 'You found'} a level: price turned at {px(hit.price)} <b>{times(hit.touches)}</b> on the hourly chart.{' '}
+            {zone ? 'A zone allows for the cents price overshoots by.' : 'Its levels are back on the chart to compare.'}
           </>
+        ) : h.turned >= 2 && h.turned > h.through ? (
+          <>{zone ? 'A zone that holds' : 'That’s a level'}: price turned at {it} more often than it went through.</>
+        ) : h.through > 0 ? (
+          <>
+            Price went through {it} {h.through > h.turned ? 'more often than' : 'as often as'} it turned, so {zone ? 'it isn’t holding yet' : 'it isn’t a level yet'}. Look for where the candles stopped and turned back.
+          </>
+        ) : h.came ? (
+          <>A level turns price more than once. Look for where the candles stopped and turned back twice or more.</>
         ) : (
-          <>Price hasn’t turned there more than once on the hourly chart. Look for where the candles stopped and turned back, and mark that.</>
+          <>Price hasn’t come to {it} in {days} days. Look for where the candles stopped and turned back, and mark that.</>
         )
     }
     agent = said('chart') ? `${said('chart')}${st.connected ? '' : ' Your marks are kept for it once you connect.'}` : null
