@@ -356,6 +356,24 @@ html[data-night='1'] .k-photo { filter: brightness(.88); }
 .k-auto > button.on .k-its { box-shadow: inset 0 0 0 2.5px var(--on-ink); }
 .k-auto .k-fill { position: absolute; top: 0; bottom: 0; width: 25%; background: var(--ink); transition: left .16s cubic-bezier(.3,.7,.2,1); z-index: 0; }
 @media (prefers-reduced-motion: reduce) { .k-auto .k-fill { transition: none; } }
+/* Three states, not choices: Learning, Ready, Trading. */
+.k-auto.three { grid-template-columns: repeat(3, 1fr); }
+.k-auto.three .k-fill { width: calc(100% / 3); }
+.k-auto > span { position: relative; z-index: 1; display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 13px; font-weight: 560; color: var(--ink-3); white-space: nowrap; min-width: 0; }
+.k-auto > span + span { box-shadow: inset 1px 0 0 var(--line); }
+.k-auto > span.done { color: var(--ink); }
+.k-auto > span.on { color: var(--on-ink); font-weight: 700; box-shadow: none; }
+.k-auto > span.on .k-its { box-shadow: inset 0 0 0 2.5px var(--on-ink); }
+/* Its ready checks: a ring that fills in its colour once a check holds. */
+.k-checks > div { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; gap: 10px; align-items: start; padding: 9px 0; border-top: 1px solid var(--line); }
+.k-checks > div:first-child { border-top: 0; }
+.k-checks .m { width: 12px; height: 12px; margin-top: 3.5px; border-radius: 999px; box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--ink-3) 55%, transparent); transition: box-shadow .3s ease; }
+.k-checks .ok .m { box-shadow: inset 0 0 0 3.5px var(--agent); }
+.k-checks .t { display: block; font-size: 14px; line-height: 19px; font-weight: 600; }
+.k-checks > div:not(.ok) .t { color: var(--ink-2); font-weight: 560; }
+.k-checks .s { display: block; font-size: 12.5px; line-height: 17px; color: var(--ink-3); }
+.k-checks .v { font-size: 14px; line-height: 19px; font-weight: 640; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+.k-checks > div:not(.ok) .v { color: var(--ink-3); font-weight: 560; }
 /* The record: time, who, one sentence, a value. */
 .k-rec { display: grid; grid-template-columns: 40px 20px minmax(0, 1fr) auto; column-gap: 4px; padding: 9px 16px; border-bottom: 1px solid var(--line); align-items: baseline; }
 .k-rec > .t { font-size: 12px; color: var(--ink-3); font-stretch: 92%; font-variant-numeric: tabular-nums; }

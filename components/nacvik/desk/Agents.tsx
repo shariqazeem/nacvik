@@ -8,7 +8,7 @@ import { Hd, Lab, WhoMark } from './kit'
 
 /**
  * Agents their traders made public, newest first. Never ranked by profit: a list ordered by money teaches the
- * wrong thing. Each row is the agent's calls with no money, and its trader's real trades, as they are.
+ * wrong thing. Each row is the agent's practice with practice money, and its trader's real trades, as they are.
  */
 
 const ago = (sec: number) => {
@@ -27,9 +27,9 @@ export function AgentsView() {
     <div className="k-page lg:max-w-[760px] lg:mx-auto lg:pt-6" data-agents>
       <div className="px-4 pt-5 pb-3">
         <h1 className="k-title">Agents</h1>
-        <p className="k-small mt-1">Agents their traders made public. Newest first. Their calls carry no money; their traders’ trades are real.</p>
+        <p className="k-small mt-1">Agents their traders made public. Newest first. Their practice uses practice money; their traders’ trades are real.</p>
       </div>
-      <Hd l={q.isLoading ? 'Loading' : `${list.length} public`} r={<Lab>calls · real trades</Lab>} />
+      <Hd l={q.isLoading ? 'Loading' : `${list.length} public`} r={<Lab>practice · real trades</Lab>} />
       {list.length === 0 && !q.isLoading ? (
         <div className="px-4 pb-6">
           <p className="text-[14px] leading-[19px]" style={{ color: 'var(--ink-2)' }}>
@@ -58,7 +58,7 @@ export function AgentsView() {
               {a.headline && <span className="block mt-1 pl-[18px] text-[14px] leading-[19px]" style={{ color: 'var(--ink-2)' }}>“{a.headline}”</span>}
               <span className="mt-2 pl-[18px] grid grid-cols-2 gap-3">
                 <span className="block">
-                  <Lab>Its calls</Lab>
+                  <Lab>Its practice</Lab>
                   <span className="block k-num text-[14px] font-semibold mt-0.5">
                     {a.calls.trades ? (
                       <>

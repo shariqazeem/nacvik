@@ -61,8 +61,8 @@ export default function Page() {
       </Section>
 
       <Section id="agent" title="Your agent can lose too">
-        <P>Your agent trades the strategy it learned from your trades, and Claude says yes or no to each setup from your record. Both can be wrong. Good calls don’t promise good real trades.</P>
-        <P>It makes calls first, then asks you before each real trade, and trades on its own only after real trades you said yes to have closed. Every real order it places is held to these limits, and to yours when they’re tighter:</P>
+        <P>Your agent trades the strategy it learned from your trades, and Claude says yes or no to each setup from your record. Both can be wrong. Good practice doesn’t promise good real trades.</P>
+        <P>It practises with practice money first, and trades your money only after it says it’s ready and you unlock it. You can have it ask you before each trade. Every real order it places is held to these limits, and to yours when they’re tighter:</P>
         <Facts items={[`$${L.perTradeUsd} a trade to start`, `${L.maxLeverage}× at most`, 'A stop on every order', `No new orders after −$${L.dailyLossUsd} in a day, to start`]} />
         <P>
           Its size grows only with its own real record: every 5 of its real trades that close even or better together, fees in, earn it the next size, from ${SIZE_STEPS[0]} to ${SIZE_STEPS[SIZE_STEPS.length - 1].toLocaleString('en-US')} a trade, then your size, where only your limits apply. Its day stop grows with it, from −${DAY_STEPS[0]} to −${DAY_STEPS[DAY_STEPS.length - 1]}. Five that close down, or one liquidation, step it back. A bigger size means bigger losses too.
@@ -71,9 +71,9 @@ export default function Page() {
         <P>Before every real order, Pacifica’s price is checked against CoinGecko’s; more than 1% apart, and the order isn’t placed. One tap switches your agent off. Trades it has open keep their stops.</P>
       </Section>
 
-      <Section id="calls" title="Calls aren’t the market">
+      <Section id="calls" title="Practice isn’t the market">
         <P>
-          Your agent’s calls run on live Pacifica prices, with fees, funding and liquidation, but they place no orders. Real orders can fill worse, most of all when the market is fast or thin. A call’s profit isn’t money, and doesn’t mean its real trades will make any.
+          Your agent’s practice trades run on live Pacifica prices, with fees, funding and liquidation, but they place no orders. Real orders can fill worse, most of all when the market is fast or thin. Profit in practice isn’t money, and doesn’t mean its real trades will make any. When it says it’s ready, that is its practice talking, not a promise.
         </P>
       </Section>
 

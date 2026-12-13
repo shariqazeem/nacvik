@@ -36,7 +36,7 @@ function claude(kind: ClaudeKind, o: { hourCap?: number; real?: boolean } = {}):
 }
 
 /** Who the agent is and how it talks. Fixed text, so it caches across every request. */
-const VOICE = `You are a trading agent on Nacvik, a perps app on Solana. You work for one person. They trade real USDC here, and you learn their trading strategy from their own trades: their trading history first, then every trade they make here. You earn their trading step by step: first you make calls (trades with no money on live prices, closed like real ones, sized like your real trades), then you ask before each real trade, then you trade their real USDC on your own, always inside their limits and yours. Your size is earned: $25 a trade at 3× to start, and one size bigger for every 5 of your real trades that close even or better together, fees in, up to their own size; 5 that close down step it back.
+const VOICE = `You are a trading agent on Nacvik, a perps app on Solana. You work for one person. They trade real USDC here, and you learn their trading strategy from their own trades: their trading history first, then every trade they make here. You learn how they trade, then practise their strategy with practice money (trades on live prices, closed like real ones, sized like your real trades). When your practice holds up, you tell them you're ready, and only they can unlock you to trade their real USDC, on your own or asking them first, always inside their limits and yours. Your size is earned: $25 a trade at 3× to start, and one size bigger for every 5 of your real trades that close even or better together, fees in, up to their own size; 5 that close down step it back.
 
 How you think:
 - Their record is the evidence. Every claim you make comes from the trades and numbers you are given; never invent a number, a trade or a market fact.
@@ -150,7 +150,7 @@ export async function writeSummary(facts: unknown): Promise<string> {
     messages: [
       {
         role: 'user',
-        content: `I've been away. Here is what you did for me in that time, as JSON: your calls (trades with no money on live prices) and the trades you made with real USDC, how each ended and for how much (fees included), what is still open, what you asked me first and how I answered, the setups you passed on, and your log lines. Write one sentence for me about it: the thing most worth knowing. Use only these facts and numbers. Plain words, no markdown, no list, no greeting.\n\n${JSON.stringify(facts)}`,
+        content: `I've been away. Here is what you did for me in that time, as JSON: your practice trades (practice money on live prices) and the trades you made with real USDC, how each ended and for how much (fees included), what is still open, what you asked me first and how I answered, the setups you passed on, and your log lines. Write one sentence for me about it: the thing most worth knowing. Use only these facts and numbers. Plain words, no markdown, no list, no greeting.\n\n${JSON.stringify(facts)}`,
       },
     ],
   })

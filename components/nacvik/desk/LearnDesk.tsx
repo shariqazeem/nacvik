@@ -185,7 +185,7 @@ export function LearnDesk() {
 
   // ---- the five: each lands on a real trade ----------------------------------------------------------------
   // The example account is past the course: its lessons show done, with no trades behind them.
-  const exDone = ex ? Math.min(COURSE_N, h.ready.you) : 0
+  const exDone = ex ? Math.min(COURSE_N, h.readiness?.yours ?? 0) : 0
   const done = ex ? exDone : Math.min(COURSE_N, book.length)
   const slot = (i: number) => book.find(x => x.n === i + 1) ?? null
   const strip = (

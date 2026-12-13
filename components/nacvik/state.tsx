@@ -4,7 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import type { Learned } from '@/lib/agent/learn'
 import type { RealProposal } from '@/lib/client/real'
-import type { Gates } from '@/lib/agent/gates'
+import { readinessOf, type Readiness } from '@/lib/agent/readiness'
 import { useAnswer, useCoach, useMakeRule, useProposals, useSetRule, useWaited, type Answer, type AnswerResult, type CoachRule, type Proposal } from '@/lib/client/agent'
 import { tell } from '@/components/venue/bits'
 import { px } from '@/lib/client/format'
@@ -16,21 +16,23 @@ import { callRule } from '@/lib/course/rules'
 import { lossAtStop } from '@/lib/live/limits'
 
 /**
- * The handover, as one model every screen reads. Trading is eight jobs. Each job is in your hands (the
- * ink dot) or your agent's (the magenta ring), and it only changes hands on evidence: a strategy from
- * your real trades, its calls (no-money trades on live prices), then real trades you said yes to
- * (lib/agent/gates.ts). Live sessions read your Pacifica account; `?demo=` shows the states a fresh
- * account can't reach yet, with EXAMPLE numbers.
+ * You and your agent, as one model every screen reads. It learns from what you do and practises with practice
+ * money (Learning), says when it's ready on its own evidence (Ready, lib/agent/readiness.ts), and trades your
+ * balance once you unlock it (Trading). Trading is eight jobs, each in your hands (the ink dot) or its (the
+ * magenta ring). Live sessions read your Pacifica account; `?demo=` shows states a fresh account can't reach yet,
+ * with EXAMPLE numbers: `learning` (or `today`), `ready`, `trading` (or `auto`), `ask`, `read`.
  */
 
 export type Seat = 'you' | 'together' | 'agent'
 export type JobKey = 'read' | 'notice' | 'learn' | 'propose' | 'place' | 'manage' | 'close' | 'debrief'
 export type Who = 'you' | 'agent'
-const DESK_DEMOS: string[] = ['today', 'auto', 'ask', 'back', 'night', 'idle']
+const DESK_DEMOS: string[] = ['today', 'ready', 'auto', 'ask', 'back', 'night', 'idle']
 
 export type View = 'today' | 'desk' | 'agent' | 'pass' | 'markets' | 'replays' | 'agents'
-export type Demo = 'beside' | 'ask' | 'auto' | 'back' | 'night' | 'closed' | 'read' | 'idle' | 'today'
-const DEMOS: Demo[] = ['beside', 'ask', 'auto', 'back', 'night', 'closed', 'read', 'today']
+export type Demo = 'beside' | 'ask' | 'auto' | 'back' | 'night' | 'closed' | 'read' | 'idle' | 'today' | 'ready'
+const DEMOS: Demo[] = ['beside', 'ask', 'auto', 'back', 'night', 'closed', 'read', 'today', 'ready']
+/** The three states' own names for the examples: Learning is `today`, Trading is `auto`. */
+const DEMO_ALIAS: Record<string, Demo> = { learning: 'today', trading: 'auto' }
 
 export const JOBS: { key: JobKey; short: string; verb: string; noun: string; yours: string; agents: string }[] = [
   { key: 'read', short: 'Reading the chart', verb: 'Reads', noun: 'Read the chart', yours: 'You read the chart', agents: 'It reads the chart' },
@@ -45,14 +47,12 @@ export const JOBS: { key: JobKey; short: string; verb: string; noun: string; you
 
 export const SEAT_NAME: Record<Seat, string> = { you: 'You trade', together: 'It asks you first', agent: 'Your agent trades' }
 
-/** The four steps your agent earns, in order. Each is open only on evidence (lib/agent/gates.ts). */
-export const STEPS = ['Watches', 'Calls', 'Asks first', 'Trades'] as const
-export type StepN = 0 | 1 | 2 | 3
 /**
- * The mode it is in, in the words autonomy already uses, each with its plain verb. Trained the way robots are:
- * it watches you trade, shadows you with calls that use no money, trades with you supervising, then on its own.
+ * Where it is, inside the model: 0 learning before it has your strategy, 1 learning and practising it, 2 trading
+ * and asking you before each trade, 3 trading on its own. Screens show the three states (lib/agent/ready.ts).
  */
-export { MODES, MODE_LINES, MODE_VERB, type Ready } from '@/lib/agent/ready'
+export type StepN = 0 | 1 | 2 | 3
+export { STATES, type AgentState, type Ready } from '@/lib/agent/ready'
 /** Who does what right now, as two short sentences, each with its own mark: the ink dot or the magenta ring. */
 export type Relation = { first: { who: Who; text: string }; second: { who: Who; text: string }; next: string }
 
@@ -94,10 +94,22 @@ const EX_LEARNED: Learned = {
   },
   needed: 0,
 }
-const EX_GATES: Gates = { strategy: true, need: 0, calls: 9, callsToAsk: 5, toJudge: 0, judgedFrom: 0, approved: 3, approvedToAuto: 3, canAsk: true, canAuto: true }
-const EX_RECORD: Record2 = {
-  you: { pnl: -6.82, trades: 14, curve: [0, 1.9, 0.7, -1.7, -4.1, -2.2, -0.3, -2.8, -5.2, -3.3, -1.4, -3.9, -5.1, -4.2, -6.82] },
-  agent: { pnl: 5.36, trades: 9, curve: [0, 0, 0, 0, 0, 1.2, 2.3, 1.5, 2.9, 2.9, 4.1, 3.4, 4.6, 4.6, 5.36] },
+/** The EXAMPLE agent's practice trades, newest first: ten closed, six won, +$4.06 after fees. Learning has the oldest seven. */
+const EX_PRACTICE = [0.76, -0.48, 1.2, -0.7, 1.2, 0.92, -0.8, 1.1, 1.2, -0.34]
+/** The example's last n practice trades, newest first: what each made after fees. */
+export const exPractice = (n: number): number[] => EX_PRACTICE.slice(EX_PRACTICE.length - n).reverse()
+/** An example agent's readiness after n of its ten practice trades: labelled as an example wherever it shows. */
+export const exReadiness = (n: number, yours = 14, marks = 9, open = 0): Readiness => readinessOf({ strategy: true, yours, need: 0, marks, practice: exPractice(n).map(pnl => ({ pnl, reason: pnl > 0 ? 'target' : 'stop' })), open })
+const exCurve = (pnls: number[]) => {
+  let x = 0
+  return [0, ...[...pnls].reverse().map(p => (x = Math.round((x + p) * 100) / 100))]
+}
+const exRecord = (n: number): Record2 => {
+  const its = EX_PRACTICE.slice(EX_PRACTICE.length - n)
+  return {
+    you: { pnl: -6.82, trades: 14, curve: [0, 1.9, 0.7, -1.7, -4.1, -2.2, -0.3, -2.8, -5.2, -3.3, -1.4, -3.9, -5.1, -4.2, -6.82] },
+    agent: { pnl: Math.round(its.reduce((a, b) => a + b, 0) * 100) / 100, trades: its.length, curve: exCurve(its) },
+  }
 }
 
 type Hx = {
@@ -121,12 +133,12 @@ type Hx = {
   /** The same, for any step: why your agent can't ask first, or trade on its own, yet. */
   lockedFor: (s: Seat) => string | null
   setSeat: (s: Seat) => void
-  /** How far it has earned your money: its strategy, its calls, the real trades you said yes to. */
-  gates: Gates | null
+  /** Whether it's ready to trade your balance, line by line (lib/agent/readiness.ts). */
+  readiness: Readiness | null
   jobs: Record<JobKey, Who>
   agentJobs: number
-  /** The job that just changed hands, for a few seconds. */
-  crossed: { key: JobKey; to: Who; id: number; step: StepN } | null
+  /** The state that just changed, for a few seconds: ready, unlocked, or taken back. */
+  crossed: { key: JobKey; to: Who; id: number; state: Ready['state'] } | null
   learned: Learned | null
   /** Your real trades beside its calls. */
   record: Record2 | null
@@ -163,10 +175,10 @@ type Hx = {
   endBack: () => void
   sheet: null | 'markets' | 'account'
   setSheet: (s: null | 'markets' | 'account') => void
-  /** The step your agent is on: 0 watches, 1 calls, 2 asks first, 3 trades. */
+  /** Where it is inside the model: 0 learning (no strategy yet), 1 learning and practising, 2 trading and asking first, 3 trading. */
   step: StepN
   relation: Relation
-  /** How ready it is: the thirteen marks, the mode, what's next. */
+  /** Its state (Learning, Ready, Trading), its checks and what's next. */
   ready: Ready
   /** A trade to play back (Replays, or the one that just closed). */
   replay: ReplayRef | null
@@ -190,12 +202,13 @@ const nowS = () => Math.floor(Date.now() / 1000)
 export function HxProvider({ children }: { children: ReactNode }) {
   const v = useVenue()
   const q = useSearchParams()
-  const demoQ = q.get('demo')
-  const demo = (DEMOS as string[]).includes(demoQ ?? '') ? (demoQ as Demo) : null
+  const demoRaw = q.get('demo') ?? ''
+  const demoQ = DEMO_ALIAS[demoRaw] ?? demoRaw
+  const demo = (DEMOS as string[]).includes(demoQ) ? (demoQ as Demo) : null
   const path = usePathname() ?? '/'
   const router = useRouter()
   const view: View = path.startsWith('/agents') ? 'agents' : path.startsWith('/agent') ? 'agent' : path.startsWith('/account') ? 'pass' : path.startsWith('/markets') ? 'markets' : path.startsWith('/learn') || path.startsWith('/replays') || path.startsWith('/playbook') ? 'replays' : path.startsWith('/trade') ? 'desk' : 'today'
-  // A demo of the desk (today, auto, ask, back, night, idle) opens on the Desk; the trade demos on Trade.
+  // A demo of the desk (today, ready, auto, ask, back, night, idle) opens on the Desk; the trade demos on Trade.
   const home: Hx['home'] = demo ? (DESK_DEMOS.includes(demo) ? 'today' : 'trade') : !v.known ? 'wait' : v.signedIn && !v.guest ? 'today' : 'landing'
   const onTrade = view === 'desk' || (view === 'today' && home === 'trade')
   const marketId = v.marketId
@@ -222,37 +235,27 @@ export function HxProvider({ children }: { children: ReactNode }) {
   const seat = demo ? demoSeat : liveSeat
   const realLearned = v.me?.agent.learned ?? null
   const learned = demo ? EX_LEARNED : realLearned
-  // The read example ends where a trader who just connected stands: strategy written, no calls yet.
-  // The example's own answer, kept here so its yes counts on the line: it asks with two yeses closed, and yours is the third.
+  // The example's own answer to its ask, kept here so the ask example can be walked through.
   const [answered, setAnswered] = useState<null | 'place' | 'skip'>(null)
-  const gates: Gates | null =
-    demo === 'read'
-      ? { ...EX_GATES, calls: 0, approved: 0, canAsk: false, canAuto: false }
-      : demo === 'ask'
-        ? { ...EX_GATES, approved: answered === 'place' ? 3 : 2, canAuto: answered === 'place' }
-        : demo
-          ? EX_GATES
-          : (v.me?.gates ?? null)
+  // The read example ends where a trader who just connected stands: strategy written, no practice yet. Learning is
+  // seven practice trades in; every other example is ready.
+  const readiness: Readiness | null = demo === 'read' ? exReadiness(0) : demo === 'today' || demo === 'idle' ? exReadiness(7) : demo ? exReadiness(10) : (v.me?.readiness ?? null)
 
-  // Each step is earned in order: a strategy, its calls, then real trades you said yes to. Then your money
-  // has to be ready for it: USDC in the account, trading approved, and the day not stopped.
+  // Unlocking waits for your agent to say it's ready (lib/agent/readiness.ts). Then your money has to be ready for
+  // it: USDC in the account, trading approved, and the day not stopped. Once unlocked, asking first or not is yours.
   const lockedFor = useCallback(
     (s: Seat): string | null => {
       if (s === 'you') return null
-      // An example keeps the real order of steps: on its own only after three yeses (the ask example's third is yours).
-      if (demo) return s === 'agent' && gates && gates.approved < gates.approvedToAuto ? `It trades on its own after ${gates.approvedToAuto} real trades you said yes to. ${gates.approved} so far.` : null
+      if (demo) return readiness?.ready ? null : (readiness?.next ?? 'Your agent isn’t ready yet.')
       // A dev preview stands in for a connected wallet, with example money.
       if ((!v.signedIn || v.guest) && !v.preview) return 'Connect your Solana wallet first.'
-      const g = gates
-      if (!g?.strategy) return `Your agent writes your strategy after ${Math.max(1, g?.need ?? learned?.needed ?? 5)} more of your trades.`
-      if (g.calls < g.callsToAsk) return `It asks first after ${g.callsToAsk} calls you judged. ${g.calls} so far${g.toJudge ? `, ${g.toJudge} to judge` : ''}.`
-      if (s === 'agent' && g.approved < g.approvedToAuto) return `It trades on its own after ${g.approvedToAuto} real trades you said yes to. ${g.approved} so far.`
+      if (liveSeat === 'you' && !readiness?.ready) return readiness?.next ?? 'Your agent isn’t ready yet.'
       if (!v.funded) return 'Add USDC to your account first.'
       if (!v.approved) return 'Approve trading first.'
       if (v.real.today.stopped) return 'Today’s loss limit is reached. Your agent waits for tomorrow.'
       return null
     },
-    [demo, v.signedIn, v.guest, v.preview, gates, learned?.needed, v.funded, v.approved, v.real.today.stopped],
+    [demo, v.signedIn, v.guest, v.preview, readiness, liveSeat, v.funded, v.approved, v.real.today.stopped],
   )
   const nextSeat: Seat | null = seat === 'you' ? 'together' : seat === 'together' ? 'agent' : null
   const locked = nextSeat ? lockedFor(nextSeat) : null
@@ -284,45 +287,35 @@ export function HxProvider({ children }: { children: ReactNode }) {
   // ---- the step it is on, and who does what, in words ------------------------------------------------
   const step: StepN = seat === 'agent' ? 3 : seat === 'together' ? 2 : learned?.strategy ? 1 : 0
   const strangerNow = !demo && !v.preview && (!v.signedIn || v.guest)
+  const ready: Ready = useMemo(() => readyOf({ readiness, mode: seat === 'agent' ? 'auto' : seat === 'together' ? 'ask' : 'off', stranger: strangerNow }), [readiness, seat, strangerNow])
   const relation: Relation = useMemo(() => {
-    const g = gates
-    const plural = (n: number, one: string, many: string) => `${n} more ${n === 1 ? one : many}`
-    if (step === 3) return { first: { who: 'agent', text: 'Your agent trades.' }, second: { who: 'you', text: 'You watch.' }, next: 'Inside your limits. One tap takes it back.' }
-    if (step === 2) {
-      const left = g ? Math.max(0, g.approvedToAuto - g.approved) : 3
-      return { first: { who: 'agent', text: 'Your agent asks.' }, second: { who: 'you', text: 'You say yes.' }, next: left > 0 ? `${plural(left, 'yes', 'yeses')}, then it can trade on its own.` : 'It has earned trading on its own.' }
-    }
-    if (step === 1) {
-      const left = g ? Math.max(0, g.callsToAsk - g.calls) : 5
-      return { first: { who: 'you', text: 'You trade.' }, second: { who: 'agent', text: 'Your agent calls.' }, next: left > 0 ? `${plural(left, 'call', 'calls')}, then it can ask you first.` : 'It has earned asking you first.' }
-    }
-    const need = Math.max(1, g?.need ?? learned?.needed ?? 5)
-    return {
-      first: { who: 'you', text: 'You trade.' },
-      second: { who: 'agent', text: 'Your agent watches.' },
-      next: strangerNow ? 'Connect your wallet and it reads your trading history first.' : `${plural(need, 'of your trades', 'of your trades')}, then it writes your strategy.`,
-    }
-  }, [step, gates, learned?.needed, strangerNow])
+    if (ready.state === 'trading')
+      return ready.asks
+        ? { first: { who: 'agent', text: 'Your agent asks.' }, second: { who: 'you', text: 'You say yes.' }, next: 'Inside your limits. One tap takes it back.' }
+        : { first: { who: 'agent', text: 'Your agent trades.' }, second: { who: 'you', text: 'You watch.' }, next: 'Inside your limits. One tap takes it back.' }
+    if (ready.state === 'ready') return { first: { who: 'agent', text: 'Your agent is ready.' }, second: { who: 'you', text: 'You decide.' }, next: 'Unlock lets it trade your balance on its own.' }
+    return { first: { who: 'you', text: 'You trade.' }, second: { who: 'agent', text: 'Your agent learns and practises.' }, next: ready.next }
+  }, [ready])
 
-  const ready: Ready = useMemo(() => readyOf({ gates, strategy: Boolean(learned?.strategy), needed: learned?.needed, step, stranger: strangerNow, example: Boolean(demo) }), [gates, learned?.strategy, learned?.needed, step, strangerNow, demo])
-
-  const prevStep = useRef<StepN | null>(null)
+  const prevState = useRef<Ready['state'] | null>(null)
   const [crossed, setCrossed] = useState<Hx['crossed']>(null)
   useEffect(() => {
     // Nothing "just changed" while the account is still loading.
     if (v.loading) return
-    const was = prevStep.current
-    prevStep.current = step
-    if (was == null || was === step) return
+    const was = prevState.current
+    const now = ready.state
+    prevState.current = now
+    if (was == null || was === now) return
     const id = Date.now()
-    setCrossed({ key: step > was ? (step === 1 ? 'learn' : step === 2 ? 'propose' : 'place') : 'place', to: step > was ? 'agent' : 'you', id, step })
+    const up = (was === 'learning' && now !== 'learning') || (was === 'ready' && now === 'trading')
+    setCrossed({ key: now === 'trading' ? 'place' : now === 'ready' ? 'learn' : 'place', to: up ? 'agent' : 'you', id, state: now })
     const t = setTimeout(() => setCrossed(c => (c?.id === id ? null : c)), 3600)
     return () => clearTimeout(t)
-  }, [step, v.loading])
+  }, [ready.state, v.loading])
 
   // ---- the record beside you: your real trades, and its calls ---------------------------------------
   const record: Record2 | null = useMemo(() => {
-    if (demo) return EX_RECORD
+    if (demo) return exRecord(demo === 'read' ? 0 : demo === 'today' || demo === 'idle' ? 7 : 10)
     const me = v.me
     if (!me) return null
     const curve = (ps: { pnl: number | null; closed_at: number | null }[]) => {
@@ -582,7 +575,7 @@ export function HxProvider({ children }: { children: ReactNode }) {
     locked,
     lockedFor,
     setSeat,
-    gates,
+    readiness,
     jobs,
     agentJobs,
     crossed,

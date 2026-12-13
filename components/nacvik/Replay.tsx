@@ -612,7 +612,7 @@ function compareOf(d: Ready, b: Beats): { a: number; b: number; label: string } 
 function pathLine(t: ReplayTrade, b: Beats): string {
   const m = b.mine
   const S = t.example && !t.call ? 'The trade' : 'Your trade'
-  if (!m) return t.call ? 'Its call, on live prices. No money.' : 'Its trade, as it ran.'
+  if (!m) return t.call ? 'Its practice trade, on live prices. Practice money.' : 'Its trade, as it ran.'
   const nm = t.example ? '' : ', no money'
   if (m.kind === 'same') return `${S}, as it ran.`
   if (m.kind === 'lev') return `${S} at ${t.leverage}×. Mine at ${Math.round((m.scale ?? 1) * t.leverage)}×${nm}.`
@@ -729,7 +729,7 @@ function Player({ d, lesson, onClose, fresh }: { d: Ready; lesson: PositionView 
     }
   }
 
-  const [head, tail] = t.call ? ['Its call', 'no money'] : t.example ? [t.example.title, 'on a real chart'] : [t.who === 'agent' ? 'Its trade' : 'Your trade', 'replay']
+  const [head, tail] = t.call ? ['Its practice', 'practice money'] : t.example ? [t.example.title, 'on a real chart'] : [t.who === 'agent' ? 'Its trade' : 'Your trade', 'replay']
   const sentence = `${t.side === 'long' ? 'Long' : 'Short'} ${t.symbol} with ${money(t.margin)} at ${t.leverage}×${t.stop != null ? `, stop ${((Math.abs(t.entry - t.stop) / t.entry) * 100).toFixed(1).replace(/\.0$/, '')}%` : ''}.`
   const m = b.mine
   const mineWord = !m || m.kind === 'same' ? null : s.mineRiding == null ? (m.kind === 'level' ? `Mine waits at ${px(m.mark.p)}` : null) : m.kind === 'skip' || (m.kind === 'level' && !m.fill) ? 'Mine: no trade · $0' : `Mine ${signed(s.mineRiding)}`
@@ -1206,12 +1206,12 @@ function MovesFold({ d, deciding, its, price }: { d: Ready; deciding: string; it
   )
 }
 
-/** Its trades and its calls end in its own three lines: what it did, the rule it went by, and what it cost or risked. */
+/** Its trades and its practice trades end in its own three lines: what it did, the rule it went by, and what it cost or risked. */
 function ItsLines({ l, call }: { l: ReturnType<typeof lessonOf>; call: boolean }) {
   const rows: { mark: ReactNode; k: string; color?: string; text: string; sub?: string | null }[] = [
-    { mark: <Ring size={10} />, k: call ? 'Its call' : 'Its trade', color: 'var(--agent)', text: l.you },
+    { mark: <Ring size={10} />, k: call ? 'Its practice' : 'Its trade', color: 'var(--agent)', text: l.you },
     { mark: <RuleMark size={14} />, k: 'Its rule', text: l.agent, sub: call ? 'Written from your trades.' : l.agentSub },
-    { mark: <Dot size={9} />, k: call ? 'No money' : 'The price', text: l.price },
+    { mark: <Dot size={9} />, k: call ? 'Practice money' : 'The price', text: l.price },
   ]
   return (
     <div className="grid gap-1.5" data-its-lines>
@@ -1254,11 +1254,11 @@ function EndCard({ d, b, deb, generic, fresh, onAgain, onClose }: { d: Ready; b:
       <div className="flex items-center justify-between gap-3 h-11">
         <span className="text-[14px] font-semibold flex items-center gap-2 min-w-0">
           <span className="truncate">
-            {t.call ? 'Its call' : t.example ? t.example.title : 'Lesson'}{' '}
+            {t.call ? 'Its practice' : t.example ? t.example.title : 'Lesson'}{' '}
             <span className="font-medium" style={{ color: 'var(--ink-3)' }}>
               {t.call ? (
                 <>
-                  · <b style={{ color: tone(t.pnl) }}>{signed(t.pnl)}</b> no money
+                  · <b style={{ color: tone(t.pnl) }}>{signed(t.pnl)}</b> practice money
                 </>
               ) : t.example ? (
                 <span className="hidden sm:inline">· real {t.symbol} candles</span>
@@ -1301,7 +1301,7 @@ function EndCard({ d, b, deb, generic, fresh, onAgain, onClose }: { d: Ready; b:
       <MovesFold d={d} deciding={b.deciding.key} its={its} price={l.price} />
       {t.example && (
         <p className="text-[12.5px] mt-5" style={{ color: 'var(--ink-3)' }}>
-          {t.call ? `An example of a call, on real ${t.symbol} candles` : `An example on real ${t.symbol} candles`}: a {t.side} with {money(t.margin)} at {t.leverage}×. No money, nobody’s trade.
+          {t.call ? `An example of a practice trade, on real ${t.symbol} candles` : `An example on real ${t.symbol} candles`}: a {t.side} with {money(t.margin)} at {t.leverage}×. No money, nobody’s trade.
         </p>
       )}
       <div className="flex-1" />

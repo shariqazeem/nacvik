@@ -29,7 +29,7 @@ import { TF_MS, type Tf } from '@/lib/markets/types'
 import { useCandles } from '@/components/venue/Chart'
 import { IDLE, RAISED, type Machine, type MLevel, type MState } from './machine'
 import { axisPx, ChartSkeleton, TradeChart, useCovered, type ChartLine, type LineKey, type LiqMark, type Marks, type RunbackView, type YouMark } from './TradeChart'
-import { drawHead, halo, HEAD_BOT, HEAD_TOP, markX, MARKS_END, pill, RAIL_Y, readPal, TOP_ROOM, type Pal } from '../chart/paint'
+import { drawHead, halo, HEAD_BOT, HEAD_TOP, markX, pill, RAIL_Y, readPal, TOP_ROOM, type Pal } from '../chart/paint'
 import type { Eye } from '../kit/Face'
 
 type Bar = CandlestickData<UTCTimestamp>
@@ -116,7 +116,6 @@ const PILL_GAP = 25
 /** Room over the candles on the desk's chart, where nothing rides along the top. */
 const BARE_TOP = 10
 const onLine = (lines: ChartLine[], price: number) => lines.some(l => Math.abs(l.price - price) <= price * 1e-6)
-const earned = (marks: Marks | null, i: number) => (marks ? (i < 5 ? i < marks.you : i < 10 ? i - 5 < marks.calls : i - 10 < marks.yes) : false)
 
 /* ------------------------------------------------------------------------------------------------------------ */
 /* Ink candles (up hollow, down solid) by default, or red and green, as you choose. Kept on this device.          */
@@ -773,7 +772,7 @@ class Ink implements ISeriesPrimitive<Time> {
     c.restore()
   }
 
-  /** The rail along the top with its thirteen graduations, and the head that rides it, its arm and its pen. */
+  /** The rail along the top, and the head that rides it, its arm and its pen. */
   private drawMachine(c: CanvasRenderingContext2D, w: number, m: MState) {
     const p = this.pal
     const sc = this.sc
@@ -785,41 +784,13 @@ class Ink implements ISeriesPrimitive<Time> {
     c.lineTo(w - 2, RAIL_Y + 0.5)
     c.stroke()
     c.globalAlpha = 0.22
-    for (let x = MARKS_END(L) + 12; x <= w - 4; x += 12) {
+    for (let x = L + 12; x <= w - 4; x += 12) {
       c.beginPath()
       c.moveTo(Math.round(x) + 0.5, RAIL_Y - 3)
       c.lineTo(Math.round(x) + 0.5, RAIL_Y)
       c.stroke()
     }
     c.restore()
-
-    // Pencil until earned, ink after; a loss inks the same.
-    const cy = RAIL_Y - 6
-    const ring = (x: number, r: number, col: string, lw: number, dash?: number[]) => {
-      c.beginPath()
-      c.arc(x, cy, r, 0, Math.PI * 2)
-      c.strokeStyle = col
-      c.lineWidth = lw
-      c.setLineDash(dash ?? [])
-      c.stroke()
-      c.setLineDash([])
-    }
-    const dot = (x: number, r: number, col: string) => {
-      c.beginPath()
-      c.arc(x, cy, r, 0, Math.PI * 2)
-      c.fillStyle = col
-      c.fill()
-    }
-    for (let i = 0; i < 13; i++) {
-      const x = markX(L, i)
-      const on = earned(sc.marks, i)
-      if (i < 5) on ? dot(x, 2.7, p.ink) : ring(x, 2.3, p.pencil, 1)
-      else if (i < 10) on ? ring(x, 2.55, p.agent, 1.5) : ring(x, 2.6, p.pencil, 1, [1, 1.3])
-      else {
-        on ? dot(x - 3.1, 2.2, p.ink) : ring(x - 3.1, 1.9, p.pencil, 1)
-        on ? ring(x + 2.7, 2.15, p.agent, 1.3) : ring(x + 2.7, 2.3, p.pencil, 1, [1, 1.3])
-      }
-    }
 
     // A measurement it is making: a bar from one price to the other.
     if (m.ruler) {

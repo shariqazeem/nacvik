@@ -887,20 +887,19 @@ function Pills({ g, laid }: { g: Geom; laid: (Pill & { at: number })[] }) {
  * The thirteen graduations at the start of the rail, 5 · 5 · 3, drawn with the marks the agent page draws: a dot
  * for each of your trades, a ring for each of its calls, a dot and a ring for each of your yeses.
  */
-export type Marks = { you: number; calls: number; yes: number }
+/** Where your agent's learning stands: your trades toward your strategy, and its practice trades closed. */
+export type Marks = { you: number; practice: number }
 const markX = (g: Geom, i: number) => g.fxToX(0) + 4 + (i < 5 ? i * 9 : i < 10 ? 8 + i * 9 : 106 + (i - 10) * 13)
 /** An empty graduation: the pencil grey the agent page uses. */
 const PENCIL = '#A3A39E'
-const earned = (marks: Marks | null, i: number) => (marks ? (i < 5 ? i < marks.you : i < 10 ? i - 5 < marks.calls : i - 10 < marks.yes) : false)
 
 function Arm({ g, m, marks }: { g: Geom; m: MState; marks: Marks | null }) {
   const hx = g.fxToX(Math.max(-0.2, Math.min(1, m.fx)))
   const hy = m.p == null ? RAIL_Y + RAISED : g.y(m.p)
   const x0 = g.fxToX(0) - 6
   const x1 = g.axisX - 2
-  const gradEnd = markX(g, 12) + 12
   const ticks: number[] = []
-  for (let x = gradEnd + 12; x <= x1; x += 12) ticks.push(x)
+  for (let x = x0 + 18; x <= x1; x += 12) ticks.push(x)
   const ruler = m.ruler
   const tagLeft = hx > g.axisX - 120
   return (
@@ -909,25 +908,6 @@ function Arm({ g, m, marks }: { g: Geom; m: MState; marks: Marks | null }) {
       {ticks.map(x => (
         <line key={x} x1={x + 0.5} x2={x + 0.5} y1={RAIL_Y - 3} y2={RAIL_Y} stroke={INK} strokeWidth={1} opacity={0.22} />
       ))}
-      {/* pencil until earned, ink after, never removed; a loss inks the same */}
-      <g data-graduations>
-        {Array.from({ length: 13 }, (_, i) => {
-          const x = markX(g, i)
-          const on = earned(marks, i)
-          const cy = RAIL_Y - 6
-          const cls = on && m.ink === i ? 'hx-inkmark' : undefined
-          const kind = on ? 'ink' : 'pencil'
-          if (i < 5) return on ? <circle key={i} cx={x} cy={cy} r={2.7} fill={INK} className={cls} data-mark={kind} /> : <circle key={i} cx={x} cy={cy} r={2.3} fill="none" stroke={PENCIL} strokeWidth={1} data-mark={kind} />
-          if (i < 10)
-            return on ? <circle key={i} cx={x} cy={cy} r={2.55} fill="none" stroke={AG} strokeWidth={1.5} className={cls} data-mark={kind} /> : <circle key={i} cx={x} cy={cy} r={2.6} fill="none" stroke={PENCIL} strokeWidth={1} strokeDasharray="1 1.3" data-mark={kind} />
-          return (
-            <g key={i} className={cls} data-mark={kind}>
-              {on ? <circle cx={x - 3.1} cy={cy} r={2.2} fill={INK} /> : <circle cx={x - 3.1} cy={cy} r={1.9} fill="none" stroke={PENCIL} strokeWidth={1} />}
-              {on ? <circle cx={x + 2.7} cy={cy} r={2.15} fill="none" stroke={AG} strokeWidth={1.3} /> : <circle cx={x + 2.7} cy={cy} r={2.3} fill="none" stroke={PENCIL} strokeWidth={1} strokeDasharray="1 1.3" />}
-            </g>
-          )
-        })}
-      </g>
       {ruler && (
         <g data-ruler>
           {(() => {

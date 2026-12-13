@@ -125,7 +125,7 @@ function untilText(at: number, t = now()): string {
 
 /** Once a UTC day per account, why a setup it found went nowhere. Calls stop at their share of the day (./budget.ts). */
 function paused(wallet: string, account: Account) {
-  const limit = account === 'real' ? 'today’s limit for Claude calls' : 'today’s share of Claude for my calls'
+  const limit = account === 'real' ? 'today’s limit for Claude calls' : 'today’s share of Claude for my practice'
   step(wallet, account, 'manage', `I’ve reached ${limit}. I don’t trade without Claude, so I’m paused until 00:00 UTC.`, {
     key: `budget:${Math.floor(now() / 86_400)}:${account}`,
     skipped: true,

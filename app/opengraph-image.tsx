@@ -4,7 +4,7 @@ import { ImageResponse } from 'next/og'
 import { AGENT, INK, INK_2, INK_3, LINE, OG_SIZE, OgDot, OgLogo, OgRing, PANEL, PAPER, ogFonts } from '@/lib/og/card'
 
 export const alt =
-  'Nacvik. Learn perps on real money. Train the agent that trades for you. Every trade teaches you. Every lesson trains it. How your agent gets ready: watching (you trade, it watches), shadow mode (it calls, you judge), supervised (it asks, you decide), on its own (it trades, you watch). Your agent on the hourly SOL chart: the rail, the two levels it drew, your stop, and its line: at 3×, a 30.8% fall liquidates you; your stop closes it first, at −$1.55.'
+  'Nacvik. Learn perps on real money. Train the agent that trades for you. Every trade teaches you. Every lesson trains it. How your agent gets ready: learning (you trade, it learns; it practises with practice money), ready (it says so, you unlock it), trading (it trades inside your limits, you watch). Your agent on the hourly SOL chart: the rail, the two levels it drew, your stop, and its line: at 3×, a 30.8% fall liquidates you; your stop closes it first, at −$1.55.'
 export const size = OG_SIZE
 export const contentType = 'image/png'
 export const runtime = 'nodejs'
@@ -26,42 +26,42 @@ function Line({ words }: { words: string[] }) {
 
 const EMPTY = '#A3A39E'
 
-/** One mark of the ready line: your trade (a dot), its call (a ring), or a real trade you said yes to (both). */
-function Mark({ kind, on }: { kind: 'dot' | 'ring' | 'pair'; on: boolean }) {
-  const dot = (
-    <div style={{ display: 'flex', width: 14, height: 14, borderRadius: 14, background: on ? INK : 'transparent', border: on ? 'none' : `2px solid ${EMPTY}` }} />
-  )
-  const ring = (
-    <div style={{ display: 'flex', width: 17, height: 17, borderRadius: 17, border: on ? `4px solid ${AGENT}` : `2px dashed ${EMPTY}` }} />
-  )
-  if (kind === 'dot') return dot
-  if (kind === 'ring') return ring
-  return (
-    <div style={{ display: 'flex', alignItems: 'center' }}>
-      {dot}
-      <div style={{ display: 'flex', width: 3 }} />
-      {ring}
-    </div>
-  )
+type Kind = 'dot' | 'ring' | 'check'
+
+/** One mark: your trade (a dot), one of its practice trades (a ring), or one of its ready checks (a ring that fills). */
+function Mark({ kind, on }: { kind: Kind; on: boolean }) {
+  if (kind === 'dot') return <div style={{ display: 'flex', width: 14, height: 14, borderRadius: 14, background: on ? INK : 'transparent', border: on ? 'none' : `2px solid ${EMPTY}` }} />
+  if (kind === 'check') return <div style={{ display: 'flex', width: 16, height: 16, borderRadius: 16, border: on ? `4px solid ${AGENT}` : `2px solid ${EMPTY}` }} />
+  return <div style={{ display: 'flex', width: 13, height: 13, borderRadius: 13, border: on ? `3.5px solid ${AGENT}` : `2px dashed ${EMPTY}` }} />
 }
 
-/** One mode of the four, with both halves of it (yours in ink, its in magenta), and its marks: an illustration of an agent part of the way there. */
-function Mode({ name, halves, kind, n, on, live = false }: { name: string; halves: [string, string]; kind: 'dot' | 'ring' | 'pair'; n: number; on: number; live?: boolean }) {
+type Beat = { halves: [string, string]; kind?: Kind; n?: number; on?: number }
+
+/** One of the three states, each beat in it with both halves (yours in ink, its in magenta) and its marks: an illustration of an agent part of the way there. */
+function State({ name, beats, at = 'todo' }: { name: string; beats: Beat[]; at?: 'done' | 'now' | 'todo' }) {
   const its = (h: string) => h.startsWith('It ')
   return (
-    <div style={{ display: 'flex', alignItems: 'center', height: 38, borderTop: `1px solid ${LINE}` }}>
-      <div style={{ display: 'flex', width: 22 }}>{live ? <OgRing size={14} /> : on >= n ? <OgDot size={9} /> : <div style={{ display: 'flex', width: 10, height: 10, borderRadius: 10, border: `2px solid ${EMPTY}` }} />}</div>
-      <div style={{ display: 'flex', width: 166, fontSize: 21, fontWeight: 800, letterSpacing: -0.3, color: INK }}>{name}</div>
-      {halves.map((h, i) => (
-        <div key={i} style={{ display: 'flex', fontSize: 18, fontWeight: 700, color: its(h) ? AGENT : INK, marginLeft: i ? 6 : 0 }}>
-          {h}
-        </div>
-      ))}
-      <div style={{ display: 'flex', flex: 1 }} />
-      <div style={{ display: 'flex', alignItems: 'center' }}>
-        {Array.from({ length: n }, (_, i) => (
-          <div key={i} style={{ display: 'flex', marginLeft: i ? 8 : 0 }}>
-            <Mark kind={kind} on={i < on} />
+    <div style={{ display: 'flex', borderTop: `1px solid ${LINE}` }}>
+      <div style={{ display: 'flex', width: 22, height: 38, alignItems: 'center' }}>
+        {at === 'now' ? <OgRing size={14} /> : at === 'done' ? <OgDot size={9} /> : <div style={{ display: 'flex', width: 10, height: 10, borderRadius: 10, border: `2px solid ${EMPTY}` }} />}
+      </div>
+      <div style={{ display: 'flex', width: 132, height: 38, alignItems: 'center', fontSize: 21, fontWeight: 800, letterSpacing: -0.3, color: INK }}>{name}</div>
+      <div style={{ display: 'flex', flexDirection: 'column', flex: 1 }}>
+        {beats.map((b, k) => (
+          <div key={k} style={{ display: 'flex', alignItems: 'center', height: 38 }}>
+            {b.halves.map((h, i) => (
+              <div key={i} style={{ display: 'flex', fontSize: 18, fontWeight: 700, color: its(h) ? AGENT : INK, marginLeft: i ? 6 : 0 }}>
+                {h}
+              </div>
+            ))}
+            <div style={{ display: 'flex', flex: 1 }} />
+            <div style={{ display: 'flex', alignItems: 'center' }}>
+              {Array.from({ length: b.n ?? 0 }, (_, i) => (
+                <div key={i} style={{ display: 'flex', marginLeft: i ? (b.kind === 'ring' ? 4 : 8) : 0 }}>
+                  <Mark kind={b.kind ?? 'dot'} on={i < (b.on ?? 0)} />
+                </div>
+              ))}
+            </div>
           </div>
         ))}
       </div>
@@ -75,8 +75,8 @@ const machineSrc = () => (machine ??= `data:image/png;base64,${readFileSync(join
 
 /**
  * The card a nacvik.xyz link shows on X, Telegram and Discord: the first screen's line, how an agent gets
- * ready (the four modes and their marks, drawn part of the way, as an illustration), and your agent on the live
- * chart as the trade screen shows it, with the line it said there (a real capture, not a pick).
+ * ready (Learning, Ready, Trading, with their marks drawn part of the way, as an illustration), and your agent on
+ * the live chart as the trade screen shows it, with the line it said there (a real capture, not a pick).
  */
 export default function OpenGraphImage() {
   return new ImageResponse(
@@ -95,10 +95,16 @@ export default function OpenGraphImage() {
               Every trade teaches you. Every lesson trains it.
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', marginTop: 18, width: 560 }}>
-              <Mode name="Watching" halves={['You trade.', 'It watches.']} kind="dot" n={5} on={5} />
-              <Mode name="Shadow mode" halves={['It calls.', 'You judge.']} kind="ring" n={5} on={3} live />
-              <Mode name="Supervised" halves={['It asks.', 'You decide.']} kind="pair" n={3} on={0} />
-              <Mode name="On its own" halves={['It trades.', 'You watch.']} kind="pair" n={1} on={0} />
+              <State
+                name="Learning"
+                at="now"
+                beats={[
+                  { halves: ['You trade.', 'It learns.'], kind: 'dot', n: 5, on: 5 },
+                  { halves: ['It practises.', 'You check.'], kind: 'ring', n: 10, on: 7 },
+                ]}
+              />
+              <State name="Ready" beats={[{ halves: ['It says so.', 'You unlock.'], kind: 'check', n: 3, on: 1 }]} />
+              <State name="Trading" beats={[{ halves: ['It trades.', 'You watch.'] }]} />
             </div>
           </div>
 

@@ -117,32 +117,49 @@ export function Rec({
   )
 }
 
-export const STOPS = ['Watching', 'Shadow', 'Supervised', 'On its own'] as const
-export const STOPS_FULL = ['Watching', 'Shadow mode', 'Supervised', 'On its own'] as const
+export const STATE_NAMES = ['Learning', 'Ready', 'Trading'] as const
+export type AgentState = 'learning' | 'ready' | 'trading'
 
 /**
- * What it may do: one control, four stops. Done stops are ink, the one it is on is filled with its ring in it,
- * the ones it hasn't earned are grey. A tap asks for a stop; the page decides what that means (one tap back,
- * a hold to give it more).
+ * Where your agent is, as one line of three: Learning (it learns from you and practises), Ready (it says so, on its
+ * evidence) and Trading (you unlocked it). The state it's in is filled, with its ring; the ones behind it are ink.
+ * Nothing here is a control: Ready is its call, Trading is the Unlock under it.
  */
-export function Switch({ step, onPick, full = false, className }: { step: StepN; onPick?: (s: StepN) => void; full?: boolean; className?: string }) {
-  const names = full ? STOPS_FULL : STOPS
+export function States({ state, className, onPick }: { state: AgentState; className?: string; onPick?: (i: number) => void }) {
+  const i = state === 'learning' ? 0 : state === 'ready' ? 1 : 2
   return (
-    <div className={cx('k-auto', className)} role="radiogroup" aria-label="What your agent may do" data-switch={step}>
-      <span className="k-fill" style={{ left: `${step * 25}%` }} aria-hidden />
-      {names.map((n, i) => (
-        <button
-          key={n}
-          type="button"
-          role="radio"
-          aria-checked={i === step}
-          className={i === step ? 'on' : i < step ? 'done' : ''}
-          onClick={() => onPick?.(i as StepN)}
-          data-stop={i}
-        >
-          {i === step && <Its />}
-          {n}
-        </button>
+    <div className={cx('k-auto three', className)} role={onPick ? 'group' : 'list'} aria-label="Where your agent is" data-states={state}>
+      <span className="k-fill" style={{ left: `${(i * 100) / 3}%` }} aria-hidden />
+      {STATE_NAMES.map((n, k) =>
+        onPick ? (
+          <button key={n} type="button" onClick={() => onPick(k)} aria-current={k === i ? 'step' : undefined} className={cx('press', k === i ? 'on' : k < i ? 'done' : '')} data-state={n.toLowerCase()}>
+            {k === i && <Its />}
+            {n}
+          </button>
+        ) : (
+          <span key={n} role="listitem" aria-current={k === i ? 'step' : undefined} className={k === i ? 'on' : k < i ? 'done' : ''} data-state={n.toLowerCase()}>
+            {k === i && <Its />}
+            {n}
+          </span>
+        ),
+      )}
+    </div>
+  )
+}
+
+/** Its ready checks, one line each: what it needs, where that stands, and its ring filled once it holds. */
+export function Checks({ checks, className }: { checks: { key: string; ok: boolean; text: string; v: string; s?: string }[]; className?: string }) {
+  return (
+    <div className={cx('k-checks', className)} role="list" data-checks>
+      {checks.map(c => (
+        <div key={c.key} role="listitem" className={c.ok ? 'ok' : undefined} data-check={c.key} data-ok={c.ok ? '1' : '0'}>
+          <i className="m" role="img" aria-label={c.ok ? 'Holds' : 'Not yet'} />
+          <span className="min-w-0">
+            <span className="t">{c.text}</span>
+            {c.s && <span className="s">{c.s}</span>}
+          </span>
+          <span className="v">{c.v}</span>
+        </div>
       ))}
     </div>
   )

@@ -1,8 +1,9 @@
 import { BASICS, BASIC_NAME, COURSE_N } from '@/lib/course/debrief'
 
 /**
- * The one next step, for Today. Pure: what is waiting comes first (its question, your open trade, its own
- * trade), then what the money needs, then the way there: the five lessons, its five calls, three yeses.
+ * The one next step, for the Desk. Pure: what is waiting comes first (its question, your open trade, its own
+ * trade), then what the money needs, then the way there: the five lessons, then where your agent is (Learning,
+ * Ready, Trading).
  */
 
 export type Side = 'long' | 'short'
@@ -20,18 +21,15 @@ export type NextIn = {
   ask: { symbol: string; side: Side } | null
   /** Its own trade, open. */
   its: { symbol: string; side: Side; pnl: number } | null
-  /** Its calls waiting for your verdict. */
-  judge: number
-  /** 0 watches, 1 calls (Shadow mode), 2 asks first, 3 trades on its own. */
-  step: 0 | 1 | 2 | 3
-  /** Its calls on the line, 0–5, and your yeses, 0–3. */
-  calls: number
-  yes: number
+  /** Where your agent is, where that stands, and what it says comes next (lib/agent/ready.ts). */
+  state: 'learning' | 'ready' | 'trading'
+  count: string
+  says: string
 }
 
 export type NextTo = 'trade' | 'deposit' | 'connect' | 'agent'
 export type Next = {
-  key: 'connect' | 'answer' | 'open' | 'its-open' | 'coming' | 'fund' | 'lesson' | 'judge' | 'calls' | 'asks' | 'own'
+  key: 'connect' | 'answer' | 'open' | 'its-open' | 'coming' | 'fund' | 'lesson' | 'learning' | 'ready' | 'own'
   /** "Next · Lesson 3 of 5 · Cost" */
   eyebrow: string
   title: string
@@ -52,7 +50,6 @@ export const LESSON_TITLE: Record<(typeof BASICS)[number], string> = {
 }
 
 const money = (n: number) => `${n < -0.004 ? '−' : n > 0.004 ? '+' : ''}$${Math.abs(n).toFixed(2)}`
-const words = (n: number) => ['no', 'one', 'two', 'three', 'four', 'five'][n] ?? String(n)
 
 export function nextStep(s: NextIn): Next {
   if (!s.wallet)
@@ -68,14 +65,11 @@ export function nextStep(s: NextIn): Next {
   if (s.closed < COURSE_N) {
     const n = s.closed + 1
     const b = BASICS[s.closed]
-    return { key: 'lesson', eyebrow: `Next · Lesson ${n} of ${COURSE_N} · ${BASIC_NAME[b].replace(/^The /, '')}`, title: LESSON_TITLE[b], sub: 'Your next real trade. Your stop sets the most it can lose.', cta: `Start lesson ${n}`, to: 'trade', lesson: n }
+    return { key: 'lesson', eyebrow: `Next · Lesson ${n} of ${COURSE_N} · ${BASIC_NAME[b].replace(/^The /, '')}`, title: LESSON_TITLE[b], sub: 'Your next real trade. Your stop sets the most it can lose. Your agent learns from it too.', cta: `Start lesson ${n}`, to: 'trade', lesson: n }
   }
-  if (s.step === 0) return { key: 'calls', eyebrow: 'Your strategy', title: 'Five lessons in. It writes your strategy next.', sub: 'From your five trades. Then it calls trades on it, with no money.', cta: 'See your agent', to: 'agent' }
-  if (s.step >= 3) return { key: 'own', eyebrow: 'On its own', title: 'It trades. You watch.', sub: 'Inside your limits. One tap takes it back.', cta: 'See what it’s doing', to: 'agent' }
-  if (s.step === 2) return { key: 'asks', eyebrow: `Supervised · ${s.yes} of 3 yeses`, title: 'It asks before every trade.', sub: `${words(3 - s.yes)} more ${3 - s.yes === 1 ? 'yes' : 'yeses'} on real trades, then it can trade on its own.`.replace(/^./, c => c.toUpperCase()), cta: 'See what it’s watching', to: 'trade' }
-  if (s.judge > 0)
-    return { key: 'judge', eyebrow: `Shadow mode · ${s.calls} of 5 calls`, title: 'Judge its call before you see how it went.', sub: 'No money. Your verdict counts toward its next step.', cta: s.judge === 1 ? 'Judge it' : `Judge ${s.judge} calls`, to: 'agent' }
-  return { key: 'calls', eyebrow: `Shadow mode · ${s.calls} of 5 calls`, title: 'It’s watching for its next call.', sub: 'It calls on your strategy, with no money. You judge each one.', cta: 'See its strategy', to: 'agent' }
+  if (s.state === 'trading') return { key: 'own', eyebrow: 'Trading', title: 'It trades. You watch.', sub: 'Inside your limits. One tap takes it back.', cta: 'See what it’s doing', to: 'agent' }
+  if (s.state === 'ready') return { key: 'ready', eyebrow: 'Ready', title: 'Your agent says it’s ready.', sub: 'See what it learned and how its practice went, then unlock it.', cta: 'See why', to: 'agent' }
+  return { key: 'learning', eyebrow: `Learning · ${s.count}`, title: s.says, sub: 'It practises with practice money, on live prices.', cta: 'See its practice', to: 'agent' }
 }
 
 const cap = (s: string) => s[0].toUpperCase() + s.slice(1)

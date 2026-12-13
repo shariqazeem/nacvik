@@ -47,7 +47,7 @@ export function PublicSwitch({ bare = false }: { bare?: boolean } = {}) {
       ) : (
         <>
           <p className="text-[14.5px] leading-snug mt-2.5" style={{ color: 'var(--ink-2)' }}>
-            A page anyone can open: its calls beside your trades, its rules, its steps and its real orders. Off until you switch it on.
+            A page anyone can open: its practice beside your trades, its rules, its work and its real orders. Off until you switch it on.
           </p>
           <label className="block mt-3.5">
             <span className="block text-[13px] font-medium mb-1.5" style={{ color: 'var(--ink-3)' }}>

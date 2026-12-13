@@ -15,8 +15,6 @@ import { cx, Dot, Ex, priceChecks, Ring, signed, tone } from '../bits'
 import { verdictOf } from '@/lib/agent/judge'
 import { useNow } from '@/components/kit'
 import { useHx } from '../state'
-import { nextStep } from '@/lib/agent/next'
-import { NextCard } from '../Today'
 import { levelsOf, type ChartLine, type LiqMark, type RunbackView } from './TradeChart'
 import { CandleToggle, LevelsToggle, NChart, type ChartPoint, type YourMark } from './NChart'
 import { useArm, useMachineRef, type ArmDraft, type ArmTrade } from './useArm'
@@ -360,7 +358,7 @@ export function TradeScreen({ home = false }: { home?: boolean }) {
     draft,
     trace: runback && traceKey ? { key: traceKey, line: runback.rb.line } : null,
     ask: asked && pr ? { key: `${pr.id}:${pr.marginUsd}:${pr.leverage}`, stop: pr.stop, target: pr.target, worstUsd: pr.worstUsd, bestUsd: pr.bestUsd, why: pr.why } : null,
-    marks: stranger ? null : { you: h.ready.you, calls: h.ready.calls, yes: h.ready.yes },
+    marks: stranger ? null : { you: Math.min(5, h.readiness?.yours ?? 0), practice: h.readiness?.practice.n ?? 0 },
     lead: rem.lead,
   })
   // Where your leverage closes you out: while you decide (once your agent has measured it), and while your trade is open.
@@ -413,7 +411,7 @@ export function TradeScreen({ home = false }: { home?: boolean }) {
       onDrag={onDrag}
       onDragEnd={t.dragEnd}
       fmt={x => px(x).replace('$', '')}
-      marks={stranger ? null : { you: h.ready.you, calls: h.ready.calls, yes: h.ready.yes }}
+      marks={stranger ? null : { you: Math.min(5, h.readiness?.yours ?? 0), practice: h.readiness?.practice.n ?? 0 }}
       liq={liq}
       bare
       yours={yours}
@@ -694,7 +692,7 @@ function OnItsWay({ amount, at }: { amount: number; at: number }) {
   )
 }
 
-/** Under the chart on a desktop: your open trades and its calls, as a venue lists them. */
+/** Under the chart on a desktop: your open trades and its practice trades, as a venue lists them. */
 function BelowChart({ holding }: { holding: Pos | null }) {
   const h = useHx()
   const { v } = h
@@ -710,7 +708,7 @@ function BelowChart({ holding }: { holding: Pos | null }) {
         {(
           [
             ['positions', `Positions${all.length ? ` ${all.length}` : ''}`],
-            ['calls', `Its calls${calls.length ? ` ${calls.length} open` : ''}`],
+            ['calls', `Its practice${calls.length ? ` ${calls.length} open` : ''}`],
             ['history', 'History'],
           ] as const
         ).map(([k, label]) => (
@@ -794,7 +792,7 @@ function BelowChart({ holding }: { holding: Pos | null }) {
                   </tr>
                 ))
               ) : (
-                <Empty>{h.ready.step === 0 ? 'Its calls start after it writes your strategy, from your 5 trades. No money on them.' : 'No call open. It makes one when your strategy fits.'}</Empty>
+                <Empty>{h.learned?.strategy ? 'No practice trade open. It opens one when your strategy fits the market.' : 'Its practice starts when it writes your strategy, after your first 5 trades. Practice money, no real money.'}</Empty>
               ))}
             {tab === 'history' &&
               (hist.length ? (

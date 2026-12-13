@@ -98,8 +98,8 @@ function MeetAgent() {
   const given = learned?.inherited && learned.inherited.keep === 'theirs' ? learned.inherited.name : null
   const next = learned?.strategy
     ? given
-      ? `I start from ${given}’s skill. I make calls now: trades with no money, on live prices, and you judge them.`
-      : 'I have a strategy from your trades. I start making calls now: trades with no money, on live prices.'
+      ? `I start from ${given}’s skill. I practise it now, with practice money on live prices, and tell you when I’m ready.`
+      : 'I have a strategy from your trades. I practise it now, with practice money on live prices, and tell you when I’m ready.'
     : `${Math.max(1, learned?.needed ?? 5)} more of your trades and I write your strategy.`
   // The course's tuition, capped before it starts: on the account, or on a $25 deposit while it's empty.
   const equity = v.real.account?.equity ?? 0
@@ -161,9 +161,9 @@ function MeetAgent() {
       <motion.div initial={{ opacity: 0 }} animate={t >= 3 ? { opacity: 1 } : {}} transition={{ delay: 0.15 }}>
         <ol className="mt-4 grid gap-2 text-[14px] leading-snug" data-earns>
           {[
-            ['You trade. It watches.', 'Your first five trades teach one basic each: the stop, leverage, cost, the level, the exit.'],
-            ['It calls. You judge.', '5 trades with no money, on live prices, from what it learned.'],
-            ['It asks. You decide.', 'Before each real trade. After 3 you said yes to, it can trade on its own.'],
+            ['You trade. It learns.', 'Your first five trades teach one basic each: the stop, leverage, cost, the level, the exit.'],
+            ['It practises. You check.', 'Your strategy, with practice money on live prices. Its losses count too.'],
+            ['It says it’s ready. You decide.', 'With the evidence. Unlock it, and it trades inside your limits. One tap takes it back.'],
           ].map(([k, rest], i) => (
             <li key={k} className="flex items-start gap-2.5">
               <span className="w-[20px] h-[20px] rounded-full grid place-items-center shrink-0 text-[11px] font-bold num mt-[1px]" style={{ boxShadow: 'inset 0 0 0 1.5px var(--agent)', color: 'var(--agent-ink)' }}>

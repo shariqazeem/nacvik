@@ -6,9 +6,9 @@ import type { Learned, Strategy } from './learn'
 /**
  * An agent passed on: a parent's or a teacher's skill, received by someone they chose. What passes is the
  * strategy as it traded (their own rules laid over it), a dated record and their closed trades as lessons.
- * What never passes: money, the wallet, the account, and trust. The new owner's agent trades by the inherited
- * strategy, but every step is earned again on their own account (lib/agent/gates.ts): calls they judge, then
- * real trades they say yes to, inside their own limits. The skill passes on; trust is earned again.
+ * What never passes: money, the wallet, the account, and readiness. The new owner's agent practises the inherited
+ * strategy with practice money and says it's ready on their own account before they can unlock it
+ * (lib/agent/readiness.ts), inside their own limits. The skill passes on; readiness is shown again.
  */
 
 /** One of the teacher's closed real trades, kept as a lesson. Times in Unix seconds, as positions keep them. */

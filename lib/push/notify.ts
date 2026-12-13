@@ -12,7 +12,7 @@ import { money, signed } from '@/lib/agent/steps'
  * of its trades (or Pacifica liquidates it), and real trading stops for the day.
  */
 
-export type NoticeKind = 'ask' | 'fill' | 'close' | 'stop' | 'hello'
+export type NoticeKind = 'ask' | 'fill' | 'close' | 'stop' | 'hello' | 'ready'
 export type Notice = {
   kind: NoticeKind
   /** Once only: a second notice with the same key is dropped. */
@@ -190,7 +190,7 @@ export function notify(wallet: string, n: Notice) {
 // ---- the words ----
 
 type Account = 'practice' | 'real'
-const where = (a: Account) => (a === 'real' ? 'Real money' : 'A call, no money')
+const where = (a: Account) => (a === 'real' ? 'Real money' : 'Practice money')
 const lev = (x: number) => `${Number(x.toFixed(1))}×`
 
 /** Your agent asks first: it waits for your answer until the proposal expires. */
@@ -234,6 +234,19 @@ export function closeNotice(o: { account: Account; id: number; symbol: string; s
     // A close found long after it happened (the engine was down) isn't news anymore.
     until: (o.at ?? now()) + 6 * 3_600,
     tag: `trade-${o.account}-${o.id}`,
+  }
+}
+
+/** Your agent says it's ready: its practice held up. Unlocking it is yours, on the Agent page. */
+export function readyNotice(o: { at: number; n: number; wins: number; pnl: number }): Notice {
+  return {
+    kind: 'ready',
+    key: `ready:${o.at}`,
+    title: 'Your agent says it’s ready',
+    body: `It practised your strategy ${o.n} times: the last 10 won ${o.wins}, ${signed(o.pnl)} after fees. See why, then unlock it if you want.`,
+    url: '/agent',
+    until: o.at + 86_400,
+    tag: 'agent-ready',
   }
 }
 

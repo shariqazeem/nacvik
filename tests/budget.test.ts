@@ -206,13 +206,13 @@ test('the engine says it once each: the day the calls reach their share, and the
   for (let i = 0; i < 15; i++) spend('verdict')
   assert.equal(
     budgetNotice(),
-    "Agents' calls have used their share of Claude for today: 17 of 20 requests (Ask 1, verdicts 15, strategies 0, summaries 1). Until 00:00 UTC agents make no calls; the last 3 requests are kept for agents trading real money.",
+    "Agents' practice has used its share of Claude for today: 17 of 20 requests (Ask 1, verdicts 15, strategies 0, summaries 1). Until 00:00 UTC agents don't practise; the last 3 requests are kept for agents trading real money.",
   )
   assert.equal(budgetNotice(), null)
   for (let i = 0; i < 3; i++) assert.equal(spend('verdict', { real: true }), 'ok')
   assert.equal(
     budgetNotice(),
-    "Claude's budget for today is spent: 20 of 20 requests (Ask 1, verdicts 18, strategies 0, summaries 1). Until 00:00 UTC no agent makes calls, trades or proposes; Ask, strategies and summaries use their plain versions.",
+    "Claude's budget for today is spent: 20 of 20 requests (Ask 1, verdicts 18, strategies 0, summaries 1). Until 00:00 UTC no agent practises, trades or proposes; Ask, strategies and summaries use their plain versions.",
   )
   assert.equal(budgetNotice(), null)
   delete process.env.CLAUDE_DAILY_CALLS
@@ -282,7 +282,7 @@ test('no Claude, no trade: past the budget a setup gets no yes, practice and rea
   assert.deepEqual(
     paused.map(s => [s.account, s.text, s.skipped]).sort(),
     [
-      ['practice', 'I’ve reached today’s share of Claude for my calls. I don’t trade without Claude, so I’m paused until 00:00 UTC.', true],
+      ['practice', 'I’ve reached today’s share of Claude for my practice. I don’t trade without Claude, so I’m paused until 00:00 UTC.', true],
       ['real', 'I’ve reached today’s limit for Claude calls. I don’t trade without Claude, so I’m paused until 00:00 UTC.', true],
     ],
   )
@@ -317,7 +317,7 @@ test('practice never pauses real money: past practice’s share a practice setup
   assert.deepEqual([real?.take, real?.fresh, asked], [true, true, [true]])
   assert.deepEqual(
     stepsOf(wallet).filter(s => s.job === 'manage').map(s => [s.account, s.text]),
-    [['practice', 'I’ve reached today’s share of Claude for my calls. I don’t trade without Claude, so I’m paused until 00:00 UTC.']],
+    [['practice', 'I’ve reached today’s share of Claude for my practice. I don’t trade without Claude, so I’m paused until 00:00 UTC.']],
   )
   delete process.env.CLAUDE_DAILY_CALLS
   reset()

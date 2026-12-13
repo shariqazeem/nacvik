@@ -160,7 +160,7 @@ const notices = (kind: string) => db().prepare('SELECT key, title, body FROM pus
 /** A minute passes for the orders already sent (Pacifica shows a new position within seconds). */
 const aMinuteLater = () => db().prepare('UPDATE live_orders SET at = at - 60 WHERE wallet = ?').run(wallet)
 
-/** Its calls: closed no-money trades on live prices, each one you judged ("Would you have taken it?"). */
+/** Its practice trades: closed, with practice money on live prices, each one you answered ("Would you take it?"). */
 function agentCalls(n: number) {
   const t = nowSec() - 20_000
   for (let i = 0; i < n; i++)
@@ -171,19 +171,6 @@ function agentCalls(n: number) {
       )
       .run(wallet, t + i * 100, t + i * 100, t + i * 100 + 50, JSON.stringify({ review: { verdict: i % 2 ? 'no' : 'yes', reason: null, at: t + i * 100 + 60 } }))
 }
-/** One of its real trades on your account, closed: its order here, and both fills in your Pacifica history. */
-let fillId = 5_000_000
-function agentRealTrade(i: number) {
-  fillsOf(wallet) // the history tables
-  // Days ago, so it counts toward what it has earned and not toward today's orders.
-  const at = Date.now() - 3 * 86_400_000 + i * 120_000
-  const oid = 7_000_000 + i
-  db().prepare("INSERT INTO live_orders (wallet, symbol, side, amount, notional, leverage, order_id, at, who) VALUES (?, 'SOL', 'long', '0.1', 7, 3, ?, ?, 'agent')").run(wallet, oid, Math.floor(at / 1000))
-  const fill = db().prepare('INSERT INTO pac_fills (id, wallet, order_id, symbol, side, amount, price, entry, fee, pnl, cause, at) VALUES (?, ?, ?, ?, ?, 0.1, ?, 70, 0.01, ?, ?, ?)')
-  fill.run(++fillId, wallet, oid, 'SOL', 'open_long', 70, -0.01, 'normal', at)
-  fill.run(++fillId, wallet, oid + 100_000, 'SOL', 'close_long', 71, 0.09, 'normal', at + 60_000)
-}
-
 function cleanTrade(i: number) {
   const t = nowSec() - 10_000 + i * 100
   db()
@@ -389,23 +376,26 @@ test('a stop or take profit left on a market by a position that’s gone is canc
   }
 })
 
-test('your agent: off, ask me first, on its own; a proposal is placed or skipped by you', async () => {
+test('your agent: learning, ready, unlocked; asking first is yours to choose; a proposal is placed or skipped by you', async () => {
   // This browser gets notifications from here on.
   const ecdh = crypto.createECDH('prime256v1')
   ecdh.generateKeys()
   push.subscribe(wallet, { endpoint: 'https://fcm.googleapis.com/fcm/send/real-flow', keys: { p256dh: ecdh.getPublicKey().toString('base64url'), auth: crypto.randomBytes(16).toString('base64url') } })
-  assert.throws(() => real.setAgentMode(wallet, 'ask'), /writes your strategy after/)
+  assert.throws(() => real.setAgentMode(wallet, 'auto'), /write your strategy after/)
   const strategy = { markets: [{ id: 'pac-SOL', symbol: 'SOL', maxLeverage: 20 }], sides: ['long'], withTrendOnly: false, entry: 'level', maxMove1h: 0.03, leverage: 3, marginPct: 0.1, stopPct: 0.02, targetPct: 0.04, cooldownMin: 30, maxPerDay: 3, rules: [] }
   db()
     .prepare('INSERT INTO agents (wallet, status, learned, trained_on, version, updated_at) VALUES (?, ?, ?, 5, 1, ?) ON CONFLICT(wallet) DO UPDATE SET status = excluded.status, learned = excluded.learned')
     .run(wallet, 'ready', JSON.stringify({ strategy }), nowSec())
-  // It earns each step: 5 calls before it may ask.
-  assert.throws(() => real.setAgentMode(wallet, 'ask'), /asks first after 5 calls you judged. 0 so far/)
-  agentCalls(4)
-  assert.throws(() => real.setAgentMode(wallet, 'ask'), /calls you judged. 4 so far/)
+  // It practises first: ten practice trades on its strategy, at $0 or better after fees, before it says it's ready.
+  assert.throws(() => real.setAgentMode(wallet, 'ask'), /practising your strategy: 10 more practice trades/)
+  agentCalls(9)
+  assert.throws(() => real.setAgentMode(wallet, 'auto'), /1 more practice trade,/)
+  assert.equal((await real.realView(wallet)).agentMode, 'off')
   agentCalls(1)
+  // Ready: you unlock it, here asking you before each trade.
   real.setAgentMode(wallet, 'ask')
   assert.equal((await real.realView(wallet)).agentMode, 'ask')
+  assert.ok((db().prepare('SELECT unlocked_at FROM live_accounts WHERE wallet = ?').get(wallet) as { unlocked_at: number | null }).unlocked_at)
 
   const propose = () =>
     Number(
@@ -438,13 +428,12 @@ test('your agent: off, ask me first, on its own; a proposal is placed or skipped
   const c = propose()
   db().prepare('UPDATE live_proposals SET expires_at = ? WHERE id = ?').run(nowSec() - 1, c)
   await assert.rejects(real.answerProposal(wallet, c, 'place'), /expired/)
-  // Then 3 real trades you said yes to, closed, before it trades on its own.
-  assert.throws(() => real.setAgentMode(wallet, 'auto'), /on its own after 3 real trades you said yes to have closed. 0 so far/)
-  for (let i = 0; i < 3; i++) agentRealTrade(i)
+  // Unlocked, on its own or asking first is yours to choose: nothing more to earn.
   real.setAgentMode(wallet, 'auto')
   assert.equal((await real.realView(wallet)).agentMode, 'auto')
   real.setAgentMode(wallet, 'off')
   assert.equal((await real.realView(wallet)).agentMode, 'off')
+  assert.equal((db().prepare('SELECT unlocked_at FROM live_accounts WHERE wallet = ?').get(wallet) as { unlocked_at: number | null }).unlocked_at, null)
 })
 
 test('the price check: Pacifica against CoinGecko before every real order; apart by more than 1% is refused', async () => {

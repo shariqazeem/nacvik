@@ -5,7 +5,7 @@ import type { Learned } from '@/lib/agent/learn'
 import type { Market } from '@/lib/markets/types'
 import type { PositionView } from '@/lib/views'
 import type { HistoryState } from '@/lib/live/learnreal'
-import type { Gates } from '@/lib/agent/gates'
+import type { Readiness } from '@/lib/agent/readiness'
 import type { PublicSetting } from './agent'
 
 /** One of its real trades, closed: what the handover shows as evidence. Times in ms. */
@@ -23,18 +23,17 @@ export type Me = {
   guest: boolean
   /** Your closed real trades on Pacifica, newest first, as your agent learns them (open ones are in useReal). */
   you: Book
-  /** Its calls: no-money trades on live prices, sized like its real ones, and what it learned from you. */
+  /** Its practice: trades with practice money on live prices, sized like its real ones, and what it learned from you. */
   agent: Book & {
-    /** Its own closed real trades on your account. */
-    /** Its real trades: the ones you said yes to, then the ones it took on its own. `list` is the newest ten closed. */
+    /** Its real trades on your account: the ones you said yes to, then the ones it took on its own. `list` is the newest ten closed. */
     real: { trades: number; wins: number; pnl: number; list?: RealYes[] }
     status: AgentStatus
     learned: Learned | null
     startedAt: number | null
     version: number
   }
-  /** How far your agent has earned your money: its strategy, its calls, the real trades you said yes to. Null for an old practice session. */
-  gates: Gates | null
+  /** Whether your agent is ready to trade your balance, check by check (lib/agent/readiness.ts). Null for an old practice session. */
+  readiness: Readiness | null
   events: { at: number; kind: string; text: string }[]
   /** How far your agent has read your Pacifica history; null for an old practice session. */
   history: HistoryState | null

@@ -5,10 +5,9 @@ import os from 'node:os'
 import path from 'node:path'
 
 /**
- * Its calls are your practice: a call's result stays hidden until you judge it, a call counts toward asking you
- * first once it has closed and you have judged it (calls that closed before judging began count as they did),
- * your judgement is evidence, and a Supervised proposal names the rule of yours it keeps.
- * Nothing here touches the network.
+ * Its practice trades and your answers: a practice trade's result stays hidden until you say whether you'd take
+ * it, your answer is kept as evidence, readiness counts its practice whether you answered or not, and a proposal
+ * names the rule of yours it keeps. Nothing here touches the network.
  */
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nacvik-judge-'))
@@ -19,7 +18,7 @@ const { verdictOf, counts, awaiting, judgedLine, JUDGED_FROM } = await import('.
 const { callRule, ruleWords, lowerFirst } = await import('../lib/course/rules')
 const { db } = await import('../lib/db')
 const { ensureUser } = await import('../lib/practice/book')
-const { gatesOf, gateReason, CALLS_TO_ASK } = await import('../lib/agent/gates')
+const { readinessFor } = await import('../lib/agent/gates')
 const { wouldYou } = await import('../lib/agent/would')
 const { evidenceOf } = await import('../lib/course/evidence')
 
@@ -103,12 +102,12 @@ test('a rule in words keeps proper nouns and numbers as they are', () => {
   assert.equal(ruleWords({ text: 'Trade with the 1-hour trend.', source: 'trades', fromTrade: null }), 'Your rule, from your trades: trade with the 1-hour trend.')
 })
 
-test('the gate counts judged calls, keeps the ones already counted, and says how many wait for you', () => {
+test('your answers on its practice trades are kept as evidence; readiness counts its practice, answered or not', () => {
   const wallet = 'JudgeTestWallet1111111111111111111111111111'
   ensureUser(wallet)
   db()
-    .prepare("INSERT INTO agents (wallet, status, learned, updated_at) VALUES (?, 'asking', ?, ?) ON CONFLICT(wallet) DO UPDATE SET status = excluded.status, learned = excluded.learned")
-    .run(wallet, JSON.stringify({ strategy: { markets: [], sides: ['long'] } }), since)
+    .prepare("INSERT INTO agents (wallet, status, learned, started_at, updated_at) VALUES (?, 'trading', ?, ?, ?) ON CONFLICT(wallet) DO UPDATE SET status = excluded.status, learned = excluded.learned, started_at = excluded.started_at")
+    .run(wallet, JSON.stringify({ trades: 6, needed: 0, strategy: { markets: [], sides: ['long'] } }), before - 3600, since)
   const insert = (status: 'open' | 'closed', closedAt: number | null, pnl: number | null) =>
     Number(
       db()
@@ -121,19 +120,15 @@ test('the gate counts judged calls, keeps the ones already counted, and says how
   const closedSince = insert('closed', since, -0.5)
   const open = insert('open', null, null)
 
-  let g = gatesOf(wallet, [])
-  assert.equal(g.calls, 3, 'the three closed before judging began still count')
-  assert.equal(g.toJudge, 2, 'one closed since and one open wait for your judgement')
-  assert.equal(g.judgedFrom, JUDGED_FROM)
-  assert.equal(g.canAsk, false)
-  assert.equal(gateReason(g, 'ask'), `Your agent asks first after ${CALLS_TO_ASK} calls you judged. 3 so far, and 2 waiting for your judgement.`)
+  let r = readinessFor(wallet)
+  assert.equal(r.practice.n, 4, 'every closed practice trade counts, answered or not')
+  assert.equal(r.practice.open, 1)
+  assert.equal(r.ready, false)
+  assert.equal(r.next, 'I’m practising your strategy: 6 more practice trades, then I’ll tell you if I’m ready.')
 
-  // Judging the closed one inks its ring and is kept as evidence; judging the open one counts once it closes.
+  // Your answers are kept as evidence, on the closed one and the open one alike.
   wouldYou(wallet, { positionId: closedSince, would: false })
   wouldYou(wallet, { positionId: open, would: true })
-  g = gatesOf(wallet, [])
-  assert.equal(g.calls, 4)
-  assert.equal(g.toJudge, 0)
   const ev = evidenceOf(wallet, ['call_judged'])
   assert.deepEqual(
     ev.map(e => [e.skill, Number(e.ref), e.dollars]),
@@ -144,8 +139,38 @@ test('the gate counts judged calls, keeps the ones already counted, and says how
   )
 
   db().prepare("UPDATE positions SET status = 'closed', closed_at = ?, pnl = 0.3 WHERE id = ?").run(since + 600, open)
-  g = gatesOf(wallet, [])
-  assert.equal(g.calls, CALLS_TO_ASK, 'the fifth ring inks when the judged call closes')
-  assert.equal(g.canAsk, true)
-  assert.equal(gateReason(g, 'ask'), null)
+  r = readinessFor(wallet)
+  assert.equal(r.practice.n, 5)
+  assert.equal(r.practice.open, 0)
+  assert.equal(r.practice.recent.pnl, 0.55)
+})
+
+test('it tells you itself: once when its practice holds up, quietly when it stops, and never once unlocked', async () => {
+  const { announceReady } = await import('../lib/agent/gates')
+  const wallet = 'JudgeTestWallet1111111111111111111111111111'
+  const close = (pnl: number, at: number) =>
+    db()
+      .prepare(
+        "INSERT INTO positions (wallet, who, market_id, symbol, kind, side, leverage, max_leverage, margin, size, qty, entry, liq, stop, target, fee_open, funded_at, status, opened_at, closed_at, pnl, reason, hi, lo) VALUES (?, 'agent', 'pac-SOL', 'SOL', 'perp', 'long', 3, 20, 20, 60, 0.6, 100, 67, 98, 104, 0.024, ?, 'closed', ?, ?, ?, ?, 100, 100)",
+      )
+      .run(wallet, at - 600, at - 600, at, pnl, pnl > 0 ? 'target' : 'stop')
+  for (let i = 0; i < 5; i++) close(0.1, since + 1_000 + i * 60)
+  assert.equal(readinessFor(wallet).ready, true)
+  assert.equal(announceReady(wallet), 'ready')
+  assert.equal(announceReady(wallet), null, 'said once')
+  const said = db().prepare("SELECT text FROM events WHERE wallet = ? AND kind = 'agent_says_ready'").all(wallet) as { text: string }[]
+  assert.equal(said.length, 1)
+  assert.match(said[0].text, /^I’m ready\. I learned your strategy and practised it 10 times: the last 10 won 9, \+\$1\.05 after fees\./)
+  close(-3, since + 2_000)
+  assert.equal(announceReady(wallet), 'not')
+  assert.equal(announceReady(wallet), null)
+  // Ready again, but you unlocked it: it trades, so there's nothing to tell.
+  for (let i = 0; i < 10; i++) close(0.2, since + 3_000 + i * 60)
+  const { ensure } = await import('../lib/live/store')
+  ensure()
+  db()
+    .prepare("INSERT INTO live_accounts (wallet, agent_wallet, agent_sealed, bound_at, status, limits, unlocked_at, created_at, updated_at) VALUES (?, 'k', 's', 1, 'auto', '{}', 1, 1, 1)")
+    .run(wallet)
+  assert.equal(readinessFor(wallet).ready, true)
+  assert.equal(announceReady(wallet), null)
 })

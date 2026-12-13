@@ -1,6 +1,7 @@
 import './env'
 import { budgetNotice } from '@/lib/agent/budget'
 import { afterClose, agentsTick } from '@/lib/agent/trader'
+import { announceAll } from '@/lib/agent/gates'
 import { beat, LOOK_SEC } from '@/lib/agent/steps'
 import { now } from '@/lib/db'
 import { watchReal } from '@/lib/live/closes'
@@ -49,6 +50,12 @@ async function look() {
       if (n) log(`agents opened ${n}`)
     } catch (e) {
       log('agents failed', e instanceof Error ? e.message : e)
+    }
+    try {
+      const ready = announceAll()
+      if (ready) log(`agents ready: ${ready}`)
+    } catch (e) {
+      log('ready check failed', e instanceof Error ? e.message : e)
     }
     try {
       const live = await liveTick()

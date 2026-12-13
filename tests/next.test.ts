@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { nextStep, type NextIn } from '../lib/agent/next'
 
-const base: NextIn = { wallet: true, funded: true, coming: false, closed: 0, open: null, ask: null, its: null, judge: 0, step: 0, calls: 0, yes: 0 }
+const base: NextIn = { wallet: true, funded: true, coming: false, closed: 0, open: null, ask: null, its: null, state: 'learning', count: '0 of 5 trades', says: 'I learn from your trades and the marks you draw.' }
 
 test('signed out: lesson one, tried on the live chart with nothing placed', () => {
   const n = nextStep({ ...base, wallet: false })
@@ -24,13 +24,18 @@ test('money before lessons: on its way, then add USDC', () => {
   assert.equal(nextStep({ ...base, funded: false }).to, 'deposit')
 })
 
-test('the five lessons in order, then the strategy, the calls, the yeses, on its own', () => {
+test('the five lessons in order, then where your agent is: learning, ready, trading', () => {
   assert.equal(nextStep({ ...base, closed: 2 }).eyebrow, 'Next · Lesson 3 of 5 · Cost')
   assert.equal(nextStep({ ...base, closed: 2 }).cta, 'Start lesson 3')
-  assert.equal(nextStep({ ...base, closed: 5, step: 0 }).eyebrow, 'Your strategy')
-  assert.equal(nextStep({ ...base, closed: 5, step: 1, calls: 2, judge: 1 }).cta, 'Judge it')
-  assert.equal(nextStep({ ...base, closed: 5, step: 1, calls: 2, judge: 2 }).cta, 'Judge 2 calls')
-  assert.equal(nextStep({ ...base, closed: 5, step: 1, calls: 2 }).key, 'calls')
-  assert.equal(nextStep({ ...base, closed: 6, step: 2, yes: 1 }).sub, 'Two more yeses on real trades, then it can trade on its own.')
-  assert.equal(nextStep({ ...base, closed: 9, step: 3 }).key, 'own')
+  assert.match(nextStep({ ...base, closed: 2 }).sub, /Your agent learns from it too\.$/)
+  const l = nextStep({ ...base, closed: 5, count: '6 of 10 practice trades', says: 'I’m practising your strategy: 4 more practice trades, then I’ll tell you if I’m ready.' })
+  assert.equal(l.key, 'learning')
+  assert.equal(l.eyebrow, 'Learning · 6 of 10 practice trades')
+  assert.equal(l.title, 'I’m practising your strategy: 4 more practice trades, then I’ll tell you if I’m ready.')
+  assert.equal(l.to, 'agent')
+  const r = nextStep({ ...base, closed: 7, state: 'ready', count: 'Ready to unlock' })
+  assert.equal(r.key, 'ready')
+  assert.equal(r.title, 'Your agent says it’s ready.')
+  assert.equal(r.cta, 'See why')
+  assert.equal(nextStep({ ...base, closed: 9, state: 'trading' }).key, 'own')
 })

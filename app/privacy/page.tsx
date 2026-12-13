@@ -49,7 +49,7 @@ export default function Page() {
 
       <Section id="learning" title="What your agent learns from">
         <P>
-          Your trading history on Pacifica, read by your wallet’s public address: its fills and orders, which anyone can read on Pacifica. Then everything you do here: your trades and the reasons you gave, your limits, your agent’s calls and steps, its proposals and your answers, your corrections, and the strategy Claude wrote from your trades.
+          Your trading history on Pacifica, read by your wallet’s public address: its fills and orders, which anyone can read on Pacifica. Then everything you do here: your trades and the reasons you gave, your limits, your agent’s practice trades and work, its proposals and your answers, your corrections, and the strategy Claude wrote from your trades.
         </P>
       </Section>
 

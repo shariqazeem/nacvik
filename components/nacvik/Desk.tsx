@@ -25,7 +25,7 @@ function worstOf(p: { side: 'long' | 'short'; entry: number; margin: number; lev
   return Math.max(-p.margin, livePnl(p, p.stop) - fees)
 }
 
-/** While the calls' share of today's Claude budget is spent, your agent makes no calls. Say so, with the time it's back. */
+/** While practice's share of today's Claude budget is spent, your agent doesn't practise. Say so, with the time it's back. */
 export function Paused({ className = '' }: { className?: string }) {
   const h = useHx()
   const now = useNow()
@@ -35,35 +35,8 @@ export function Paused({ className = '' }: { className?: string }) {
   const at = `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`
   return (
     <p className={cx('text-[13.5px] leading-snug font-medium', className)} style={{ color: 'var(--ink-2)' }} data-paused role="status">
-      Your agent’s calls pause until {at} UTC: today’s share of Claude for calls is used. Real money keeps its own.
+      Your agent’s practice pauses until {at} UTC: today’s share of Claude for practice is used. Real money keeps its own.
     </p>
-  )
-}
-
-/** True when the hold can be offered here: your agent has earned asking you first, your money is ready, and it is off. */
-export function useAskOffer() {
-  const h = useHx()
-  const { v } = h
-  return !h.example && v.signedIn && !v.guest && h.seat === 'you' && Boolean(h.gates?.canAsk) && h.lockedFor('together') == null
-}
-
-/**
- * Once your agent's calls have earned it: the offer, in the flow. It leads to the evidence (its calls replayed,
- * a stop on every one, no money beside every result), and the hold to let it ask lives there, beside them.
- * Nothing starts from here.
- */
-export function AskOffer({ compact = false }: { compact?: boolean }) {
-  const h = useHx()
-  const n = h.gates?.calls ?? 0
-  return (
-    <div className="min-w-0" data-ask-offer>
-      <p className={cx('leading-snug', compact ? 'text-[14px] mb-2' : 'text-[15px] mb-2 text-center')} style={{ color: 'var(--ink-2)' }}>
-        <b className="font-semibold" style={{ color: 'var(--ink)' }}>{n ? `${n} calls, no money.` : 'Its calls are in.'}</b> It can ask you before each real trade now.
-      </p>
-      <button type="button" onClick={() => h.go('pass')} className={cx('press w-full font-semibold flex items-center justify-center gap-2.5', compact ? 'h-[48px] rounded-[16px] text-[15.5px]' : 'h-[56px] rounded-[20px] text-[16px]')} style={{ background: 'var(--ink)', color: 'var(--on-ink)' }} data-see-evidence>
-        <Ring size={12} color="var(--on-ink)" /> See its calls, then decide
-      </button>
-    </div>
   )
 }
 
@@ -171,7 +144,7 @@ export function useAgentNow(scope: 'market' | 'all' = 'market', said: string | n
   const ex = h.example
   const pr = h.proposal
   const strategy = Boolean(h.learned?.strategy)
-  const state = pr ? 'asking' : ex ? (h.seat === 'you' ? 'making calls' : h.agentPos ? 'trading' : 'waiting') : its ? 'trading' : h.seat === 'together' ? 'asks first' : h.seat === 'agent' ? 'looking' : strategy ? 'making calls' : 'learning'
+  const state = pr ? 'asking' : ex ? (h.seat === 'you' ? 'practising' : h.agentPos ? 'trading' : 'waiting') : its ? 'trading' : h.seat === 'together' ? 'asks first' : h.seat === 'agent' ? 'looking' : strategy ? 'practising' : 'learning'
   const text =
     said ??
     (pr

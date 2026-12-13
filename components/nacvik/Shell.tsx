@@ -13,7 +13,7 @@ import { SinceExample, SinceLive } from './Since'
 import { MarketSheet } from './MarketSheet'
 import { TellMe } from './Push'
 import { cx, Dot, Ex, Ring, SOFT, SPRING } from './bits'
-import { HxProvider, useHx, type StepN, type Who } from './state'
+import { HxProvider, useHx, type Who } from './state'
 import { ReplayOverlay } from './Replay'
 import { ReadExample, ReadLive } from './Read'
 import { DeskTabs, DeskTop } from './desk/Bars'
@@ -41,9 +41,9 @@ function Frame({ children, looked }: { children: ReactNode; looked: boolean }) {
   // Short opens the real ticket to try. Nothing slides over it.
   void looked
   const first = false
-  // One line when your agent's step changes: up when it earns the next one, down when you take it back.
+  // One line when your agent's state changes: it says it's ready, you unlock it, or you take it back.
   const c = h.crossed
-  const said: Said | null = c ? { id: c.id, to: c.to, text: stepText(c.step, c.to) } : null
+  const said: Said | null = c ? { id: c.id, to: c.to, text: stateText(c.state, c.to) } : null
   const path = usePathname() ?? '/'
   // The desk's own pages lay themselves out edge to edge; older pages keep their centred column.
   const bare = path === '/' || path.startsWith('/agent') || path.startsWith('/pass/') || path.startsWith('/learn') || path.startsWith('/account')
@@ -95,8 +95,8 @@ function NightButton() {
   )
 }
 
-const stepText = (step: StepN, to: Who) =>
-  to === 'you' ? 'Back to calls. Its marks stay.' : step === 1 ? 'Strategy written. Shadow mode: its calls start now, no money.' : step === 2 ? 'Supervised: your agent asks you first now.' : 'On its own now, inside its limits and yours.'
+const stateText = (state: 'learning' | 'ready' | 'trading', to: Who) =>
+  to === 'you' ? (state === 'ready' ? 'Taken back. It’s still ready when you are.' : 'Back to learning. It keeps practising.') : state === 'ready' ? 'Your agent says it’s ready.' : 'Unlocked. It trades inside your limits.'
 
 /** The line rises under the header, clear of the picture, on a phone and a desktop alike. */
 function Said({ said, wide }: { said: Said | null; wide: boolean }) {

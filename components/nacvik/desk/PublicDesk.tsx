@@ -11,9 +11,9 @@ import { JOBS } from '../state'
 import { Cells, dayOf, Hd, hm, Lab, Mark, Rec, RuleRow, WhoMark } from './kit'
 
 /**
- * An agent in public (/r/<name>), as the desk draws it: let a stranger check its record. The plate, its calls and
- * real trades beside its trader's, its real orders each with its stop (losses included), the rules it trades by
- * and where each came from, and on a desktop its steps with their times and other public agents, newest first.
+ * An agent in public (/r/<name>), as the desk draws it: let a stranger check its record. The plate, its practice
+ * and real trades beside its trader's, its real orders each with its stop (losses included), the rules it trades
+ * by and where each came from, and on a desktop its work with times and other public agents, newest first.
  * Opt-in by its trader; never ranked by profit.
  */
 
@@ -28,7 +28,7 @@ const HOW: Record<string, string> = { stop: 'stop filled', target: 'take profit 
 function statusOf(a: PublicAgent['agent']): string {
   if (a.mode === 'auto') return 'Trades real USDC on its own'
   if (a.mode === 'ask') return 'Asks its trader before each real trade'
-  return a.status === 'learning' ? 'Learning how its trader trades' : 'Makes calls, no money yet'
+  return a.status === 'learning' ? 'Learning how its trader trades' : 'Practising, with practice money'
 }
 
 /** A rule's reason is written to its trader; in public, "From your…" only repeats its source, and "Your" is its trader's. */
@@ -130,7 +130,7 @@ function Body({ a }: { a: PublicAgent }) {
   const cells = (
     <Cells
       items={[
-        { key: 'calls', l: <><i className="k-its" /> calls</>, v: calls.trades ? signed(calls.pnl) : 'none yet', tone: calls.trades ? tone(calls.pnl) : 'var(--ink-3)', s: calls.trades ? `${calls.trades} · ${calls.wins} won · no money` : 'no money' },
+        { key: 'calls', l: <><i className="k-its" /> practice</>, v: calls.trades ? signed(calls.pnl) : 'none yet', tone: calls.trades ? tone(calls.pnl) : 'var(--ink-3)', s: calls.trades ? `${calls.trades} · ${calls.wins} won · no money` : 'practice money' },
         { key: 'its', l: <><i className="k-its" /> real</>, v: its.trades ? signed(its.pnl) : 'none yet', tone: its.trades ? tone(its.pnl) : 'var(--ink-3)', s: its.trades ? `${its.trades} · ${its.wins} won` : 'real USDC' },
         { key: 'you', l: <><i className="k-you" /> its trader</>, v: you.trades ? signed(you.pnl) : 'none yet', tone: you.trades ? tone(you.pnl) : 'var(--ink-3)', s: you.trades ? `${you.trades} · ${you.wins} won` : 'real USDC' },
       ]}
@@ -139,9 +139,9 @@ function Body({ a }: { a: PublicAgent }) {
   const beside = hasCurve ? (
     <div className="px-4 py-3" style={{ borderBottom: '1px solid var(--line)' }} data-public-beside>
       <div className="max-w-[420px]">
-        <Beside r={{ you: { pnl: you.pnl, trades: you.trades, curve: curve(you) }, agent: { pnl: calls.pnl, trades: calls.trades, curve: curve(calls) } }} height={wide ? 132 : 120} names={['Trader', 'Calls']} />
+        <Beside r={{ you: { pnl: you.pnl, trades: you.trades, curve: curve(you) }, agent: { pnl: calls.pnl, trades: calls.trades, curve: curve(calls) } }} height={wide ? 132 : 120} names={['Trader', 'Practice']} />
       </div>
-      <p className="k-small mt-2">A call is a trade with no money on live prices, closed like a real one. The agent earns real trades with them.</p>
+      <p className="k-small mt-2">A practice trade uses practice money on live prices and closes like a real one. The agent says it’s ready from them, and its trader decides whether to unlock it.</p>
     </div>
   ) : null
 
@@ -194,7 +194,7 @@ function Body({ a }: { a: PublicAgent }) {
 
   const work = (n: number) => (
     <div data-public-steps>
-      <Hd l="Its steps" r="with their times" />
+      <Hd l="Its work" r="with times" />
       {steps.length ? (
         steps.slice(0, n).map(s => (
           <Rec key={s.id} t={when(s.at)} who="it" v={s.money != null ? signed(s.money) : undefined} tone={s.money != null ? tone(s.money) : undefined}>
@@ -203,7 +203,7 @@ function Body({ a }: { a: PublicAgent }) {
           </Rec>
         ))
       ) : (
-        <p className="px-4 pb-3 k-small">No steps yet.</p>
+        <p className="px-4 pb-3 k-small">Nothing yet.</p>
       )}
     </div>
   )
@@ -293,7 +293,7 @@ function Others({ name }: { name: string }) {
           <span className="min-w-0">
             <span className="m">{x.name}’s agent</span>
             <span className="s">
-              public since {date(x.publicSince)} · {plural(x.calls.trades, 'call')}, {plural(x.real.you.trades + x.real.agent.trades, 'real trade')}
+              public since {date(x.publicSince)} · {plural(x.calls.trades, 'practice trade')}, {plural(x.real.you.trades + x.real.agent.trades, 'real trade')}
             </span>
           </span>
           <span className="v" />

@@ -5,23 +5,22 @@ import { useSteps } from '@/lib/client/agent'
 import { pct, px, usd } from '@/lib/client/format'
 import { BASICS, BASIC_NAME, COURSE_N, numbered } from '@/lib/course/debrief'
 import { nextStep } from '@/lib/agent/next'
-import { MODE_LINES } from '@/lib/agent/ready'
 import type { AgentRead } from '@/components/venue/lib'
 import { useWide } from '@/components/venue/lib'
 import { useNow } from '@/components/kit'
 import { Chart, type AgentLine, type Level } from '../Chart'
 import { lineAt, useMarks } from '@/lib/client/marks'
-import { HoldButton, signed, tone } from '../bits'
-import { useJudge } from '../Judge'
+import { signed, tone } from '../bits'
 import { ProposalCard, useCoaching } from '../Proposal'
 import { useLastVisit } from '../Since'
 import { useHx } from '../state'
 import { pnlNow } from '../trade/Cards'
-import { awayFor, Cells, dayOf, Hd, hm, Lab, PosRow, Rec, RuleRow, Spark, Switch, useFresh, type StepN, type Who } from './kit'
+import { StateSec } from './AgentState'
+import { awayFor, Cells, dayOf, Hd, hm, Lab, PosRow, Rec, RuleRow, Spark, useFresh, type Who } from './kit'
 
 /**
- * The Desk: home for your own account. Your money at the top, what your agent may do under it, then the one
- * next thing, your open trades, and the record of what each of you did. On a desktop the same parts stand in
+ * The Desk: home for your own account. Your money at the top, where your agent is under it (Learning, Ready,
+ * Trading), then the one next thing, your open trades, and the record of what each of you did. On a desktop the same parts stand in
  * three columns: the account, the market, the record.
  */
 
@@ -38,13 +37,6 @@ export function agentLines(read: AgentRead | null): AgentLine[] {
 
 type Line = { key: string; at: number; who: Who; text: ReactNode; v?: ReactNode; tone?: string; why?: ReactNode; acts?: ReactNode }
 
-const SECOND_HALF = [
-  'Your strategy is written at 5.',
-  'No money. Your verdicts count toward its next step.',
-  'Nothing opens without your yes.',
-  'Inside its limits and yours.',
-] as const
-
 export function DeskView() {
   const h = useHx()
   const wide = useWide()
@@ -52,7 +44,7 @@ export function DeskView() {
   const left = (
     <>
       <Account d={d} />
-      <SwitchSec />
+      <StateSec />
       {h.proposal && <AskSec />}
       {d.next && <NextStrip d={d} />}
       {d.open.length > 0 && <OpenSec d={d} />}
@@ -84,7 +76,6 @@ function useDesk() {
   const { v } = h
   const now = useNow()
   const r = h.ready
-  const j = useJudge()
   const ex = h.example
   const live = useSteps({ limit: 40 })
   const steps = ex ? h.steps : (live.data?.steps ?? [])
@@ -115,17 +106,16 @@ function useDesk() {
     wallet: ex || (v.signedIn && !v.guest),
     funded: ex || v.funded,
     coming,
-    closed: ex ? Math.max(closed.length, r.you) : closed.length,
+    closed: ex ? Math.max(closed.length, 5) : closed.length,
     open: mine ? { symbol: mine.symbol, side: mine.side, pnl: pnlNow(v, mine) } : null,
     ask: h.proposal ? { symbol: h.proposal.symbol, side: h.proposal.side } : null,
     its: its ? { symbol: its.symbol, side: its.side, pnl: pnlNow(v, its) } : null,
-    judge: j.waiting.length,
-    step: r.step,
-    calls: r.calls,
-    yes: r.yes,
+    state: r.state,
+    count: r.count,
+    says: r.next,
   })
-  // The strip carries a next step only when nothing else on the desk already says it.
-  const next = ['lesson', 'fund', 'coming', 'judge', 'calls'].includes(n.key) && !(n.key === 'calls' && r.step >= 1 && !h.example) ? n : null
+  // The strip carries a next step only when nothing else on the desk already says it: where your agent is has its own section.
+  const next = ['lesson', 'fund', 'coming'].includes(n.key) ? n : null
 
   // ---- the record: its lines and yours, newest first ----
   const lines: Line[] = []
@@ -161,19 +151,6 @@ function useDesk() {
       why: `${usd(p.margin)} at ${p.lev}×${p.stop != null ? `, stop ${px(p.stop)}` : ', no stop'}`,
       v: 'open',
     })
-  for (const c of r.step === 1 ? j.waiting.slice(0, 2) : [])
-    lines.push({
-      key: `j${c.key}`,
-      at: c.openedAt,
-      who: 'it',
-      text: `My call: ${c.side} ${c.symbol} from ${px(c.entry)}${c.stop != null ? `, stop ${px(c.stop)}` : ''}. No money on it.`,
-      why: 'Would you have taken it? Judge it before you see how it went.',
-      acts: (
-        <button type="button" className="k-btn sm" onClick={() => h.go('agent', '#call')}>
-          Judge it
-        </button>
-      ),
-    })
   lines.sort((a, b) => b.at - a.at)
   const after = since != null ? lines.filter(l => l.at >= since && l.who === 'it') : []
   const took = steps.filter(s => since != null && s.at >= since && s.job === 'place').length
@@ -185,7 +162,7 @@ function useDesk() {
   const placedToday = steps.filter(s => s.at >= dayStart && s.job === 'place').length
   const strat = h.learned?.strategy ?? null
   const dayStop = h.balance * (v.real.mine.now.dailyPct ?? 0.05)
-  const itsDay = r.step >= 2 ? { pnl: itsToday, stop: dayStop, placed: placedToday, most: strat?.maxPerDay ?? 3, reading: (strat?.markets ?? []).map(m => m.symbol) } : null
+  const itsDay = r.state === 'trading' ? { pnl: itsToday, stop: dayStop, placed: placedToday, most: strat?.maxPerDay ?? 3, reading: (strat?.markets ?? []).map(m => m.symbol) } : null
 
   const sinceBegan = h.record?.you.pnl ?? closed.reduce((a, p) => a + (p.pnl ?? 0), 0)
   const inTrades = all.reduce((a, p) => a + p.margin, 0) + (ex && h.agentPos ? h.agentPos.margin : 0)
@@ -222,68 +199,6 @@ function Account({ d }: { d: D }) {
   )
 }
 
-/** What it may do, and the one thing that moves it: earned stops ask, taking it back is one tap. */
-export function SwitchSec({ full = false }: { full?: boolean }) {
-  const h = useHx()
-  const r = h.ready
-  const [say, setSay] = useState<string | null>(null)
-  const [arm, setArm] = useState(false)
-  const pick = (s: StepN) => {
-    setArm(false)
-    if (s === r.step) return setSay(null)
-    if (s < r.step) {
-      if (r.step >= 2 && s <= 1) return (h.setSeat('you'), setSay(null))
-      return setSay(r.step === 1 && s === 0 ? 'It moved to Shadow mode by itself when it wrote your strategy. Its calls carry no money.' : null)
-    }
-    if (s === 1) return setSay(h.lockedFor('together') && !h.learned?.strategy ? `It moves to Shadow mode by itself once it writes your strategy, after ${Math.max(1, 5 - r.you)} more of your trades.` : 'It is already making calls.')
-    const why = h.lockedFor(s === 2 ? 'together' : 'agent')
-    if (why) return setSay(why)
-    if (s === 2) return (h.setSeat('together'), setSay(null))
-    setSay(null)
-    setArm(true)
-  }
-  const [a, b] = MODE_LINES[r.step]
-  const count = r.step === 0 ? `${r.you} of 5 trades` : r.step === 1 ? `${r.calls} of 5 calls` : null
-  return (
-    <div className="k-sec" data-desk-switch>
-      <Switch step={r.step} onPick={pick} full={full} />
-      <div className="mt-2.5 flex items-start justify-between gap-3">
-        <p className="text-[14px] leading-[19px] min-w-0">
-          <b>
-            {a} {b}
-          </b>{' '}
-          <span style={{ color: 'var(--ink-3)' }}>{SECOND_HALF[r.step]}</span>
-        </p>
-        {count ? (
-          <span className="k-small k-num whitespace-nowrap shrink-0">{count}</span>
-        ) : (
-          <button type="button" className="k-btn sm line shrink-0" onClick={() => (h.setSeat('you'), setSay(null), setArm(false))} data-takeback>
-            Take it back
-          </button>
-        )}
-      </div>
-      {say && (
-        <p className="mt-2 text-[13px] leading-[18px]" style={{ color: 'var(--ink-2)' }} role="status">
-          {say}
-        </p>
-      )}
-      {arm && (
-        <div className="mt-3" data-arm-auto>
-          <p className="text-[13px] leading-[18px]" style={{ color: 'var(--ink-2)' }}>
-            It trades inside your limits: {pct(h.v.real.mine.now.riskPct, { dp: 0 })} of the account a trade at its stop, {h.v.real.mine.now.maxLeverage}× at most, and the day stops at −{pct(h.v.real.mine.now.dailyPct, { dp: 0 })}. One tap takes it back.
-          </p>
-          <div className="mt-2.5 flex gap-2">
-            <HoldButton label="Hold to let it trade on its own" onDone={() => (h.setSeat('agent'), setArm(false))} className="k-btn flex-1" />
-            <button type="button" className="k-btn q" onClick={() => setArm(false)}>
-              Not now
-            </button>
-          </div>
-        </div>
-      )}
-    </div>
-  )
-}
-
 function AskSec() {
   const h = useHx()
   const c = useCoaching()
@@ -302,7 +217,6 @@ function NextStrip({ d }: { d: D }) {
   const act = () => {
     if (n.to === 'deposit') return v.open('deposit')
     if (n.to === 'connect') return v.connect()
-    if (n.key === 'judge') return h.go('agent', '#call')
     h.go(n.to === 'agent' ? 'agent' : 'desk')
   }
   const cta = n.key === 'lesson' ? `Open ${v.market?.symbol ?? 'SOL'}` : n.cta

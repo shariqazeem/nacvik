@@ -3,7 +3,7 @@ import { fail, json, signedIn } from '@/lib/api'
 import { db } from '@/lib/db'
 import { isGuest } from '@/lib/session'
 import { agentOf } from '@/lib/agent/trader'
-import { gatesOf } from '@/lib/agent/gates'
+import { readinessFor } from '@/lib/agent/gates'
 import { pricesFor } from '@/lib/markets/universe'
 import { positionsOf } from '@/lib/practice/book'
 import { view } from '@/lib/views'
@@ -21,9 +21,9 @@ const stats = (closed: { pnl: number | null }[]) => ({ trades: closed.length, wi
  * You and your agent, beside each other:
  * - `you`: your closed real trades on Pacifica (placed here or on Pacifica's own app), newest first, as your
  *   agent learns them. Your money and open positions are in /api/real.
- * - `agent`: its calls, the no-money trades it makes on live prices sized like its real ones, open and
- *   closed; its own real trades on your account (`real`); and what it learned from you.
- * - `gates`: how far it has earned your money (lib/agent/gates.ts).
+ * - `agent`: its practice trades, made with practice money on live prices and sized like its real ones, open
+ *   and closed; its own real trades on your account (`real`); and what it learned from you.
+ * - `readiness`: whether it's ready to trade your balance, line by line (lib/agent/readiness.ts).
  * - `history`: how far it has read your Pacifica history.
  */
 export async function GET(req: NextRequest) {
@@ -62,7 +62,7 @@ export async function GET(req: NextRequest) {
       startedAt: agent?.started_at ?? null,
       version: agent?.version ?? 0,
     },
-    gates: guest ? null : gatesOf(wallet, trades),
+    readiness: guest ? null : readinessFor(wallet),
     events,
     history: guest ? null : historyState(wallet),
     ai: claudeOn(),

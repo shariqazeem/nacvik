@@ -2,8 +2,6 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { breakEven, heldWords, MIN_POINTS, runbackOf } from '../lib/client/runback'
 import { keepSample, samplesBetween } from '../lib/client/samples'
-import { readyOf } from '../lib/agent/ready'
-import type { Gates } from '../lib/agent/gates'
 
 const fmt = (p: number) => p.toFixed(2)
 const T0 = 1_800_000_000_000
@@ -75,13 +73,4 @@ test('the price is kept every couple of seconds per market: closer readings merg
   keepSample(m, 102, T0 + 61 * 60_000) // an hour later the oldest readings go
   assert.deepEqual(samplesBetween(m, 0, Number.MAX_SAFE_INTEGER).map(s => s.p), [102])
   assert.deepEqual(samplesBetween('test-other', 0, Number.MAX_SAFE_INTEGER), [])
-})
-
-const gates = (over: Partial<Gates>): Gates => ({ strategy: false, need: 5, calls: 0, callsToAsk: 5, toJudge: 0, judgedFrom: 0, approved: 0, approvedToAuto: 3, canAsk: false, canAuto: false, ...over })
-
-test('the rail never shows fewer inked marks than the step the agent stands on', () => {
-  const asking = readyOf({ gates: gates({ strategy: true, need: 0, calls: 2 }), strategy: true, step: 2, stranger: false })
-  assert.deepEqual([asking.you, asking.calls], [5, 5])
-  const own = readyOf({ gates: gates({ strategy: true, need: 0, calls: 1, approved: 1 }), strategy: true, step: 3, stranger: false })
-  assert.deepEqual([own.you, own.calls, own.yes], [5, 5, 3])
 })

@@ -147,7 +147,7 @@ export function ProposalCard({ p, c, actions = true, className = '' }: { p: Prop
               <Dot size={7} /> New rule in the Playbook: {c.wrote.text}
             </span>
           ) : p.by === 'claude' ? (
-            'Claude made this call, from your strategy and the market now.'
+            'Claude chose this one, from your strategy and the market now.'
           ) : (
             'From your strategy’s own rules.'
           )}

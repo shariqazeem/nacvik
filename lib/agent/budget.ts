@@ -136,10 +136,10 @@ export function budgetNotice(): string | null {
   if (b.left <= 0) {
     if (toldDay === b.day) return null
     toldDay = toldPracticeDay = b.day
-    return `Claude's budget for today is spent: ${used}. Until 00:00 UTC no agent makes calls, trades or proposes; Ask, strategies and summaries use their plain versions.`
+    return `Claude's budget for today is spent: ${used}. Until 00:00 UTC no agent practises, trades or proposes; Ask, strategies and summaries use their plain versions.`
   }
   const practice = capFor('verdict', b.limit)
   if (b.used < practice || toldPracticeDay === b.day) return null
   toldPracticeDay = b.day
-  return `Agents' calls have used their share of Claude for today: ${used}. Until 00:00 UTC agents make no calls; the last ${b.limit - practice} requests are kept for agents trading real money.`
+  return `Agents' practice has used its share of Claude for today: ${used}. Until 00:00 UTC agents don't practise; the last ${b.limit - practice} requests are kept for agents trading real money.`
 }

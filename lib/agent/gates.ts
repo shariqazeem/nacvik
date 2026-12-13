@@ -1,71 +1,92 @@
 import { inheritedOf } from './inherit'
-import { db } from '@/lib/db'
-import { realTrades, type RealTrade } from '@/lib/live/realtrades'
-import { awaiting, counts, JUDGED_FROM, type JudgeCall } from './judge'
+import { db, event, now } from '@/lib/db'
+import { notify, readyNotice } from '@/lib/push/notify'
+import { signed, step } from './steps'
+import { allMarks } from './marks'
 import { agentOf } from './trader'
+import { readinessOf, type PastResult, type Readiness } from './readiness'
 
 /**
- * How your agent earns your money, one step at a time, on evidence you can check:
- * 1. It learns: a strategy written from your real trades (your Pacifica history included).
- * 2. It makes calls: trades with no money on live prices, sized like its real ones. Calls start on their
- *    own as soon as it has a strategy. You judge each one before you see its result (lib/agent/judge.ts).
- * 3. It asks first: after CALLS_TO_ASK of its calls have closed and been judged, it may bring you real
- *    trades. Nothing is placed until you say yes.
- * 4. It trades on its own: after REAL_TO_AUTO real trades you said yes to have closed.
- * The server holds these on every change (lib/live/real.ts setAgentMode). Taking it back is always open.
+ * The gate for real money: your agent's readiness, read from this account (lib/agent/readiness.ts holds the
+ * arithmetic). Its practice counts from the moment it had your strategy, or took one passed on to you: an agent
+ * given someone's skill becomes ready again on your account, from its practice here. Unlock is open once it's
+ * ready (lib/live/real.ts setAgentMode); taking it back is always open.
  */
-
-export const CALLS_TO_ASK = 5
-export const REAL_TO_AUTO = 3
-
-export type Gates = {
-  /** It has a strategy from your trades. */
-  strategy: boolean
-  /** More of your closed real trades it needs before it writes one. */
-  need: number
-  /** Its calls that count: closed and judged (or closed before judging began), and how many open the next step. */
-  calls: number
-  callsToAsk: number
-  /** Its calls waiting for your judgement: open, or closed since judging began, and not judged yet. */
-  toJudge: number
-  /** When judging began, Unix seconds: calls closed before it count without a judgement. */
-  judgedFrom: number
-  /** Its closed real trades on your account (each one you said yes to, or one it placed on its own). */
-  approved: number
-  approvedToAuto: number
-  canAsk: boolean
-  canAuto: boolean
+export function readinessFor(wallet: string, past?: PastResult | null): Readiness {
+  const a = agentOf(wallet)
+  const L = a?.learned ?? null
+  const inh = inheritedOf(wallet)
+  const theirs = inh && inh.keep === 'theirs' ? inh : null
+  const from = theirs ? theirs.since : (a?.started_at ?? 0)
+  const practice = db()
+    .prepare("SELECT pnl, reason FROM positions WHERE wallet = ? AND who = 'agent' AND status = 'closed' AND opened_at >= ? ORDER BY closed_at DESC, id DESC LIMIT 200")
+    .all(wallet, from) as { pnl: number | null; reason: string | null }[]
+  const open = (db().prepare("SELECT COUNT(*) AS n FROM positions WHERE wallet = ? AND who = 'agent' AND status = 'open'").get(wallet) as { n: number }).n
+  const strategy = Boolean(L?.strategy)
+  return readinessOf({
+    strategy,
+    yours: L?.trades ?? 0,
+    need: strategy ? 0 : Math.max(1, L?.needed ?? 5),
+    marks: allMarks(wallet).length,
+    practice,
+    open,
+    past,
+    from: theirs ? { name: theirs.name, trades: theirs.trades } : null,
+  })
 }
 
-export function gatesOf(wallet: string, trades: RealTrade[] = realTrades(wallet)): Gates {
-  const a = agentOf(wallet)
-  const strategy = Boolean(a?.learned?.strategy)
-  // A skill passed on to you earns every step again: only the calls and real trades since you took it count.
-  const inh = inheritedOf(wallet)
-  const from = inh && inh.keep === 'theirs' ? inh.since : 0
-  const rows = (db().prepare("SELECT status, opened_at, closed_at, pnl, context FROM positions WHERE wallet = ? AND who = 'agent'").all(wallet) as (JudgeCall & { opened_at: number })[]).filter(r => r.opened_at >= from)
-  const calls = rows.filter(r => counts(r)).length
-  const toJudge = rows.filter(r => awaiting(r)).length
-  const approved = trades.filter(t => t.who === 'agent' && t.closedAt != null && t.openedAt >= from * 1000).length
-  const canAsk = strategy && calls >= CALLS_TO_ASK
-  return {
-    strategy,
-    need: strategy ? 0 : Math.max(1, a?.learned?.needed ?? 5),
-    calls,
-    callsToAsk: CALLS_TO_ASK,
-    toJudge,
-    judgedFrom: JUDGED_FROM,
-    approved,
-    approvedToAuto: REAL_TO_AUTO,
-    canAsk,
-    canAuto: canAsk && approved >= REAL_TO_AUTO,
+/** Its last word on being ready, from its own log: 'ready', 'not' or null when it hasn't said. */
+function lastSaid(wallet: string): { kind: 'ready' | 'not'; at: number } | null {
+  const r = db().prepare("SELECT kind, at FROM events WHERE wallet = ? AND kind IN ('agent_says_ready', 'agent_not_ready') ORDER BY id DESC LIMIT 1").get(wallet) as { kind: string; at: number } | undefined
+  return r ? { kind: r.kind === 'agent_says_ready' ? 'ready' : 'not', at: r.at } : null
+}
+
+/** Unlocked: it trades your money now, so there's nothing to announce. */
+function isUnlocked(wallet: string): boolean {
+  try {
+    return Boolean((db().prepare('SELECT unlocked_at FROM live_accounts WHERE wallet = ?').get(wallet) as { unlocked_at: number | null } | undefined)?.unlocked_at)
+  } catch {
+    return false
   }
 }
 
-/** Why a step isn't open yet, in plain words; null when it is. */
-export function gateReason(g: Gates, mode: 'ask' | 'auto'): string | null {
-  if (!g.strategy) return `Your agent writes your strategy after ${g.need} more of your trades.`
-  if (g.calls < g.callsToAsk) return `Your agent asks first after ${g.callsToAsk} calls you judged. ${g.calls} so far${g.toJudge ? `, and ${g.toJudge} waiting for your judgement` : ''}.`
-  if (mode === 'auto' && g.approved < g.approvedToAuto) return `Your agent trades on its own after ${g.approvedToAuto} real trades you said yes to have closed. ${g.approved} so far.`
-  return null
+/**
+ * It tells you itself. The first time its practice holds up, it says "I'm ready" with the evidence: a line in its
+ * work, and a notice to your phone (at most one a day, in case its practice crosses $0 back and forth). If it
+ * stops holding up before you unlock it, it says that too, quietly, so it can tell you again later. Nothing is
+ * unlocked here: that is always your tap. Never throws.
+ */
+export function announceReady(wallet: string): 'ready' | 'not' | null {
+  try {
+    if (wallet.startsWith('guest_') || isUnlocked(wallet)) return null
+    const r = readinessFor(wallet)
+    const was = lastSaid(wallet)
+    if (r.ready && was?.kind !== 'ready') {
+      const rec = r.practice.recent
+      const text = `I’m ready. I learned your strategy and practised it ${r.practice.n} times: the last ${rec.n} won ${rec.wins}, ${signed(rec.pnl)} after fees. Unlock me when you want me to trade your balance, inside your limits.`
+      const id = event(wallet, 'agent_says_ready', text)
+      step(wallet, 'practice', 'learn', text, { key: `e:${id}` })
+      const lastTold = (db().prepare("SELECT MAX(at) AS at FROM events WHERE wallet = ? AND kind = 'agent_says_ready' AND id < ?").get(wallet, id) as { at: number | null }).at
+      if (!lastTold || now() - lastTold > 86_400) notify(wallet, readyNotice({ at: now(), n: r.practice.n, wins: rec.wins, pnl: rec.pnl }))
+      return 'ready'
+    }
+    if (!r.ready && was?.kind === 'ready') {
+      const text = r.next ?? 'Not ready yet. I keep practising.'
+      const id = event(wallet, 'agent_not_ready', text)
+      step(wallet, 'practice', 'learn', text, { key: `e:${id}` })
+      return 'not'
+    }
+    return null
+  } catch (e) {
+    console.error('ready check', e instanceof Error ? e.message : e)
+    return null
+  }
+}
+
+/** Every agent with a strategy, once a look: whether it has something to say about being ready. */
+export function announceAll(): number {
+  const rows = db().prepare("SELECT wallet FROM agents WHERE status IN ('trading', 'asking') AND json_extract(learned, '$.strategy') IS NOT NULL AND substr(wallet, 1, 6) != 'guest_'").all() as { wallet: string }[]
+  let n = 0
+  for (const r of rows) if (announceReady(r.wallet) === 'ready') n++
+  return n
 }

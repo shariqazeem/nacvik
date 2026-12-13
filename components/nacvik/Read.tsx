@@ -4,8 +4,8 @@ import { AnimatePresence, motion } from 'framer-motion'
 import { useEffect, useMemo, useState } from 'react'
 import type { Finding } from '@/lib/agent/learn'
 import { cx, Ex, Ring, SPRING, tone } from './bits'
-import { useHx, type StepN } from './state'
-import { Marks, ModeWord } from './Ready'
+import { useHx } from './state'
+import { States } from './desk/kit'
 
 /**
  * Two doors on the first screen, and the read after connect. Someone new starts with lesson one and $10. Someone
@@ -150,7 +150,6 @@ function ReadReal({ onClose }: { onClose: () => void }) {
   const edge = useMemo(() => top(learned?.best ?? [], 1), [learned?.best])
   const leaks = useMemo(() => top(learned?.mistakes ?? [], -1), [learned?.mistakes])
   const sentence = strategy?.headline ?? sentenceOf(edge, leaks)
-  const r = h.ready
   return (
     <ReadView
       reading={reading}
@@ -163,9 +162,7 @@ function ReadReal({ onClose }: { onClose: () => void }) {
       leaks={leaks}
       net={learned?.pnl ?? 0}
       written={Boolean(strategy)}
-      need={Math.max(0, h.gates?.need ?? learned?.needed ?? 5)}
-      marks={r}
-      step={r.step}
+      need={Math.max(0, h.readiness?.need ?? learned?.needed ?? 5)}
       onClose={onClose}
     />
   )
@@ -234,9 +231,7 @@ export function ReadExample() {
           leaks={reading ? [] : EX_LEAKS}
           net={1912}
           written={!reading}
-          need={0}
-          marks={{ you, calls: 0, yes: 0 }}
-          step={reading ? 0 : 1}
+          need={reading ? 5 - you : 0}
           onClose={() => setClosed(true)}
         />
       )}
@@ -256,13 +251,11 @@ type ViewProps = {
   net: number
   written: boolean
   need: number
-  marks: { you: number; calls: number; yes: number }
-  step: StepN
   example?: boolean
   onClose: () => void
 }
 
-function ReadView({ reading, fills, trades, markets, first, sentence, edge, leaks, net, written, need, marks, step, example = false, onClose }: ViewProps) {
+function ReadView({ reading, fills, trades, markets, first, sentence, edge, leaks, net, written, need, example = false, onClose }: ViewProps) {
   const none = !reading && trades === 0
   return (
     <motion.div initial={{ y: '100%' }} animate={{ y: 0 }} exit={{ y: '100%' }} transition={{ type: 'spring', stiffness: 210, damping: 28 }} className="fixed inset-0 z-[66] overflow-y-auto no-sb" style={{ background: 'var(--paper)', color: 'var(--ink)' }} role="dialog" aria-modal aria-label="Your read" data-read data-reading={reading ? '1' : undefined}>
@@ -290,16 +283,16 @@ function ReadView({ reading, fills, trades, markets, first, sentence, edge, leak
                 : 'Read only. Nothing was placed.'}
           </p>
           <div className="mt-6 lg:mt-8 rounded-[20px] px-4 py-3.5" style={{ boxShadow: 'inset 0 0 0 1px var(--line)' }} data-read-ready>
-            <div className="flex items-center justify-between gap-x-3 gap-y-3 flex-wrap">
-              <span className="flex items-center gap-2.5 strong text-[16px]">
-                <Ring size={12} />
-                <ModeWord step={step} />
+            <States state="learning" />
+            <div className="flex items-baseline justify-between gap-3 mt-3">
+              <p className="text-[14px] lg:text-[15px] font-semibold" data-read-step>
+                {written ? 'Strategy written. It practises it now, with practice money.' : reading ? 'Your closed trades land here as they’re found.' : `${need} more ${need === 1 ? 'trade' : 'trades'}, then it writes your strategy.`}
+              </p>
+              <span className="k-num text-[13px] font-semibold shrink-0" style={{ color: 'var(--ink-3)' }}>
+                {written ? '10 practice trades next' : `${Math.max(0, 5 - need)} of 5 trades`}
               </span>
-              <Marks r={marks} size="md" />
             </div>
-            <p className="text-[14px] lg:text-[15px] font-semibold mt-2" data-read-step>
-              {written ? 'Strategy written. Its calls start now. No money.' : reading ? 'Your closed trades land here as they’re found.' : `${need} more ${need === 1 ? 'trade' : 'trades'}, then it writes your strategy.`}
-            </p>
+            <p className="k-small mt-1">It says when it’s ready. Then you choose whether to unlock it.</p>
           </div>
         </div>
         <div className="min-w-0">

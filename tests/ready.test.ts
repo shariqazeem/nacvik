@@ -1,81 +1,128 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { readyOf, MODES } from '../lib/agent/ready'
-import type { Gates } from '../lib/agent/gates'
+import { readyOf, STATES } from '../lib/agent/ready'
+import { PRACTICE_TO_READY, readinessOf, type PracticeTrade, type ReadinessIn } from '../lib/agent/readiness'
 
-const gates = (over: Partial<Gates>): Gates => ({ strategy: false, need: 5, calls: 0, callsToAsk: 5, toJudge: 0, judgedFrom: 0, approved: 0, approvedToAuto: 3, canAsk: false, canAuto: false, ...over })
+const inn = (over: Partial<ReadinessIn>): ReadinessIn => ({ strategy: false, yours: 0, need: 5, marks: 0, practice: [], open: 0, ...over })
+const trades = (...pnl: number[]): PracticeTrade[] => pnl.map(p => ({ pnl: p, reason: p > 0 ? 'target' : 'stop' }))
+const won = (n: number, pnl = 0.4) => trades(...Array.from({ length: n }, () => pnl))
+const learning = (over: Partial<ReadinessIn>) => readyOf({ readiness: readinessOf(inn(over)), mode: 'off', stranger: false })
 
-test('a stranger’s line is empty, whatever an example shows, and says history is read first', () => {
-  const r = readyOf({ gates: gates({ strategy: true, need: 0, calls: 9, approved: 4, canAsk: true, canAuto: true }), strategy: true, step: 0, stranger: true })
-  assert.deepEqual([r.you, r.calls, r.yes], [0, 0, 0])
-  assert.equal(r.mode, 'Watching')
-  assert.equal(r.next, 'Connect, and it reads your history first')
-  assert.equal(r.open, null)
+test('a visitor is learning: no checks, nothing counted, and the line says it reads your history first', () => {
+  const r = readyOf({ readiness: readinessOf(inn({ strategy: true, yours: 9, need: 0, practice: won(12) })), mode: 'auto', stranger: true })
+  assert.equal(r.state, 'learning')
+  assert.equal(r.mode, 'Learning')
+  assert.deepEqual(r.checks, [])
+  assert.equal(r.count, '0 of 5 trades')
+  assert.equal(r.next, 'Connect, and it reads your trading history first.')
 })
 
-test('watching: each closed trade is a dot, and the words count down to the strategy', () => {
-  const r = readyOf({ gates: gates({ need: 3 }), strategy: false, step: 0, stranger: false })
-  assert.equal(r.you, 2)
-  assert.equal(r.count, '2 of 5 trades closed')
-  assert.equal(r.next, '3 more trades, then it writes your strategy')
-  const one = readyOf({ gates: gates({ need: 1 }), strategy: false, step: 0, stranger: false })
-  assert.equal(one.you, 4)
-  assert.equal(one.next, '1 more trade, then it writes your strategy')
+test('learning: your trades count toward your strategy, and it says how many more in its own words', () => {
+  const none = learning({})
+  assert.equal(none.count, '0 of 5 trades')
+  assert.match(none.next, /^I learn from your trades and the marks you draw\. I write your strategy after your first 5 trades\.$/)
+  const two = learning({ yours: 2, need: 3, marks: 4 })
+  assert.equal(two.count, '2 of 5 trades')
+  assert.equal(two.next, 'I write your strategy after 3 more trades of yours.')
+  assert.equal(two.checks[0].v, '2 of 5 trades')
+  assert.equal(two.checks[0].s, 'and 4 marks you drew')
+  assert.equal(learning({ yours: 4, need: 1 }).next, 'I write your strategy after 1 more trade of yours.')
 })
 
-test('history counts: a trader whose fills wrote the strategy has all five dots and is in shadow mode', () => {
-  const r = readyOf({ gates: gates({ strategy: true, need: 0, calls: 0 }), strategy: true, step: 1, stranger: false })
-  assert.equal(r.you, 5)
-  assert.equal(r.mode, 'Shadow mode')
-  assert.equal(r.count, '0 of 5 calls judged · no money')
-  assert.equal(r.next, '5 more calls, then it can ask you first')
+test('with your strategy it practises: ten practice trades closed, counted in its line', () => {
+  const r = learning({ strategy: true, yours: 6, need: 0, practice: won(3), open: 1 })
+  assert.equal(r.state, 'learning')
+  assert.equal(r.count, '3 of 10 practice trades')
+  assert.equal(r.next, 'I’m practising your strategy: 7 more practice trades, then I’ll tell you if I’m ready.')
+  const p = r.checks.find(c => c.key === 'practised')!
+  assert.equal(p.ok, false)
+  assert.equal(p.v, '3 of 10')
+  assert.equal(p.s, 'practice money · 1 open now')
 })
 
-test('shadow mode opens supervised only at five closed calls, and says so in words', () => {
-  const four = readyOf({ gates: gates({ strategy: true, need: 0, calls: 4 }), strategy: true, step: 1, stranger: false })
-  assert.equal(four.open, null)
-  assert.equal(four.next, '1 more call, then it can ask you first')
-  const five = readyOf({ gates: gates({ strategy: true, need: 0, calls: 5, canAsk: true }), strategy: true, step: 1, stranger: false })
-  assert.equal(five.open, 'ask')
-  assert.equal(five.next, 'Ready to ask you first')
-  // More calls than the line holds stay five marks.
-  assert.equal(readyOf({ gates: gates({ strategy: true, need: 0, calls: 41, canAsk: true }), strategy: true, step: 1, stranger: false }).calls, 5)
+test('ready only when every check holds: its last ten at $0 or better after fees, none liquidated', () => {
+  const ok = readinessOf(inn({ strategy: true, yours: 5, need: 0, practice: trades(0.76, -0.48, 1.2, -0.7, 1.2, 0.92, -0.8, 1.1, 1.2, -0.34) }))
+  assert.equal(ok.ready, true)
+  assert.equal(ok.next, null)
+  assert.deepEqual(ok.practice.recent, { n: 10, wins: 6, pnl: 4.06, liquidated: 0 })
+  const r = readyOf({ readiness: ok, mode: 'off', stranger: false })
+  assert.equal(r.state, 'ready')
+  assert.equal(r.count, 'Ready to unlock')
+  assert.equal(r.next, 'Unlock, and it trades your balance on its own, inside your limits.')
+  assert.equal(r.done, r.total)
+  // Down after fees: not yet, and it says by how much.
+  const down = readinessOf(inn({ strategy: true, yours: 5, need: 0, practice: won(10, -0.12) }))
+  assert.equal(down.ready, false)
+  assert.equal(down.next, 'Not yet: my last 10 practice trades are −$1.20 after fees. I keep practising.')
+  assert.equal(readyOf({ readiness: down, mode: 'off', stranger: false }).count, 'Practice −$1.20')
+  // Only the last ten count: an old loss doesn't hold it back for ever.
+  assert.equal(readinessOf(inn({ strategy: true, yours: 5, need: 0, practice: [...won(10, 0.2), ...won(5, -3)] })).ready, true)
 })
 
-test('supervised counts closed real yeses toward on its own; on its own keeps the off switch in words', () => {
-  const two = readyOf({ gates: gates({ strategy: true, need: 0, calls: 7, approved: 2, canAsk: true }), strategy: true, step: 2, stranger: false })
-  assert.equal(two.mode, 'Supervised')
-  assert.equal(two.yes, 2)
-  assert.equal(two.next, '1 more yes, then it can trade on its own')
-  assert.equal(two.short, '1 more, then on its own')
-  const three = readyOf({ gates: gates({ strategy: true, need: 0, calls: 7, approved: 3, canAsk: true, canAuto: true }), strategy: true, step: 2, stranger: false })
-  assert.equal(three.open, 'auto')
-  const own = readyOf({ gates: gates({ strategy: true, need: 0, calls: 7, approved: 6, canAsk: true, canAuto: true }), strategy: true, step: 3, stranger: false })
-  assert.equal(own.mode, 'On its own')
-  assert.equal(own.yes, 3)
-  assert.equal(own.next, 'One tap takes it back')
-  assert.equal(own.open, null)
+test('a liquidation in its last ten keeps it learning, whatever the total', () => {
+  const p = [...won(9, 2), { pnl: -0.3, reason: 'liquidated' }]
+  const r = readinessOf(inn({ strategy: true, yours: 5, need: 0, practice: p }))
+  assert.equal(r.ready, false)
+  assert.equal(r.next, 'Not yet: one of my last practice trades was liquidated. I keep practising.')
+  assert.equal(r.checks.find(c => c.key === 'holds')!.s, 'a liquidation in its last trades')
 })
 
-test('taking it back steps the mode down and keeps every mark it earned', () => {
-  const back = readyOf({ gates: gates({ strategy: true, need: 0, calls: 7, approved: 3, canAsk: true, canAuto: true }), strategy: true, step: 1, stranger: false })
-  assert.equal(back.mode, 'Shadow mode')
-  assert.deepEqual([back.you, back.calls, back.yes], [5, 5, 3])
-  assert.equal(back.open, 'ask')
+test('past prices count once tested: a failed test holds it back, too few trades to judge does not', () => {
+  const base = { strategy: true, yours: 5, need: 0, practice: won(10) }
+  assert.equal(readinessOf(inn(base)).checks.length, 3)
+  const untested = readinessOf(inn({ ...base, past: null }))
+  assert.equal(untested.ready, false)
+  assert.equal(untested.checks[3].v, 'not tested yet')
+  const past = { days: 30, wins: 2, worstDay: -1, markets: ['SOL'], from: 0, to: 0 }
+  assert.equal(readinessOf(inn({ ...base, past: { ...past, trades: 3, pnl: -2 } })).ready, true)
+  assert.equal(readinessOf(inn({ ...base, past: { ...past, trades: 3, pnl: -2 } })).checks[3].s, 'too few in 30 days to judge')
+  const lost = readinessOf(inn({ ...base, past: { ...past, trades: 12, pnl: -2.5 } }))
+  assert.equal(lost.ready, false)
+  assert.equal(lost.next, 'Not yet: on the last 30 days of prices my rules made −$2.50. I keep practising.')
+  assert.equal(readinessOf(inn({ ...base, past: { ...past, trades: 12, pnl: 0.8 } })).ready, true)
 })
 
-test('an example not yet let ask has said yes to nothing', () => {
-  const r = readyOf({ gates: gates({ strategy: true, need: 0, calls: 9, approved: 3, canAsk: true, canAuto: true }), strategy: true, step: 1, stranger: false, example: true })
-  assert.equal(r.yes, 0)
+test('a strategy passed on to you shows whose it is', () => {
+  const r = readinessOf(inn({ strategy: true, yours: 0, need: 0, practice: won(2), from: { name: 'maya', trades: 31 } }))
+  assert.equal(r.checks[0].ok, true)
+  assert.equal(r.checks[0].v, 'maya’s 31 trades')
+  assert.equal(r.checks[0].s, 'passed on to you')
 })
 
-test('the line never shows a percentage, a timer or a score, and never promises thirteen', () => {
-  for (let step = 0 as 0 | 1 | 2 | 3; step <= 3; step = (step + 1) as 0 | 1 | 2 | 3) {
-    for (const g of [gates({}), gates({ strategy: true, need: 0, calls: 3 }), gates({ strategy: true, need: 0, calls: 5, approved: 1, canAsk: true })]) {
-      const r = readyOf({ gates: g, strategy: g.strategy, step, stranger: false })
-      for (const words of [r.count, r.next, r.short, r.countBrief, r.nextBrief]) assert.doesNotMatch(words, /%|\bscore\b|\bXP\b|13|thirteen|seconds|minutes/i)
-      assert.equal(r.mode, MODES[step])
+test('unlocked is trading, asking first included; taken back, it is ready or learning again on its evidence', () => {
+  const rd = readinessOf(inn({ strategy: true, yours: 5, need: 0, practice: won(10) }))
+  const auto = readyOf({ readiness: rd, mode: 'auto', stranger: false })
+  assert.equal(auto.state, 'trading')
+  assert.equal(auto.asks, false)
+  assert.equal(auto.count, 'Inside your limits')
+  assert.equal(auto.next, 'One tap takes it back.')
+  const ask = readyOf({ readiness: rd, mode: 'ask', stranger: false })
+  assert.equal(ask.state, 'trading')
+  assert.equal(ask.asks, true)
+  assert.equal(ask.verb, 'It asks you before each real trade.')
+  assert.equal(readyOf({ readiness: rd, mode: 'off', stranger: false }).state, 'ready')
+  const worse = readinessOf(inn({ strategy: true, yours: 5, need: 0, practice: won(10, -0.1) }))
+  assert.equal(readyOf({ readiness: worse, mode: 'off', stranger: false }).state, 'learning')
+})
+
+test('its words never promise, never score, and never use the old steps', () => {
+  const cases: Partial<ReadinessIn>[] = [
+    {},
+    { yours: 3, need: 2, marks: 1 },
+    { strategy: true, yours: 5, need: 0, practice: won(4), open: 2 },
+    { strategy: true, yours: 5, need: 0, practice: won(10, -0.2) },
+    { strategy: true, yours: 5, need: 0, practice: won(PRACTICE_TO_READY) },
+    { strategy: true, yours: 5, need: 0, practice: won(10), past: null },
+  ]
+  for (const c of cases)
+    for (const mode of ['off', 'ask', 'auto'] as const) {
+      const rd = readinessOf(inn(c))
+      const r = readyOf({ readiness: rd, mode, stranger: false })
+      assert.ok(STATES.includes(r.mode))
+      const words = [r.count, r.next, r.verb, rd.next ?? '', ...rd.checks.flatMap(k => [k.text, k.v, k.s ?? ''])]
+      for (const w of words) {
+        assert.doesNotMatch(w, /%|\bscore\b|\bXP\b|thirteen|graduat|guarantee|will make|profit/i)
+        assert.doesNotMatch(w, /Shadow mode|Supervised|On its own/)
+      }
     }
-    if (step === 3) break
-  }
 })

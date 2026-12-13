@@ -134,8 +134,8 @@ export async function summaryFor(wallet: string, sinceIn: number): Promise<Summa
       const facts = {
         awayHours: Math.round(((t - since) / 3600) * 10) / 10,
         trades: { made: trades, closed: closed.length, stillOpen: open.length, resultUsd: pnl },
-        closed: closed.slice(-8).map(c => ({ money: c.account === 'real' ? 'real USDC' : 'a call, no money', market: c.symbol, side: c.side, how: c.how, resultUsd: cents(c.pnl) })),
-        stillOpen: open.map(o => ({ money: o.account === 'real' ? 'real USDC' : 'a call, no money', market: o.symbol, side: o.side })),
+        closed: closed.slice(-8).map(c => ({ money: c.account === 'real' ? 'real USDC' : 'practice money', market: c.symbol, side: c.side, how: c.how, resultUsd: cents(c.pnl) })),
+        stillOpen: open.map(o => ({ money: o.account === 'real' ? 'real USDC' : 'practice money', market: o.symbol, side: o.side })),
         askedYouFirst: { count: asks, youSkipped: skippedByYou, unanswered, waitingForYouNow: waiting.length },
         passedOn: passes,
         realTradingStoppedForTheDay: stopped,

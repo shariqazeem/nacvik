@@ -65,7 +65,7 @@ export function Visitor() {
       Train the <span style={{ color: 'var(--agent)' }}>agent</span> that trades for&nbsp;you.
     </h1>
   )
-  const lead = <p className="k-body mt-3 max-w-[460px]" style={{ color: 'var(--ink-2)' }}>Real perps on Solana, in USDC. It learns from your trades and from the levels you mark, then earns each step toward trading on its own.</p>
+  const lead = <p className="k-body mt-3 max-w-[460px]" style={{ color: 'var(--ink-2)' }}>Real perps on Solana, in USDC. It learns from your trades and the levels you mark, practises with practice money, and tells you when it’s ready to trade for you.</p>
 
   if (!wide)
     return (
@@ -133,7 +133,7 @@ function PassCard({ children }: { children?: ReactNode }) {
       <img src="/object/pair.jpg" alt="Two agent objects: one learned from your trades, the other passed on" width={150} height={94} className="k-photo block w-[150px] h-[94px] object-cover rounded-[4px] shrink-0" style={{ background: 'var(--panel)' }} />
       <div className="min-w-0">
         <p className="text-[14px] font-bold leading-[19px]">An agent is made to be passed on.</p>
-        <p className="k-small mt-1">A parent to a child, a teacher to a student. They get its rules and its record; their agent starts again with calls and no money.</p>
+        <p className="k-small mt-1">A parent to a child, a teacher to a student. They get its rules and its record; their agent practises first, and says when it’s ready on their account.</p>
         {children}
       </div>
     </div>

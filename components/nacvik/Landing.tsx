@@ -7,38 +7,44 @@ import { lossAtStop, MY_DEFAULTS, REAL_LIMITS } from '@/lib/client/real'
 import type { ReplayTrade } from '@/lib/client/replay'
 import { useWide } from '@/components/venue/lib'
 import { CallChart, PlanChart } from './Judge'
-import { Its, Mark, Switch } from './desk/kit'
+import { Checks, Its, Mark, States, type AgentState } from './desk/kit'
 import { ReplayChart, useLessons, useReducedMotion, useReplayData } from './Replay'
 import { cx, HoldButton, signed, tone } from './bits'
-import { MODE_LINES, MODES, useHx, type StepN } from './state'
+import { exReadiness, useHx } from './state'
 
 /**
  * The front door, for someone who hasn't connected: not a page about Nacvik but its whole loop, played in a
- * minute on real SOL candles. A trade of yours closes and the agent writes your rule; it makes a call and you
- * judge it before you see how it went; it asks with the worst case in dollars and you hold to say yes; then you
- * hand it over. One tap or hold a step, the track above inking as you go: the same track every account has.
+ * minute on real SOL candles. A trade of yours closes and the agent writes your strategy; it practises it with
+ * practice money and you say whether you'd take one before you see how it went; it says it's ready, with the
+ * evidence, and you hold to unlock it; then it trades inside your limits, the worst case in dollars. One tap or
+ * hold a beat, the line above moving as you go: Learning, Ready, Trading, the same three every account has.
  * Everything here is an example with no money, and says so.
  */
 
 type Beat = 0 | 1 | 2 | 3 | 4
 
-/** The track as the story stands: four of your trades, then five; four of its calls, then five; two yeses, then three. */
-function trackOf(beat: Beat, done: boolean): { you: number; calls: number; yes: number; step: StepN } {
-  if (beat === 0) return { you: done ? 5 : 4, calls: 0, yes: 0, step: 0 }
-  if (beat === 1) return { you: 5, calls: done ? 5 : 4, yes: 0, step: 1 }
-  if (beat === 2) return { you: 5, calls: 5, yes: done ? 3 : 2, step: 2 }
-  if (beat === 3) return { you: 5, calls: 5, yes: 3, step: done ? 3 : 2 }
-  return { you: 5, calls: 5, yes: 3, step: 3 }
+/** Each beat's name and its two halves: what you do, and what it does. */
+const BEATS = [
+  { name: 'Learning', halves: ['You trade.', 'It learns.'] },
+  { name: 'Learning', halves: ['It practises.', 'You check.'] },
+  { name: 'Ready', halves: ['It says it’s ready.', 'You unlock.'] },
+  { name: 'Trading', halves: ['It trades.', 'You watch.'] },
+] as const
+
+/** Where the agent stands as the story plays: four of your trades, then five; nine practice trades, then ten; ready; trading. */
+function trackOf(beat: Beat, done: boolean): { state: AgentState; count: string; note: string } {
+  if (beat === 0) return { state: 'learning', count: `${done ? 5 : 4} of 5 trades`, note: 'Five of your trades write its strategy.' }
+  if (beat === 1) return { state: 'learning', count: `${done ? 10 : 9} of 10 practice trades`, note: 'Practice money, live prices. Losses count too.' }
+  if (beat === 2) return { state: done ? 'trading' : 'ready', count: done ? 'Unlocked' : 'Ready to unlock', note: 'It tells you when. You decide.' }
+  return { state: 'trading', count: `${DOCK} a trade to start`, note: 'One tap takes it back.' }
 }
 
 /** The example ask, priced once from the live SOL price: $20 at 3×, the stop just under a level that held. */
 type Ask = { p: number; sup: number; held: boolean; stop: number; target: number; worst: number; best: number }
 
-const SIZE = 20 * 3
+const SIZE = REAL_LIMITS.perTradeUsd! * REAL_LIMITS.maxLeverage
 /** A hold button at the kit's size: the shared one is taller and rounder. */
 const KIT_HOLD = 'h-[48px]! rounded-[6px]! text-[15px]!'
-/** What each step means, under the switch: the same four steps every account has. */
-const TRACK_NOTE = ['Five of your trades write its rules.', 'Its calls carry no money.', 'Nothing opens without your yes.', 'One tap takes it back.'] as const
 /** Where it trades on its own: the size it starts at and its leverage cap. */
 const DOCK = '$' + REAL_LIMITS.perTradeUsd + ' · ' + REAL_LIMITS.maxLeverage + '×'
 
@@ -90,15 +96,17 @@ export function Landing() {
     return () => (clearTimeout(wait), cancelAnimationFrame(raf))
   }, [beat, dA.ready, run, still]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Beat two: its call, judged before its result shows.
+  // Beat two: its practice trade, your answer before its result shows.
   const [verdict, setVerdict] = useState<boolean | null>(null)
+  // Beat three: the evidence it is ready on, an example's: five of your trades, three marks, ten practice trades.
+  const exR = useMemo(() => exReadiness(10, 5, 3, 0), [])
 
-  // Beat three: the ask, priced from the live price when the beat opens, then held still.
+  // Beat four: its first trade, priced from the live price when the beat opens, then held still.
   const live = v.prices?.['pac-SOL']?.price ?? (v.marketId === 'pac-SOL' ? v.price : null)
   const sup0 = v.marketId === 'pac-SOL' ? (h.read?.support?.price ?? null) : null
   const [ask, setAsk] = useState<Ask | null>(null)
   useEffect(() => {
-    if (beat !== 2 || ask || !live) return
+    if (beat !== 3 || ask || !live) return
     // Its level, when SOL is back near one (within 1.5%); otherwise a plain stop 0.8% under the price.
     const held = sup0 != null && sup0 < live && sup0 > live * 0.985
     const sup = held ? sup0 : live
@@ -140,10 +148,10 @@ export function Landing() {
         <span className="num font-semibold whitespace-nowrap" style={{ color: tone(t.pnl) }}>{signed(t.pnl)}</span>
         {t.reason === 'stop' ? ', the loss you chose.' : t.reason === 'target' ? ', at your target.' : '.'}{' '}
         {t.example?.level != null ? `You waited for ${px(t.example.level)}, a level that had held. ` : 'Your stop went in before you opened. '}
-        That’s five of your trades: I wrote your rule down.
+        That’s five of your trades: I wrote your strategy down.
       </>
     )
-    act = <Next on={() => go(1)} ready={done} label="Next: its call" waiting="It’s watching your trade" />
+    act = <Next on={() => go(1)} ready={done} label="Next: it practises" waiting="It’s watching your trade" />
   } else if (beat === 1) {
     const t = dB.ready ? dB.t : null
     stage = dB.ready ? <CallChart d={dB} hidden={verdict == null} /> : <Waiting h={H} failed={dB.failed} />
@@ -151,13 +159,13 @@ export function Landing() {
       'Reading the candles…'
     ) : verdict == null ? (
       <>
-        My call: {t.side} SOL at {px(t.entry)}, stop {t.stop != null ? px(t.stop) : 'none'}
+        I practise your strategy with practice money: {t.side} SOL at {px(t.entry)}, stop {t.stop != null ? px(t.stop) : 'none'}
         {t.target != null ? `, target ${px(t.target)}` : ''}. Would you take it? Its result stays hidden until you say.
       </>
     ) : (
       <>
         You said you’d {verdict ? 'take' : 'skip'} it. {t.reason === 'target' ? 'It reached its target' : t.reason === 'stop' ? 'Its stop filled' : 'It closed'}:{' '}
-        <span className="num font-semibold whitespace-nowrap" style={{ color: tone(t.pnl) }}>{signed(t.pnl)}</span>, no money. Five calls judged: now I can ask you.
+        <span className="num font-semibold whitespace-nowrap" style={{ color: tone(t.pnl) }}>{signed(t.pnl)}</span>, practice money. That’s my tenth practice trade, and I learn from your answer too.
       </>
     )
     act =
@@ -170,15 +178,34 @@ export function Landing() {
           ))}
         </div>
       ) : (
-        <Next on={() => go(2)} ready label="Next: it asks" />
+        <Next on={() => go(2)} ready label="Next: is it ready?" />
       )
   } else if (beat === 2) {
+    const rec = exR.practice.recent
+    stage = (
+      <div className="py-1" data-landing-ready>
+        <p className="flex items-center gap-2 text-[19px] leading-[24px] font-bold">
+          <Its /> {done ? 'Unlocked.' : 'I’m ready.'}
+        </p>
+        <Checks checks={exR.checks} className="mt-2.5" />
+      </div>
+    )
+    says = !done ? (
+      <>
+        I learned your strategy from 5 trades and 3 marks, and practised it 10 times: the last 10 won {rec.wins},{' '}
+        <span className="num font-semibold whitespace-nowrap" style={{ color: tone(rec.pnl) }}>{signed(rec.pnl)}</span> after fees. I’m ready when you are.
+      </>
+    ) : (
+      'Example: nothing was unlocked. With real USDC, I’d trade your balance on my own now, inside your limits.'
+    )
+    act = !done ? <HoldButton label="Hold to unlock" onDone={() => setDone(true)} hint="Keep holding to unlock" className={KIT_HOLD} data-landing-unlock="" /> : <Next on={() => go(3)} ready label="Next: it trades" />
+  } else if (beat === 3) {
     stage = ask ? (
       <div>
         <PlanChart marketId="pac-SOL" stop={ask.stop} target={ask.target} />
         <div className="mt-3 flex items-baseline justify-between gap-3 flex-wrap">
           <span className="text-[17px] lg:text-[19px] font-semibold">
-            Long SOL with $20 at 3×
+            Long SOL with ${per} at {lev}×
           </span>
           <span className="text-[14px] num" style={{ color: 'var(--ink-2)' }}>
             If the stop fills <b style={{ color: 'var(--down)' }}>−{usd(ask.worst)}</b> · At the target <b style={{ color: 'var(--up)' }}>+{usd(ask.best)}</b>
@@ -190,18 +217,12 @@ export function Landing() {
     )
     says = !ask ? (
       'Reading the price…'
-    ) : !done ? (
-      <>
-        {ask.held ? `SOL is back near ${px(ask.sup)}, a level it has held: your rule, from your trades. My stop goes just under it.` : 'My stop goes 0.8% under the price, well inside your 2% a trade.'} The worst case is {usd(ask.worst)}, fees in.
-      </>
     ) : (
-      'Example: nothing was placed. With real USDC, that would be your third yes. Once it closes, I’ve earned the next step.'
+      <>
+        {ask.held ? `SOL is back near ${px(ask.sup)}, a level it has held: your strategy, from your trades. My stop goes just under it.` : 'My stop goes 0.8% under the price, well inside your 2% a trade.'} The worst case is {usd(ask.worst)}, fees in. You see every trade, and one tap takes it back.
+      </>
     )
-    act = !done ? <HoldButton label={ask ? `Hold to say yes · ${usd(ask.worst)}` : 'Hold to say yes'} disabled={!ask} onDone={() => setDone(true)} hint="Keep holding to say yes" className={KIT_HOLD} data-landing-yes="" /> : <Next on={() => go(3)} ready label="Next: the handover" />
-  } else if (beat === 3) {
-    stage = <Handover over={done} h={H} />
-    says = !done ? `After three real yeses I can trade on my own: $${per} a trade to start, ${lev}× at most, inside your limits. You see every trade.` : 'I’ll trade your way, inside your limits. One tap takes it back.'
-    act = !done ? <HoldButton label="Hold to hand it over" onDone={() => setDone(true)} ms={1200} className={KIT_HOLD} data-landing-hand="" /> : <Next on={() => go(4)} ready label="Next: yours" />
+    act = <Next on={() => go(4)} ready={Boolean(ask)} label="Next: yours" waiting="Reading the price" />
   }
 
   const mi = Math.min(beat, 3) as 0 | 1 | 2 | 3
@@ -209,10 +230,10 @@ export function Landing() {
     beat < 4 ? (
       <div key={`t${beat}`} style={{ animation: 'rise .3s cubic-bezier(.2,.7,.2,1)' }}>
         <div className="text-[12px] font-semibold uppercase tracking-[0.08em]" style={{ color: 'var(--agent-ink)' }}>
-          {beat + 1} of 4 · {MODES[mi]}
+          {beat + 1} of 4 · {BEATS[mi].name}
         </div>
         <h2 className="wide text-[25px] lg:text-[34px] leading-[1.04] mt-1">
-          {MODE_LINES[mi].map((half, i) => (
+          {BEATS[mi].halves.map((half, i) => (
             <span key={i} style={{ color: half.startsWith('It') ? 'var(--agent)' : undefined }}>
               {i ? ' ' : ''}
               {half}
@@ -236,8 +257,8 @@ export function Landing() {
   const card = beat < 4 && (
     <div className="min-w-0 rounded-[8px] p-3 lg:p-4" style={{ boxShadow: 'inset 0 0 0 1px var(--line)', background: 'var(--paper)' }} data-landing-stage={beat}>
       <div className="flex items-center justify-between gap-3 mb-2">
-        <span className="k-lab">{beat === 0 ? 'Your trade' : beat === 1 ? 'Its call' : beat === 2 ? 'Its ask' : 'The handover'}</span>
-        <span className="k-ex">{wide ? `Example · ${beat === 2 ? 'live SOL price' : 'real SOL candles'} · no money` : 'Example · no money'}</span>
+        <span className="k-lab">{beat === 0 ? 'Your trade' : beat === 1 ? 'Its practice' : beat === 2 ? 'Its checks' : 'Its trade'}</span>
+        <span className="k-ex">{wide ? `Example · ${beat === 3 ? 'live SOL price' : beat === 2 ? 'practice money' : 'real SOL candles'} · no money` : 'Example · no money'}</span>
       </div>
       <div key={`s${beat}${run}`} style={{ animation: 'rise .32s cubic-bezier(.2,.7,.2,1)' }}>
         {stage}
@@ -278,24 +299,25 @@ export function Landing() {
         How your <span style={{ color: 'var(--agent)' }}>agent</span> learns.
       </h1>
       <p className="text-[15.5px] lg:text-[18px] leading-snug mt-3 lg:mt-4 max-w-[560px] [text-wrap:pretty]" style={{ color: 'var(--ink-2)' }}>
-        One trade, played the whole way on real candles: you trade, it writes your rules, calls, asks, then trades inside your limits. A minute, no money.
+        Played the whole way on real candles: you trade and it learns, it practises with practice money, it tells you when it’s ready, and you unlock it. A minute, no money.
       </p>
     </header>
   )
   const tr = trackOf(beat, done)
-  const earned = tr.step === 0 ? `${tr.you} of 5 trades` : tr.step === 1 ? `${tr.calls} of 5 calls judged` : tr.step === 2 ? `${tr.yes} of 3 yeses` : `${DOCK} a trade to start`
-  const jump = (s: number) => {
-    if (s === Math.min(beat, 3)) return
-    if (s === 1) setVerdict(null)
-    if (s === 2) setAsk(null)
-    go(s as Beat)
+  // Learning opens the first beat, Ready the third, Trading the fourth.
+  const jump = (i: number) => {
+    const b = ([0, 2, 3] as const)[i]
+    if (b === Math.min(beat, 3)) return
+    if (b === 3) setAsk(null)
+    setVerdict(null)
+    go(b)
   }
   const track = (
     <div data-landing-track>
-      <Switch step={tr.step} onPick={jump} full={wide} />
+      <States state={tr.state} onPick={jump} />
       <div className="mt-2 flex items-baseline justify-between gap-3">
-        <span className="k-small">{TRACK_NOTE[tr.step]}</span>
-        <span className="k-small k-num whitespace-nowrap shrink-0">{earned}</span>
+        <span className="k-small">{tr.note}</span>
+        <span className="k-small k-num whitespace-nowrap shrink-0">{tr.count}</span>
       </div>
     </div>
   )
@@ -382,8 +404,8 @@ function Waiting({ h, failed }: { h: number; failed: boolean }) {
 }
 
 /**
- * The handover, drawn as the two marks: your dot inside its ring while it asks, then the ring takes the trade and
- * your dot steps out to watch. The same shapes and places as the moment in the app.
+ * Unlocked, drawn as the two marks: your dot inside its ring while it learns from you, then the ring takes the
+ * trade and your dot steps out to watch. The same shapes and places as the moment in the app.
  */
 function Handover({ over, h, draw = true }: { over: boolean; h: number; draw?: boolean }) {
   // [your dot's centre, its size, its ring's centre, the ring's size], on a 320 × 132 stage.
@@ -401,7 +423,7 @@ function Handover({ over, h, draw = true }: { over: boolean; h: number; draw?: b
         {/* Each one's job, under it: together while it asks, then apart. */}
         <g fontSize={11.5} fontWeight={700} letterSpacing=".08em" textAnchor="middle" style={{ textTransform: 'uppercase' }}>
           <text x={160} y={148} style={{ fill: 'var(--ink-3)', opacity: over ? 0 : 1, transition: 'opacity .3s' }}>
-            You decide · it asks
+            You trade · it learns
           </text>
           <text x={58} y={148} style={{ fill: 'var(--ink)', opacity: over ? 1 : 0, transition: 'opacity .4s .5s' }}>
             You watch

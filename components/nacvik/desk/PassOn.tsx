@@ -12,7 +12,8 @@ import { Cells, Hd, Lab, RuleRow } from './kit'
 /**
  * Passing an agent on (app/api/agent/pass, app/api/pass/[code]): one link for one person. The skill passes: its
  * rules, the trades it learned from as lessons, and its record as of the day the link is made. The money, the
- * wallet, the account and the steps it earned never do: the new owner's agent starts again at calls with no money.
+ * wallet, the account and its readiness never do: the new owner's agent practises with practice money and says
+ * it's ready on their account before they can unlock it.
  */
 
 const dateOf = (sec: number) => new Date(sec * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
@@ -40,7 +41,7 @@ function Picture({ className = '' }: { className?: string }) {
   )
 }
 
-const NEVER = ['Your money and your wallet', 'Your account and its history of orders', 'The steps it earned: theirs starts at calls with no money']
+const NEVER = ['Your money and your wallet', 'Your account and its history of orders', 'Its unlock: theirs practises first, and says when it’s ready']
 
 // ---- give ----------------------------------------------------------------------------------------------------
 
@@ -91,7 +92,7 @@ export function PassOn() {
   const trades = L?.trades ?? 0
   const pub = v.me?.public?.name ?? null
   const named = pub ?? (name.trim() ? name.trim().toLowerCase() : null)
-  const need = Math.max(1, h.gates?.need ?? L?.needed ?? 5)
+  const need = Math.max(1, h.readiness?.need ?? L?.needed ?? 5)
   const copy = async (url: string) => {
     try {
       if (navigator.share && window.matchMedia('(pointer: coarse)').matches) await navigator.share({ url, title: `${made?.name ?? named}’s agent` })
@@ -256,7 +257,7 @@ export function PassOn() {
         Pass your agent on.
       </h1>
       <p className="text-[15px] leading-[21px] mt-2" style={{ color: 'var(--ink-2)' }}>
-        One person gets what your agent learned from your trades: a child, a student, a friend. Their agent starts again with calls and no money, in their own account, inside their own limits.
+        One person gets what your agent learned from your trades: a child, a student, a friend. Their agent practises it with practice money first, in their own account, inside their own limits.
       </p>
     </div>
   )
@@ -294,12 +295,12 @@ function After({ you = false }: { you?: boolean }) {
   const steps = you
     ? [
         'Your agent takes its rules and its trades as lessons. No money, wallet or account comes with them.',
-        'It starts at Shadow mode: calls with no money, and you judge each one. Real money waits until it earns each step on your account.',
+        'It practises with practice money on live prices. Real money waits until it says it’s ready on your account, and you unlock it.',
         'You choose whose strategy it trades by: theirs, or your own after five of your trades. You can drop it any time.',
       ]
     : [
         'Their agent takes its rules and its trades as lessons. No money, wallet or account comes with them.',
-        'It starts at Shadow mode: calls with no money, and they judge each one. Real money waits until it earns each step on their account.',
+        'It practises with practice money on live prices. Real money waits until it says it’s ready on their account, and they unlock it.',
         'They choose whose strategy it trades by: yours, or their own after five of their trades. They can drop it any time.',
       ]
   return (
@@ -421,7 +422,7 @@ export function Receive({ code }: { code: string }) {
     ) : done ? (
       <div className="px-4 py-4" data-receive-action="done">
         <p className="text-[15px] font-semibold">Your agent starts from {p.name}’s skill.</p>
-        <p className="k-small mt-1">It makes calls with no money first, and you judge each one.</p>
+        <p className="k-small mt-1">It practises with practice money first, and tells you when it’s ready.</p>
         <Link href="/agent" className="k-btn w-full mt-3">
           See your agent
         </Link>
@@ -442,7 +443,7 @@ export function Receive({ code }: { code: string }) {
             {take.error.message}
           </p>
         )}
-        <p className="k-small mt-2.5">If your agent trades real money now, that stops until it earns each step again. Perps are risky: you can lose what you put in.</p>
+        <p className="k-small mt-2.5">If your agent trades real money now, it stops until it says it’s ready again and you unlock it. Perps are risky: you can lose what you put in.</p>
       </div>
     )
 

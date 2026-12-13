@@ -23,7 +23,7 @@ export function wouldYou(wallet: string, b: WouldInput): { account: Account; id:
   const t = now()
   const positionId = b.positionId == null ? null : Number(b.positionId)
   const orderId = b.orderId == null ? null : Number(b.orderId)
-  if ((positionId == null) === (orderId == null)) throw new Error('Say which trade: one of your agent’s calls or real orders.')
+  if ((positionId == null) === (orderId == null)) throw new Error('Say which trade: one of your agent’s practice trades or real orders.')
 
   if (positionId != null) {
     const p = Number.isInteger(positionId) && positionId > 0 ? positionById(positionId) : undefined

@@ -105,7 +105,7 @@ export function useArm({
   /** Held still: no moves (a sheet covers the chart). */
   quiet?: boolean
   /** Your agent's thirteen marks so far; when one is earned, it inks it on the rail. */
-  marks?: { you: number; calls: number; yes: number } | null
+  marks?: { you: number; practice: number } | null
   /** What the ticket measures first: a pattern your draft repeats, or the course's lesson for this trade. */
   lead?: Lead | null
 }) {
@@ -393,20 +393,19 @@ export function useArm({
     }
   }, [askKey, price != null, quiet, levelKey]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // 7. A trade, a call or a yes counted: it slides to that graduation on its rail and inks it.
-  const seenMarks = useRef<{ you: number; calls: number; yes: number } | null>(null)
-  const marksKey = marks ? `${marks.you}:${marks.calls}:${marks.yes}` : ''
+  // 7. Your trade learned, or one of its practice trades closed: it says so, on your numbers.
+  const seenMarks = useRef<{ you: number; practice: number } | null>(null)
+  const marksKey = marks ? `${marks.you}:${marks.practice}` : ''
   useEffect(() => {
     if (!marks) return
     const was = seenMarks.current
     seenMarks.current = marks
     if (!was) return
-    let job: Job | null = null
-    if (marks.you > was.you) job = { kind: 'ink', key: `ink:you:${marks.you}`, at: marks.you - 1, line: marks.you < 5 ? `Your trade ${marks.you} of 5, inked on my rail. ${5 - marks.you} more, then I write your strategy.` : 'Your fifth trade, inked on my rail. Next I write your strategy.' }
-    else if (marks.calls > was.calls) job = { kind: 'ink', key: `ink:calls:${marks.calls}`, at: 4 + marks.calls, line: marks.calls < 5 ? `Call ${marks.calls} of 5 closed, inked. ${5 - marks.calls} more, then I can ask you first.` : 'Five calls closed, inked. I can ask you first now.' }
-    else if (marks.yes > was.yes) job = { kind: 'ink', key: `ink:yes:${marks.yes}`, at: 9 + marks.yes, line: marks.yes < 3 ? `Yes ${marks.yes} of 3, inked. ${3 - marks.yes} more, then I can trade on my own, inside your limits.` : 'Three yeses, inked. I can trade on my own now, inside your limits.' }
-    if (!job) return
-    const jobs: Job[] = [job, { kind: 'park', key: 'park' }]
+    let line: string | null = null
+    if (marks.you > was.you) line = marks.you < 5 ? `Your trade, learned. ${5 - marks.you} more, then I write your strategy.` : marks.you === 5 ? 'Your fifth trade, learned. I write your strategy now.' : 'Your trade, learned. My strategy takes it in.'
+    else if (marks.practice > was.practice) line = marks.practice < 10 ? `Practice trade ${marks.practice} of 10 closed.` : 'Practice trade closed. I check whether I’m ready.'
+    if (!line) return
+    const jobs: Job[] = [{ kind: 'say', key: `say:${marksKey}`, line }]
     // After whatever it is doing (the run-back, a trade's first measurements, a level it is redrawing), never over it.
     void machine.idle().then(() => machine.run(jobs)).then(resume)
   }, [marksKey]) // eslint-disable-line react-hooks/exhaustive-deps

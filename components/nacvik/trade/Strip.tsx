@@ -8,7 +8,7 @@ import { useHx } from '../state'
 import { IDLE, type Machine, type MState, type Verb } from './machine'
 
 /**
- * The strip under the chart: your agent's ring, the mode it is in with its count, and one line about what it
+ * The strip under the chart: your agent's ring, its state (Learning, Ready, Trading) with where that stands, and one line about what it
  * just did on the chart, on your numbers. A line stays at least two seconds; with nothing true to say, the
  * last one stays with its time. Tap it for your agent.
  */
@@ -42,7 +42,7 @@ export function Strip({ machine, onOpen, className = '', wide = false }: { machi
   }, [m.line]) // eslint-disable-line react-hooks/exhaustive-deps
   const r = h.ready
   const stranger = !h.example && !h.v.preview && (!h.v.signedIn || h.v.guest)
-  const count = stranger ? 'connect to start' : r.step === 3 ? 'inside your limits' : r.countBrief.replace(' · no money', '')
+  const count = stranger ? 'connect to start' : r.count.charAt(0).toLowerCase() + r.count.slice(1)
   const verbWord = m.busy && m.verb ? DOING[m.verb] : shown?.verb ? DONE[shown.verb] : null
   const since = shown ? Math.max(0, Math.floor((Date.now() - shown.at) / 1000)) : 0
   void now

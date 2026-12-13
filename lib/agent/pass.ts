@@ -1,6 +1,7 @@
 import crypto from 'node:crypto'
 import { db, event, now } from '@/lib/db'
 import { lessonsOf } from '@/lib/live/realtrades'
+import { ensure as ensureLive } from '@/lib/live/store'
 import { BECAUSE, type Because } from '@/lib/practice/draft'
 import { isGuest } from '@/lib/session'
 import { coached } from './coach'
@@ -201,7 +202,9 @@ export function passInfo(code: string): PassInfo | null {
 
 /**
  * Accepts a link: your agent takes the skill it carries. Any skill passed on to you before is replaced; your
- * own trades and record stay. Relearn afterwards (lib/agent/trader.ts relearn) so the strategy is in force.
+ * own trades and record stay. If your agent was unlocked, it is locked again: it practises the new strategy and
+ * says it's ready on your account before it trades your money (lib/agent/readiness.ts). Relearn afterwards
+ * (lib/agent/trader.ts relearn) so the strategy is in force.
  */
 export function acceptPass(wallet: string, code: string): Inherited {
   if (isGuest(wallet)) throw new Error('Connect your Solana wallet to take this agent’s skill.')
@@ -215,12 +218,15 @@ export function acceptPass(wallet: string, code: string): Inherited {
   if (r.used_at) throw new Error(r.used_by === wallet ? 'You already took this skill.' : 'This link was already used. Ask for a new one.')
   const s = snapshotById(r.snapshot)
   if (!s) throw new Error('That link isn’t right. Ask for a new one.')
+  ensureLive()
+  const wasUnlocked = Boolean((d.prepare('SELECT unlocked_at FROM live_accounts WHERE wallet = ?').get(wallet) as { unlocked_at: number | null } | undefined)?.unlocked_at)
   d.transaction(() => {
     const used = d.prepare('UPDATE agent_passes SET used_by = ?, used_at = ? WHERE code = ? AND used_at IS NULL AND revoked_at IS NULL').run(wallet, now(), code)
     if (used.changes !== 1) throw new Error('This link was already used. Ask for a new one.')
     inheritRow(wallet, s.id, code)
+    d.prepare("UPDATE live_accounts SET status = 'off', unlocked_at = NULL, updated_at = ? WHERE wallet = ?").run(now(), wallet)
   })()
-  const text = `I start from ${s.name}’s skill: ${plural(s.record.trades, 'trade')} as of ${dayOf(s.at)}. I make calls on live prices with no money, and you judge them. Trust starts again with you, inside your limits.`
+  const text = `I start from ${s.name}’s skill: ${plural(s.record.trades, 'trade')} as of ${dayOf(s.at)}. I practise it with practice money on live prices, and I tell you when I’m ready on your account.${wasUnlocked ? ' Until then I trade none of your money.' : ''}`
   event(wallet, 'agent_inherit', text)
   step(wallet, 'practice', 'learn', text, { key: `inherit:${code}` })
   return inheritedOf(wallet)!

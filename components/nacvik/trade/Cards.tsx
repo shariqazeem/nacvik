@@ -13,7 +13,6 @@ import { cx, Dot, Ex, HoldButton, Ring, signed, SPRING, tone } from '../bits'
 import { useHx } from '../state'
 import { DebriefBlock, DebriefPending, useDebrief } from '../Debrief'
 import { BASICS, BASIC_NAME, COURSE_N } from '@/lib/course/debrief'
-import { Marks } from '../Ready'
 
 /**
  * The panel under the chart changes job: the open trade (its result live, what closing now leaves after fees,
@@ -234,20 +233,20 @@ export function ResultCard({ c, lesson, onNext, onReplay, onRule, example = fals
   )
 }
 
-const WORD = ['No', 'One', 'Two', 'Three', 'Four', 'Five']
-
-/** Where this trade put it on the way: the thirteen marks, and what comes next, in its voice. */
+/** What this trade gave your agent: where its learning stands now, and what comes next, in its voice. */
 function MarksLine() {
   const h = useHx()
   const r = h.ready
-  const n = r.you + r.calls + r.yes
-  const line = r.you < COURSE_N ? `Your trade is inked on my rail. ${WORD[COURSE_N - r.you]} more, then I write your strategy.` : r.next
+  const left = Math.max(0, COURSE_N - Math.min(COURSE_N, h.readiness?.yours ?? 0))
+  const line = left > 0 ? `I learned from your trade. ${left === 1 ? 'One more' : `${left} more`}, then I write your strategy.` : r.next
   return (
     <div className="mt-3 rounded-[16px] px-3.5 py-3" style={{ background: 'var(--panel)' }} data-result-marks>
       <div className="flex items-center justify-between gap-3">
-        <Marks r={r} size="sm" />
-        <span className="text-[11.5px] font-bold tracking-[0.08em] num shrink-0" style={{ color: 'var(--ink-3)' }}>
-          {n} OF 13
+        <span className="flex items-center gap-2 text-[13px] font-semibold">
+          <Ring size={12} /> {r.mode}
+        </span>
+        <span className="text-[12px] font-semibold num shrink-0" style={{ color: 'var(--ink-3)' }}>
+          {r.count}
         </span>
       </div>
       <p className="mt-1.5 text-[13.5px] leading-snug" style={{ color: 'var(--ink-2)' }}>

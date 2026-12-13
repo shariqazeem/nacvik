@@ -29,7 +29,7 @@ const { newChallenge, verifyChallenge, COOKIE } = await import('../lib/session')
 const marks = await import('../lib/agent/marks')
 const { learn } = await import('../lib/agent/learn')
 const { agentOf } = await import('../lib/agent/trader')
-const { gatesOf } = await import('../lib/agent/gates')
+const { readinessFor } = await import('../lib/agent/gates')
 const { JUDGED_FROM } = await import('../lib/agent/judge')
 const { publicOf } = await import('../lib/agent/public')
 const marksRoute = await import('../app/api/marks/route')
@@ -240,10 +240,14 @@ test('a parent passes their agent on: the skill passes, the wallet never shows, 
   const own = await codeRoute.POST(req(`/api/pass/${made.pass.code}`, parent, {}), params(made.pass.code))
   assert.match((await own.json()).error, /your own agent/)
 
-  // The child had an agent of their own that had earned its calls; a new skill starts trust again.
+  // The child had an agent of their own that had practised and been unlocked; a new skill starts its readiness again.
   oldCalls(child.wallet, 5)
   teach(child.wallet)
-  assert.equal(gatesOf(child.wallet).calls, 5)
+  assert.equal(readinessFor(child.wallet).practice.n, 5)
+  ensureLive()
+  db()
+    .prepare("INSERT INTO live_accounts (wallet, agent_wallet, agent_sealed, bound_at, status, limits, unlocked_at, created_at, updated_at) VALUES (?, 'agentKey', 'sealed', ?, 'auto', '{}', ?, ?, ?)")
+    .run(child.wallet, now(), now(), now(), now())
   const took = await codeRoute.POST(req(`/api/pass/${made.pass.code}`, child, {}), params(made.pass.code))
   assert.equal(took.status, 200)
   const inherited = (await took.json()).inherited
@@ -253,10 +257,13 @@ test('a parent passes their agent on: the skill passes, the wallet never shows, 
   const a = agentOf(child.wallet)!
   assert.equal(a.learned?.strategy?.headline, 'You buy SOL at levels that held.')
   assert.equal(a.learned?.inherited?.name, 'river-trader')
-  const g = gatesOf(child.wallet)
+  const g = readinessFor(child.wallet)
   assert.equal(g.strategy, true, 'it trades by the inherited skill')
-  assert.equal(g.calls, 0, 'calls made before the skill passed on don’t count')
-  assert.equal(g.canAsk, false, 'no real money until it earns the step again')
+  assert.equal(g.practice.n, 0, 'practice before the skill passed on doesn’t count')
+  assert.equal(g.ready, false, 'no real money until it says it’s ready again')
+  assert.equal(g.checks[0].v, 'river-trader’s 6 trades')
+  const acct = db().prepare('SELECT status, unlocked_at FROM live_accounts WHERE wallet = ?').get(child.wallet) as { status: string; unlocked_at: number | null }
+  assert.deepEqual([acct.status, acct.unlocked_at], ['off', null], 'an unlocked agent is locked again when it takes a new skill')
 
   // A link works once.
   const third = signIn()

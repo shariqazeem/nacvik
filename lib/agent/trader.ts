@@ -55,8 +55,8 @@ export function relearn(wallet: string): Learned {
     .run(JSON.stringify(learned), learned.trades, changed && learned.strategy ? 1 : 0, status, status === 'trading' ? 1 : 0, now(), now(), wallet)
   // An inherited skill says where it came from when it is accepted (lib/agent/pass.ts), not here.
   if ((cur?.status ?? 'learning') === 'learning' && learned.strategy && !learned.inherited) {
-    const id = event(wallet, 'agent_ready', 'Your agent has a strategy from your trades. It starts making calls: trades with no money, on live prices, sized like its real ones.')
-    step(wallet, 'practice', 'learn', 'I have a strategy from your trades. I make calls now: no money, live prices, sized like my real trades.', { key: `e:${id}` })
+    const id = event(wallet, 'agent_ready', 'Your agent has a strategy from your trades. It practises it now: practice money on live prices, sized like its real trades. It tells you when it’s ready.')
+    step(wallet, 'practice', 'learn', 'I have a strategy from your trades. I practise it now: practice money, live prices, sized like my real trades.', { key: `e:${id}` })
   }
   // A habit it hadn't seen in your trades before: noticed once.
   if (cur?.learned) {
@@ -77,7 +77,7 @@ export function setAgentStatus(wallet: string, status: 'trading' | 'asking' | 'p
   db().prepare('UPDATE agents SET status = ?, started_at = COALESCE(started_at, ?), updated_at = ? WHERE wallet = ?').run(status, now(), now(), wallet)
   ensureProposals()
   db().prepare("UPDATE agent_proposals SET status = 'expired' WHERE wallet = ? AND status = 'pending'").run(wallet)
-  const text = { trading: 'Your agent makes calls on your strategy: no money, live prices.', asking: 'Your agent asks you first before each call.', paused: 'Your agent’s calls are paused.' }[status]
+  const text = { trading: 'Your agent practises your strategy: practice money, live prices.', asking: 'Your agent asks you first before each practice trade.', paused: 'Your agent’s practice is paused.' }[status]
   event(wallet, status === 'trading' ? 'agent_start' : status === 'asking' ? 'agent_ask' : 'agent_pause', text)
 }
 

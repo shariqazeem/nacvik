@@ -4,7 +4,7 @@ import nacl from 'tweetnacl'
 import { db, event, now } from '@/lib/db'
 import { isGuest } from '@/lib/session'
 import { agentOf, passed, readStep } from '@/lib/agent/trader'
-import { gateReason, gatesOf } from '@/lib/agent/gates'
+import { readinessFor } from '@/lib/agent/gates'
 import { proposeText, realPlaceText, step } from '@/lib/agent/steps'
 import { coached, correctionValues, rulesFor } from '@/lib/agent/coach'
 import { tradeContext } from '@/lib/agent/market-read'
@@ -299,47 +299,57 @@ export function takeKeyBack(wallet: string): { took: boolean } {
   return { took: true }
 }
 
-// ---- the agent's mode: off, ask me first, on its own ----
+// ---- the agent's mode: off, on its own, or asking you before each trade ----
 
+/**
+ * Unlock, take it back, or have it ask you before each trade. Unlocking waits for your agent to say it's ready
+ * (lib/agent/readiness.ts): its strategy learned from you, its practice and past prices holding up. Once
+ * unlocked, moving between on its own and asking first is yours to choose; taking it back is always open.
+ */
 export function setAgentMode(wallet: string, mode: AgentMode) {
-  if (mode !== 'off' && mode !== 'ask' && mode !== 'auto') throw new Error('Pick off, ask me first, or on its own.')
+  if (mode !== 'off' && mode !== 'ask' && mode !== 'auto') throw new Error('Pick off, on its own, or ask me first.')
   const r = accountRow(wallet)
-  const cur = modeOf(r?.status)
+  const cur = unlocked(r) ? modeOf(r?.status) : 'off'
   if (mode !== 'off') {
     if (isGuest(wallet)) throw new Error('Connect your Solana wallet first.')
     if (!isBound(r)) throw new Error('Approve trading first: one signature in your wallet.')
-    // It earns each step on evidence (lib/agent/gates.ts). Stepping back down is always open.
-    const g = gatesOf(wallet)
-    const why = mode === 'ask' ? (cur === 'ask' || cur === 'auto' ? null : gateReason(g, 'ask')) : cur === 'auto' ? null : gateReason(g, 'auto')
-    if (why) throw new Error(why)
+    if (cur === 'off') {
+      const ready = readinessFor(wallet)
+      if (!ready.ready) throw new Error(ready.next ?? 'Your agent isn’t ready yet.')
+    }
   }
-  if (!r || cur === mode) return
-  db().prepare('UPDATE live_accounts SET status = ?, updated_at = ? WHERE wallet = ?').run(mode, now(), wallet)
+  if (!r || (cur === mode && modeOf(r.status) === mode)) return
+  const t = now()
+  db().prepare('UPDATE live_accounts SET status = ?, unlocked_at = ?, updated_at = ? WHERE wallet = ?').run(mode, mode === 'off' ? null : cur === 'off' ? t : (r.unlocked_at ?? t), t, wallet)
   // A proposal belongs to the mode that made it.
   db().prepare("UPDATE live_proposals SET status = 'expired' WHERE wallet = ? AND status = 'pending'").run(wallet)
   event(
     wallet,
     'live_mode',
     mode === 'off'
-      ? 'Your agent is off for real money.'
+      ? 'You took your agent back. It keeps practising and learning, with no money.'
       : mode === 'ask'
-        ? 'Your agent asks you before each real trade.'
-        : `Your agent trades real USDC on its own: up to ${sizeWords(earnedFor(wallet))}, ${REAL_LIMITS.maxLeverage}× at most, a stop on every order, and inside your limits.`,
+        ? cur === 'off'
+          ? 'You unlocked your agent. It asks you before each real trade.'
+          : 'Your agent asks you before each real trade.'
+        : `${cur === 'off' ? 'You unlocked your agent. It trades' : 'Your agent trades'} real USDC on its own: up to ${sizeWords(earnedFor(wallet))}, ${REAL_LIMITS.maxLeverage}× at most, a stop on every order, and inside your limits.`,
   )
 }
+
+/** Unlocked: you let it trade while it was ready, and haven't taken it back. */
+const unlocked = (r: AccountRow | undefined | null) => Boolean(r?.unlocked_at)
 
 /** The stored mode, read fresh. */
 const statusOf = (wallet: string) => (db().prepare('SELECT status FROM live_accounts WHERE wallet = ?').get(wallet) as { status: string } | undefined)?.status ?? null
 
 /**
- * The mode your agent may act in now: the one you chose, as far as its earned steps reach (lib/agent/gates.ts).
- * setAgentMode checks the steps when you choose; this checks them again before every action.
+ * The mode your agent may act in now: the one you chose, once you unlocked it, and only while it has a strategy.
+ * A mode stored without an unlock (an older row) acts as off.
  */
 function allowedMode(wallet: string, mode: AgentMode): AgentMode {
   if (mode === 'off') return 'off'
-  const g = gatesOf(wallet)
-  if (mode === 'auto' && g.canAuto) return 'auto'
-  return g.canAsk ? 'ask' : 'off'
+  if (!unlocked(accountRow(wallet))) return 'off'
+  return agentOf(wallet)?.learned?.strategy ? mode : 'off'
 }
 
 // ---- Nacvik's fee: your wallet approves the builder code once, for exactly the rate shown ----
@@ -1037,7 +1047,8 @@ export async function realView(id: string | null): Promise<RealView> {
   const rows = db().prepare('SELECT * FROM live_orders WHERE wallet = ? ORDER BY id DESC LIMIT 50').all(wallet) as OrderRow[]
   view.key = { bound: isBound(r), boundAt: isBound(r) ? r.bound_at : null, agentWallet: isBound(r) ? r.agent_wallet : null }
   view.declaredAt = r?.declared_at ?? null
-  view.agentMode = modeOf(r?.status)
+  // The mode it acts in: the one you set, once you unlocked it (an older row without an unlock reads as off).
+  view.agentMode = r?.unlocked_at ? modeOf(r?.status) : 'off'
   view.orders = rows.map(o => orderOut(o, t))
   // Every wallet's Pacifica account is read: an account opened on Pacifica's own app counts too. While someone
   // looks, the live stream follows it (balance, positions, fills); only open orders and leverage are asked for.
@@ -1237,7 +1248,7 @@ export async function liveTick(): Promise<{ placed: number; proposed: number }> 
       const ag = agentOf(r.wallet)
       const learnedStrategy = ag?.learned?.strategy
       if (!learnedStrategy || modeOf(r.status) === 'off' || isGuest(r.wallet)) continue
-      // The steps are earned (lib/agent/gates.ts), and checked on every look, whatever the stored mode says.
+      // Only once you unlocked it (lib/agent/readiness.ts), checked on every look, whatever the stored mode says.
       const mode = allowedMode(r.wallet, modeOf(r.status))
       if (mode === 'off') continue
       const { strategy: s, maxMarginUsd, rules } = coached(r.wallet, learnedStrategy, 'real')

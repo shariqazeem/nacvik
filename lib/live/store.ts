@@ -32,6 +32,8 @@ export type AccountRow = {
   /** Nacvik's fee as your wallet approved it (`code:rate`, lib/live/builder.ts); null before, or once Pacifica refused it. */
   builder_ok?: string | null
   builder_at?: number | null
+  /** When you unlocked your agent while it was ready; null while it's off. */
+  unlocked_at?: number | null
   created_at: number
   updated_at: number
 }
@@ -215,6 +217,9 @@ export function ensure() {
   // Nacvik's fee: the builder code and rate your wallet approved, and when.
   addColumn('live_accounts', 'builder_ok', 'TEXT')
   addColumn('live_accounts', 'builder_at', 'INTEGER')
+  // When you unlocked your agent, as it said it was ready (lib/agent/readiness.ts); cleared when you take it back.
+  // A mode stored without an unlock (an older row) acts as off until you unlock it.
+  addColumn('live_accounts', 'unlocked_at', 'INTEGER')
   addColumn('live_activity', 'matched', 'TEXT')
   // Who made the call on your agent's orders and proposals (Claude or the strategy's rules), what the target
   // makes, the size before your last correction, and the limits the proposal had to fit.
@@ -237,8 +242,8 @@ export function ensure() {
   addColumn('live_accounts', 'mine', 'TEXT')
   addColumn('live_accounts', 'mine_stopped_day', 'INTEGER')
   addColumn('live_accounts', 'day_start_ms', 'INTEGER')
-  // The agent's three modes replace on/paused. Both old ones read as off: trading on its own is earned again,
-  // through the steps (lib/agent/gates.ts), never carried over.
+  // The agent's three modes replace on/paused. Both old ones read as off: trading on its own waits for your
+  // agent to say it's ready and for you to unlock it (lib/agent/readiness.ts), never carried over.
   db().exec("UPDATE live_accounts SET status = 'off' WHERE status IN ('on', 'paused');")
   g.__liveSchema = SCHEMA
 }

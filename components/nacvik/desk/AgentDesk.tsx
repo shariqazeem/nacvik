@@ -1,7 +1,7 @@
 'use client'
 
 import Link from 'next/link'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { post } from '@/lib/client/hooks'
 import { compact, pct, px } from '@/lib/client/format'
@@ -10,26 +10,27 @@ import { useWide } from '@/components/venue/lib'
 import { useNow } from '@/components/kit'
 import { Ask } from '../Ask'
 import { useAgentNow } from '../Desk'
-import { JudgeCard, useJudge, type JudgeItem } from '../Judge'
+import { setExampleVerdict, useJudge, type JudgeItem } from '../Judge'
+import { useWouldYou } from '@/lib/client/agent'
 import { ProposalCard, useCoaching, whyAfterSource } from '../Proposal'
 import { sourceWords } from '@/lib/course/rules'
 import type { CoachRule } from '@/lib/client/agent'
 import { PublicSwitch } from '../PublicAgent'
 import { signed, tone } from '../bits'
-import { useHx } from '../state'
-import { SwitchSec } from './DeskView'
-import { Cells, Hd, hm, Lab, Mark, Rec, RuleRow, useFresh, type StepN } from './kit'
+import { exPractice, useHx } from '../state'
+import { StateSec } from './AgentState'
+import { Cells, Hd, hm, Lab, Mark, Rec, RuleRow, useFresh } from './kit'
 
 /**
- * The Agent page, as the desk draws it: what your agent is (the plate), what it may do (the switch), what it has
- * done (three figures, and on a desktop its steps, its calls and its work) and what it trades by (its rules with
- * the dollars behind them, and its limits). A waiting call or ask sits under the switch, at #call.
+ * The Agent page, as the desk draws it: what your agent is (the plate), where it is (Learning, Ready, Trading, with
+ * its checks and Unlock or Take it back), what it learned from you (its rules, with the dollars behind them), its
+ * practice (with practice money, each open one yours to answer), its work, and its limits. An ask sits under its
+ * state, at #call.
  */
 
 const DAY = 86_400
 const dateOf = (sec: number) => new Date(sec * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
-const STEP_NAME = ['Watching', 'Shadow mode', 'Supervised', 'On its own'] as const
 
 type Cg = { rank: number | null; volume24hUsd: number | null; change7d: number | null }
 
@@ -46,7 +47,6 @@ export function AgentDesk() {
   const isFresh = useFresh(a.steps.slice(0, 16).map(stepKey))
   const ex = h.example
   const stranger = !ex && !v.preview && (!v.signedIn || v.guest)
-  const step = h.step as StepN
   const L = h.learned
   const inh = L?.inherited ?? null
 
@@ -69,8 +69,8 @@ export function AgentDesk() {
   const yours = h.record?.you.trades ?? L?.trades ?? 0
   const firstTrade = ex ? now - 11 * DAY : (v.me?.you.closed ?? []).reduce<number | null>((m, p) => (p.opened_at != null && (m == null || p.opened_at < m) ? p.opened_at : m), null)
   const markets = (L?.strategy?.markets ?? []).map(m => m.symbol)
-  const trades = L?.strategy ? `Trades ${markets.length ? markets.join(', ') : 'SOL'}` : 'Learning from your trades'
-  const sub = stranger ? 'It starts with your first trade.' : inh ? `${trades} · from ${inh.name}’s agent` : trades
+  const trades = L?.strategy ? `${h.ready.mode} · ${markets.length ? markets.join(', ') : 'SOL'}` : 'Learning from your trades and marks'
+  const sub = stranger ? 'It learns from your first trade.' : inh ? `${trades} · from ${inh.name}’s agent` : trades
   const plate = (
     <div className="k-plate" data-agent-plate>
       <div className="hdr">
@@ -91,27 +91,26 @@ export function AgentDesk() {
     </div>
   )
 
-  // ---- what waits for you: an ask, or a call to judge --------------------------------------------------------
+  // ---- what waits for you: its ask, when it trades and asks you first ---------------------------------------
   const pr = h.proposal
-  const waitingCall = step === 1 && j.shown ? j.shown : null
-  const call =
-    pr || waitingCall ? (
-      <section id="call" className="px-4 py-4" style={{ borderTop: '1px solid var(--line)', scrollMarginTop: 72 }} data-agent-call>
-        {pr ? <ProposalCard key={`${pr.account}:${pr.id}`} p={pr} c={c} /> : <JudgeCard key={waitingCall!.key} item={waitingCall!} rest={j.rest.length} onNext={j.next} onAnswer={() => j.hold(waitingCall!.key)} onDone={() => h.go('today')} />}
-      </section>
-    ) : null
+  const call = pr ? (
+    <section id="call" className="px-4 py-4" style={{ borderTop: '1px solid var(--line)', scrollMarginTop: 72 }} data-agent-call>
+      <ProposalCard key={`${pr.account}:${pr.id}`} p={pr} c={c} />
+    </section>
+  ) : null
 
-  // ---- three figures: its real trades, its calls you judged, your trades -----------------------------------
-  const real = ex ? { trades: 3, wins: 2, pnl: 1.42 } : (v.me?.agent.real ?? null)
-  const judged = j.items.filter(i => i.verdict != null)
-  const said = judged.filter(i => i.verdict === 'yes').length
+  // ---- three figures: its practice, its real trades, your trades -------------------------------------------
+  // The example's real trades belong to the example that has been trading; one you just unlocked here has none yet.
+  const real = ex ? (h.demo === 'auto' ? { trades: 3, wins: 2, pnl: 1.42 } : { trades: 0, wins: 0, pnl: 0 }) : (v.me?.agent.real ?? null)
+  const prac = h.record?.agent ?? null
+  const pracWins = ex ? (h.readiness?.practice.recent.wins ?? null) : (v.me?.agent.stats.wins ?? null)
   const youPnl = h.record?.you.pnl ?? L?.pnl ?? 0
   const youWins = L?.wins ?? null
   const cells = (
     <Cells
       items={[
-        { key: 'its', l: <><i className="k-its" /> trades</>, v: real && real.trades ? signed(real.pnl) : 'none yet', tone: real && real.trades ? tone(real.pnl) : 'var(--ink-3)', s: real && real.trades ? `${real.trades} · ${real.wins} won` : 'real money' },
-        { key: 'calls', l: <><i className="k-its" /> calls</>, v: judged.length ? `${said} of ${judged.length}` : String(h.record?.agent.trades ?? 0), s: judged.length ? 'you said yes' : 'no money' },
+        { key: 'practice', l: <><i className="k-its" /> practice</>, v: prac && prac.trades ? signed(prac.pnl) : 'none yet', tone: prac && prac.trades ? tone(prac.pnl) : 'var(--ink-3)', s: prac && prac.trades ? `${plural(prac.trades, 'trade')}${pracWins != null ? ` · ${pracWins} won` : ''}` : 'practice money' },
+        { key: 'its', l: <><i className="k-its" /> real</>, v: real && real.trades ? signed(real.pnl) : 'none yet', tone: real && real.trades ? tone(real.pnl) : 'var(--ink-3)', s: real && real.trades ? `${real.trades} · ${real.wins} won` : 'once unlocked' },
         { key: 'you', l: <><i className="k-you" /> you</>, v: yours ? signed(youPnl) : 'none yet', tone: yours ? tone(youPnl) : 'var(--ink-3)', s: yours ? `${yours}${youWins != null ? ` · ${youWins} won` : ''}` : 'your trades' },
       ]}
     />
@@ -126,10 +125,10 @@ export function AgentDesk() {
   const count = lines.length + kept.length
   const allTrades = kept.every(r => r.source === 'trades')
   const theirs = inh?.keep === 'theirs'
-  const need = Math.max(1, h.gates?.need ?? L?.needed ?? 5)
+  const need = Math.max(1, h.readiness?.need ?? L?.needed ?? 5)
   const rules = (
     <div data-agent-rules>
-      <Hd l="The rules it trades by" r={count ? (theirs ? `${count} · from ${inh!.name}’s trades` : allTrades ? `${count} · from your trades` : String(count)) : undefined} />
+      <Hd l="What it learned from you" r={count ? (theirs ? `${count} · from ${inh!.name}’s trades` : allTrades ? `${count} · from your trades` : String(count)) : undefined} />
       {L?.strategy?.headline && (
         <p className="px-4 pb-2.5 text-[16px] leading-[22px] font-[560] max-w-[620px]" data-agent-strategy>
           {L.strategy.headline}
@@ -146,7 +145,7 @@ export function AgentDesk() {
         </div>
       ) : (
         <p className="px-4 pb-3 k-small" data-agent-rules-none>
-          {stranger ? 'It writes them from your trades, after your first five.' : `It writes them from your trades, after ${plural(need, 'more trade')}.`}
+          {stranger ? 'It writes them from your trades and the marks you draw, after your first five trades.' : `It writes them from your trades and the marks you draw, after ${plural(need, 'more trade')}.`}
         </p>
       )}
     </div>
@@ -206,51 +205,29 @@ export function AgentDesk() {
     </div>
   )
 
-  // ---- how it got here (desktop): each step, and what earned it -------------------------------------------------
-  const ready = v.me?.events?.find(e => e.kind === 'agent_ready')?.at ?? null
-  const r = h.ready
-  const steps: { n: StepN; at: number | null; earned: string }[] = [
-    { n: 0, at: inh ? inh.since : firstTrade, earned: inh ? `it took ${inh.name}’s skill, as of ${dateOf(inh.at)}` : step > 0 ? 'you made 5 trades; it wrote your strategy' : `you trade; it watches · ${r.you} of 5 trades` },
-    { n: 1, at: step >= 1 ? (ex ? now - 8 * DAY : ready) : null, earned: step > 1 ? 'it made 5 calls; you judged each before its result' : step === 1 ? `it calls with no money; you judge · ${r.calls} of 5 calls` : 'it calls with no money; you judge each one' },
-    { n: 2, at: null, earned: step > 2 ? 'it asked before each trade; you said yes 3 times' : step === 2 ? `it asks before each trade · ${r.yes} of 3 yeses` : 'it asks before each real trade' },
-    { n: 3, at: null, earned: step === 3 ? 'you let it trade on its own' : 'it trades on its own, inside its limits and yours' },
-  ]
-  const path = (
-    <div data-agent-path>
-      <Hd l="How it got here" />
-      {steps.map(s => {
-        const done = s.n < step
-        const on = s.n === step
-        return (
-          <div key={s.n} className="grid grid-cols-[56px_minmax(0,1fr)] gap-2 px-4 py-2.5 text-[13.5px] leading-[19px]" style={{ borderBottom: '1px solid var(--line)', color: done || on ? 'var(--ink)' : 'var(--ink-3)' }} data-agent-step={done ? 'done' : on ? 'on' : 'not-yet'}>
-            <span className="k-num" style={{ color: 'var(--ink-3)' }}>
-              {s.at != null && (done || on) ? dateOf(s.at) : on ? 'now' : done ? 'done' : 'next'}
-            </span>
-            <span>
-              <b className="font-semibold">{STEP_NAME[s.n]}</b> <span style={{ color: 'var(--ink-3)' }}>· {s.earned}</span>
-            </span>
-          </div>
-        )
-      })}
+  // ---- its practice: with practice money on live prices; each open one is yours to answer ---------------------
+  const pracRows = ex ? exItems(h.readiness?.practice.n ?? 0) : [...j.items].sort((x, y) => y.openedAt - x.openedAt).slice(0, 8)
+  const practice = (
+    <div data-agent-practice>
+      <Hd l="Its practice" r={prac && prac.trades ? `practice money · ${plural(prac.trades, 'trade')}` : 'practice money, live prices'} />
+      {pracRows.length ? (
+        <div role="list">
+          {pracRows.map(i => (
+            <PracticeRow key={i.key} i={i} />
+          ))}
+        </div>
+      ) : (
+        <p className="px-4 pb-3 k-small" data-agent-practice-none>
+          {L?.strategy ? 'It opens a practice trade when your strategy fits the market. Each one lands here, open or closed.' : 'Its practice starts when it has your strategy. Each practice trade lands here.'}
+        </p>
+      )}
     </div>
   )
-
-  // ---- its calls, judged before you saw the result (desktop) ---------------------------------------------------
-  // The ones you judged, and while it is in Shadow mode, the ones waiting for you.
-  const callRows = j.items.filter(i => i.verdict != null || (step === 1 && i.waiting)).slice(0, 8)
-  const calls = callRows.length ? (
-    <div data-agent-calls>
-      <Hd l="Its calls, judged blind" r="no money" />
-      {callRows.map((i, k) => (
-        <CallRow key={i.key} i={i} n={callRows.length - k} above={Boolean(call) && i.key === waitingCall?.key} onJudge={() => (j.hold(i.key), document.getElementById('call')?.scrollIntoView({ block: 'start', behavior: 'smooth' }))} />
-      ))}
-    </div>
-  ) : null
 
   // ---- its work: what it read, noticed, skipped and traded, with times -----------------------------------------
   const work = (n: number) => (
     <div id="work" style={{ scrollMarginTop: 72 }} data-agent-work>
-      <Hd l="Its work" r="trades, calls and skips" />
+      <Hd l="Its work" r="reads, practice and skips" />
       {a.steps.length ? (
         a.steps.slice(0, n).map((st, k) => (
           <Rec key={`${stepKey(st)}-${k}`} t={hm(st.at)} who="it" v={st.money != null ? signed(st.money) : undefined} tone={st.money != null ? tone(st.money) : undefined} fresh={isFresh(stepKey(st))}>
@@ -300,16 +277,16 @@ export function AgentDesk() {
         <div className="px-4 pt-3 pb-3">{plate}</div>
         {!stranger && (
           <div style={{ borderTop: '1px solid var(--line)' }}>
-            <SwitchSec />
+            <StateSec full />
           </div>
         )}
         {call}
         {inh && <Inherited inh={inh} />}
         {!stranger && cells}
         {rules}
+        {!stranger && practice}
         {limits}
         {buttons}
-        {!stranger && calls}
         {!stranger && work(6)}
         {reads}
         {ask}
@@ -321,11 +298,10 @@ export function AgentDesk() {
         <div className="p-4">{plate}</div>
         {!stranger && (
           <div style={{ borderTop: '1px solid var(--line)' }}>
-            <SwitchSec />
+            <StateSec full />
           </div>
         )}
         {inh && <Inherited inh={inh} />}
-        {!stranger && path}
         {limits}
         {buttons}
       </div>
@@ -333,7 +309,7 @@ export function AgentDesk() {
         {call}
         {!stranger && cells}
         {rules}
-        {!stranger && calls}
+        {!stranger && practice}
         {reads}
         {ask}
       </div>
@@ -342,30 +318,75 @@ export function AgentDesk() {
   )
 }
 
-/** One call in the record: what it was, what you said, and what it did, once you've said it. */
-function CallRow({ i, n, above, onJudge }: { i: JudgeItem; n: number; above: boolean; onJudge: () => void }) {
+/** The example's practice trades, the same ones its checks count: SOL at 3×, a stop 1.2% or 2% away, newest first. */
+function exItems(n: number): JudgeItem[] {
+  return exPractice(n)
+    .slice(0, 8)
+    .map((pnl, i) => ({
+      key: `ex-practice-${n - i}`,
+      positionId: null,
+      symbol: 'SOL',
+      side: i % 3 === 2 ? ('short' as const) : ('long' as const),
+      margin: 25,
+      leverage: 3,
+      size: 75,
+      entry: 100,
+      stop: i % 2 ? 98.8 : 98,
+      target: null,
+      why: '',
+      open: false,
+      pnl,
+      how: pnl > 0 ? ('target' as const) : ('stop' as const),
+      openedAt: 0,
+      replay: null,
+      verdict: null,
+      waiting: false,
+      example: true,
+      trade: null,
+    }))
+}
+
+/**
+ * One practice trade: what it was, how it stands or ended, and your answer. An open one asks "Would you take it?":
+ * one tap, kept on the trade, and your agent reads it the next time it writes your strategy.
+ */
+function PracticeRow({ i }: { i: JudgeItem }) {
+  const wy = useWouldYou()
+  const [mine, setMine] = useState<'yes' | 'no' | null>(null)
+  const said = mine ?? i.verdict
   const stop = i.stop != null && i.entry > 0 ? Math.abs(i.entry - i.stop) / i.entry : null
   const sp = stop != null ? Math.round(stop * 1000) / 10 : null
-  const what = `Call ${n} · ${i.side} ${i.symbol}${sp != null ? ` · stop ${sp % 1 === 0 ? sp.toFixed(0) : sp.toFixed(1)}%` : ''}`
-  let right: ReactNode
-  if (i.waiting && i.verdict == null && above) right = <span className="k-small">in the card</span>
-  else if (i.waiting && i.verdict == null)
-    right = (
-      <button type="button" className="k-btn sm" onClick={onJudge} data-call-judge>
-        Judge it
-      </button>
-    )
-  else
-    right = (
-      <span className="k-num font-semibold" style={{ color: i.open ? 'var(--ink-3)' : tone(i.pnl) }}>
-        {i.open ? 'open' : signed(i.pnl)}
-      </span>
-    )
+  const what = `${i.side === 'long' ? 'Long' : 'Short'} ${i.symbol} · ${i.leverage}×${sp != null ? ` · stop ${sp % 1 === 0 ? sp.toFixed(0) : sp.toFixed(1)}%` : ''}`
+  const answer = (w: boolean) => {
+    setMine(w ? 'yes' : 'no')
+    if (i.example) return setExampleVerdict(i.key, w ? 'yes' : 'no')
+    if (i.positionId != null) wy.mutate({ positionId: i.positionId, would: w }, { onError: () => setMine(null) })
+  }
+  const how = i.open ? 'open now' : i.how === 'stop' ? 'its stop filled' : i.how === 'target' ? 'its target filled' : i.how === 'liquidated' ? 'liquidated' : 'closed'
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-3 px-4 py-2.5 text-[14px]" style={{ borderBottom: '1px solid var(--line)' }} data-call-row={i.verdict ?? 'none'}>
-      <span className="min-w-0 truncate">{what}</span>
-      <span className="k-small whitespace-nowrap">{i.verdict === 'yes' ? 'You said yes' : i.verdict === 'no' ? 'You said no' : i.waiting ? 'waiting for you' : 'before judging'}</span>
-      <span className="text-right min-w-[64px]">{right}</span>
+    <div className="px-4 py-2.5 text-[14px]" style={{ borderBottom: '1px solid var(--line)' }} role="listitem" data-practice-row={i.open ? 'open' : 'closed'} data-said={said ?? 'none'}>
+      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-3">
+        <span className="min-w-0 truncate font-[560]">{what}</span>
+        <span className="k-num font-semibold" style={{ color: tone(i.pnl) }}>
+          {signed(i.pnl)}
+        </span>
+      </div>
+      <div className="mt-1 flex items-center justify-between gap-3">
+        <span className="k-small min-w-0 truncate">
+          {how}
+          {said ? ` · you’d ${said === 'yes' ? 'take it' : 'skip it'}` : ''}
+        </span>
+        {i.open && !said && (
+          <span className="flex gap-1.5 shrink-0" data-practice-answer>
+            <button type="button" className="k-btn sm" onClick={() => answer(true)}>
+              I’d take it
+            </button>
+            <button type="button" className="k-btn sm q" onClick={() => answer(false)}>
+              I wouldn’t
+            </button>
+          </span>
+        )}
+      </div>
     </div>
   )
 }
@@ -414,7 +435,7 @@ function Inherited({ inh }: { inh: Inh }) {
       <Hd l="Passed on to you" r={`as of ${dateOf(inh.at)}`} />
       <p className="px-4 text-[14px] leading-[19px]" style={{ color: 'var(--ink-2)' }}>
         {inh.name}’s {plural(inh.trades, 'trade')}, {inh.wins} won, {signed(inh.pnl)}. It trades by{' '}
-        <b style={{ color: 'var(--ink)' }}>{inh.keep === 'theirs' ? `${inh.name}’s strategy` : 'your own strategy'}</b>, and earns each step again with you.
+        <b style={{ color: 'var(--ink)' }}>{inh.keep === 'theirs' ? `${inh.name}’s strategy` : 'your own strategy'}</b>, and becomes ready again on your account, from its practice here.
       </p>
       <div className="px-4 pt-3 pb-4">
         <div className="flex gap-2" role="radiogroup" aria-label="Whose strategy it trades by">

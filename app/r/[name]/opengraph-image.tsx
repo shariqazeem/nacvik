@@ -4,10 +4,10 @@ import SiteCard from '@/app/opengraph-image'
 import { INK, INK_2, INK_3, LINE, LOSS, OG_SIZE, OgDot, OgLogo, OgRing, PANEL, PAPER, PROFIT, ogFonts } from '@/lib/og/card'
 
 /**
- * The card an agent's public link shows: its name, its calls beside its trader's real trades, how many real
+ * The card an agent's public link shows: its name, its practice beside its trader's real trades, how many real
  * orders it has, and the logo. Every number is the server's. When there's no such agent, it is the site card.
  */
-export const alt = 'A trading agent on Nacvik: its calls beside its trader’s real trades, and its real orders.'
+export const alt = 'A trading agent on Nacvik: its practice beside its trader’s real trades, and its real orders.'
 export const size = OG_SIZE
 export const contentType = 'image/png'
 export const runtime = 'nodejs'
@@ -27,7 +27,7 @@ function Col({ label, s, agent = false, unit = 'trade' }: { label: string; s: Si
         <div style={{ display: 'flex', flexShrink: 0, marginLeft: 14, fontSize: 26, fontWeight: 800, letterSpacing: -0.5 }}>{label}</div>
       </div>
       <div style={{ display: 'flex', flexShrink: 0, marginTop: 20, fontSize: 76, lineHeight: 1, color: s.trades ? tone(s.pnl) : INK_3, ...WIDE }}>{s.trades ? signed(s.pnl) : '$0.00'}</div>
-      <div style={{ display: 'flex', flexShrink: 0, marginTop: 14, fontSize: 24, fontWeight: 500, color: INK_2 }}>{s.trades ? `${s.trades} ${s.trades === 1 ? unit : `${unit}s`}, ${s.wins} won${agent ? ', no money' : ''}` : `No closed ${unit}s yet`}</div>
+      <div style={{ display: 'flex', flexShrink: 0, marginTop: 14, fontSize: 24, fontWeight: 500, color: INK_2 }}>{s.trades ? `${s.trades} ${s.trades === 1 ? unit : `${unit}s`}, ${s.wins} won${agent ? ', practice money' : ''}` : `No closed ${unit}s yet`}</div>
     </div>
   )
 }
@@ -48,9 +48,9 @@ export default async function Image({ params }: { params: Promise<{ name: string
           <div style={{ display: 'flex', flexShrink: 0, fontSize: 20, fontWeight: 500, color: INK_3 }}>An agent in public</div>
         </div>
         <div style={{ display: 'flex', flexShrink: 0, marginTop: 40, fontSize: 60, lineHeight: 1.05, ...WIDE }}>{`${a.name}’s agent`}</div>
-        <div style={{ display: 'flex', flexShrink: 0, marginTop: 12, fontSize: 25, fontWeight: 500, color: INK_2 }}>Its calls beside its trader’s real trades. Calls use no money, on live prices.</div>
+        <div style={{ display: 'flex', flexShrink: 0, marginTop: 12, fontSize: 25, fontWeight: 500, color: INK_2 }}>Its practice beside its trader’s real trades. Practice money, live prices.</div>
         <div style={{ display: 'flex', flex: 1, marginTop: 30 }}>
-          <Col label="Its calls" s={a.calls} agent unit="call" />
+          <Col label="Its practice" s={a.calls} agent unit="practice trade" />
           <div style={{ display: 'flex', width: 24 }} />
           <Col label="Its trader, real USDC" s={a.real.you} />
         </div>

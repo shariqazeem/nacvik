@@ -14,7 +14,7 @@ const archivo = Archivo({ subsets: ['latin'], axes: ['wdth'], variable: '--font-
 // Night colours are set before the first paint, so the page never flashes the wrong paper.
 const NIGHT = `try{var q=new URLSearchParams(location.search).get('demo');if(q==='night'||(!q&&localStorage.getItem('nv-night')==='1'))document.documentElement.dataset.night='1'}catch(e){}`
 
-const description = 'Learn perps on real money. Train the agent that trades for you. Every trade teaches you, and every lesson trains it. Perps on Solana, real USDC from $10, a stop on every order. Your first five trades are a course, and your agent earns each step: watching, shadow mode, supervised, then on its own. One tap takes it back.'
+const description = 'Learn perps on real money. Train the agent that trades for you. Every trade teaches you, and every lesson trains it. Perps on Solana, real USDC from $10, a stop on every order. Your first five trades are a course. Your agent learns how you trade, practises with practice money, and tells you when it’s ready. You choose whether to unlock it, and one tap takes it back.'
 const headline = 'Nacvik: learn perps on real money. Train the agent that trades for you.'
 
 export const metadata: Metadata = {

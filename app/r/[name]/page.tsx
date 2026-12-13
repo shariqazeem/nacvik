@@ -30,8 +30,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const c = a.calls
   const y = a.real.you
   const record = c.trades
-    ? `Its calls, with no money on live prices: ${c.trades} for ${signed(c.pnl)}. Its trader’s real trades: ${y.trades} for ${signed(y.pnl)}.`
-    : `Its trader’s real trades: ${y.trades} for ${signed(y.pnl)}. The agent has no closed calls yet.`
+    ? `Its practice, with practice money on live prices: ${c.trades} trades for ${signed(c.pnl)}. Its trader’s real trades: ${y.trades} for ${signed(y.pnl)}.`
+    : `Its trader’s real trades: ${y.trades} for ${signed(y.pnl)}. The agent has no closed practice trades yet.`
   const real = a.orders.length ? `${a.orders.length} real ${a.orders.length === 1 ? 'order' : 'orders'} on Solana, each with its stop.` : 'No real orders yet.'
   const title = `${a.name}’s agent`
   const description = `${record} ${real}`
