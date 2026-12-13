@@ -369,11 +369,6 @@ html[data-night='1'] {
 .k-rule .r { font-size: 14px; line-height: 19px; font-weight: 600; }
 .k-rule .f { font-size: 12.5px; color: var(--ink-3); line-height: 17px; display: block; }
 .k-rule .v { font-size: 14px; font-weight: 680; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.k-plate { box-shadow: inset 0 0 0 1px var(--ink); border-radius: 6px; display: grid; grid-template-columns: 1fr 1fr; }
-.k-plate > div { padding: 9px 12px; border-top: 1px solid var(--line); }
-.k-plate > div:nth-child(even) { border-left: 1px solid var(--line); }
-.k-plate > .hdr { grid-column: 1 / 3; border-top: 0; display: flex; align-items: center; gap: 12px; padding: 12px; }
-.k-plate .v { font-size: 14px; font-weight: 640; display: block; margin-top: 1px; }
 .k-cells { display: grid; border-bottom: 1px solid var(--line); }
 .k-cells > * { padding: 10px 16px; min-width: 0; }
 .k-cells > * + * { box-shadow: inset 1px 0 0 var(--line); }
@@ -382,6 +377,9 @@ html[data-night='1'] {
 .k-field .v { font-size: 17px; font-weight: 660; display: block; font-variant-numeric: tabular-nums; }
 .k-chip { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; box-shadow: inset 0 0 0 1px var(--line); border-radius: 5px; font-size: 12.5px; font-weight: 560; color: var(--ink-2); white-space: nowrap; -webkit-tap-highlight-color: transparent; }
 .k-chip[aria-pressed='true'] { box-shadow: inset 0 0 0 1px var(--ink); color: var(--ink); font-weight: 660; }
+/* A small control with a 44 px touch area. */
+.k-hit { position: relative; }
+.k-hit::after { content: ''; position: absolute; inset: -8px -6px; }
 .k-tf { display: flex; gap: 2px; }
 .k-tf > button { font-size: 12.5px; font-weight: 560; color: var(--ink-3); padding: 5px 8px; border-radius: 4px; }
 .k-tf > button[aria-pressed='true'] { background: var(--ink); color: var(--on-ink); }
@@ -398,6 +396,12 @@ html[data-night='1'] {
 .k-nav > a[aria-current='page'] { color: var(--ink); font-weight: 700; }
 /* A page of the desk: one column on a phone, three on a desktop. */
 .k-page { max-width: 560px; margin: 0 auto; }
+/* The plate: what your agent is, in a 1 px ink box. */
+.k-plate { border: 1px solid var(--ink); border-radius: 6px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.k-plate > div { padding: 9px 12px; border-top: 1px solid var(--line); min-width: 0; }
+.k-plate > .since { border-left: 1px solid var(--line); }
+.k-plate > .hdr { grid-column: 1 / 3; border-top: 0; display: flex; align-items: center; gap: 12px; padding: 12px; }
+.k-plate .v { font-size: 14px; font-weight: 640; display: block; margin-top: 1px; }
 @media (min-width: 1024px) {
   .k-page { max-width: none; }
   .k-cols { display: grid; min-height: calc(100dvh - 56px); }

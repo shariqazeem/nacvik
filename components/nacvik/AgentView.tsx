@@ -470,7 +470,7 @@ const tidy = (t: string) =>
     .replace(/\n{3,}/g, '\n\n')
 
 /** Ask your agent: real Claude, answering from your own record, streamed as it writes. */
-function Ask({ bare = false }: { bare?: boolean }) {
+export function Ask({ bare = false }: { bare?: boolean }) {
   const { v } = useHx()
   // It answers from your record, so it needs your wallet (an old practice session has no record now).
   const on = v.signedIn && !v.guest

@@ -229,7 +229,7 @@ export function ProposalActions({ p, c, className = '' }: { p: Proposal; c: Coac
 
 /** The Playbook's rules: each with where it came from, and a switch unless it is locked. */
 /** A rule's own line, after its source: "From trade 1, today." reads "today." beside "from trade 1". */
-const whyAfterSource = (why: string | null | undefined) => (why ? (/^from\b/i.test(why) ? why.replace(/^from[^,.]*[,.]?\s*/i, '') : why) : '')
+export const whyAfterSource = (why: string | null | undefined) => (why ? (/^from\b/i.test(why) ? why.replace(/^from[^,.]*[,.]?\s*/i, '') : why) : '')
 
 export function Rules({ rules, fresh, onSet }: { rules: CoachRule[]; fresh?: string | null; onSet: (key: string, active: boolean) => void }) {
   if (!rules.length)
