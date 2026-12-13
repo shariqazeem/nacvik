@@ -69,7 +69,7 @@ export function DeskView() {
       </div>
     )
   return (
-    <div className="k-cols" style={{ gridTemplateColumns: '384px minmax(0, 1fr) 400px' }} data-desk>
+    <div className="k-cols" style={{ gridTemplateColumns: 'clamp(320px, 27vw, 384px) minmax(0, 1fr) clamp(288px, 28vw, 400px)' }} data-desk>
       <div className="k-stick">{left}</div>
       <MarketCol />
       <div className="k-stick">

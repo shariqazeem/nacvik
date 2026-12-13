@@ -313,7 +313,7 @@ export function AgentDesk() {
       </div>
     )
   return (
-    <div className="k-cols" style={{ gridTemplateColumns: '384px minmax(0, 1fr) 400px' }} data-agent-desk>
+    <div className="k-cols" style={{ gridTemplateColumns: 'clamp(320px, 27vw, 384px) minmax(0, 1fr) clamp(288px, 28vw, 400px)' }} data-agent-desk>
       <div className="k-stick">
         <div className="p-4">{plate}</div>
         {!stranger && (

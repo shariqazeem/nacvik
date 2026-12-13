@@ -82,7 +82,7 @@ export function DeskTop() {
   const r = h.ready
   return (
     <header className="fixed top-0 inset-x-0 z-40" style={{ background: 'var(--paper)', borderBottom: '1px solid var(--line)' }} data-top>
-      <div className="h-[56px] px-6 flex items-center gap-8">
+      <div className="h-[56px] px-5 xl:px-6 flex items-center gap-5 xl:gap-8">
         <button type="button" onClick={() => h.go('today')} className="press flex items-center gap-2.5 shrink-0" aria-label="Nacvik, your desk">
           <Mark size={13} />
           <span className="k-word">nacvik</span>
