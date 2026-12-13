@@ -247,7 +247,7 @@ export function MarketPane() {
                   <span className="truncate">{m.symbol}</span>
                   <span className="text-[12px] font-semibold text-ink-3 num">{m.kind === 'perp' ? `${m.maxLeverage}×` : 'spot'}</span>
                 </span>
-                <span className="block text-[12px] text-ink-3 num leading-tight mt-[2px]">{m.kind === 'perp' ? `Vol ${compact(m.volume24h)}${base != null && m.funding != null && Math.abs(m.funding - base) > 1e-9 ? ` · ${fundingText(m.funding)}/h` : ''}` : `Liq ${compact(m.liquidity)}`}</span>
+                <span className="block truncate text-[12px] text-ink-3 num leading-tight mt-[2px]">{m.kind === 'perp' ? `Vol ${compact(m.volume24h)}${base != null && m.funding != null && Math.abs(m.funding - base) > 1e-9 ? ` · ${fundingText(m.funding)}/h` : ''}` : `Liq ${compact(m.liquidity)}`}</span>
               </span>
               <span className="text-right shrink-0">
                 <span className="block num text-[13.5px] font-semibold leading-tight">{p != null ? px(p) : '—'}</span>
