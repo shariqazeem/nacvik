@@ -106,6 +106,16 @@ export function PassOn() {
   }
 
   const passes = (mine.data?.passes ?? []).filter(p => p.code !== made?.code)
+  // Off unless you choose it: whether the person who takes the link also sees the trades you close next.
+  const shareBox = (off: boolean) => (
+    <label className={`flex items-start gap-2.5 mt-3.5 ${off ? '' : 'cursor-pointer'}`} data-pass-follow>
+      <input type="checkbox" checked={!off && follow} disabled={off} onChange={e => setFollow(e.target.checked)} className="mt-[3px] w-4 h-4 shrink-0" style={{ accentColor: 'var(--ink)' }} />
+      <span className="min-w-0">
+        <span className="block text-[14px] leading-[19px] font-semibold">Share my later trades too</span>
+        <span className="k-small block">Each trade you close from now on shows to them as a lesson. You can stop it any time.</span>
+      </span>
+    </label>
+  )
   const what = (
     <div data-pass-what>
       <Hd l="What passes" r={ex ? 'an example' : `as of ${dateOf(Date.now() / 1000)}`} />
@@ -142,6 +152,7 @@ export function PassOn() {
   ) : ex ? (
     <div className="px-4 py-4" data-pass-form>
       <p className="k-small">An example. Connect your own wallet to make a real link.</p>
+      {shareBox(true)}
       <button type="button" className="k-btn w-full mt-3" disabled>
         Make the link
       </button>
@@ -197,13 +208,7 @@ export function PassOn() {
           <span className="k-small block mt-1">{named ? `They see ${named}’s agent.` : '3 to 24 letters, numbers or dashes.'} It stays private unless you make your agent public.</span>
         </label>
       )}
-      <label className="flex items-start gap-2.5 mt-3.5 cursor-pointer" data-pass-follow>
-        <input type="checkbox" checked={follow} onChange={e => setFollow(e.target.checked)} className="mt-[3px] w-4 h-4 shrink-0" style={{ accentColor: 'var(--ink)' }} />
-        <span className="min-w-0">
-          <span className="block text-[14px] leading-[19px] font-semibold">Share my later trades too</span>
-          <span className="k-small block">Each trade you close from now on shows to them as a lesson. You can stop it any time.</span>
-        </span>
-      </label>
+      {shareBox(false)}
       <button type="button" className="k-btn w-full mt-3" disabled={make.isPending || !named} onClick={() => make.mutate(pub ? { follow } : { name: named ?? undefined, follow })} data-pass-make>
         {make.isPending ? 'Making the link…' : 'Make the link'}
       </button>
