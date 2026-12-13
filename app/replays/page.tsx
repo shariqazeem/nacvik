@@ -1,6 +1,6 @@
 import { redirect } from 'next/navigation'
 
-/** Replays became the playbook. */
+/** Replays became Learn. */
 export default function Page() {
-  redirect('/playbook')
+  redirect('/learn')
 }

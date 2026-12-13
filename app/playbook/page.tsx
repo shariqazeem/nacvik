@@ -1,9 +1,6 @@
-import type { Metadata } from 'next'
-import { ReplaysView } from '@/components/nacvik/Replays'
+import { redirect } from 'next/navigation'
 
-export const metadata: Metadata = { title: 'Playbook' }
-
-/** The playbook: the course, your rules priced, every trade you closed (each one tap from What if), lessons on real charts. */
+/** The playbook became Learn. */
 export default function Page() {
-  return <ReplaysView />
+  redirect('/learn')
 }

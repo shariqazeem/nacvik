@@ -1,0 +1,222 @@
+'use client'
+
+import type { CSSProperties, ReactNode } from 'react'
+import { cx } from '../bits'
+
+/**
+ * The desk kit (13 Dec). A dot is you, a ring is your agent, and together they are the mark. One record of what
+ * each of you did, one switch for what it may do, and one loud thing a screen, which is always a number.
+ * The styles live in globals.css under `.k-`.
+ */
+
+export type StepN = 0 | 1 | 2 | 3
+export type Who = 'you' | 'it' | 'both'
+
+export const You = ({ title }: { title?: string }) => <i className="k-you" aria-hidden={!title} aria-label={title} role={title ? 'img' : undefined} />
+export const Its = ({ title }: { title?: string }) => <i className="k-its" aria-hidden={!title} aria-label={title} role={title ? 'img' : undefined} />
+export const Both = () => (
+  <span className="k-both" aria-hidden>
+    <i className="k-you" />
+    <i className="k-its" />
+  </span>
+)
+export function WhoMark({ who }: { who: Who }) {
+  return who === 'you' ? <You /> : who === 'it' ? <Its /> : <Both />
+}
+
+/** The mark: your dot and its ring, no face. */
+export function Mark({ size = 13 }: { size?: number }) {
+  return (
+    <span className="inline-flex items-center shrink-0" style={{ gap: Math.round(size * 0.23) }} aria-hidden>
+      <span className="block rounded-full" style={{ width: size, height: size, background: 'var(--ink)' }} />
+      <span className="block rounded-full" style={{ width: size, height: size, boxShadow: `inset 0 0 0 ${Math.max(2, size * 0.27)}px var(--agent)` }} />
+    </span>
+  )
+}
+
+export const ExTag = () => <span className="k-ex">EXAMPLE</span>
+
+export function Lab({ children, className, style }: { children: ReactNode; className?: string; style?: CSSProperties }) {
+  return (
+    <span className={cx('k-lab', className)} style={style}>
+      {children}
+    </span>
+  )
+}
+
+/** A section's label, with a grey note at the right. */
+export function Hd({ l, r, className }: { l: ReactNode; r?: ReactNode; className?: string }) {
+  return (
+    <div className={cx('k-hd', className)}>
+      <span className="k-lab">{l}</span>
+      {r != null && <span className="k-small text-right">{r}</span>}
+    </div>
+  )
+}
+
+/** One line of the record: when, who, what, and what it made or cost. */
+export function Rec({
+  t,
+  who,
+  children,
+  v,
+  tone,
+  why,
+  acts,
+  fresh = false,
+  className,
+}: {
+  t?: string | null
+  who: Who
+  children: ReactNode
+  v?: ReactNode
+  tone?: string
+  why?: ReactNode
+  acts?: ReactNode
+  fresh?: boolean
+  className?: string
+}) {
+  return (
+    <div className={cx('k-rec', t == null && 'nt', fresh && 'fresh', className)} role="listitem">
+      {t != null && <span className="t">{t}</span>}
+      <span className="w">
+        <WhoMark who={who} />
+      </span>
+      <span className="x">
+        {children}
+        {why ? <span className="why">{why}</span> : null}
+        {acts ? <span className="acts">{acts}</span> : null}
+      </span>
+      <span className="v" style={tone ? { color: tone } : undefined}>
+        {v}
+      </span>
+    </div>
+  )
+}
+
+export const STOPS = ['Watching', 'Shadow', 'Supervised', 'On its own'] as const
+export const STOPS_FULL = ['Watching', 'Shadow mode', 'Supervised', 'On its own'] as const
+
+/**
+ * What it may do: one control, four stops. Done stops are ink, the one it is on is filled with its ring in it,
+ * the ones it hasn't earned are grey. A tap asks for a stop; the page decides what that means (one tap back,
+ * a hold to give it more).
+ */
+export function Switch({ step, onPick, full = false, className }: { step: StepN; onPick?: (s: StepN) => void; full?: boolean; className?: string }) {
+  const names = full ? STOPS_FULL : STOPS
+  return (
+    <div className={cx('k-auto', className)} role="radiogroup" aria-label="What your agent may do" data-switch={step}>
+      <span className="k-fill" style={{ left: `${step * 25}%` }} aria-hidden />
+      {names.map((n, i) => (
+        <button
+          key={n}
+          type="button"
+          role="radio"
+          aria-checked={i === step}
+          className={i === step ? 'on' : i < step ? 'done' : ''}
+          onClick={() => onPick?.(i as StepN)}
+          data-stop={i}
+        >
+          {i === step && <Its />}
+          {n}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+/** Two or three figures in a row, hairlines between. */
+export function Cells({ items, className }: { items: { l: ReactNode; v: ReactNode; s?: ReactNode; tone?: string; key?: string }[]; className?: string }) {
+  return (
+    <div className={cx('k-cells', className)} style={{ gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))` }}>
+      {items.map((c, i) => (
+        <div key={c.key ?? i}>
+          <span className="k-lab">{c.l}</span>
+          <span className="v" style={c.tone ? { color: c.tone } : undefined}>
+            {c.v}
+          </span>
+          {c.s != null && <span className="k-small block">{c.s}</span>}
+        </div>
+      ))}
+    </div>
+  )
+}
+
+/** An open trade: whose, what, where its stop is, and where it stands. */
+export function PosRow({ who, m, s, v, tone, onClick }: { who: Who; m: ReactNode; s: ReactNode; v: ReactNode; tone?: string; onClick?: () => void }) {
+  const body = (
+    <>
+      <span className="w">
+        <WhoMark who={who} />
+      </span>
+      <span className="min-w-0">
+        <span className="m">{m}</span>
+        <span className="s">{s}</span>
+      </span>
+      <span className="v" style={tone ? { color: tone } : undefined}>
+        {v}
+      </span>
+    </>
+  )
+  return onClick ? (
+    <button type="button" onClick={onClick} className="k-pos w-full text-left press">
+      {body}
+    </button>
+  ) : (
+    <div className="k-pos">{body}</div>
+  )
+}
+
+/** A rule it trades by: the rule, where it came from, and its dollar record. */
+export function RuleRow({ r, f, v, tone }: { r: ReactNode; f?: ReactNode; v?: ReactNode; tone?: string }) {
+  return (
+    <div className="k-rule">
+      <span className="min-w-0">
+        <span className="r">{r}</span>
+        {f != null && <span className="f">{f}</span>}
+      </span>
+      <span className="v" style={tone ? { color: tone } : undefined}>
+        {v}
+      </span>
+    </div>
+  )
+}
+
+/** Hours and minutes, the record's clock. */
+export function hm(sec: number) {
+  const d = new Date(sec * 1000)
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+}
+
+/** The record's day headings: nothing for today, then Yesterday, then the date. */
+export function dayOf(sec: number, now = Date.now() / 1000): string {
+  const d = new Date(sec * 1000)
+  const t = new Date(now * 1000)
+  const start = new Date(t.getFullYear(), t.getMonth(), t.getDate()).getTime() / 1000
+  if (sec >= start) return ''
+  if (sec >= start - 86400) return 'Yesterday'
+  return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
+}
+
+/** "9 hours", "40 minutes", "2 days": how long you were away. */
+export function awayFor(sec: number): string {
+  const m = Math.max(1, Math.round(sec / 60))
+  if (m < 60) return `${m} minute${m === 1 ? '' : 's'}`
+  const h = Math.round(m / 60)
+  if (h < 48) return `${h} hour${h === 1 ? '' : 's'}`
+  return `${Math.round(h / 24)} days`
+}
+
+/** A small line chart: equity, or a record's running result. */
+export function Spark({ pts, w = 96, h = 30, color = 'var(--ink)' }: { pts: number[]; w?: number; h?: number; color?: string }) {
+  if (pts.length < 2) return null
+  const lo = Math.min(...pts)
+  const hi = Math.max(...pts)
+  const span = hi - lo || 1
+  const d = pts.map((p, i) => `${i ? 'L' : 'M'}${((i / (pts.length - 1)) * (w - 2) + 1).toFixed(1)} ${(h - 2 - ((p - lo) / span) * (h - 4)).toFixed(1)}`).join('')
+  return (
+    <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="block shrink-0" aria-hidden>
+      <path d={d} fill="none" stroke={color} strokeWidth="1.5" strokeLinejoin="round" strokeLinecap="round" />
+    </svg>
+  )
+}

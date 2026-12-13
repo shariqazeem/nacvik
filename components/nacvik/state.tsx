@@ -26,7 +26,9 @@ import { lossAtStop } from '@/lib/live/limits'
 export type Seat = 'you' | 'together' | 'agent'
 export type JobKey = 'read' | 'notice' | 'learn' | 'propose' | 'place' | 'manage' | 'close' | 'debrief'
 export type Who = 'you' | 'agent'
-export type View = 'today' | 'desk' | 'agent' | 'pass' | 'markets' | 'replays'
+const DESK_DEMOS: string[] = ['today', 'auto', 'ask', 'back', 'night', 'idle']
+
+export type View = 'today' | 'desk' | 'agent' | 'pass' | 'markets' | 'replays' | 'agents'
 export type Demo = 'beside' | 'ask' | 'auto' | 'back' | 'night' | 'closed' | 'read' | 'idle' | 'today'
 const DEMOS: Demo[] = ['beside', 'ask', 'auto', 'back', 'night', 'closed', 'read', 'today']
 
@@ -192,13 +194,14 @@ export function HxProvider({ children }: { children: ReactNode }) {
   const demo = (DEMOS as string[]).includes(demoQ ?? '') ? (demoQ as Demo) : null
   const path = usePathname() ?? '/'
   const router = useRouter()
-  const view: View = path.startsWith('/agent') ? 'agent' : path.startsWith('/account') ? 'pass' : path.startsWith('/markets') ? 'markets' : path.startsWith('/replays') || path.startsWith('/playbook') ? 'replays' : path.startsWith('/trade') ? 'desk' : 'today'
-  const home: Hx['home'] = demo ? (demo === 'today' ? 'today' : 'trade') : !v.known ? 'wait' : v.signedIn && !v.guest ? 'today' : 'landing'
+  const view: View = path.startsWith('/agents') ? 'agents' : path.startsWith('/agent') ? 'agent' : path.startsWith('/account') ? 'pass' : path.startsWith('/markets') ? 'markets' : path.startsWith('/learn') || path.startsWith('/replays') || path.startsWith('/playbook') ? 'replays' : path.startsWith('/trade') ? 'desk' : 'today'
+  // A demo of the desk (today, auto, ask, back, night, idle) opens on the Desk; the trade demos on Trade.
+  const home: Hx['home'] = demo ? (DESK_DEMOS.includes(demo) ? 'today' : 'trade') : !v.known ? 'wait' : v.signedIn && !v.guest ? 'today' : 'landing'
   const onTrade = view === 'desk' || (view === 'today' && home === 'trade')
   const marketId = v.marketId
   const go = useCallback(
     (n: View, hash?: string) => {
-      const href = n === 'agent' ? '/agent' : n === 'pass' ? '/account' : n === 'markets' ? '/markets' : n === 'replays' ? '/playbook' : n === 'desk' ? '/trade' : '/'
+      const href = n === 'agent' ? '/agent' : n === 'agents' ? '/agents' : n === 'pass' ? '/account' : n === 'markets' ? '/markets' : n === 'replays' ? '/learn' : n === 'desk' ? '/trade' : '/'
       const p = new URLSearchParams()
       if (demo) p.set('demo', demo)
       if (n === 'desk' && marketId !== 'pac-SOL') p.set('m', marketId)

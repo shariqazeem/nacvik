@@ -282,10 +282,10 @@ export function Landing() {
   const hero = (
     <header style={{ animation: 'rise .36s cubic-bezier(.2,.7,.2,1)' }}>
       <h1 className="wide text-[37px] lg:text-[56px] leading-[0.95] [text-wrap:balance]">
-        Train the <span style={{ color: 'var(--agent)' }}>agent</span> that trades for you.
+        How your <span style={{ color: 'var(--agent)' }}>agent</span> learns.
       </h1>
       <p className="text-[15.5px] lg:text-[18px] leading-snug mt-3 lg:mt-4 max-w-[560px] [text-wrap:pretty]" style={{ color: 'var(--ink-2)' }}>
-        It learns how you trade perps, then earns each step. Play the whole way here, on real candles, in a minute.
+        One trade, played the whole way on real candles: you trade, it writes your rules, calls, asks, then trades inside your limits. A minute, no money.
       </p>
     </header>
   )
