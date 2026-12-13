@@ -131,3 +131,35 @@ export function MachineLine({ machine, className = '' }: { machine: Machine; cla
     </div>
   )
 }
+
+/**
+ * The desk's line under the chart: "now", your agent's ring, and the one thing it just said about this chart
+ * on your numbers (its read when it has nothing newer). A line stays at least two seconds. Tap for your agent.
+ */
+export function NowLine({ machine, onOpen }: { machine: Machine; onOpen: () => void }) {
+  const h = useHx()
+  const m = useMachineState(machine)
+  const [shown, setShown] = useState<string | null>(null)
+  const shownAt = useRef(0)
+  useEffect(() => {
+    if (!m.line || m.line === shown) return
+    const wait = Math.max(0, shownAt.current + 2000 - Date.now())
+    const t = setTimeout(() => {
+      shownAt.current = Date.now()
+      setShown(m.line!)
+    }, wait)
+    return () => clearTimeout(t)
+  }, [m.line]) // eslint-disable-line react-hooks/exhaustive-deps
+  const text = shown ?? h.readText
+  return (
+    <button type="button" onClick={onOpen} className="k-rec w-full text-left press" aria-label="Your agent. Open it" data-strip>
+      <span className="t">now</span>
+      <span className="w">
+        <i className="k-its" />
+      </span>
+      <span className="x min-h-[38px]" data-strip-line>
+        {text || 'Reading the chart.'}
+      </span>
+    </button>
+  )
+}

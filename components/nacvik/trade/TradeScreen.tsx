@@ -11,7 +11,6 @@ import { MarketPane } from '@/components/venue/Markets'
 import { tell } from '@/components/venue/bits'
 import type { Pos } from '@/components/venue/store'
 import { ProposalActions, ProposalCard, useCoaching } from '../Proposal'
-import { SeeReal } from '../PublicAgent'
 import { cx, Dot, Ex, priceChecks, Ring, signed, tone } from '../bits'
 import { verdictOf } from '@/lib/agent/judge'
 import { useNow } from '@/components/kit'
@@ -23,17 +22,17 @@ import { CandleToggle, LevelsToggle, NChart } from './NChart'
 import { useArm, useMachineRef, type ArmDraft, type ArmTrade } from './useArm'
 import { useTicket } from './useTicket'
 import { useExampleClose } from './useExampleClose'
-import { TicketBody, TicketSheet } from './TicketSheet'
+import { Ticket } from '../desk/Ticket'
 import { useRemember } from './useRemember'
 import { RememberRow } from './Remember'
 import { CloseSheet, fine, livePnl, pnlNow, PositionCard, ResultCard } from './Cards'
-import { ArmLog, MachineLine, Strip } from './Strip'
+import { ArmLog, NowLine } from './Strip'
 
 /**
- * The trade screen. On a phone: the market and its price, one chart with your agent's machine working on it,
- * the strip that says what it just did, and one panel that changes job (Long or Short, then your open trade,
- * then its result). On a desktop the same parts with room: the market list, the chart, the ticket column, and
- * what your agent is doing.
+ * The trade screen. On a phone: the market and its price in the top bar, the candle sizes and Its levels, one
+ * chart with your agent's levels and its reading ring on the last candle, its line about this entry, and one
+ * panel that changes job (the ticket, then your open trade, then its result). On a desktop the same parts with
+ * room: the market list, the chart, the ticket column with how the market moves, and what your agent is doing.
  */
 
 const TFS: Tf[] = ['15m', '1h', '4h', '1d']
@@ -68,7 +67,6 @@ export function TradeScreen({ home = false }: { home?: boolean }) {
   const layout = useLayout()
   const wide = layout === 'wide'
   const [tf, setTf] = useState<Tf>('1h')
-  const [ticket, setTicket] = useState(false)
   const [closeOpen, setCloseOpen] = useState(false)
   const t = useTicket()
   const machine = useMachineRef()
@@ -82,7 +80,6 @@ export function TradeScreen({ home = false }: { home?: boolean }) {
     if (window.location.hash !== '#lesson') return
     history.replaceState(history.state, '', window.location.pathname + window.location.search)
     t.set({ side: 'long' })
-    setTicket(true)
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   // The price this browser sees, every two seconds and on every change, kept for an hour: what a short trade's
@@ -113,6 +110,8 @@ export function TradeScreen({ home = false }: { home?: boolean }) {
   const its = ex ? exIts : (open.find(p => p.by === 'agent') ?? null)
   const holding: Pos | null = mine ?? its
   const pr = h.proposal
+  // A deposit confirmed on Solana that your account doesn't show yet: said over the ticket, counted in seconds.
+  const coming = t.connected && !v.funded ? ((v.real.activity ?? []).find(a => a.kind === 'deposit' && a.status === 'pending') ?? null) : null
   const asked = pr != null && !holding && pr.marketId === v.marketId
   const sym = v.market?.symbol ?? 'SOL'
   const levels = useMemo(() => levelsOf(h.read, v.marketId), [h.read, v.marketId])
@@ -147,9 +146,10 @@ export function TradeScreen({ home = false }: { home?: boolean }) {
     return { key: holding.key, side: holding.side, entry: holding.entry, stop: holding.stop, target: holding.target, stopUsd, targetUsd, size, check: priceChecks.get(holding.marketId) ?? null, agents: holding.by === 'agent' }
   }, [holding?.key, holding?.stop, holding?.target]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const deciding = (ticket || wide) && !holding && !asked && !closed && !!t.n
+  // The ticket is on the page now, on a phone too: while nothing is open, asked or just closed, you are deciding.
+  const deciding = !holding && !asked && !closed && !!t.n
   // A closed trade on screen (its result and run-back) puts the ticket away: nothing to measure until the next one.
-  const draft: ArmDraft = (ticket || wide) && !holding && !closed && t.n ? { side: t.d.side, stop: t.n.stop, stopUsd: t.n.risk, target: t.n.target, targetUsd: t.n.win, seq: t.dragSeq, lev: t.lev, liq: t.n.liq } : null
+  const draft: ArmDraft = !holding && !closed && t.n ? { side: t.d.side, stop: t.n.stop, stopUsd: t.n.risk, target: t.n.target, targetUsd: t.n.win, seq: t.dragSeq, lev: t.lev, liq: t.n.liq } : null
   // The ticket remembers: what this order repeats from your own trades, and the course's lesson for it.
   const fmtPx = (x: number) => px(x).replace('$', '')
   const checkDraft = useMemo(
@@ -162,7 +162,6 @@ export function TradeScreen({ home = false }: { home?: boolean }) {
     const c = rem.check
     if (!c) return
     h.waited(c.key, { kind: c.kind, market: sym })
-    setTicket(false)
     machine.say(c.rule ? 'Waited. That counts as keeping your rule.' : 'Waited. I’ll count it the day you make it a rule.', 'Notes', `waited:${c.kind}`)
   }
   const watchNow = (id: number) => h.setReplay({ kind: 'trade', id, fresh: false })
@@ -206,12 +205,12 @@ export function TradeScreen({ home = false }: { home?: boolean }) {
       // What it asks you to take, drawn before you answer: its stop and its target, in dollars, fees in.
       out.push({ k: 'stop', price: pr.stop, label: `Its stop ${signed(-pr.worstUsd)}` })
       if (pr.target != null && pr.bestUsd != null) out.push({ k: 'target', price: pr.target, label: `Its target ${signed(pr.bestUsd)}` })
-    } else if ((ticket || wide) && t.n && !asked && !closed) {
+    } else if (t.n && !asked && !closed) {
       out.push({ k: 'stop', price: t.n.stop, label: `Stop ${signed(-t.n.risk)}`, drag: true })
       if (t.n.target != null && t.n.win != null) out.push({ k: 'target', price: t.n.target, label: `Take profit ${signed(t.n.win)}${t.offer?.on ? ' · its level' : ''}`, drag: true })
     }
     return out
-  }, [holding?.key, holding?.stop, holding?.target, holding?.entry, armTrade, ticket, wide, t.n, t.offer?.on, asked, pr, closed, levels])
+  }, [holding?.key, holding?.stop, holding?.target, holding?.entry, armTrade, t.n, t.offer?.on, asked, pr, closed, levels])
 
   const onDrag = useCallback((k: 'stop' | 'target' | 'entry', p: number) => (k === 'stop' ? t.dragStop(p) : k === 'target' ? t.dragTarget(p) : undefined), [t])
   const replayId = exClose ? null : (lesson?.id ?? null)
@@ -237,7 +236,7 @@ export function TradeScreen({ home = false }: { home?: boolean }) {
       fmt={x => px(x).replace('$', '')}
       marks={stranger ? null : { you: h.ready.you, calls: h.ready.calls, yes: h.ready.yes }}
       liq={liq}
-      sheet={!wide && ticket && !holding}
+      bare
       className="h-full"
     />
   )
@@ -248,9 +247,9 @@ export function TradeScreen({ home = false }: { home?: boolean }) {
           {runback.every === '5m' ? `${sym}’s real prices, every 5 minutes` : 'Prices as this page saw them, every 2 s'}
         </span>
       ) : (
-        <div className="flex gap-0.5 -ml-1.5" role="group" aria-label="Candle size">
+        <div className="k-tf -ml-1" role="group" aria-label="Candle size">
           {TFS.map(x => (
-            <button key={x} onClick={() => setTf(x)} aria-pressed={tf === x} className="press h-8 px-2.5 rounded-full text-[13px] font-semibold num" style={tf === x ? { background: 'var(--ink)', color: 'var(--on-ink)' } : { color: 'var(--ink-3)' }}>
+            <button key={x} type="button" onClick={() => setTf(x)} aria-pressed={tf === x} className="press k-num">
               {TF_LABEL[x]}
             </button>
           ))}
@@ -272,7 +271,7 @@ export function TradeScreen({ home = false }: { home?: boolean }) {
       </span>
     </div>
   )
-  const strip = <Strip machine={machine} onOpen={() => h.go('agent')} wide={wide} />
+  const strip = <NowLine machine={machine} onOpen={() => h.go('agent')} />
 
   const panel = asked ? (
     <div className="min-w-0 rounded-[20px] p-4" style={{ background: 'var(--panel)' }} data-asked>
@@ -283,13 +282,12 @@ export function TradeScreen({ home = false }: { home?: boolean }) {
     <PositionCard p={holding} onClose={() => (holding.key.startsWith('ex-') ? tell('This one is an example. A real trade closes from here.') : setCloseOpen(true))} />
   ) : closed ? (
     <ResultCard c={closed} lesson={lesson} onNext={next} onReplay={replayId != null ? () => h.setReplay({ kind: 'trade', id: replayId, fresh: false }) : null} onRule={() => machine.say('Written into the playbook. I’ll hold us both to it.', 'Notes', 'rule-made')} example={exClose != null} />
-  ) : wide ? (
-    <>
-      <RememberRow check={rem.check} machine={machine} onWatch={watchNow} onWait={waitNow} className="mb-2.5" />
-      <TicketBody t={t} big={false} sides />
-    </>
   ) : (
-    <Sides t={t} home={home} onPick={side => (t.set({ side }), setTicket(true))} />
+    <>
+      {coming && <OnItsWay amount={coming.amount} at={coming.at} />}
+      <RememberRow check={rem.check} machine={machine} onWatch={watchNow} onWait={waitNow} className="mb-2.5" withLine={wide} />
+      <Ticket t={t} wide={wide} />
+    </>
   )
 
   if (layout == null) return <Boot />
@@ -301,20 +299,14 @@ export function TradeScreen({ home = false }: { home?: boolean }) {
           <MarketPane />
         </aside>
         <section className="tr-center min-w-0">
-          <div className="tr-chart-box">{chart}</div>
           <div className="px-1">{tfRow}</div>
-          <div className="mt-1 rounded-[18px] px-4 py-3" style={{ boxShadow: 'inset 0 0 0 1px var(--line)' }}>
+          <div className="tr-chart-box">{chart}</div>
+          <div className="-mx-1 mt-1" style={{ borderTop: '1px solid var(--line)', borderBottom: '1px solid var(--line)' }}>
             {strip}
           </div>
           <BelowChart holding={holding} />
         </section>
         <aside className="tr-side min-w-0">
-          {stranger && (
-            <div className="mb-6 pb-5" style={{ borderBottom: '1px solid var(--line)' }}>
-              <Intro big />
-              <SeeReal className="mt-3" />
-            </div>
-          )}
           <div className="min-w-0">{panel}</div>
           <div className="mt-6 pt-5" style={{ borderTop: '1px solid var(--line)' }}>
             <ArmLog machine={machine} />
@@ -326,73 +318,13 @@ export function TradeScreen({ home = false }: { home?: boolean }) {
 
   return (
     <div className="tr-phone" data-trade-screen data-open={holding ? '1' : undefined} data-closed={closed ? '1' : undefined}>
-      {stranger && <Intro />}
-      <PriceBlock />
-      <div className={cx('tr-chart-box', (holding || closed) && 'tr-chart-short', home && !holding && !closed && !ticket && 'tr-chart-home')}>{chart}</div>
       {tfRow}
-      <div className="pt-1 pb-3" style={{ borderBottom: '1px solid var(--line)' }}>
+      <div className={cx('tr-chart-box', (holding || closed) && 'tr-chart-short', home && !holding && !closed && 'tr-chart-home')}>{chart}</div>
+      <div className="-mx-4" style={{ borderTop: '1px solid var(--line)', borderBottom: '1px solid var(--line)' }}>
         {strip}
       </div>
-      <div className="pt-3">{panel}</div>
-      <TicketSheet
-        open={ticket && !holding}
-        onClose={() => setTicket(false)}
-        t={t}
-        top={
-          <>
-            <MachineLine machine={machine} className="mb-1.5 pr-8 min-h-[36px]" />
-            <RememberRow check={rem.check} machine={machine} onWatch={watchNow} onWait={waitNow} className="mb-2" />
-          </>
-        }
-      />
+      <div className="pt-3 pb-4">{panel}</div>
       <CloseSheet p={holding} open={closeOpen} onDone={() => setCloseOpen(false)} onCancel={() => setCloseOpen(false)} />
-    </div>
-  )
-}
-
-/** The phone's two money buttons, or the one step that comes before them. */
-function Sides({ t, onPick, home = false }: { t: ReturnType<typeof useTicket>; onPick: (s: 'long' | 'short') => void; home?: boolean }) {
-  const { v } = useHx()
-  const coming = t.connected && !v.funded ? (v.real.activity ?? []).find(a => a.kind === 'deposit' && a.status === 'pending') : null
-  if (coming) return <OnItsWay amount={coming.amount} at={coming.at} />
-  if (t.connected && !v.funded && !v.loading)
-    return (
-      <div>
-        <button data-cta onClick={() => v.open('deposit')} className="press w-full h-[56px] rounded-[18px] text-[17px] font-semibold" style={{ background: 'var(--ink)', color: 'var(--on-ink)' }}>
-          Add USDC to trade
-        </button>
-        <p className="mt-1.5 text-center text-[12.5px]" style={{ color: 'var(--ink-3)' }}>
-          From your wallet to your trading account. From $10.
-        </p>
-      </div>
-    )
-  const sides = (
-    <div className="grid grid-cols-2 gap-2.5" data-sides>
-      <button type="button" data-side="long" onClick={() => onPick('long')} className="press h-[56px] rounded-[18px] text-[17px] font-semibold" style={{ background: 'var(--up)', color: '#fff' }}>
-        Long
-      </button>
-      <button type="button" data-side="short" onClick={() => onPick('short')} className="press h-[56px] rounded-[18px] text-[17px] font-semibold" style={{ background: 'var(--down)', color: '#fff' }}>
-        Short
-      </button>
-    </div>
-  )
-  if (t.connected) return sides
-  // Home, for a visitor: lesson one instead of the two money buttons. The same ticket opens, on the live chart.
-  if (home) {
-    const n = nextStep({ wallet: false, funded: false, coming: false, closed: 0, open: null, ask: null, its: null, judge: 0, step: 0, calls: 0, yes: 0 })
-    return <NextCard n={n} onGo={() => onPick('long')} compact />
-  }
-  // Signed out, the same two buttons open the real ticket on the live chart: drag the stop, see it in dollars,
-  // watch your agent measure it. Nothing is placed until you connect, add USDC and hold to place.
-  return (
-    <div data-try>
-      {sides}
-      <p className="mt-2 text-center text-[12.5px] leading-snug" style={{ color: 'var(--ink-3)' }}>
-        Try a trade on the live chart. Nothing is placed until you connect.
-      </p>
-      <div className="mt-2.5 text-center">
-        <SeeReal />
-      </div>
     </div>
   )
 }
@@ -403,62 +335,16 @@ function OnItsWay({ amount, at }: { amount: number; at: number }) {
   // useNow ticks in seconds, like the activity's own time.
   const secs = Math.max(0, now - at)
   return (
-    <div className="rounded-[18px] px-4 py-3.5" style={{ boxShadow: 'inset 0 0 0 1px var(--line)' }} data-on-its-way>
+    <div className="rounded-[6px] px-3.5 py-3 mb-3" style={{ boxShadow: 'inset 0 0 0 1px var(--line)' }} data-on-its-way>
       <div className="flex items-center justify-between gap-3">
-        <span className="text-[16px] font-semibold num">Your {usd(amount)} is on its way</span>
+        <span className="text-[15px] font-semibold num">Your {usd(amount)} is on its way</span>
         <span className="num text-[14px]" style={{ color: 'var(--ink-3)' }}>
           {secs < 120 ? `${secs}s` : `${Math.floor(secs / 60)}m`}
         </span>
       </div>
       <p className="mt-1 text-[13.5px] leading-snug" style={{ color: 'var(--ink-2)' }}>
-        Confirmed on Solana. Long and Short open here the moment your account shows it, usually within a minute.
+        Confirmed on Solana. You can place a trade the moment your account shows it, usually within a minute.
       </p>
-    </div>
-  )
-}
-
-/** Signed out, the line above the price says both halves: you learn here, and that trains it. */
-function Intro({ big = false }: { big?: boolean }) {
-  return (
-    <p className={cx('strong leading-tight', big ? 'text-[24px]' : 'text-[17px] min-[400px]:text-[18px] pt-2 pb-2')} data-intro>
-      <span className="block [text-wrap:balance]">Learn perps on real money.</span>
-      <span className="block [text-wrap:balance]">
-        Train the <span style={{ color: 'var(--agent)' }}>agent</span> that trades for you.
-      </span>
-      {big && (
-        <span className="block mt-2 text-[15px] font-medium leading-snug" style={{ color: 'var(--ink-2)' }}>
-          Every trade teaches you. Every lesson trains it. Perps on Solana, real USDC from $10, a stop on every order.
-        </span>
-      )}
-    </p>
-  )
-}
-
-/** The market's price, big, as a venue shows it, and its numbers in one line. */
-function PriceBlock() {
-  const { v } = useHx()
-  const m = v.market
-  const ch = v.change
-  const funding = m ? (v.prices?.[m.id]?.funding ?? m.funding ?? null) : null
-  return (
-    <div className="pt-1 pb-1" data-price-block>
-      <div className="flex items-baseline gap-2.5">
-        <span className="wide num text-[34px] leading-none" data-price>
-          {v.price != null ? px(v.price) : <span className="skel inline-block h-[28px] w-[150px] align-middle" />}
-        </span>
-        {ch != null && (
-          <span className="num text-[15px] font-semibold" style={{ color: tone(ch) }}>
-            {pct(ch, { sign: true })}
-          </span>
-        )}
-        <span className="text-[13px] font-medium" style={{ color: 'var(--ink-3)' }}>
-          24h
-        </span>
-      </div>
-      <div className="text-[12.5px] num mt-1.5 truncate" style={{ color: 'var(--ink-3)' }}>
-        Funding {fundingText(funding)}/h{m ? ` · up to ${m.maxLeverage}×` : ''}
-        {m?.volume24h ? ` · 24h volume ${compact(m.volume24h)}` : ''}
-      </div>
     </div>
   )
 }

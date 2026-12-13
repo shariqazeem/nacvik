@@ -222,7 +222,10 @@ export function TradeChart({
   liq = null,
   sheet = false,
   className = '',
+  bare = false,
 }: {
+  /** The desk's chart: no rail, carriage or arm; the run-back keeps only its ring tracing the path. */
+  bare?: boolean
   marks?: Marks | null
   liq?: LiqMark | null
   /** A sheet is open over the chart's lower part (the phone's ticket). */
@@ -550,7 +553,7 @@ export function TradeChart({
           {liq && <Liq g={g} liq={liq} busy={!!m.ruler?.key?.startsWith('liq:')} />}
           <LivePrice g={g} />
           <Pills g={g} laid={laid} />
-          <Arm g={g} m={m} marks={marks ?? null} />
+          {!bare && <Arm g={g} m={m} marks={marks ?? null} />}
           {cross && !drag && <Cross g={g} at={cross} />}
         </svg>
       )}
@@ -578,7 +581,7 @@ export function TradeChart({
           </svg>
         </button>
       )}
-      {g && runback && <RunbackChart w={g.w} h={g.h} small={g.small} v={runback} m={m} fmt={fmt} />}
+      {g && runback && <RunbackChart w={g.w} h={g.h} small={g.small} v={runback} m={m} fmt={fmt} bare={bare} />}
       {!g && <ChartSkeleton />}
     </div>
   )
@@ -964,7 +967,7 @@ function Arm({ g, m, marks }: { g: Geom; m: MState; marks: Marks | null }) {
  * traced by the machine in magenta, with its three notes. Too short to have a path: In and Out, and the
  * sentence that says so.
  */
-function RunbackChart({ w, h, small, v, m, fmt }: { w: number; h: number; small: boolean; v: RunbackView; m: MState; fmt: (p: number) => string }) {
+function RunbackChart({ w, h, small, v, m, fmt, bare = false }: { w: number; h: number; small: boolean; v: RunbackView; m: MState; fmt: (p: number) => string; bare?: boolean }) {
   const { rb } = v
   const axisW = small ? 52 : 62
   const axisX = w - axisW
@@ -1077,15 +1080,19 @@ function RunbackChart({ w, h, small, v, m, fmt }: { w: number; h: number; small:
       <text x={X(v.closedAt)} y={h - 5} fontSize={11} fill={INK3} textAnchor="middle" className="num">
         {fmtT(v.closedAt)}
       </text>
-      {/* the machine, on its rail, tracing */}
-      <line x1={4} x2={axisX - 2} y1={RAIL_Y} y2={RAIL_Y} stroke={INK} strokeWidth={1} />
-      {ticksRail.map((x, i) => (
-        <line key={x} x1={x + 0.5} x2={x + 0.5} y1={RAIL_Y - (i % 5 === 0 ? 5 : 3)} y2={RAIL_Y} stroke={INK} strokeWidth={1} opacity={i % 5 === 0 ? 0.9 : 0.35} />
-      ))}
-      <rect x={head.x - 12} y={RAIL_Y - 5.5} width={24} height={11} rx={2.5} fill={INK} />
-      <rect x={head.x - 7} y={RAIL_Y - 1.2} width={14} height={2.4} rx={1.2} fill={PAPER} opacity={0.9} />
-      <rect x={head.x - 2.6} y={RAIL_Y + 5} width={5.2} height={6} fill={INK} />
-      <line x1={head.x} x2={head.x} y1={RAIL_Y + 11} y2={head.y - 8} stroke={INK3} strokeWidth={1} />
+      {/* the machine, on its rail, tracing; on the desk, only its ring traces the path */}
+      {!bare && (
+        <>
+          <line x1={4} x2={axisX - 2} y1={RAIL_Y} y2={RAIL_Y} stroke={INK} strokeWidth={1} />
+          {ticksRail.map((x, i) => (
+            <line key={x} x1={x + 0.5} x2={x + 0.5} y1={RAIL_Y - (i % 5 === 0 ? 5 : 3)} y2={RAIL_Y} stroke={INK} strokeWidth={1} opacity={i % 5 === 0 ? 0.9 : 0.35} />
+          ))}
+          <rect x={head.x - 12} y={RAIL_Y - 5.5} width={24} height={11} rx={2.5} fill={INK} />
+          <rect x={head.x - 7} y={RAIL_Y - 1.2} width={14} height={2.4} rx={1.2} fill={PAPER} opacity={0.9} />
+          <rect x={head.x - 2.6} y={RAIL_Y + 5} width={5.2} height={6} fill={INK} />
+          <line x1={head.x} x2={head.x} y1={RAIL_Y + 11} y2={head.y - 8} stroke={INK3} strokeWidth={1} />
+        </>
+      )}
       <circle cx={head.x} cy={head.y} r={7.2} fill={PAPER} stroke={AG} strokeWidth={m.pen ? 4.4 : 3.4} />
       {m.pen && <circle cx={head.x} cy={head.y} r={2.2} fill={AG} />}
       <circle cx={X(v.closedAt)} cy={Y(v.exit)} r={0} fill="none" />

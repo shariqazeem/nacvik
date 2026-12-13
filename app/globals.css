@@ -273,7 +273,7 @@ html[data-night='1'] {
 /* The trade screen. Phone: the price, one chart with the machine on it, candle sizes, the strip, then one panel
    that changes job (Long or Short, your open trade, its result). */
 .tr-phone { padding: 0 16px; }
-.tr-phone .tr-chart-box { height: clamp(236px, 45dvh, 460px); margin: 4px -16px 0 -4px; transition: height .25s ease; }
+.tr-phone .tr-chart-box { height: clamp(210px, 32dvh, 400px); margin: 0 -16px 0 -4px; transition: height .25s ease; }
 .tr-phone .tr-chart-box.tr-chart-short { height: clamp(196px, 31dvh, 330px); }
 /* Home, for a visitor: room for lesson one above the fold. */
 .tr-phone .tr-chart-box.tr-chart-home { height: clamp(212px, 34dvh, 400px); }

@@ -52,6 +52,8 @@ type Props = {
   className?: string
   /** What its eye says, when the screen knows better than the machine (it is asking you, it is on its own). */
   eye?: Eye
+  /** The desk's chart: no rail, head or pen over the candles; a reading ring on the last candle instead. */
+  bare?: boolean
 }
 
 const sec = (ts: number) => (ts > 1e12 ? Math.floor(ts / 1000) : ts) as UTCTimestamp
@@ -72,6 +74,8 @@ const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v))
 /** Where the candles' fraction 0 sits, from the left: the machine works in fractions from here to the live candle. */
 const L = 8
 const PILL_GAP = 25
+/** Room over the candles on the desk's chart, where nothing rides along the top. */
+const BARE_TOP = 10
 const onLine = (lines: ChartLine[], price: number) => lines.some(l => Math.abs(l.price - price) <= price * 1e-6)
 const earned = (marks: Marks | null, i: number) => (marks ? (i < 5 ? i < marks.you : i < 10 ? i - 5 < marks.calls : i - 10 < marks.yes) : false)
 
@@ -151,15 +155,11 @@ export function LevelsToggle() {
       onClick={() => setLevelsShown(!on)}
       aria-pressed={on}
       title={on ? 'Hide its levels' : 'Show its levels'}
-      className="press h-8 pl-1.5 pr-2 rounded-full flex items-center gap-1.5 text-[12.5px] font-semibold whitespace-nowrap"
-      style={{ color: on ? 'var(--agent)' : 'var(--ink-3)' }}
+      className="k-chip press"
       data-levels={on ? 'on' : 'off'}
     >
-      <svg width="16" height="8" aria-hidden>
-        <line x1="1" x2="15" y1="4" y2="4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeDasharray={on ? undefined : '2 2.5'} />
-        <circle cx="8" cy="4" r="2.6" fill="var(--paper)" stroke="currentColor" strokeWidth="1.4" />
-      </svg>
-      <span style={{ textDecoration: on ? undefined : 'line-through' }}>Its levels</span>
+      <i className="k-its" style={on ? undefined : { opacity: 0.35 }} />
+      Its levels
     </button>
   )
 }
@@ -212,6 +212,7 @@ type Scene = {
   atNow: boolean
   small: boolean
   still: boolean
+  bare: boolean
 }
 
 class Ink implements ISeriesPrimitive<Time> {
@@ -337,7 +338,7 @@ class Ink implements ISeriesPrimitive<Time> {
     const p = this.pal
     const sc = this.sc
     const m = this.m
-    const top = TOP_ROOM
+    const top = sc.bare ? BARE_TOP : TOP_ROOM
     const bot = h - sc.bottom
     // A short price area (a phone with the ticket open) keeps only lines, rings and the axis: no words to pile up.
     const cramped = bot - top < 150
@@ -492,8 +493,28 @@ class Ink implements ISeriesPrimitive<Time> {
       }
     }
 
-    this.drawMachine(c, w, m)
+    if (sc.bare) this.drawReading(c, top, bot)
+    else this.drawMachine(c, w, m)
     this.onLines(handles)
+  }
+
+  /** Its reading ring: on the last candle's close, moving with it, so you can see which market it is watching. */
+  private drawReading(c: CanvasRenderingContext2D, top: number, bot: number) {
+    const last = this.bars[this.bars.length - 1]
+    if (!last || !this.chart) return
+    const y = this.y(last.close)
+    const x = this.chart.timeScale().logicalToCoordinate((this.bars.length - 1) as Logical)
+    if (y == null || x == null || y < top - 2 || y > bot + 2) return
+    const p = this.pal
+    c.save()
+    c.beginPath()
+    c.arc(x, y, 6.5, 0, Math.PI * 2)
+    c.fillStyle = p.paper
+    c.fill()
+    c.strokeStyle = p.agent
+    c.lineWidth = 2.4
+    c.stroke()
+    c.restore()
   }
 
   /** The rail along the top with its thirteen graduations, and the head that rides it, its arm and its pen. */
@@ -654,7 +675,7 @@ export function NChart(props: Props) {
   return <LiveChart {...props} />
 }
 
-function LiveChart({ marketId, tf, live, levels, machine, lines = [], you = null, onDrag, onDragEnd, marks = null, liq = null, sheet = false, className = '', eye }: Props) {
+function LiveChart({ marketId, tf, live, levels, machine, lines = [], you = null, onDrag, onDragEnd, marks = null, liq = null, sheet = false, className = '', eye, bare = false }: Props) {
   const box = useRef<HTMLDivElement>(null)
   const host = useRef<HTMLDivElement>(null)
   const legend = useRef<HTMLDivElement>(null)
@@ -675,7 +696,7 @@ function LiveChart({ marketId, tf, live, levels, machine, lines = [], you = null
 
   // The scene the canvas draws, kept current on every render (the machine's frames don't need React).
   const shown = useLevelsShown()
-  const scene: Scene = { levels: shown ? levels : [], lines, liq, you, marks, eye, drag, bottom, atNow, small, still }
+  const scene: Scene = { levels: shown ? levels : [], lines, liq, you, marks, eye, drag, bottom, atNow, small, still, bare }
   const sceneRef = useRef(scene)
   sceneRef.current = scene
   useEffect(() => {
@@ -854,9 +875,9 @@ function LiveChart({ marketId, tf, live, levels, machine, lines = [], you = null
     const a = api.current
     if (!a || !sz.h) return
     const pane = Math.max(80, sz.h - tsH)
-    a.series.priceScale().applyOptions({ scaleMargins: { top: Math.min(0.4, TOP_ROOM / pane), bottom: Math.min(0.6, bottom / pane) } })
+    a.series.priceScale().applyOptions({ scaleMargins: { top: Math.min(0.4, (bare ? BARE_TOP + 8 : TOP_ROOM) / pane), bottom: Math.min(0.6, bottom / pane) } })
     setAxisW(a.chart.priceScale('right').width() || 56)
-  }, [ready, sz.h, tsH, bottom])
+  }, [ready, sz.h, tsH, bottom, bare])
 
   useEffect(() => {
     const a = api.current
@@ -958,7 +979,7 @@ function LiveChart({ marketId, tf, live, levels, machine, lines = [], you = null
       railY: HEAD_BOT + 9 - RAISED,
       markFx: (i: number) => (markX(L, i) - L) / Math.max(1, a.ink.nowX(paneW()) - L),
       get top() {
-        return TOP_ROOM
+        return sceneRef.current.bare ? BARE_TOP : TOP_ROOM
       },
       get bot() {
         return paneH() - sceneRef.current.bottom

@@ -12,7 +12,7 @@ import { Safe } from '../Safe'
  * Two quiet controls under the machine's line when the ticket remembers something: watch the trade that taught
  * it, or wait (the ticket closes and the rule counts as kept). No block: the hold button stays as it is.
  */
-function RememberInner({ check, machine, onWatch, onWait, className = '' }: { check: Check | null; machine: Machine; onWatch: (id: number) => void; onWait: () => void; className?: string }) {
+function RememberInner({ check, machine, onWatch, onWait, className = '', withLine = false }: { check: Check | null; machine: Machine; onWatch: (id: number) => void; onWait: () => void; className?: string; withLine?: boolean }) {
   // The controls come in once the machine has said the line they answer. The line carries the minutes since the
   // loss, which can tick over between being queued and being said, so it is matched without its numbers; and if
   // the line was already said on this page (a ticket opened again), the controls come in after a few seconds.
@@ -31,6 +31,11 @@ function RememberInner({ check, machine, onWatch, onWait, className = '' }: { ch
     <AnimatePresence initial={false}>
       {show && check && (
         <motion.div key={check.kind} initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} transition={{ duration: 0.2 }} className={`overflow-hidden ${className}`} data-remember={check.kind}>
+          {withLine && (
+            <p className="text-[13.5px] leading-[19px] num mb-0.5" style={{ color: 'var(--ink-2)' }} data-remember-line>
+              {check.line}
+            </p>
+          )}
           <div className="flex items-center gap-4 text-[13.5px] font-semibold num">
             <RuleMark size={13} inked={Boolean(check.rule)} />
             {check.watch && (
