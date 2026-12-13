@@ -3,6 +3,7 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient, type UseMutationResult, type UseQueryResult } from '@tanstack/react-query'
 import { post, reach, useSession } from './hooks'
 import type { PastState } from '@/lib/agent/past'
+import type { Taken } from '@/lib/agent/change'
 
 /**
  * Your agent, for the screens: what it did (the step log), what it asks (proposals, practice and real, one
@@ -254,14 +255,23 @@ export function useCoach(): UseQueryResult<{ rules: CoachRule[]; waits: Record<s
 }
 
 /** Its rules on past prices: the last test of the rules it trades now (lib/agent/past.ts), checked often while it's testing. */
-export function usePast(): UseQueryResult<PastState | null> {
+export function usePast(): UseQueryResult<(PastState & { taken?: Taken | null }) | null> {
   const wallet = useWallet()
   return useQuery({
     queryKey: ['agent', 'past', wallet],
-    queryFn: () => soft<PastState | null>('/api/agent/past', null),
+    queryFn: () => soft<(PastState & { taken?: Taken | null }) | null>('/api/agent/past', null),
     enabled: Boolean(wallet),
     staleTime: 15_000,
     refetchInterval: q => (q.state.data?.state === 'testing' ? 15_000 : 120_000),
+  })
+}
+
+/** Your answer to the change it found on past prices: take it, keep yours, or go back to yours. */
+export function useAnswerChange(): UseMutationResult<{ ok: true; said: string }, Error, { answer: 'take' | 'keep' | 'back' }> {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (b: { answer: 'take' | 'keep' | 'back' }) => post<{ ok: true; said: string }>('/api/agent/past', b),
+    onSettled: () => refreshAll(qc),
   })
 }
 

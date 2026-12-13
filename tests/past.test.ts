@@ -114,3 +114,89 @@ test('your marks count from when you drew them: the look asks for them at its ow
   assert.ok(seen.length > 1000)
   assert.ok(seen.every(sec => sec * 1000 < END && sec % 900 === 0))
 })
+
+// ---- when its rules don't hold up: one change, picked on the first 20 days, checked on the last 10 ----------------
+
+test('the changes it tries: nearby rules inside its limits, never the ones it has', async () => {
+  const { changesOf } = await import('../lib/agent/adapt')
+  const cs = changesOf(S)
+  assert.ok(cs.length >= 30)
+  assert.ok(!cs.some(c => c.entry === S.entry && c.withTrendOnly === S.withTrendOnly && c.stopPct === S.stopPct && c.targetPct === S.targetPct && c.sides.join() === S.sides.join()))
+  assert.ok(!cs.some(c => c.entry === 'trend' && !c.withTrendOnly), 'going in with the trend already follows it')
+  assert.ok(cs.every(c => c.stopPct >= 0.005 && c.stopPct <= 0.08 && c.targetPct >= 0.0075))
+})
+
+test('its pick never sees the last 10 days: change them and the pick stays; a change it offers held up there', async () => {
+  const { adaptOf, CHECK_DAYS } = await import('../lib/agent/adapt')
+  const m = market(11, -0.0003)
+  const i = { s: { ...S, sides: ['long'] as ('long' | 'short')[], entry: 'level' as const, withTrendOnly: true, stopPct: 0.02, targetPct: 0.04 }, markets: [m], to: END, marginUsd: 25, leverage: 3 }
+  const a = await adaptOf(i, pastRun(i), { yieldEvery: 0 })
+  assert.ok(a.best, 'some change made money on the first 20 days')
+  // The last 10 days, redrawn: a different walk from the cut on.
+  const cut = END - CHECK_DAYS * 86_400_000
+  const other = market(99, 0.0006)
+  const at = m.m15.findIndex(c => c.ts >= cut)
+  const k = m.m15[at - 1].c / other.m15[at - 1].c
+  const m2: PastMarket = { ...m, m15: [...m.m15.slice(0, at), ...other.m15.slice(at).map(c => ({ ...c, o: c.o * k, h: c.h * k, l: c.l * k, c: c.c * k }))] }
+  const hours: Candle[] = []
+  for (const c of m2.m15) {
+    const ts = Math.floor(c.ts / H1) * H1
+    const last = hours[hours.length - 1]
+    if (last && last.ts === ts) Object.assign(last, { h: Math.max(last.h, c.h), l: Math.min(last.l, c.l), c: c.c })
+    else hours.push({ ...c, ts })
+  }
+  m2.h1 = hours
+  const i2 = { ...i, markets: [m2] }
+  const b = await adaptOf(i2, pastRun(i2), { yieldEvery: 0 })
+  assert.deepEqual(b.best?.change, a.best?.change, 'the same pick, whatever the last 10 days did')
+  for (const x of [a, b])
+    if (x.found) {
+      assert.ok(x.found.picked.pnl > 0 && x.found.picked.trades >= 5)
+      assert.ok(x.found.checked.pnl >= 0 && x.found.checked.trades >= 3)
+      assert.ok(x.found.all.pnl >= 0 && x.found.all.pnl > x.base.pnl)
+    }
+})
+
+test('you take its change: it trades by it, practice and real; back to yours, it doesn’t', async () => {
+  const fs = await import('node:fs')
+  const os = await import('node:os')
+  const path = await import('node:path')
+  process.env.DB_FILE = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'nacvik-past-')), 'test.db')
+  const { db } = await import('../lib/db')
+  const { coached } = await import('../lib/agent/coach')
+  const { answerChange, pastStateOf } = await import('../lib/agent/past')
+  const { takenOf } = await import('../lib/agent/change')
+  const wallet = 'PastTestWallet11111111111111111111111111111'
+  const learned = { ...S, sides: ['long'], entry: 'level', withTrendOnly: true, stopPct: 0.02, targetPct: 0.04 }
+  db().prepare('CREATE TABLE IF NOT EXISTS agents (wallet TEXT PRIMARY KEY, status TEXT, learned TEXT, trained_on INTEGER, version INTEGER, started_at INTEGER, updated_at INTEGER)').run()
+  db().prepare('INSERT INTO agents (wallet, status, learned, trained_on, version, updated_at) VALUES (?, ?, ?, 5, 1, 1)').run(wallet, 'trading', JSON.stringify({ strategy: learned }))
+  assert.equal(pastStateOf(wallet).state, 'testing')
+  assert.throws(() => answerChange(wallet, 'take', () => {}), /no change to answer/)
+  // A test that lost, and the change it found.
+  const found = { change: { sides: ['short'], entry: 'trend', withTrendOnly: true, stopPct: 0.01, targetPct: 0.02 }, words: 'Short SOL on a bounce in a downtrend, stop 1%, take profit 2%', picked: { trades: 21, wins: 11, pnl: 7.12, from: 1, to: 2 }, checked: { trades: 20, wins: 8, pnl: 1.2, from: 2, to: 3 }, all: { trades: 41, wins: 19, pnl: 8.32 } }
+  const { savePast } = await import('../lib/agent/past')
+  savePast(wallet, { days: 30, trades: 11, wins: 2, pnl: -8.48, worstDay: -3.18, markets: ['SOL'], from: 0, to: 0, list: [], open: 0, marginUsd: 25, leverage: 3, curve: [0] })
+  db().prepare('UPDATE agent_past SET adapt = ? WHERE wallet = ?').run(JSON.stringify({ found, best: found, tried: 44, base: { trades: 11, wins: 2, pnl: -8.48 }, at: 1 }), wallet)
+  const st = pastStateOf(wallet)
+  assert.equal(st.state === 'ok' && st.adapt?.found?.words, found.words)
+  let retested = 0
+  answerChange(wallet, 'take', () => retested++)
+  assert.equal(retested, 1)
+  assert.equal(takenOf(wallet)?.words, found.words)
+  for (const account of ['practice', 'real'] as const) {
+    const c = coached(wallet, learned as Strategy, account)
+    assert.deepEqual(c.strategy.sides, ['short'])
+    assert.equal(c.strategy.entry, 'trend')
+    assert.equal(c.strategy.stopPct, 0.01)
+    assert.ok(c.rules.some(r => r.startsWith('Short SOL on a bounce in a downtrend')))
+  }
+  // Its rules changed, so their test runs again.
+  assert.equal(pastStateOf(wallet).state, 'testing')
+  answerChange(wallet, 'back', () => retested++)
+  assert.equal(takenOf(wallet), null)
+  assert.deepEqual(coached(wallet, learned as Strategy, 'practice').strategy.sides, ['long'])
+  assert.throws(() => answerChange(wallet, 'back', () => {}), /by your rules already/)
+  const said = db().prepare("SELECT text FROM agent_steps WHERE wallet = ? ORDER BY id").all(wallet) as { text: string }[]
+  assert.ok(said.some(s => s.text.startsWith('You took my change: Short SOL')))
+  assert.ok(said.some(s => s.text.startsWith('Back to your rules.')))
+})

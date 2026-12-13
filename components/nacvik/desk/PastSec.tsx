@@ -1,11 +1,14 @@
 'use client'
 
+import type { Adapted, Found } from '@/lib/agent/adapt'
 import type { PastRun, PastTrade } from '@/lib/agent/backtest'
-import { usePast } from '@/lib/client/agent'
+import type { Taken } from '@/lib/agent/change'
+import { PAST_TO_JUDGE } from '@/lib/agent/readiness'
+import { useAnswerChange, usePast } from '@/lib/client/agent'
 import { px } from '@/lib/client/format'
-import { signed, tone } from '../bits'
+import { cx, signed, tone } from '../bits'
 import { EX_PAST, useHx } from '../state'
-import { awayFor, Cells, Hd, RuleRow, Spark } from './kit'
+import { awayFor, Cells, Hd, Its, RuleRow, Spark } from './kit'
 
 const date = (sec: number) => new Date(sec * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
 const list = (xs: string[]) => (xs.length < 2 ? (xs[0] ?? '') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`)
@@ -20,13 +23,18 @@ export function PastSec() {
   const h = useHx()
   const q = usePast()
   const ex = h.example
-  const p = ex ? { state: 'ok' as const, run: EX_PAST, at: 0 } : q.data
+  const p = ex ? { state: 'ok' as const, run: EX_PAST, at: 0, adapt: null, answer: null, taken: null } : q.data
   if (!p) return null
+  const lost = p.state === 'ok' && p.run.trades >= PAST_TO_JUDGE && p.run.pnl < 0
   return (
     <div data-agent-past data-state={p.state}>
       <Hd l="Past prices" r="its rules · last 30 days" />
+      {p.taken && <TakenRow t={p.taken} />}
       {p.state === 'ok' ? (
-        <Result run={p.run} at={p.at} ex={ex} />
+        <>
+          <Result run={p.run} at={p.at} ex={ex} />
+          {lost && p.adapt && (p.adapt.found ? p.answer !== 'kept' && <Offer f={p.adapt.found} a={p.adapt} /> : <NoneHeld a={p.adapt} />)}
+        </>
       ) : (
         <p className="px-4 pb-3 k-small" data-agent-past-none>
           {p.state === 'testing'
@@ -78,5 +86,86 @@ function Result({ run, at, ex }: { run: PastRun; at: number; ex: boolean }) {
         {ex ? ' Past prices, not a promise.' : ` Past prices, not a promise. Tested ${awayFor(Math.max(60, Date.now() / 1000 - at))} ago.`}
       </p>
     </>
+  )
+}
+
+const span = (a: number, b: number) => `${date(a)}–${date(b)}`
+
+/** The one change it found that held up on days its pick never saw: yours to practise, or to leave. */
+function Offer({ f, a }: { f: Found; a: Adapted }) {
+  const m = useAnswerChange()
+  return (
+    <div style={{ borderTop: '1px solid var(--line)' }} data-agent-change>
+      <div className="px-4 pt-3">
+        <p className="flex items-center gap-2 text-[16px] leading-[22px] font-bold">
+          <Its /> One change held up
+        </p>
+        <p className="text-[15px] leading-[21px] mt-1.5 max-w-[560px]">{f.words}.</p>
+        <p className="k-small mt-1">
+          It tried {a.tried} changes on your rules, picked this one on the first 20 days, then checked it on the last {Math.round((f.checked.to - f.checked.from) / 86_400)}, days the pick never saw.
+        </p>
+      </div>
+      <Cells
+        className="mt-2.5"
+        items={[
+          { l: 'Picked on', v: signed(f.picked.pnl), tone: tone(f.picked.pnl), s: `${span(f.picked.from, f.picked.to)} · ${f.picked.trades} trades` },
+          { l: 'Checked on', v: signed(f.checked.pnl), tone: tone(f.checked.pnl), s: `${span(f.checked.from, f.checked.to)} · ${f.checked.trades} trades` },
+          { l: 'Yours there', v: signed(a.base.pnl), tone: tone(a.base.pnl), s: `${a.base.trades} trades, ${a.base.wins} won` },
+        ]}
+      />
+      <div className="px-4 pt-3 pb-3">
+        <div className="flex gap-2.5">
+          <button type="button" className={cx('k-btn flex-1 press', m.isPending && 'opacity-60')} disabled={m.isPending} onClick={() => m.mutate({ answer: 'take' })} data-agent-change-take>
+            Practise it
+          </button>
+          <button type="button" className="k-btn line flex-1 press" disabled={m.isPending} onClick={() => m.mutate({ answer: 'keep' })} data-agent-change-keep>
+            Keep mine
+          </button>
+        </div>
+        <p className="k-small mt-2" style={m.error ? { color: 'var(--down)' } : undefined}>
+          {m.error ? m.error.message : 'It practises the change with practice money first. Its practice, not past prices, is what makes it ready.'}
+        </p>
+      </div>
+    </div>
+  )
+}
+
+/** It looked, and nothing held up: said once, plainly. */
+function NoneHeld({ a }: { a: Adapted }) {
+  return (
+    <p className="px-4 py-3 k-small" style={{ borderTop: '1px solid var(--line)' }} data-agent-change-none>
+      It tried {a.tried} changes on your rules.{' '}
+      {a.best
+        ? `Its pick on the first 20 days, ${a.best.words.charAt(0).toLowerCase()}${a.best.words.slice(1)}, made ${signed(a.best.picked.pnl)} there and ${signed(a.best.checked.pnl)} on the last 10, days it never saw. That isn’t holding up, so it keeps practising yours.`
+        : 'None made money on the first 20 days, so it keeps practising yours.'}
+    </p>
+  )
+}
+
+/** The change you took, laid over your strategy, with the way back. */
+function TakenRow({ t }: { t: Taken }) {
+  const m = useAnswerChange()
+  return (
+    <div className="px-4 pb-3" data-agent-taken>
+      <p className="text-[15px] leading-[21px] font-semibold flex items-start gap-2">
+        <span className="mt-[5px]">
+          <Its />
+        </span>
+        <span>
+          {t.words}. <span className="k-small font-normal">Its change, which you took on {date(t.at)}.</span>
+        </span>
+      </p>
+      <p className="k-small mt-1">
+        Picked on {span(t.found.picked.from, t.found.picked.to)} ({signed(t.found.picked.pnl)}), checked on {span(t.found.checked.from, t.found.checked.to)} ({signed(t.found.checked.pnl)}).
+      </p>
+      <button type="button" className="k-btn line sm mt-2.5 press" disabled={m.isPending} onClick={() => m.mutate({ answer: 'back' })} data-agent-change-back>
+        Back to yours
+      </button>
+      {m.error && (
+        <p className="k-small mt-1.5" style={{ color: 'var(--down)' }}>
+          {m.error.message}
+        </p>
+      )}
+    </div>
   )
 }

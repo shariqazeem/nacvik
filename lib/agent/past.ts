@@ -1,13 +1,17 @@
 import { createHash } from 'node:crypto'
-import { db, now } from '@/lib/db'
+import { db, event, now } from '@/lib/db'
 import type { Candle } from '@/lib/markets/types'
 import { pacCandlesBetween } from '@/lib/markets/pacifica'
 import { mayCall } from '@/lib/markets/pacbudget'
 import { REAL_LIMITS } from '@/lib/live/limits'
+import { adaptOf, CHECK_DAYS, type Adapted } from './adapt'
 import { pastRun, PAST_DAYS, type PastMarket, type PastRun } from './backtest'
+import { dropChange, takeChange } from './change'
 import { coached } from './coach'
 import type { Strategy } from './learn'
 import { allMarks, yourLevels, type MarkRow } from './marks'
+import { PAST_TO_JUDGE } from './readiness'
+import { signed, step } from './steps'
 import { agentOf } from './trader'
 
 /**
@@ -23,7 +27,8 @@ const STALE_S = 6 * 3600
 const RETRY_S = 30 * 60
 const CANDLES_MS = 20 * 60_000
 
-export type PastState = { state: 'ok'; run: PastRun; at: number } | { state: 'testing' } | { state: 'failed'; at: number } | { state: 'none' }
+/** A test's result, with what it found when the rules didn't hold up (adapt), and your answer to that: 'kept' yours. */
+export type PastState = { state: 'ok'; run: PastRun; at: number; adapt: Adapted | null; answer: 'kept' | null } | { state: 'testing' } | { state: 'failed'; at: number } | { state: 'none' }
 
 let ready = false
 function table() {
@@ -37,6 +42,15 @@ function table() {
       error TEXT
     );
   `)
+  // What it found when the rules didn't hold up, and your answer, came a pass later: added to a table that has neither.
+  const has = new Set((db().prepare('PRAGMA table_info(agent_past)').all() as { name: string }[]).map(c => c.name))
+  for (const col of ['adapt', 'answer'])
+    if (!has.has(col))
+      try {
+        db().exec(`ALTER TABLE agent_past ADD COLUMN ${col} TEXT`)
+      } catch (e) {
+        if (!(e instanceof Error && /duplicate column/i.test(e.message))) throw e
+      }
   ready = true
 }
 
@@ -58,8 +72,8 @@ function inputsOf(wallet: string): { s: Strategy; marks: MarkRow[]; sig: string 
   return { s, marks, sig: sigOf(s, marks) }
 }
 
-type Row = { sig: string; at: number; run: string | null; error: string | null }
-const rowOf = (wallet: string) => (table(), db().prepare('SELECT sig, at, run, error FROM agent_past WHERE wallet = ?').get(wallet) as Row | undefined)
+type Row = { sig: string; at: number; run: string | null; error: string | null; adapt: string | null; answer: string | null }
+const rowOf = (wallet: string) => (table(), db().prepare('SELECT sig, at, run, error, adapt, answer FROM agent_past WHERE wallet = ?').get(wallet) as Row | undefined)
 
 /** Its test as every screen reads it: the result for the rules it trades now, testing, couldn't, or no strategy yet. */
 export function pastStateOf(wallet: string): PastState {
@@ -67,7 +81,7 @@ export function pastStateOf(wallet: string): PastState {
   if (!i) return { state: 'none' }
   const r = rowOf(wallet)
   if (!r || r.sig !== i.sig) return { state: 'testing' }
-  if (r.run) return { state: 'ok', run: JSON.parse(r.run) as PastRun, at: r.at }
+  if (r.run) return { state: 'ok', run: JSON.parse(r.run) as PastRun, at: r.at, adapt: r.adapt ? (JSON.parse(r.adapt) as Adapted) : null, answer: r.answer === 'kept' ? 'kept' : null }
   return { state: 'failed', at: r.at }
 }
 
@@ -124,8 +138,19 @@ export async function testPast(wallet: string): Promise<PastRun | null> {
   running.add(wallet)
   try {
     const markets = await pastMarketsOf(i.s)
-    const run = markets.length ? pastRun({ s: i.s, markets, to: Date.now(), ...pastSize(i.s), yours: marksAt(i.marks) }) : null
+    const input = { s: i.s, markets, to: Date.now(), ...pastSize(i.s), yours: marksAt(i.marks) }
+    const run = markets.length ? pastRun(input) : null
     savePast(wallet, run, i.sig)
+    // Its rules didn't hold up: it looks for one change that does, and tells you either way, once for these rules.
+    if (run && run.trades >= PAST_TO_JUDGE && run.pnl < 0) {
+      const a = await adaptOf(input, run)
+      db().prepare('UPDATE agent_past SET adapt = ? WHERE wallet = ? AND sig = ?').run(JSON.stringify(a), wallet, i.sig)
+      const where = `the last ${run.days} days of ${run.markets.join(' and ')}`
+      const text = a.found
+        ? `My rules made ${signed(run.pnl)} on ${where}. I tested ${a.tried} changes: one held up on the ${CHECK_DAYS} days I didn’t pick it from. ${a.found.words}: ${signed(a.found.checked.pnl)} there. It’s yours to take, on the Agent page.`
+        : `My rules made ${signed(run.pnl)} on ${where}. I tested ${a.tried} changes, and none held up on the ${CHECK_DAYS} days I didn’t pick from, so I keep practising yours.`
+      step(wallet, 'practice', 'learn', text, { key: `adapt:${i.sig}` })
+    }
     return run
   } catch (e) {
     savePast(wallet, null, i.sig, e instanceof Error ? e.message : String(e))
@@ -141,7 +166,9 @@ export function savePast(wallet: string, run: PastRun | null, sig?: string, erro
   const s = sig ?? inputsOf(wallet)?.sig
   if (!s) return
   db()
-    .prepare('INSERT INTO agent_past (wallet, sig, at, run, error) VALUES (?, ?, ?, ?, ?) ON CONFLICT(wallet) DO UPDATE SET sig = excluded.sig, at = excluded.at, run = excluded.run, error = excluded.error')
+    .prepare(
+      'INSERT INTO agent_past (wallet, sig, at, run, error, adapt, answer) VALUES (?, ?, ?, ?, ?, NULL, NULL) ON CONFLICT(wallet) DO UPDATE SET at = excluded.at, run = excluded.run, error = excluded.error, adapt = CASE WHEN sig = excluded.sig THEN adapt END, answer = CASE WHEN sig = excluded.sig THEN answer END, sig = excluded.sig',
+    )
     .run(wallet, s, now(), run ? JSON.stringify(run) : null, run ? null : (error ?? 'no candles'))
 }
 
@@ -161,4 +188,32 @@ export async function pastAll(max = 2): Promise<number> {
     await testPast(r.wallet)
   }
   return n
+}
+
+/**
+ * Your answer to the change it found: take it (it's laid over your strategy and tested again), keep yours, or go
+ * back to yours after taking one. Each is a line in its work.
+ */
+export function answerChange(wallet: string, answer: 'take' | 'keep' | 'back', retest: (wallet: string) => void = testPastSoon): string {
+  const p = pastStateOf(wallet)
+  if (answer === 'back') {
+    if (!dropChange(wallet)) throw new Error('Your agent trades by your rules already.')
+    const id = event(wallet, 'agent_change_back', 'Back to your rules. Your agent practises them again, and tests them on past prices.')
+    step(wallet, 'practice', 'learn', 'Back to your rules. I practise them again, and test them on past prices.', { key: `e:${id}` })
+    retest(wallet)
+    return 'Back to your rules.'
+  }
+  const found = p.state === 'ok' ? p.adapt?.found : null
+  if (!found) throw new Error('There’s no change to answer now. Its test may have run again: look once more.')
+  if (answer === 'keep') {
+    table()
+    db().prepare("UPDATE agent_past SET answer = 'kept' WHERE wallet = ?").run(wallet)
+    step(wallet, 'practice', 'learn', 'You kept your rules. I keep practising them.', { key: `kept:${p.state === 'ok' ? p.at : 0}` })
+    return 'You kept your rules.'
+  }
+  takeChange(wallet, found)
+  const id = event(wallet, 'agent_change', `You took your agent’s change: ${found.words}. It practises it now, and tests it on past prices.`)
+  step(wallet, 'practice', 'learn', `You took my change: ${found.words}. I practise it now. My practice, not past prices, is what makes me ready.`, { key: `e:${id}` })
+  retest(wallet)
+  return 'It practises the change now.'
 }

@@ -9,6 +9,7 @@ import { TAKER_FEE } from '@/lib/practice/math'
 import { RULE_KEYS, keptCount, keptRule, ruleText, type RuleKey } from '@/lib/course/rules'
 import { asDebriefTrade, debriefOf, numbered, type DebriefTrade } from '@/lib/course/debrief'
 import { decisionsSince, record, waitsOf } from '@/lib/course/evidence'
+import { takenOf, withTaken } from './change'
 
 /**
  * The playbook: the rules you both trade by. A rule comes from one of three places:
@@ -308,7 +309,10 @@ export function coached(wallet: string, s: Strategy, account: Account): Coached 
   const maxMarginUsd = size?.value != null ? (account === 'real' ? size.value : Math.max(MIN_PRACTICE_MARGIN, size.value)) : null
 
   for (const r of on.values()) rules.push(r.text ?? (r.source === 'lesson' ? ruleText(r.key, r.value) : correctionText(r.key, r.value ?? 1)))
-  return { strategy: out, maxMarginUsd, rules }
+  // A change it found on past prices and you took comes last: you chose it after these rules, and it was tested on them.
+  const taken = takenOf(wallet)
+  if (taken) rules.push(`${taken.words}: the change your agent found on past prices, which you took.`)
+  return { strategy: withTaken(out, taken), maxMarginUsd, rules }
 }
 
 /** Your size and leverage corrections in force, as numbers; null where there's none. */
