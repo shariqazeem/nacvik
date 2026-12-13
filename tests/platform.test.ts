@@ -36,6 +36,8 @@ const marksRoute = await import('../app/api/marks/route')
 const passRoute = await import('../app/api/agent/pass/route')
 const codeRoute = await import('../app/api/pass/[code]/route')
 const inheritedRoute = await import('../app/api/agent/inherited/route')
+const { syncState } = await import('../lib/live/history')
+const { ensure: ensureLive } = await import('../lib/live/store')
 
 function signIn() {
   const kp = nacl.sign.keyPair()
@@ -188,6 +190,17 @@ function teach(wallet: string) {
   const learned = { trades: 6, wins: 4, pnl: 3.2, best: [], mistakes: [], strategy: STRATEGY, needed: 0 }
   db().prepare("UPDATE agents SET learned = ?, status = 'trading', trained_on = 6 WHERE wallet = ?").run(JSON.stringify(learned), wallet)
 }
+/** One closed real trade of yours, made on Nacvik at 3× because of a level: Pacifica's two fills and the order we sent. */
+function realLevelTrade(wallet: string, atSec: number) {
+  syncState(wallet)
+  ensureLive()
+  const put = db().prepare('INSERT INTO pac_fills (id, wallet, order_id, symbol, side, amount, price, entry, fee, pnl, cause, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+  put.run(7_001, wallet, 7_001, 'SOL', 'open_long', 2, 70, 70, 0.06, -0.06, 'normal', (atSec - 3_600) * 1000)
+  put.run(7_002, wallet, 7_002, 'SOL', 'close_long', 2, 71.4, 70, 0.06, 2.74, 'normal', atSec * 1000)
+  db()
+    .prepare("INSERT INTO live_orders (wallet, who, symbol, side, amount, notional, leverage, stop, target, why, order_id, reduce_only, state, fill, at) VALUES (?, 'you', 'SOL', 'long', '2', 140, 3, '69', '71.4', 'level', 7001, 0, 'sent', 70, ?)")
+    .run(wallet, (atSec - 3_600) * 1000)
+}
 function oldCalls(wallet: string, n: number) {
   for (let i = 0; i < n; i++) {
     db()
@@ -209,6 +222,7 @@ test('a parent passes their agent on: the skill passes, the wallet never shows, 
   assert.match((await early.json()).error, /strategy from your own trades/)
 
   teach(parent.wallet)
+  realLevelTrade(parent.wallet, now() - 7_200)
   const made = await (await passRoute.POST(req('/api/agent/pass', parent, { name: 'river-trader' }))).json()
   assert.match(made.pass.code, /^[A-Za-z0-9_-]{12}$/)
   assert.equal(made.pass.url, `https://nacvik.test/pass/${made.pass.code}`)
@@ -258,6 +272,16 @@ test('a parent passes their agent on: the skill passes, the wallet never shows, 
   const mine = await (await inheritedRoute.GET(req('/api/agent/inherited', child))).json()
   assert.equal(mine.inherited.name, 'river-trader')
   assert.ok(Array.isArray(mine.lessons))
+  // Each of the teacher's trades comes with how it was made, so it reads as a lesson: size, leverage, why.
+  const lesson = mine.lessons.find((l: { symbol: string }) => l.symbol === 'SOL')
+  assert.ok(lesson, 'the teacher’s real trade passes on')
+  assert.equal(lesson.leverage, 3)
+  assert.equal(lesson.size, 140)
+  assert.ok(Math.abs(lesson.margin - 140 / 3) < 0.01)
+  assert.equal(lesson.because, 'level')
+  assert.equal(lesson.entry, 70)
+  assert.equal(lesson.exit, 71.4)
+  assert.ok(!JSON.stringify(mine.lessons).includes(parent.wallet), 'the teacher’s wallet never shows')
   const dropped = await (await inheritedRoute.POST(req('/api/agent/inherited', child, { drop: true }))).json()
   assert.equal(dropped.inherited, null)
 })

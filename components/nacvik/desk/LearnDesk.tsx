@@ -1,6 +1,8 @@
 'use client'
 
 import { useMemo, useState, type ReactNode } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { reach } from '@/lib/client/hooks'
 import { feeRate } from '@/lib/client/real'
 import { fromView, lessonOf, money, type ReplayTrade } from '@/lib/client/replay'
 import type { PositionView } from '@/lib/views'
@@ -22,12 +24,96 @@ import { Cells, dayOf, Hd, hm, Lab, WhoMark } from './kit'
  * trades yet, an example on real SOL candles stands in, labelled, with no money.
  */
 
-type View = 'trades' | 'five' | 'moves'
+type View = 'trades' | 'five' | 'moves' | 'from'
 const VIEWS: { k: View; l: string }[] = [
   { k: 'trades', l: 'Your trades' },
   { k: 'five', l: 'The five' },
   { k: 'moves', l: 'How it moves' },
 ]
+
+/**
+ * One of the teacher's closed real trades, passed on with their agent (lib/agent/inherit.ts PassTrade). Size,
+ * leverage and why they went in came with passes made from 13 Dec; older ones carry prices and results only.
+ */
+type GivenTrade = {
+  symbol: string
+  side: 'long' | 'short'
+  entry: number
+  exit: number
+  stop: number | null
+  target: number | null
+  opened_at: number
+  closed_at: number
+  pnl: number
+  reason: string | null
+  leverage?: number
+  margin?: number
+  size?: number
+  because?: string | null
+  atLevel?: boolean | null
+  withTrend?: boolean | null
+  chased?: boolean | null
+}
+/** The teacher's trades, newest first: only for an agent that was passed on to you. */
+function useGiven(on: boolean) {
+  return useQuery({
+    queryKey: ['inherited-lessons'],
+    enabled: on,
+    queryFn: async () => {
+      const r = await reach('/api/agent/inherited', { cache: 'no-store' })
+      if (!r.ok) return [] as GivenTrade[]
+      return ((await r.json()) as { lessons?: GivenTrade[] }).lessons ?? []
+    },
+    staleTime: 5 * 60_000,
+  })
+}
+const givenKey = (g: GivenTrade) => `g${g.opened_at}-${g.symbol}-${g.side}`
+/** A teacher's trade as the replay strip draws it, on its own real candles. */
+function givenTrade(g: GivenTrade): ReplayTrade {
+  const move = Math.abs(g.exit - g.entry) / g.entry
+  const size = g.size ?? (move > 0 ? Math.abs(g.pnl) / move : 0)
+  const leverage = g.leverage ?? 1
+  const reason = g.reason === 'manual' || g.reason === 'stop' || g.reason === 'target' || g.reason === 'liquidated' ? g.reason : null
+  return {
+    key: givenKey(g),
+    who: 'you',
+    symbol: g.symbol,
+    marketId: `pac-${g.symbol}`,
+    side: g.side,
+    leverage,
+    margin: g.margin ?? size / leverage,
+    size,
+    entry: g.entry,
+    exit: g.exit,
+    stop: g.stop,
+    target: g.target,
+    openedAt: g.opened_at,
+    closedAt: g.closed_at,
+    pnl: g.pnl,
+    reason,
+    hi: Math.max(g.entry, g.exit),
+    lo: Math.min(g.entry, g.exit),
+    fees: 0,
+    atLevel: g.atLevel ?? null,
+    chased: g.chased ?? null,
+    withTrend: g.withTrend ?? null,
+    move1h: null,
+    note: null,
+  }
+}
+const WENT: Record<string, string> = { trend: 'with the trend', level: 'at a level', dip: 'on a dip', pump: 'after a pump', 'after-loss': 'right after a loss', hunch: 'on a hunch' }
+/** What a teacher's trade teaches, in their name: what closed it and what that did, from its own figures. */
+function theirLine(g: GivenTrade, name: string): string {
+  const lost = Math.round(g.pnl * 100) < 0
+  const usd = (x: number) => `$${Math.abs(x).toFixed(2)}`
+  if (g.reason === 'liquidated') return g.leverage ? `At ${g.leverage}×, liquidation came before anything else.` : 'Liquidation came before anything else.'
+  if (g.chased && lost) return g.reason === 'stop' ? `${name} chased a run, and the stop held the loss to ${usd(g.pnl)}.` : `Chasing a run cost ${name} ${usd(g.pnl)} on this one.`
+  if (g.withTrend === false && lost) return `Against the 1-hour trend, this one lost ${usd(g.pnl)}.`
+  if (g.reason === 'stop') return lost ? `${name}’s stop ended it at a loss they chose: ${usd(g.pnl)}.` : `${name}’s stop closed it ahead, ${usd(g.pnl)} up.`
+  if (g.reason === 'target') return g.atLevel ? `${name} waited for the level, and the take profit filled.` : `${name}’s take profit filled, as planned.`
+  if (g.stop == null && lost) return `No stop: ${name} closed it by hand, ${usd(g.pnl)} down.`
+  return lost ? `${name} closed it by hand, ${usd(g.pnl)} down.` : Math.round(g.pnl * 100) === 0 ? `${name} closed it by hand, at even.` : `${name} closed it by hand, ${usd(g.pnl)} up.`
+}
 const HOW: Record<string, string> = { stop: 'stop filled', target: 'take profit filled', manual: 'closed by hand', liquidated: 'liquidated' }
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 function lasted(open: number, close: number) {
@@ -70,9 +156,24 @@ export function LearnDesk() {
   const [all, setAll] = useState(false)
   const sel = real.find(p => p.id === pick) ?? real[0] ?? null
   const lesson = sel ? null : (lessons[0] ?? null)
+  // An agent passed on to you: its teacher's real trades, as lessons in their name.
+  const inh = !ex ? (h.learned?.inherited ?? null) : null
+  const given = useGiven(Boolean(inh))
+  const gTrades = given.data ?? []
+  const [pickG, setPickG] = useState<string | null>(null)
+  // With no trades of your own yet, the teacher's newest leads instead of an example.
+  const selG = pickG != null ? (gTrades.find(g => givenKey(g) === pickG) ?? null) : !real.length && !loadingMe ? (gTrades[0] ?? null) : null
+  // Four views share a phone's width: a long name is cut so its label fits.
+  const views = inh ? [...VIEWS, { k: 'from' as View, l: `From ${inh.name.length > 7 ? `${inh.name.slice(0, 6)}…` : inh.name}` }] : VIEWS
   const choose = (id: number) => {
     setPick(id)
+    setPickG(null)
     setView('trades')
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+  const chooseG = (k: string) => {
+    setPickG(k)
+    if (!wide) setView('from')
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
@@ -269,6 +370,61 @@ export function LearnDesk() {
     </div>
   )
 
+  // ---- from the teacher: their real trades, newest first ------------------------------------------------------------
+  const givenHead = inh ? (
+    <div data-learn-from-head>
+      <Hd l={`From ${inh.name}`} r={`as of ${dayOf(inh.at) || 'today'}`} />
+      <Cells
+        items={[
+          { key: 't', l: 'Trades', v: String(inh.trades), s: 'real, closed' },
+          { key: 'w', l: 'Won', v: `${inh.wins} of ${inh.trades}` },
+          { key: 'r', l: 'Result', v: signed(inh.pnl), tone: tone(inh.pnl) },
+        ]}
+      />
+      <p className="px-4 pb-3 k-small">Their real trades, losses included. Tap one to see it on its candles.</p>
+    </div>
+  ) : null
+  const givenList = inh ? (
+    <div data-learn-from>
+      <Hd l={`${inh.name}’s trades`} r="newest first" />
+      {given.isLoading ? (
+        <div className="px-4 py-3 grid gap-2">
+          <span className="skel block h-[14px] w-[70%]" />
+          <span className="skel block h-[14px] w-[55%]" />
+        </div>
+      ) : gTrades.length ? (
+        <div role="list">
+          {gTrades.slice(0, wide ? 12 : 30).map(g => {
+            const k = givenKey(g)
+            const on = (selG ? givenKey(selG) : null) === k
+            return (
+              <button key={k} type="button" role="listitem" onClick={() => chooseG(k)} className="k-pos w-full text-left press" style={on ? { background: 'var(--panel)' } : undefined} aria-current={on || undefined} data-learn-given-row={k}>
+                <span className="w">
+                  <WhoMark who="you" />
+                </span>
+                <span className="min-w-0">
+                  <span className="m">
+                    {g.side} {g.symbol}
+                    {g.leverage ? ` ${g.leverage}×` : ''}
+                  </span>
+                  <span className="s">
+                    {when(g.closed_at)} · {HOW[g.reason ?? ''] ?? 'closed'}
+                  </span>
+                </span>
+                <span className="v" style={{ color: tone(g.pnl) }}>
+                  {signed(g.pnl)}
+                </span>
+              </button>
+            )
+          })}
+        </div>
+      ) : (
+        <p className="px-4 pb-3 k-small">{given.isError ? 'Their trades didn’t load. Try again in a moment.' : 'No closed trades came with it.'}</p>
+      )}
+    </div>
+  ) : null
+  const givenFocus = inh && (selG ?? gTrades[0]) ? <GivenFocus key={givenKey(selG ?? gTrades[0])} g={selG ?? gTrades[0]} name={inh.name} wide={wide} /> : null
+
   // ---- the trade itself -----------------------------------------------------------------------------------------
   const focus = loadingMe ? (
     <div className="px-4 py-4 grid gap-3" data-learn-focus="loading">
@@ -290,8 +446,8 @@ export function LearnDesk() {
     return (
       <div className="k-page" data-learn>
         <div className="px-4 pt-3 pb-3">
-          <div className="k-seg slide" role="group" aria-label="Learn" style={{ ['--n' as string]: VIEWS.length, ['--i' as string]: Math.max(0, VIEWS.findIndex(x => x.k === view)) }}>
-            {VIEWS.map(x => (
+          <div className={`k-seg slide${views.length > 3 ? ' four' : ''}`} role="group" aria-label="Learn" style={{ ['--n' as string]: views.length, ['--i' as string]: Math.max(0, views.findIndex(x => x.k === view)) }}>
+            {views.map(x => (
               <button key={x.k} type="button" aria-pressed={view === x.k} onClick={() => setView(x.k)} data-learn-view={x.k}>
                 {x.l}
               </button>
@@ -314,18 +470,27 @@ export function LearnDesk() {
           </div>
         )}
         {view === 'moves' && <div style={{ borderTop: '1px solid var(--line)' }}>{moves}</div>}
+        {view === 'from' && inh && (
+          <div style={{ borderTop: '1px solid var(--line)' }}>
+            {givenFocus}
+            {givenHead}
+            {givenList}
+          </div>
+        )}
       </div>
     )
   return (
     <div className="k-cols" style={{ gridTemplateColumns: 'clamp(300px, 24vw, 360px) minmax(0, 1fr) clamp(300px, 28vw, 400px)' }} data-learn>
       <div className="k-stick">
         {list}
+        {givenHead}
+        {givenList}
         {course}
         {priced}
       </div>
       <div>
         {nextStrip}
-        {focus}
+        {selG && inh ? givenFocus : focus}
       </div>
       <div className="k-stick">
         <Hd l={`How ${hs.sym} moves`} r={`at ${hs.lev}×`} />
@@ -388,6 +553,26 @@ function LessonFocus({ t, wide }: { t: ReplayTrade; wide: boolean }) {
         <button type="button" className="k-btn sm line" onClick={() => h.setReplay({ kind: 'lesson', key: t.key })} data-learn-whatif>
           What if
         </button>
+      </div>
+    </div>
+  )
+}
+
+/** One of the teacher's trades, as the page: its result, its candles, and what it teaches, in their name. */
+function GivenFocus({ g, name, wide }: { g: GivenTrade; name: string; wide: boolean }) {
+  const t = useMemo(() => givenTrade(g), [g])
+  const d = useReplayData(t)
+  return (
+    <div data-learn-given={t.key}>
+      <Head label={`${name}’s trade · ${g.side} ${g.symbol}${g.leverage ? ` ${g.leverage}×` : ''} · ${when(g.closed_at)}`} pnl={g.pnl} how={`${HOW[g.reason ?? ''] ?? 'closed'}, ${lasted(g.opened_at, g.closed_at)}`} />
+      <Strip d={d} wide={wide} />
+      <div className="px-4 py-3" style={{ borderTop: '1px solid var(--line)' }}>
+        <Lead>{theirLine(g, name)}</Lead>
+        {g.because && WENT[g.because] && (
+          <p className="k-small">
+            {name} went in {WENT[g.because]}.
+          </p>
+        )}
       </div>
     </div>
   )

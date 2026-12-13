@@ -340,6 +340,8 @@ html[data-night='1'] {
 .k-seg.slide::before { content: ''; position: absolute; top: 0; bottom: 0; left: 0; width: calc(100% / var(--n)); transform: translateX(calc(var(--i) * 100%)); background: var(--ink); transition: transform .16s cubic-bezier(.3,.7,.2,1); }
 .k-seg.slide > * { position: relative; z-index: 1; transition: color .16s ease; }
 .k-seg.slide > [aria-pressed='true'] { background: transparent; }
+/* Four views in a phone's width: tighter, so each label fits. */
+.k-seg.four > * { padding: 0 4px; font-size: 12.5px; }
 @media (prefers-reduced-motion: reduce) { .k-seg.slide::before, .k-seg.slide > * { transition: none; } }
 /* The object's stills are shot on white: at night they sit a step down, so they don't glare. */
 html[data-night='1'] .k-photo { filter: brightness(.88); }

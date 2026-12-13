@@ -94,7 +94,13 @@ function MeetAgent() {
       : h?.error
         ? 'Your history didn’t load just now. I try again in a few minutes, and I learn from every trade you make here.'
         : 'You have no closed trades yet. I learn from your first one here.'
-  const next = learned?.strategy ? 'I have a strategy from your trades. I start making calls now: trades with no money, on live prices.' : `${Math.max(1, learned?.needed ?? 5)} more of your trades and I write your strategy.`
+  // A skill passed on to you is its teacher's, not yours: it says whose.
+  const given = learned?.inherited && learned.inherited.keep === 'theirs' ? learned.inherited.name : null
+  const next = learned?.strategy
+    ? given
+      ? `I start from ${given}’s skill. I make calls now: trades with no money, on live prices, and you judge them.`
+      : 'I have a strategy from your trades. I start making calls now: trades with no money, on live prices.'
+    : `${Math.max(1, learned?.needed ?? 5)} more of your trades and I write your strategy.`
   // The course's tuition, capped before it starts: on the account, or on a $25 deposit while it's empty.
   const equity = v.real.account?.equity ?? 0
   const tuition = tuitionLine(equity, v.real.mine.now.riskPct, v.me?.you.stats.trades ?? 0, equity > 0 ? null : 25)

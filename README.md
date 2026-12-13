@@ -73,6 +73,16 @@ Any trade you closed opens in **What if**, from its result, Today or the Playboo
 - **Make it a rule:** on your own trades, one tap writes the move into your playbook ("3× at most"), labelled with the trade it came from.
 - **Its own trades and calls** still play back in the replay, its trace on the real candles (`components/nacvik/Replay.tsx`).
 
+## Your marks, and passing an agent on
+
+Your agent trades by what it learned from your trades, and you can show it more on the chart itself.
+
+- **Mark the chart** (`lib/agent/marks.ts`, `components/nacvik/trade/NChart.tsx`): a level, a zone between two prices, a line through two turns that runs on past the live candle, or a note pinned to a candle. Each one moves by its handles, on a phone or with the arrow keys; moving one ends the old row and starts a new one, so what stood when a trade opened can still be read.
+- **Your agent answers each mark** from the hourly candles: "Price came into 59.55–60.12 4 times, last on 11 Dec. I'll watch it."
+- **It trades at your marks first** (`yourLevels` in `lib/agent/marks.ts`, then `readCandles` in `lib/agent/market-read.ts` and `decide.ts`): the nearest of your marks below and above price take the place of its own support and resistance, on calls and on real trades, and its reason names the mark: "Price dipped into your zone $57.40–$58.20 and closed back above it".
+- **Your trades are read against your marks** (`nearMarks`), so your record says whether they work: "Going in at your own marks you won 3 of 4".
+- **Pass it on** (`lib/agent/pass.ts`, `lib/agent/inherit.ts`): one link, good once, gives one person a dated copy of your agent's skill: the strategy as it trades on your account, the record, and your closed real trades with their size, leverage and why you went in. Your wallet never shows. Their agent starts with your skill and none of your trust: calls with no money first, then it asks, always inside their limits. In Learn, your trades become their lessons, under "From <your agent's name>": each one on its real candles, with what closed it and what it cost.
+
 ## What is real
 
 | What | Where to check it |
@@ -82,7 +92,7 @@ Any trade you closed opens in **What if**, from its result, Today or the Playboo
 | The first real orders: long SOL, $10.30 at 3× with its stop at $59.97 (22:58 UTC), closed by hand (22:59 UTC) | Pacifica order ids `15498096382` and `15498116340` |
 | Nacvik's builder code `NACVIK` at 0.03%, registered by Pacifica on 7 Dec 2026 | `fee_rate` 0.0003 in Pacifica's `GET /api/v1/builder/overview` |
 | An agent in public: its calls, its trader's real trades, its playbook rules with where each came from, its real orders with their stops | `/r/<name>`, switched on by its trader from the Agent tab (`lib/agent/public.ts`); an unknown name answers 404 |
-| 268 tests in 39 files | `npm test` |
+| 277 tests in 40 files | `npm test` |
 
 ## Three minutes to a real trade
 
@@ -125,7 +135,7 @@ You need a Solana wallet (Phantom, Solflare, Backpack or any Wallet Standard wal
 - **How Nacvik earns:** Pacifica's builder program (`builder.ts`). Your wallet approves the rate once, in dollars before you sign; once approved, the fee counts in every worst case; declining it still lets you trade.
 - **Web push:** `web-push` with VAPID keys made on each server, and `public/sw.js`: notifications when your agent asks, fills or stops with real money. Calls never notify.
 
-**Tests:** `npm test` runs 268 tests in 39 files with `tsx --test`: the trade math (fees, funding, liquidation); the course, the debrief's three lines and its habits; the ticket checks and their order; rules kept and broken, inside and outside; the replay's beats, its version (no trade, the level that never fills, the stop past the level, lower leverage, worse than yours), its path from the page's readings or the candles, and candles filled forward; What if's moves, leverage scaled, the take profit that fills and the pick made from the entry alone; How it moves (the median day, the 1-in-20 day, the worst day each way, dollars never past the margin, too few days says nothing); the one next step on Today; the earned steps and the ready line; judged calls, the gate's cutoff and the rule a proposal names; calls sized as the real trade would be on $1,000, $150, $30 and $10; Claude's budget; your limits, the agent's limits, the day stop with trades open and earned size; Nacvik's fee, byte for byte; Pacifica signing and its rate limit; the CoinGecko price check; public agent pages, with no wallet or transaction leaking unless its owner chooses.
+**Tests:** `npm test` runs 277 tests in 40 files with `tsx --test`: the trade math (fees, funding, liquidation); the course, the debrief's three lines and its habits; the ticket checks and their order; rules kept and broken, inside and outside; the replay's beats, its version (no trade, the level that never fills, the stop past the level, lower leverage, worse than yours), its path from the page's readings or the candles, and candles filled forward; What if's moves, leverage scaled, the take profit that fills and the pick made from the entry alone; How it moves (the median day, the 1-in-20 day, the worst day each way, dollars never past the margin, too few days says nothing); the one next step on Today; the earned steps and the ready line; judged calls, the gate's cutoff and the rule a proposal names; calls sized as the real trade would be on $1,000, $150, $30 and $10; Claude's budget; your limits, the agent's limits, the day stop with trades open and earned size; Nacvik's fee, byte for byte; Pacifica signing and its rate limit; the CoinGecko price check; public agent pages, with no wallet or transaction leaking unless its owner chooses; your marks (levels, zones, lines and notes, their checks and moves, and your agent trading at them first); passing an agent on (the single-use link, trust earned again, the teacher's trades as lessons with their size and why).
 
 **Run it locally** with Node 22 or later. `.env.example` lists every variable with what it is for; the CoinGecko features need `COINGECKO_API_KEY`, a CoinGecko Pro key, used only on the server.
 
@@ -172,5 +182,8 @@ From 9 December, for CoinGecko's Long Tail:
 - **Today** (12 December): home for your account, with your agent's sentence, the one next step and the way there; Today, Trade and Playbook as the three tabs; your agent's face, mode and progress in the header.
 - **The chart, rebuilt** (12 December): candles in ink, levels that say what they are, its face on the rail, Its levels to read the bare chart, the axis kept clear of labels, and a calmer chart with the ticket open.
 - **The lesson lands** (12 December): when a close is on screen, a dot carries what you learned into your agent's eye, and the next lesson is one tap away.
+- **The desk** (13 December): Desk, Trade, Agent and Learn redrawn as one platform on phone and desktop, with a public page for any agent whose trader switches it on, and night.
+- **Your marks** (13 December): levels, zones, lines and notes on the chart, each answered by your agent, which trades at your marks before its own levels.
+- **Pass it on** (13 December): one link gives one person your agent's skill and your real trades as their lessons; trust is earned again on their account.
 
 Risks and data in plain words: [`/risks`](https://nacvik.xyz/risks) and [`/privacy`](https://nacvik.xyz/privacy). MIT licensed.

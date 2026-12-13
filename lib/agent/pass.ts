@@ -1,6 +1,7 @@
 import crypto from 'node:crypto'
 import { db, event, now } from '@/lib/db'
 import { lessonsOf } from '@/lib/live/realtrades'
+import { BECAUSE, type Because } from '@/lib/practice/draft'
 import { isGuest } from '@/lib/session'
 import { coached } from './coach'
 import { ensureInherit, inheritRow, inheritedOf, snapshotById, type Inherited, type PassTrade, type Snapshot } from './inherit'
@@ -37,6 +38,15 @@ function learnedOf(wallet: string): Learned | null {
   }
 }
 
+const ctxOf = (raw: unknown): Record<string, unknown> => {
+  try {
+    const o = typeof raw === 'string' ? JSON.parse(raw) : raw
+    return o && typeof o === 'object' ? (o as Record<string, unknown>) : {}
+  } catch {
+    return {}
+  }
+}
+
 /** Takes the dated snapshot a link carries: the strategy as it trades on your account, the record, and the trades. */
 function takeSnapshot(wallet: string, name: string): Snapshot {
   ensureInherit()
@@ -48,7 +58,31 @@ function takeSnapshot(wallet: string, name: string): Snapshot {
   const trades: PassTrade[] = lessons
     .filter(p => p.exit != null && p.closed_at != null && p.pnl != null)
     .slice(0, 60)
-    .map(p => ({ symbol: p.symbol, side: p.side, entry: p.entry, exit: p.exit!, stop: p.stop, target: p.target, opened_at: p.opened_at, closed_at: p.closed_at!, pnl: p.pnl!, reason: p.reason }))
+    .map(p => {
+      // The context it opened with: why you went in, and whether it was at a level, with the trend, after a run.
+      const c = ctxOf(p.context)
+      const flag = (k: string) => (typeof c[k] === 'boolean' ? (c[k] as boolean) : null)
+      const because = typeof c.because === 'string' && (BECAUSE as readonly string[]).includes(c.because) ? (c.because as Because) : null
+      return {
+        symbol: p.symbol,
+        side: p.side,
+        entry: p.entry,
+        exit: p.exit!,
+        stop: p.stop,
+        target: p.target,
+        opened_at: p.opened_at,
+        closed_at: p.closed_at!,
+        pnl: p.pnl!,
+        reason: p.reason,
+        leverage: p.leverage,
+        margin: p.margin,
+        size: p.size,
+        because,
+        atLevel: flag('atLevel'),
+        withTrend: flag('withTrend'),
+        chased: flag('chased'),
+      }
+    })
   const since = lessons.length ? Math.min(...lessons.map(p => p.opened_at)) : null
   const body: Omit<Snapshot, 'id' | 'name' | 'at'> = {
     strategy,

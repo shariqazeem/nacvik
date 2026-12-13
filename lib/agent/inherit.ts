@@ -1,5 +1,6 @@
 import { db, now } from '@/lib/db'
 import type { Side } from '@/lib/practice/math'
+import type { Because } from '@/lib/practice/draft'
 import type { Learned, Strategy } from './learn'
 
 /**
@@ -21,7 +22,17 @@ export type PassTrade = {
   opened_at: number
   closed_at: number
   pnl: number
+  /** What closed it: stop, target, manual, liquidated. */
   reason: string | null
+  /** Taken with the snapshot from 13 Dec on; older snapshots don't have them. */
+  leverage?: number
+  margin?: number
+  size?: number
+  /** Why they went in, as they said it: with the trend, at a level, on a hunch… */
+  because?: Because | null
+  atLevel?: boolean | null
+  withTrend?: boolean | null
+  chased?: boolean | null
 }
 
 export type Snapshot = {
