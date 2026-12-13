@@ -2,6 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
+import type { MarksHeld } from '@/lib/agent/marks'
 import { post, reach, useSession } from './hooks'
 
 /**
@@ -33,6 +34,21 @@ function shaped(m: ChartMark): ChartMark {
   if (m.kind === 'zone' && m.price2 != null && m.price2 < m.price) return { ...m, price: m.price2, price2: m.price }
   if (m.kind === 'trend' && m.t1 != null && m.t2 != null && m.t2 < m.t1) return { ...m, price: m.price2!, price2: m.price, t1: m.t2, t2: m.t1 }
   return m
+}
+
+/** Whether your marks hold after you draw them (app/api/marks/held): read when How you analyse has marks to read. */
+export function useMarksHeld(on: boolean) {
+  const wallet = useSession().data?.wallet ?? null
+  return useQuery({
+    queryKey: ['marks', 'held', wallet],
+    enabled: on && Boolean(wallet),
+    queryFn: async () => {
+      const r = await reach('/api/marks/held', { cache: 'no-store' })
+      if (!r.ok) return null
+      return ((await r.json()) as { held: MarksHeld | null }).held
+    },
+    staleTime: 5 * 60_000,
+  })
 }
 
 export function useMarks(symbol: string | null, local: boolean) {

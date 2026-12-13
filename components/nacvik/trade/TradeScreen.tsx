@@ -29,6 +29,7 @@ import { CloseSheet, fine, livePnl, pnlNow, PositionCard, ResultCard } from './C
 import { ArmLog, NowLine } from './Strip'
 import { StartHere } from './StartHere'
 import { zoneHalfOf } from '@/lib/agent/style'
+import { heldOf, heldWords, levelBand, lineBand, times, touchTol, zoneBand } from '@/lib/agent/held'
 
 /**
  * The trade screen. On a phone: the market and its price in the top bar, the candle sizes and Its levels, one
@@ -177,12 +178,7 @@ export function TradeScreen({ home = false }: { home?: boolean }) {
   const [answer, setAnswer] = useState<string | null>(null)
   const hourly = useCandles(v.marketId, '1h').data
   // How close counts as one level: a third of the market's usual hourly move, between 0.3% and 1.2%.
-  const tol = useMemo(() => {
-    const cs = (hourly ?? []).slice(-48)
-    if (cs.length < 6) return 0.006
-    const atr = cs.reduce((a, c) => a + (c.h - c.l) / c.c, 0) / cs.length
-    return Math.min(0.012, Math.max(0.003, atr / 3))
-  }, [hourly])
+  const tol = useMemo(() => touchTol(hourly ?? []), [hourly])
   const nearIts = (p: number) => levels.find(l => Math.abs(l.price - p) / p <= tol) ?? null
   const yours = useMemo(() => {
     const out: YourMark[] = mk.marks.map(m0 => {
@@ -227,24 +223,20 @@ export function TradeScreen({ home = false }: { home?: boolean }) {
           : m.kind === 'note'
             ? m.t1 != null && note.trim().length > 0
             : true
-  /** What your agent makes of a level you marked: its own, or what price did there, in its words. */
+  /**
+   * What your agent makes of a level you marked: its own, or what price did there on the chart, in its words. Each
+   * time price came to it, it turned or went through (lib/agent/held.ts): the lesson of whether a level holds.
+   */
   const answerMark = (p: number) => {
     const f = (x: number) => px(x).replace('$', '')
     const its = nearIts(p)
     if (its) return `You marked ${f(p)}. ${f(its.price) === f(p) ? 'I had it too' : `I had ${f(its.price)}`}. One level, both of us.`
     const cs = (hourly ?? []).slice(-120)
-    let n = 0
-    let last: number | null = null
-    let prev = false
-    for (const c of cs) {
-      const touch = Math.abs(c.h - p) / p <= tol || Math.abs(c.l - p) / p <= tol
-      if (touch && !prev) ((n += 1), (last = c.ts))
-      prev = touch
-    }
     const days = Math.max(1, Math.round(cs.length / 24))
-    if (!n || last == null) return `I don’t have ${f(p)}. Price hasn’t turned there in ${days} days. I’ll watch it.`
-    const on = new Date(last).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
-    return `I don’t have ${f(p)}. Price came to it ${n === 1 ? 'once' : n === 2 ? 'twice' : `${n} times`}, last on ${on}. I’ll watch it.`
+    const h = heldOf(cs, levelBand(p, tol), { away: tol })
+    if (!h.came) return `I don’t have ${f(p)}. Price hasn’t come to it in ${days} days. I’ll watch it.`
+    const w = heldWords(h)
+    return `I don’t have ${f(p)}. Price came to it ${times(h.came)} in ${days} days${w ? `: ${w}` : ''}. I’ll watch it.`
   }
   /** What it makes of a zone, a line or a note you drew: what price did there, in its words. */
   const answerFor = (m: Pend & { text?: string | null }): string => {
@@ -252,39 +244,26 @@ export function TradeScreen({ home = false }: { home?: boolean }) {
     const f = (x: number) => px(x).replace('$', '')
     const cs = (hourly ?? []).slice(-120)
     const days = Math.max(1, Math.round(cs.length / 24))
-    const times = (n: number) => (n === 1 ? 'once' : n === 2 ? 'twice' : `${n} times`)
     const day = (ms: number) => new Date(ms).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
     if (m.kind === 'zone' && m.price2 != null) {
       const lo = Math.min(m.price, m.price2)
       const hi = Math.max(m.price, m.price2)
       const its = levels.find(l => l.price >= lo * (1 - tol / 2) && l.price <= hi * (1 + tol / 2))
       if (its) return `Your zone ${f(lo)}–${f(hi)} holds my level at ${f(its.price)}. One place, both of us.`
-      let n = 0
-      let last: number | null = null
-      let prev = false
-      for (const c of cs) {
-        const inZone = c.l <= hi && c.h >= lo
-        if (inZone && !prev) ((n += 1), (last = c.ts))
-        prev = inZone
-      }
-      if (!n || last == null) return `Price hasn’t been in ${f(lo)}–${f(hi)} in ${days} days. I’ll watch it.`
-      return `Price came into ${f(lo)}–${f(hi)} ${times(n)}, last on ${day(last)}. I’ll watch it.`
+      const h = heldOf(cs, zoneBand(lo, hi), { away: tol })
+      if (!h.came) return `Price hasn’t been in ${f(lo)}–${f(hi)} in ${days} days. I’ll watch it.`
+      const w = heldWords(h)
+      return `Price came into ${f(lo)}–${f(hi)} ${times(h.came)} in ${days} days${w ? `: ${w}` : ''}. I’ll watch it.`
     }
     if (m.kind === 'trend' && m.t1 != null && m.t2 != null && m.price2 != null) {
       const first = Math.min(m.t1, m.t2)
       const since = cs.length && first * 1000 >= cs[0].ts
-      let n = 0
-      let prev = false
-      for (const c of cs) {
-        const lp = c.ts / 1000 >= first ? lineAt(m, c.ts / 1000) : null
-        const touch = lp != null && c.l <= lp * (1 + tol) && c.h >= lp * (1 - tol)
-        if (touch && !prev) n += 1
-        prev = touch
-      }
+      const h = heldOf(cs, lineBand(sec => lineAt(m, sec), first, tol), { away: tol })
       const now = lineAt(m, Date.now() / 1000)
       const at = now != null ? ` It’s at ${f(now)} now.` : ''
       const when = since ? 'since its first point' : `in ${days} days`
-      return n ? `Price came to your line ${times(n)} ${when}.${at} I’ll watch it.` : `Price hasn’t come to your line ${when}.${at} I’ll watch it.`
+      const w = heldWords(h)
+      return h.came ? `Price came to your line ${times(h.came)} ${when}${w ? `: ${w}` : ''}.${at} I’ll watch it.` : `Price hasn’t come to your line ${when}.${at} I’ll watch it.`
     }
     if (m.kind === 'note' && m.t1 != null) {
       const d = new Date(m.t1 * 1000)

@@ -1,4 +1,6 @@
 import { db } from '@/lib/db'
+import { pacCandles } from '@/lib/markets/pacifica'
+import { heldOf, levelBand, lineBand, touchTol, zoneBand, type Bar, type Held } from './held'
 import { styleOf, zoneWidthWords, type MarkStyle } from './style'
 import { step } from './steps'
 
@@ -155,6 +157,41 @@ export function moveMark(wallet: string, id: number, to: number | Partial<Omit<M
 export function removeMark(wallet: string, id: number, t = Date.now()): boolean {
   table()
   return db().prepare('UPDATE chart_marks SET gone = ? WHERE id = ? AND wallet = ? AND gone IS NULL').run(t, id, wallet).changes > 0
+}
+
+export type MarksHeld = Held & { marks: number }
+
+/**
+ * Whether your marks hold after you draw them: each level, zone and line on your charts now, read on its market's
+ * last 200 hourly candles from the hour you drew it. Each time price came to one, it turned or went through
+ * (lib/agent/held.ts). Null with no marks to read.
+ */
+export async function heldFor(wallet: string, hourly: (symbol: string) => Promise<Bar[]> = s => pacCandles(s, '1h', 200)): Promise<MarksHeld | null> {
+  const live = allMarks(wallet).filter(m => m.gone == null && m.kind !== 'note')
+  if (!live.length) return null
+  const sum: MarksHeld = { came: 0, turned: 0, through: 0, now: false, marks: 0 }
+  // Its first six markets, newest marks first: enough to tell, and light on Pacifica.
+  const symbols = [...new Set([...live].reverse().map(m => m.symbol))].slice(0, 6)
+  for (const symbol of symbols) {
+    const bars = await hourly(symbol).catch(() => [] as Bar[])
+    if (bars.length < 6) continue
+    const tol = touchTol(bars)
+    for (const m of live.filter(x => x.symbol === symbol)) {
+      const band =
+        m.kind === 'zone' && m.price2 != null
+          ? zoneBand(m.price, m.price2)
+          : m.kind === 'trend' && m.t1 != null && m.t2 != null
+            ? lineBand(sec => lineAt(m, sec), Math.min(m.t1, m.t2), tol)
+            : levelBand(m.price, tol)
+      const h = heldOf(bars, band, { from: m.at, away: tol })
+      sum.marks++
+      sum.came += h.came
+      sum.turned += h.turned
+      sum.through += h.through
+      sum.now ||= h.now
+    }
+  }
+  return sum.marks ? sum : null
 }
 
 /** How you analyse, from every mark you made (lib/agent/style.ts). */
