@@ -5,7 +5,7 @@ import type { Tf } from '@/lib/markets/types'
 import type { Finding } from '@/lib/agent/learn'
 import { useWide } from '@/components/venue/lib'
 import { Picture, type Fan, type Handle } from './Picture'
-import { Beside } from './PassView'
+import { Beside } from './Beside'
 import { cx, Dot, Ex, Ring, signed } from './bits'
 import { useHx } from './state'
 

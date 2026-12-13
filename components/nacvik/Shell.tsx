@@ -46,7 +46,7 @@ function Frame({ children, looked }: { children: ReactNode; looked: boolean }) {
   const said: Said | null = c ? { id: c.id, to: c.to, text: stepText(c.step, c.to) } : null
   const path = usePathname() ?? '/'
   // The desk's own pages lay themselves out edge to edge; older pages keep their centred column.
-  const bare = path === '/' || path.startsWith('/agent') || path.startsWith('/pass/') || path.startsWith('/learn')
+  const bare = path === '/' || path.startsWith('/agent') || path.startsWith('/pass/') || path.startsWith('/learn') || path.startsWith('/account')
   const tabs = !(path === '/' && (h.home === 'landing' || h.home === 'wait'))
   return (
     <div className="min-h-[100dvh] relative" style={{ color: 'var(--ink)', ['--top-x' as string]: v.preview && !wide ? '24px' : '0px' }}>

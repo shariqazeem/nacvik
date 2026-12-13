@@ -1,7 +1,7 @@
 import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
 import { publicAgent } from '@/lib/agent/public'
-import { PublicAgentView } from '@/components/nacvik/PublicAgent'
+import { PublicDesk } from '@/components/nacvik/desk/PublicDesk'
 
 type Props = { params: Promise<{ name: string }> }
 export const dynamic = 'force-dynamic'
@@ -43,5 +43,5 @@ export default async function Page({ params }: Props) {
   const { name } = await params
   const a = read(name)
   if (!a) notFound()
-  return <PublicAgentView name={decode(name)} initial={a} />
+  return <PublicDesk name={decode(name)} initial={a} />
 }

@@ -4,7 +4,7 @@ import Link from 'next/link'
 import { usePublicAgents } from '@/lib/client/agent'
 import { signed, tone } from '../bits'
 import { useHx } from '../state'
-import { Hd, Lab } from './kit'
+import { Hd, Lab, WhoMark } from './kit'
 
 /**
  * Agents their traders made public, newest first. Never ranked by profit: a list ordered by money teaches the
@@ -49,11 +49,14 @@ export function AgentsView() {
           {list.map(a => (
             <Link key={a.name} href={`/r/${encodeURIComponent(a.name)}`} role="listitem" className="block px-4 py-3.5 press" style={{ borderBottom: '1px solid var(--line)' }} data-agent-row>
               <span className="flex items-baseline justify-between gap-3">
-                <span className="text-[15px] font-bold truncate">{a.name}’s agent</span>
+                <span className="flex items-center gap-2 min-w-0">
+                  <WhoMark who="it" />
+                  <span className="text-[15px] font-bold truncate">{a.name}’s agent</span>
+                </span>
                 <span className="k-small whitespace-nowrap">public {ago(a.publicSince)}</span>
               </span>
-              {a.headline && <span className="block mt-1 text-[14px] leading-[19px]" style={{ color: 'var(--ink-2)' }}>{a.headline}</span>}
-              <span className="mt-2 grid grid-cols-2 gap-3">
+              {a.headline && <span className="block mt-1 pl-[18px] text-[14px] leading-[19px]" style={{ color: 'var(--ink-2)' }}>“{a.headline}”</span>}
+              <span className="mt-2 pl-[18px] grid grid-cols-2 gap-3">
                 <span className="block">
                   <Lab>Its calls</Lab>
                   <span className="block k-num text-[14px] font-semibold mt-0.5">
@@ -81,6 +84,7 @@ export function AgentsView() {
               </span>
             </Link>
           ))}
+          <p className="px-4 py-4 k-small">Past trades, shown with their losses. Not advice, and not a promise.</p>
         </div>
       )}
     </div>

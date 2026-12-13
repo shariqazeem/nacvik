@@ -381,7 +381,7 @@ function Waiting({ h, failed }: { h: number; failed: boolean }) {
  * your dot steps out to watch. The same shapes and places as the moment in the app.
  */
 function Handover({ over, h, draw = true }: { over: boolean; h: number; draw?: boolean }) {
-  // [your dot's centre, its size, its ring's centre, the ring's size], on a 320 × 132 stage (PassView's GEO).
+  // [your dot's centre, its size, its ring's centre, the ring's size], on a 320 × 132 stage.
   const g = over ? [58, 28, 196, 116] : [160, 44, 160, 116]
   const ease = 'transform .95s cubic-bezier(.3,1.35,.4,1)'
   return (
