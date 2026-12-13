@@ -326,7 +326,7 @@ export function ranFor(sec: number): string {
  * after the entry under a hatched cover. After: the cover prints away left to right, its path traces from the
  * entry to the exit, and the result lands where it closed. An open call keeps its cover until it closes.
  */
-function CallChart({ d, hidden }: { d: Ready; hidden: boolean }) {
+export function CallChart({ d, hidden }: { d: Ready; hidden: boolean }) {
   const box = useRef<HTMLDivElement>(null)
   const [W, setW] = useState(0)
   const pid = `hatch${useId().replace(/[^a-zA-Z0-9]/g, '')}`

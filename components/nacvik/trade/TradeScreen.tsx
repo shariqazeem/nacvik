@@ -77,6 +77,13 @@ export function TradeScreen({ home = false }: { home?: boolean }) {
     if (process.env.NODE_ENV === 'development') (window as unknown as { __machine?: unknown }).__machine = machine
   }, [machine])
   const c = useCoaching()
+  // From the landing's Start lesson one: the ticket opens on the live chart, lesson one in it. Nothing is placed.
+  useEffect(() => {
+    if (window.location.hash !== '#lesson') return
+    history.replaceState(history.state, '', window.location.pathname + window.location.search)
+    t.set({ side: 'long' })
+    setTicket(true)
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   // The price this browser sees, every two seconds and on every change, kept for an hour: what a short trade's
   // run-back is drawn from. A price that held still is a reading too.

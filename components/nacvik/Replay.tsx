@@ -277,7 +277,8 @@ export function ReplayChart({
           </g>
         )}
         {out && t.exit != null && <circle cx={xOut} cy={exitY} r={thumb ? 2.6 : play ? 6.5 : 5} fill="var(--paper)" stroke={result} strokeWidth={thumb ? 1.6 : 2.4} />}
-        {variant === 'card' && t.exit != null && (
+        {/* The result, once the replay reaches the exit: never ahead of it. */}
+        {variant === 'card' && out && t.exit != null && (
           <text x={W - R + 12} y={exitY + 6} fontSize={17} fontWeight={800} fill={result} className="num wide">
             {signed(t.pnl)}
           </text>

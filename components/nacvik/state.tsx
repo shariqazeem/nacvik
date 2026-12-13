@@ -107,7 +107,8 @@ type Hx = {
    * What home shows: Today for your own account (and the `today` example), the live chart with lesson one for
    * everyone else, and nothing until the session has answered, so it never flashes the wrong one.
    */
-  home: 'today' | 'trade' | 'wait'
+  /** What / shows: Today for your account, the landing for a visitor, the trade screen in an example. */
+  home: 'today' | 'trade' | 'landing' | 'wait'
   /** The trade screen is on screen: Trade, or home for a visitor. */
   onTrade: boolean
   /** Go to a view; `hash` lands on a part of it (`#call`: the call to judge on the agent page). */
@@ -192,7 +193,7 @@ export function HxProvider({ children }: { children: ReactNode }) {
   const path = usePathname() ?? '/'
   const router = useRouter()
   const view: View = path.startsWith('/agent') ? 'agent' : path.startsWith('/account') ? 'pass' : path.startsWith('/markets') ? 'markets' : path.startsWith('/replays') || path.startsWith('/playbook') ? 'replays' : path.startsWith('/trade') ? 'desk' : 'today'
-  const home: Hx['home'] = demo ? (demo === 'today' ? 'today' : 'trade') : !v.known ? 'wait' : v.signedIn && !v.guest ? 'today' : 'trade'
+  const home: Hx['home'] = demo ? (demo === 'today' ? 'today' : 'trade') : !v.known ? 'wait' : v.signedIn && !v.guest ? 'today' : 'landing'
   const onTrade = view === 'desk' || (view === 'today' && home === 'trade')
   const marketId = v.marketId
   const go = useCallback(
