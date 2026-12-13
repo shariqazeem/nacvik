@@ -1,4 +1,6 @@
 import { db } from '@/lib/db'
+import { styleOf, zoneWidthWords, type MarkStyle } from './style'
+import { step } from './steps'
 
 /**
  * Your marks on the chart, drawn in ink beside the agent's own in magenta:
@@ -153,6 +155,20 @@ export function moveMark(wallet: string, id: number, to: number | Partial<Omit<M
 export function removeMark(wallet: string, id: number, t = Date.now()): boolean {
   table()
   return db().prepare('UPDATE chart_marks SET gone = ? WHERE id = ? AND wallet = ? AND gone IS NULL').run(t, id, wallet).changes > 0
+}
+
+/** How you analyse, from every mark you made (lib/agent/style.ts). */
+export const styleFor = (wallet: string): MarkStyle => styleOf(allMarks(wallet))
+
+/** When zones are how you analyse, or their usual width moves, your agent says so once and draws its levels that way. */
+export function styleNews(wallet: string) {
+  try {
+    const s = styleFor(wallet)
+    if (s.tool !== 'zone' || s.zoneHalf == null) return
+    step(wallet, 'practice', 'learn', `You draw zones, about ${zoneWidthWords(s.zoneHalf)}. I draw my levels the same way now, on every pair, and I trade a dip into one of my zones the way you mark yours.`, { key: `style:zone:${Math.round(s.zoneHalf * 1000)}` })
+  } catch {
+    // Said at the next mark.
+  }
 }
 
 /** Every mark you ever made, live or gone: for reading many trades at once. */

@@ -184,20 +184,20 @@ export function useLevelsShown(): boolean {
   )
 }
 
-/** "Its levels", as a switch: tap to read the chart without them, tap again to bring them back. */
-export function LevelsToggle() {
+/** "Its levels", as a switch: tap to read the chart without them, tap again to bring them back. Zones when you draw zones. */
+export function LevelsToggle({ zones = false }: { zones?: boolean }) {
   const on = useLevelsShown()
   return (
     <button
       type="button"
       onClick={() => setLevelsShown(!on)}
       aria-pressed={on}
-      title={on ? 'Hide its levels' : 'Show its levels'}
+      title={`${on ? 'Hide' : 'Show'} its ${zones ? 'zones, drawn like yours' : 'levels'}`}
       className="k-chip press"
       data-levels={on ? 'on' : 'off'}
     >
       <i className="k-its" style={on ? undefined : { opacity: 0.35 }} />
-      Its levels
+      {zones ? 'Its zones' : 'Its levels'}
     </button>
   )
 }
@@ -488,6 +488,26 @@ class Ink implements ISeriesPrimitive<Time> {
       const xe = d >= 1 ? w : this.fxX(d, w)
       c.save()
       c.strokeStyle = p.agent
+      // Drawn like yours: a zone your width, its band and edges drawn with the line as its pen passes.
+      if (l.half) {
+        const ya = this.y(l.price * (1 + l.half))
+        const yb = this.y(l.price * (1 - l.half))
+        if (ya != null && yb != null) {
+          const night = document.documentElement.dataset.night === '1'
+          c.fillStyle = p.agent
+          c.globalAlpha = 0.07 * (night ? 1.6 : 1)
+          c.fillRect(L - 4, Math.min(ya, yb), xe - (L - 4), Math.abs(yb - ya))
+          c.globalAlpha = 0.6
+          c.lineWidth = 1
+          for (const yy of [ya, yb]) {
+            c.beginPath()
+            c.moveTo(L - 4, Math.round(yy) + 0.5)
+            c.lineTo(xe, Math.round(yy) + 0.5)
+            c.stroke()
+          }
+          c.globalAlpha = 1
+        }
+      }
       c.lineWidth = 1.5
       c.beginPath()
       c.moveTo(L - 4, ly)
@@ -512,7 +532,9 @@ class Ink implements ISeriesPrimitive<Time> {
         const t1 = above ? ly - 10 : ly + 11
         const t2 = above ? ly + 11 : ly - 10
         const ty = !clash(t1) ? t1 : !clash(t2) ? t2 : null
-        if (ty != null && !cramped) halo(c, `${above ? 'Resistance' : 'Support'} · ${l.touches} touches${earlier ? (earlier >= l.touches ? ', all further back' : `, ${earlier} further back`) : ''}`, L + 2, ty, p.agent, p, 11.5, 700, 'left')
+        const zone = l.half ? ' zone' : ''
+        const like = l.half && !earlier ? ' · like yours' : ''
+        if (ty != null && !cramped) halo(c, `${above ? 'Resistance' : 'Support'}${zone} · ${l.touches} touches${earlier ? (earlier >= l.touches ? ', all further back' : `, ${earlier} further back`) : ''}${like}`, L + 2, ty, p.agent, p, 11.5, 700, 'left')
       }
     }
 

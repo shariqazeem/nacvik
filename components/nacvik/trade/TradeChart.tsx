@@ -192,11 +192,11 @@ const Candles = memo(function Candles({ g }: { g: Geom }) {
   )
 })
 
-const levelOf = (l: AgentRead['support'], key: string): MLevel | null => (l ? { key, price: l.price, touches: l.touches, was: l.was, role: l.role, at: l.at } : null)
-/** The agent's two levels as the machine knows them. */
-export function levelsOf(read: AgentRead | null, marketId: string): MLevel[] {
+const levelOf = (l: AgentRead['support'], key: string, half: number | null): MLevel | null => (l ? { key, price: l.price, touches: l.touches, was: l.was, role: l.role, at: l.at, half } : null)
+/** The agent's two levels as the machine knows them: zones your width when zones are how you analyse. */
+export function levelsOf(read: AgentRead | null, marketId: string, half: number | null = null): MLevel[] {
   if (!read) return []
-  return [levelOf(read.resistance, `${marketId}:r:${read.resistance?.price.toFixed(6)}`), levelOf(read.support, `${marketId}:s:${read.support?.price.toFixed(6)}`)].filter((x): x is MLevel => x != null)
+  return [levelOf(read.resistance, `${marketId}:r:${read.resistance?.price.toFixed(6)}`, half), levelOf(read.support, `${marketId}:s:${read.support?.price.toFixed(6)}`, half)].filter((x): x is MLevel => x != null)
 }
 
 type View = { n: number | null; off: number }

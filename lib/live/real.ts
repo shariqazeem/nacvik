@@ -1,5 +1,5 @@
 import bs58 from 'bs58'
-import { yourLevelsFor } from '@/lib/agent/marks'
+import { styleFor, yourLevelsFor } from '@/lib/agent/marks'
 import nacl from 'tweetnacl'
 import { db, event, now } from '@/lib/db'
 import { isGuest } from '@/lib/session'
@@ -48,6 +48,7 @@ import {
   type Signer,
 } from './pacifica'
 import { busyPairs, earnedPairs, pairRecords } from '@/lib/agent/pairs'
+import { zoneHalfOf } from '@/lib/agent/style'
 import {
   agentCap,
   agentSize,
@@ -1272,6 +1273,7 @@ export async function liveTick(): Promise<{ placed: number; proposed: number }> 
       const halfHour = Math.floor(now() / 1800)
       // Your pairs, then any pair where its practice of your strategy holds up (lib/agent/pairs.ts): same limits, same size.
       const own = s.markets.filter(x => x.id.startsWith('pac-'))
+      const zoneHalf = zoneHalfOf(styleFor(r.wallet))
       for (const m of [...own, ...earnedPairs(own, busy, pairRecords(r.wallet, { basics: false }))]) {
         if (room <= 0) break
         const symbol = m.id.slice(4)
@@ -1281,7 +1283,7 @@ export async function liveTick(): Promise<{ placed: number; proposed: number }> 
         const mark = prices.get(symbol)?.mark
         if (!info || !mark) continue
         // Its read of the market, with your marks there as the levels it trades at first.
-        const read = await readMarket(m.id, mark, yourLevelsFor(r.wallet, symbol, mark))
+        const read = await readMarket(m.id, mark, yourLevelsFor(r.wallet, symbol, mark), zoneHalf)
         if (!read) continue
         const call = decide(s, read)
         if (!call) continue

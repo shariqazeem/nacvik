@@ -69,6 +69,8 @@ export type PastIn = {
   slip?: number
   /** Your marks on a market as places it trades, as they stood at a moment (seconds). */
   yours?: (symbol: string, price: number, sec: number) => YourLevel[]
+  /** Your zones' half-width, when zones are how you analyse: the read's touch, as live. */
+  zoneHalf?: number | null
 }
 
 type Open = { t: PastTrade; k: number; qty: number; fill: number; fee0: number }
@@ -129,7 +131,7 @@ export function pastRun(o: PastIn): PastRun {
       if (i == null || i < 40 || m.hours < 50) continue
       const price = m.m15[i].o
       const m15 = [...m.m15.slice(Math.max(0, i - 119), i), { ts: T, o: price, h: price, l: price, c: price, v: 0 }]
-      const call = decide(s, readCandles(m15, hourly(m, T, price), price, 15, o.yours?.(m.symbol, price, Math.floor(T / 1000)) ?? []))
+      const call = decide(s, readCandles(m15, hourly(m, T, price), price, 15, o.yours?.(m.symbol, price, Math.floor(T / 1000)) ?? [], o.zoneHalf ?? null))
       if (!call) continue
       const side = call.side
       const stop = side === 'long' ? price * (1 - s.stopPct) : price * (1 + s.stopPct)

@@ -1,6 +1,6 @@
 import type { NextRequest } from 'next/server'
 import { fail, json, perHour, signedIn } from '@/lib/api'
-import { addMark, MARK_KINDS, marksOf, moveMark, removeMark, type MarkKind } from '@/lib/agent/marks'
+import { addMark, MARK_KINDS, marksOf, moveMark, removeMark, styleNews, type MarkKind } from '@/lib/agent/marks'
 
 export const dynamic = 'force-dynamic'
 
@@ -40,16 +40,19 @@ export async function POST(req: NextRequest) {
       const symbol = symbolOf(b.symbol)
       if (b.remove === true) {
         removeMark(wallet, b.id)
+        styleNews(wallet)
         return json({ marks: symbol ? marksOf(wallet, symbol) : [] })
       }
       const geo = { price: num(b.price), price2: num(b.price2), t1: num(b.t1), t2: num(b.t2) }
       const m = moveMark(wallet, b.id, geo.price2 == null && geo.t1 == null && geo.t2 == null ? price : geo)
+      styleNews(wallet)
       return json({ mark: m, marks: marksOf(wallet, m.symbol) })
     }
     const symbol = symbolOf(b.symbol)
     if (!symbol) return fail('Which market?')
     if (b.kind != null && !kindOf(b.kind)) return fail('A mark is a level, a zone, a line or a note.')
     const m = addMark(wallet, symbol, { kind: kindOf(b.kind) ?? 'level', price, price2: num(b.price2), t1: num(b.t1), t2: num(b.t2), text: typeof b.text === 'string' ? b.text : null })
+    styleNews(wallet)
     return json({ mark: m, marks: marksOf(wallet, symbol) })
   } catch (e) {
     return fail(e instanceof Error ? e.message : 'That mark didn’t save. Try again.')

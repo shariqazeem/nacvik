@@ -27,6 +27,7 @@ import { useRemember } from './useRemember'
 import { RememberRow } from './Remember'
 import { CloseSheet, fine, livePnl, pnlNow, PositionCard, ResultCard } from './Cards'
 import { ArmLog, NowLine } from './Strip'
+import { zoneHalfOf } from '@/lib/agent/style'
 
 /**
  * The trade screen. On a phone: the market and its price in the top bar, the candle sizes and Its levels, one
@@ -147,7 +148,9 @@ export function TradeScreen({ home = false }: { home?: boolean }) {
   const coming = t.connected && !v.funded ? ((v.real.activity ?? []).find(a => a.kind === 'deposit' && a.status === 'pending') ?? null) : null
   const asked = pr != null && !holding && pr.marketId === v.marketId
   const sym = v.market?.symbol ?? 'SOL'
-  const levels = useMemo(() => levelsOf(h.read, v.marketId), [h.read, v.marketId])
+  // Drawn like yours: zones your width when zones are how you analyse (lib/agent/style.ts).
+  const zoneHalf = h.example ? null : zoneHalfOf(v.me?.agent.style)
+  const levels = useMemo(() => levelsOf(h.read, v.marketId, zoneHalf), [h.read, v.marketId, zoneHalf])
 
   // Your marks: pick a level, a zone, a line or a note, touch the chart, Mark it. Saved when you're signed in; on
   // this screen only otherwise.
@@ -481,7 +484,7 @@ export function TradeScreen({ home = false }: { home?: boolean }) {
           </span>
         ) : (
           <>
-            <LevelsToggle />
+            <LevelsToggle zones={zoneHalf != null} />
             <button type="button" className="k-chip press" aria-pressed={marking} onClick={() => (setMarking(!marking), setPending(null), setNote(''), setAsking(null), setAnswer(null))} data-mark-toggle>
               <i className="k-you" />
               <span>

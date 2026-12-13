@@ -13,6 +13,7 @@ import { allMarks, yourLevels, type MarkRow } from './marks'
 import { PAST_TO_JUDGE } from './readiness'
 import { signed, step } from './steps'
 import { agentOf } from './trader'
+import { styleOf, zoneHalfOf } from './style'
 
 /**
  * Its rules on past prices, kept per agent: the engine tests them whenever the strategy (with your rules laid
@@ -58,18 +59,19 @@ function table() {
 export const pastSize = (s: Strategy) => ({ marginUsd: REAL_LIMITS.perTradeUsd, leverage: Math.max(1, Math.min(REAL_LIMITS.maxLeverage, Math.floor(s.leverage) || 1)) })
 
 /** What the test depends on: the decision's numbers and your marks, so a change to either runs it again. */
-function sigOf(s: Strategy, marks: MarkRow[]): string {
-  const k = { m: s.markets.map(m => m.id), sides: s.sides, t: s.withTrendOnly, e: s.entry, mv: s.maxMove1h, lev: s.leverage, st: s.stopPct, tg: s.targetPct, cd: s.cooldownMin, d: s.maxPerDay, marks: marks.map(m => [m.id, m.gone]) }
+function sigOf(s: Strategy, marks: MarkRow[], zoneHalf: number | null): string {
+  const k = { m: s.markets.map(m => m.id), sides: s.sides, t: s.withTrendOnly, e: s.entry, mv: s.maxMove1h, lev: s.leverage, st: s.stopPct, tg: s.targetPct, cd: s.cooldownMin, d: s.maxPerDay, marks: marks.map(m => [m.id, m.gone]), zh: zoneHalf }
   return createHash('sha1').update(JSON.stringify(k)).digest('hex').slice(0, 16)
 }
 
 /** The strategy it trades now (yours, with your rules laid over it) and your marks; null without a strategy. */
-function inputsOf(wallet: string): { s: Strategy; marks: MarkRow[]; sig: string } | null {
+function inputsOf(wallet: string): { s: Strategy; marks: MarkRow[]; zoneHalf: number | null; sig: string } | null {
   const learned = agentOf(wallet)?.learned?.strategy
   if (!learned) return null
   const s = coached(wallet, learned, 'practice').strategy
   const marks = allMarks(wallet)
-  return { s, marks, sig: sigOf(s, marks) }
+  const zoneHalf = zoneHalfOf(styleOf(marks))
+  return { s, marks, zoneHalf, sig: sigOf(s, marks, zoneHalf) }
 }
 
 type Row = { sig: string; at: number; run: string | null; error: string | null; adapt: string | null; answer: string | null }
@@ -138,7 +140,7 @@ export async function testPast(wallet: string): Promise<PastRun | null> {
   running.add(wallet)
   try {
     const markets = await pastMarketsOf(i.s)
-    const input = { s: i.s, markets, to: Date.now(), ...pastSize(i.s), yours: marksAt(i.marks) }
+    const input = { s: i.s, markets, to: Date.now(), ...pastSize(i.s), yours: marksAt(i.marks), zoneHalf: i.zoneHalf }
     const run = markets.length ? pastRun(input) : null
     savePast(wallet, run, i.sig)
     // Its rules didn't hold up: it looks for one change that does, and tells you either way, once for these rules.

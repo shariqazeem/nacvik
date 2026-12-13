@@ -1,5 +1,5 @@
 import { db, event, now } from '@/lib/db'
-import { yourLevelsFor } from './marks'
+import { styleFor, yourLevelsFor } from './marks'
 import { getMarket, pricesFor } from '@/lib/markets/universe'
 import { balanceOf, equityOf, lastClosed, openPosition, positionsOf, saveNote, type Position } from '@/lib/practice/book'
 import { lessonsOf } from '@/lib/live/realtrades'
@@ -21,6 +21,7 @@ import { busyPairs, ELSEWHERE_PER_DAY, pairNews, pairRecords, practicePairs } fr
 import { mayCall } from '@/lib/markets/pacbudget'
 import { lowerFirst } from '@/lib/course/rules'
 import { LOOK_SEC } from './steps'
+import { zoneHalfOf } from './style'
 
 /**
  * Your agent's life: it learns from every real trade you close, and as soon as it has a strategy it makes
@@ -130,6 +131,8 @@ export async function agentTick(wallet: string, look = Math.floor(now() / LOOK_S
   const last = lastClosed(wallet, 'agent')
   if (last && last.pnl < 0 && now() - last.closedAt < s.cooldownMin * 60) return 0
   if (basics) saidBasics(wallet)
+  // How you analyse: when you draw zones, its touch is your zone's half-width (lib/agent/style.ts).
+  const zoneHalf = zoneHalfOf(styleFor(wallet))
   // Its practice goes where its real trades can: Pacifica's markets. Yours first, then the busiest in turn.
   const own = s.markets.filter(x => x.id.startsWith('pac-'))
   const mine = new Set(own.map(m => m.id))
@@ -145,7 +148,7 @@ export async function agentTick(wallet: string, look = Math.floor(now() / LOOK_S
     const market = await getMarket(m.id)
     if (!market?.price) continue
     // Its read of the market, with your marks there as the levels it trades at first.
-    const read = await readMarket(m.id, market.price, yourLevelsFor(wallet, m.symbol, market.price))
+    const read = await readMarket(m.id, market.price, yourLevelsFor(wallet, m.symbol, market.price), zoneHalf)
     if (!read) continue
     const call = decide(s, read)
     if (!call) continue

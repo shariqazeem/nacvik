@@ -74,7 +74,7 @@ export function rsi(candles: Candle[], period = 14): number | null {
  * `m15` is the fine timeframe with the forming candle last: 15-minute candles live, and on an hourly Hard
  * Day the hourly candles themselves (`fineMin` 60), so "the last hour" stays an hour either way.
  */
-export function readCandles(m15: Candle[], h1: Candle[], price: number, fineMin = 15, yours: YourLevel[] = []): MarketRead {
+export function readCandles(m15: Candle[], h1: Candle[], price: number, fineMin = 15, yours: YourLevel[] = [], zoneHalf: number | null = null): MarketRead {
   const e20 = h1.length >= 50 ? ema(h1, 20) : null
   const e50 = h1.length >= 50 ? ema(h1, 50) : null
   const trend = e20 != null && e50 != null ? (e20 > e50 * 1.002 ? 'up' : e20 < e50 * 0.998 ? 'down' : 'flat') : null
@@ -92,7 +92,8 @@ export function readCandles(m15: Candle[], h1: Candle[], price: number, fineMin 
   const a = h1.length >= 15 ? atr(h1, 14) : null
   // The last closed candle (the one still forming would change under the agent's feet).
   const k = m15.length >= 2 ? m15[m15.length - 2] : null
-  const tol = Math.max(0.0025, (a != null && price > 0 ? a / price : 0.01) * 0.3)
+  // How close price must come to count as a touch: from its volatility, or your zone's half-width when you draw zones.
+  const tol = Math.max(0.0025, (a != null && price > 0 ? a / price : 0.01) * 0.3, zoneHalf ?? 0)
   const ema15 = m15.length >= 40 ? ema(m15.slice(0, -1), 20) : null
   // A real test of a level: price came to it from a distance in the last hour, not chop sitting on it.
   const before = m15.slice(-6, -2)

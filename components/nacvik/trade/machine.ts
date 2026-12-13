@@ -11,7 +11,8 @@
 export type Verb = 'Reads' | 'Draws' | 'Measures' | 'Checks' | 'Notes' | 'Runs it back'
 export type Tone = 'ink' | 'down' | 'up' | 'agent'
 
-export type MLevel = { key: string; price: number; touches: number; was: string; role: 'support' | 'resistance'; at: number[] }
+/** `half`: drawn as a zone this share of the price either side, when zones are how you analyse (lib/agent/style.ts). */
+export type MLevel = { key: string; price: number; touches: number; was: string; role: 'support' | 'resistance'; at: number[]; half?: number | null }
 
 export type Job =
   | { kind: 'read'; key: string; doing: string; line: string }

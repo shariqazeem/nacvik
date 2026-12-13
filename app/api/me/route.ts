@@ -13,6 +13,7 @@ import { publicOf } from '@/lib/agent/public'
 import { lessonsOf, realTrades } from '@/lib/live/realtrades'
 import { historyState } from '@/lib/live/learnreal'
 import { pairRecords } from '@/lib/agent/pairs'
+import { styleFor } from '@/lib/agent/marks'
 
 export const dynamic = 'force-dynamic'
 
@@ -64,6 +65,8 @@ export async function GET(req: NextRequest) {
       version: agent?.version ?? 0,
       // Its practice by pair: the basics before your strategy, then your strategy (lib/agent/pairs.ts).
       pairs: guest ? [] : pairRecords(wallet, { basics: !agent?.learned?.strategy }),
+      // How you analyse, from your marks: its levels are drawn the same way (lib/agent/style.ts).
+      style: guest ? null : styleFor(wallet),
     },
     readiness: guest ? null : readinessFor(wallet),
     events,

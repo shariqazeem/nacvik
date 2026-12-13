@@ -22,6 +22,7 @@ import { StateSec } from './AgentState'
 import { PastSec } from './PastSec'
 import { Cells, Hd, hm, Lab, Mark, Rec, RuleRow, useFresh } from './kit'
 import { PairsSec } from './PairsSec'
+import { StyleSec } from './StyleSec'
 import { BASICS_WORDS } from '@/lib/agent/basics'
 
 /**
@@ -290,6 +291,7 @@ export function AgentDesk() {
         {inh && <Inherited inh={inh} />}
         {!stranger && cells}
         {rules}
+        {!stranger && <StyleSec />}
         {!stranger && <PastSec />}
         {!stranger && practice}
         {limits}
@@ -316,6 +318,7 @@ export function AgentDesk() {
         {call}
         {!stranger && cells}
         {rules}
+        {!stranger && <StyleSec />}
         {!stranger && <PastSec />}
         {!stranger && practice}
         {reads}
