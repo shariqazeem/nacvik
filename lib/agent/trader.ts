@@ -12,7 +12,7 @@ import { readMarket, tradeContext } from './read'
 import { overlay, refreshMind } from './mind'
 import { debriefText, practiceCloseText, practicePlaceText, signed, step } from './steps'
 import { coached, correctionValues } from './coach'
-import { verdictFor } from './verdict'
+import { forgetVerdict, verdictFor } from './verdict'
 import { MIN_PRACTICE_MARGIN } from './limits'
 import { withInherited } from './inherit'
 import { ensureProposals, expirePractice, practiceRecentlyAnswered, practiceWaiting, proposePractice } from './proposals'
@@ -97,6 +97,8 @@ export function afterClose(p: Position) {
   const at = p.closed_at ?? undefined
   // A call closing is its record, not news: no notice. Real money sends its own (lib/live/real.ts).
   if (p.who === 'agent') step(p.wallet, 'practice', 'close', practiceCloseText(p), { key: `p-close:${p.id}`, at, ref, money: p.pnl })
+  // Its remembered yes on this market ends with the trade, as with real money (lib/live/closes.ts).
+  if (p.who === 'agent') forgetVerdict(p.wallet, 'practice', p.market_id)
   // A pair that starts resting, or one its practice earned, is said once.
   if (p.who === 'agent' && !p.wallet.startsWith('guest_')) pairNews(p)
   const debrief = debriefText(p, note)

@@ -37,6 +37,12 @@ function table() {
   ready = true
 }
 
+/** A trade on this market closed: the yes or no it remembered there no longer stands (a new look asks again). */
+export function forgetVerdict(wallet: string, account: string, marketId: string) {
+  table()
+  db().prepare('DELETE FROM agent_verdicts WHERE wallet = ? AND account = ? AND market_id = ?').run(wallet, account, marketId)
+}
+
 /** What makes two reads the same setup. */
 export function setupSig(side: Side, r: MarketRead): string {
   const moments = [r.bouncedSupport && 'bounce', r.rejectedResistance && 'reject', r.heldPullbackUp && 'held-up', r.heldPullbackDown && 'held-down'].filter(Boolean).join('+')

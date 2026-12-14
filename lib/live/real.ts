@@ -7,6 +7,7 @@ import { agentOf, passed, readStep } from '@/lib/agent/trader'
 import { readinessFor } from '@/lib/agent/gates'
 import { proposeText, realPlaceText, step } from '@/lib/agent/steps'
 import { coached, correctionValues, rulesFor } from '@/lib/agent/coach'
+import { provenRules, waitingOf } from '@/lib/agent/proven'
 import { tradeContext } from '@/lib/agent/market-read'
 import { callRule } from '@/lib/course/rules'
 import { verdictFor } from '@/lib/agent/verdict'
@@ -127,7 +128,8 @@ function dayStopWords(end: number, stopUsd: number, open: OpenRisk, voice: 'you'
 }
 
 const lowerFirst = (t: string) => t.charAt(0).toLowerCase() + t.slice(1)
-const timedOut = (e: unknown) => !(e instanceof PacificaError)
+// No answer, or a gateway error (5xx), isn't a no: the order may still have gone through (lib/live/closes.ts finds it).
+const timedOut = (e: unknown) => !(e instanceof PacificaError) || e.status >= 500
 
 // ---- reads, shared briefly so a screen refreshing and an order checking don't double Pacifica's load ----
 
@@ -551,9 +553,14 @@ async function stopMissing(wallet: string, symbol: string, openSide: 'bid' | 'as
     if (i) await sleep(1_500)
     const orders = await pacOpenOrders(wallet).catch(() => null)
     if (!orders) return false
-    if (orders.some(x => x.symbol === symbol && x.reduce_only && x.side !== openSide && x.stop_price != null && (x.order_type.startsWith('stop_loss') || x.order_type === 'stop_market'))) return false
+    if (hasStop(orders, symbol, openSide)) return false
   }
   return true
+}
+
+/** A stop loss on the closing side of this market's position, among the account's open orders. */
+export function hasStop(orders: PacOrder[], symbol: string, openSide: 'bid' | 'ask'): boolean {
+  return orders.some(x => x.symbol === symbol && x.reduce_only && x.side !== openSide && x.stop_price != null && (x.order_type.startsWith('stop_loss') || x.order_type === 'stop_market'))
 }
 
 /** Who opened a position from Nacvik: one of our orders on its market went out within two minutes of it. */
@@ -580,10 +587,20 @@ export async function placeOrder(wallet: string, who: 'you' | 'agent', ask: Real
   const wait = inFlight(wallet, symbol, true)
   if (wait) throw new Error(wait)
 
-  const [{ spec, mark }, account, positions, orders] = await Promise.all([marketAndMark(symbol), pacAccount(wallet), pacPositions(wallet), pacOpenOrders(wallet)])
+  // Your agent's order reads the positions from the API, never the stream's last snapshot: a quiet stream must not
+  // let it add to a position it already holds.
+  const positionsNow =
+    who === 'agent'
+      ? pacPositions(wallet, { strict: true }).catch(() => {
+          throw new Error('The positions couldn’t be read just now, so nothing was sent. It looks again in a minute.')
+        })
+      : pacPositions(wallet)
+  const [{ spec, mark }, account, positions, orders] = await Promise.all([marketAndMark(symbol), pacAccount(wallet), positionsNow, pacOpenOrders(wallet)])
   if (!account) throw new Error('Add USDC to your account first.')
   const equity = Number(account.account_equity)
   const today = await todayOf(wallet, r, equity)
+  // No reading of today, no order from your agent: its day stop can't be checked without it.
+  if (who === 'agent' && today.pnl == null) throw new Error('Today’s result couldn’t be read, so the day stop can’t be checked. Nothing was sent; it looks again in a minute.')
   if (today.mineStopped) throw new Error(`Trading has stopped for today: the account reached your day stop${today.stops.you != null ? ` of −${usd(today.stops.you)}` : ''}. It opens again at 00:00 UTC.`)
   if (who === 'agent' && today.stopped) throw new Error(`Your agent has stopped for today at −$${today.stops.agent}. It trades again at 00:00 UTC.`)
   // One account, one position per market: whoever holds a market keeps it until it closes.
@@ -1051,6 +1068,8 @@ export async function realView(id: string | null): Promise<RealView> {
   view.declaredAt = r?.declared_at ?? null
   // The mode it acts in: the one you set, once you unlocked it (an older row without an unlock reads as off).
   view.agentMode = r?.unlocked_at ? modeOf(r?.status) : 'off'
+  const w = waitingOf(wallet, r?.unlocked_at ?? null)
+  view.waiting = w ? { changes: w.changes, kept: w.kept, n: w.n, need: w.need, pnl: w.pnl } : null
   view.orders = rows.map(o => orderOut(o, t))
   // Every wallet's Pacifica account is read: an account opened on Pacifica's own app counts too. While someone
   // looks, the live stream follows it (balance, positions, fills); only open orders and leverage are asked for.
@@ -1113,6 +1132,18 @@ function recentlyAnswered(wallet: string, symbol: string, t: number): boolean {
       .prepare("SELECT 1 FROM live_proposals WHERE wallet = ? AND symbol = ? AND ((status = 'skipped' AND answered_at > ?) OR (status = 'expired' AND expires_at > ?)) LIMIT 1")
       .get(wallet, symbol, t - 3_600, t - 1_800),
   )
+}
+
+/** Its last real trade, when it closed at a loss. */
+function lastRealLoss(wallet: string): { id: number; symbol: string; pnl: number; closedAt: number } | null {
+  const r = db().prepare("SELECT id, symbol, pnl, closed_at FROM live_orders WHERE wallet = ? AND who = 'agent' AND reduce_only = 0 AND closed_at IS NOT NULL AND pnl IS NOT NULL AND close_reason != 'unfilled' ORDER BY closed_at DESC, id DESC LIMIT 1").get(wallet) as { id: number; symbol: string; pnl: number; closed_at: number } | undefined
+  return r && r.pnl < 0 ? { id: r.id, symbol: r.symbol, pnl: r.pnl, closedAt: r.closed_at } : null
+}
+
+/** One of its real trades is gone from the positions but its close isn't recorded yet. */
+function closingNow(wallet: string, open: string[], t: number): boolean {
+  const rows = db().prepare("SELECT symbol FROM live_orders WHERE wallet = ? AND who = 'agent' AND reduce_only = 0 AND state = 'sent' AND closed_at IS NULL AND at > ? AND at < ?").all(wallet, t - 14 * 86_400, t - 20) as { symbol: string }[]
+  return rows.some(x => !open.includes(x.symbol))
 }
 
 function recentlyFailed(wallet: string, symbol: string, t: number): boolean {
@@ -1240,6 +1271,9 @@ export async function liveTick(): Promise<{ placed: number; proposed: number }> 
   ensure()
   const t = now()
   db().prepare("UPDATE live_proposals SET status = 'expired' WHERE status = 'pending' AND expires_at <= ?").run(t)
+  // A yes whose order never came back (the app restarted mid-order): the market opens again after two minutes, and
+  // lib/live/closes.ts finds the order if it went through.
+  db().prepare("UPDATE live_proposals SET status = 'expired' WHERE status = 'placing' AND answered_at IS NOT NULL AND answered_at <= ?").run(t - 120)
   const rows = db().prepare("SELECT * FROM live_accounts WHERE status IN ('auto', 'on', 'ask') AND bound_at IS NOT NULL AND agent_sealed != ''").all() as AccountRow[]
   if (!rows.length) return { placed: 0, proposed: 0 }
   const [markets, prices, busy] = await Promise.all([pacMarkets(), pacPrices(3_000), busyPairs()])
@@ -1253,7 +1287,10 @@ export async function liveTick(): Promise<{ placed: number; proposed: number }> 
       // Only once you unlocked it (lib/agent/readiness.ts), checked on every look, whatever the stored mode says.
       const mode = allowedMode(r.wallet, modeOf(r.status))
       if (mode === 'off') continue
-      const { strategy: s, maxMarginUsd, rules } = coached(r.wallet, learnedStrategy, 'real')
+      const c = coached(r.wallet, learnedStrategy, 'real')
+      // Real money trades only rules its practice has proved: a change joins after its practice holds up (lib/agent/proven.ts).
+      const { strategy: s } = provenRules(r.wallet, c.strategy, r.unlocked_at ?? 0)
+      const { maxMarginUsd, rules } = c
       // An agent that's on is followed on the live stream, so its looks read no balance or positions from the API.
       followAccount(r.wallet, 10 * 60_000)
       const acct = await pacAccount(r.wallet)
@@ -1261,7 +1298,22 @@ export async function liveTick(): Promise<{ placed: number; proposed: number }> 
       const equity = Number(acct.account_equity)
       const today = await todayOf(r.wallet, r, equity)
       if (today.stopped) continue
+      // No reading of today: its day stop can't be checked, so it waits. Said once each half hour.
+      if (today.pnl == null) {
+        step(r.wallet, 'real', 'manage', 'I couldn’t read today’s result, so I can’t check my day stop. I’m waiting until I can.', { skipped: true, key: `noday:${Math.floor(t / 1800)}` })
+        continue
+      }
+      // After a loss, its wait: the same rule its practice keeps. Said once for each loss.
+      const lost = lastRealLoss(r.wallet)
+      if (lost && t - lost.closedAt < s.cooldownMin * 60) {
+        const until = new Date((lost.closedAt + s.cooldownMin * 60) * 1000).toISOString().slice(11, 16)
+        step(r.wallet, 'real', 'manage', `My ${lost.symbol} trade lost ${usd(-lost.pnl)}, so I wait ${s.cooldownMin} minutes before my next one, as my rules say: until ${until} UTC.`, { key: `wait:${lost.id}`, ref: { orderId: lost.id, symbol: lost.symbol } })
+        continue
+      }
       const open = await pacPositions(r.wallet)
+      // A trade of its own whose position is gone but whose close isn't read yet: it waits for the close (and its
+      // wait after a loss) before it looks for the next one.
+      if (closingNow(r.wallet, open.map(p => p.symbol), t)) continue
       const dayStart = utcDay(t) * 86_400
       const usedToday = (db().prepare("SELECT COUNT(*) AS n FROM live_orders WHERE wallet = ? AND who = 'agent' AND reduce_only = 0 AND order_id IS NOT NULL AND at >= ?").get(r.wallet, dayStart) as { n: number }).n
       const waiting = (db().prepare("SELECT symbol FROM live_proposals WHERE wallet = ? AND status IN ('pending', 'placing')").all(r.wallet) as { symbol: string }[]).map(x => x.symbol)

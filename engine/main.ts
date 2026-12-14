@@ -5,7 +5,7 @@ import { announceAll } from '@/lib/agent/gates'
 import { driftAll, pastAll, pastDeps } from '@/lib/agent/past'
 import { beat, LOOK_SEC } from '@/lib/agent/steps'
 import { now } from '@/lib/db'
-import { watchReal } from '@/lib/live/closes'
+import { reconcileOrders, watchReal } from '@/lib/live/closes'
 import { historyRound } from '@/lib/live/learnreal'
 import { liveTick } from '@/lib/live/live'
 import { pricesFor } from '@/lib/markets/universe'
@@ -69,17 +69,25 @@ async function look() {
     } catch (e) {
       log('ready check failed', e instanceof Error ? e.message : e)
     }
+    // Orders the exchange didn't confirm are found first, then closes are read (with every open trade's stop checked),
+    // and only then does it look for a new trade: a loss a moment ago is in its record before it decides.
     try {
-      const live = await liveTick()
-      if (live.placed || live.proposed) log(`real money: ${live.placed} orders placed, ${live.proposed} proposals`)
+      const found = await reconcileOrders()
+      if (found) log(`real money: ${found} unconfirmed orders found filled`)
     } catch (e) {
-      log('real money failed', e instanceof Error ? e.message : e)
+      log('reconcile failed', e instanceof Error ? e.message : e)
     }
     try {
       const closed = await watchReal()
       if (closed) log(`real money: ${closed} agent trades closed on Pacifica`)
     } catch (e) {
       log('real closes failed', e instanceof Error ? e.message : e)
+    }
+    try {
+      const live = await liveTick()
+      if (live.placed || live.proposed) log(`real money: ${live.placed} orders placed, ${live.proposed} proposals`)
+    } catch (e) {
+      log('real money failed', e instanceof Error ? e.message : e)
     }
     try {
       const notice = budgetNotice()

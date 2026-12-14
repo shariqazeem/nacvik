@@ -130,6 +130,7 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
 }) as typeof fetch
 
 const { db, now: nowSec } = await import('../lib/db')
+const { forgetKept } = await import('../lib/agent/proven')
 const { ensureUser } = await import('../lib/practice/book')
 
 // The first version's tables and rows, before anything new touches them.
@@ -167,6 +168,11 @@ const PAST_OK = { days: 30, trades: 8, wins: 5, pnl: 2.4, worstDay: -1.59, marke
 function unlock(mode: Parameters<typeof real.setAgentMode>[1]) {
   savePast(wallet, PAST_OK)
   real.setAgentMode(wallet, mode)
+  // Each test sets its own strategy whole: the rules its real trades keep start from it (lib/agent/proven.ts).
+  forgetKept(wallet)
+  // Its earlier trades in these tests have no position behind them: closed even, as the engine's close reader
+  // (watchReal, before every look) would record them. A trade it can't see the end of holds its next look.
+  db().prepare("UPDATE live_orders SET closed_at = at + 60, exit = 0, pnl = 0, close_reason = 'closed' WHERE wallet = ? AND who = 'agent' AND reduce_only = 0 AND closed_at IS NULL").run(wallet)
 }
 function agentCalls(n: number) {
   const t = nowSec() - 20_000
@@ -869,10 +875,13 @@ test('real money with Claude: a no is a step with its reason; a yes is a proposa
   assert.deepEqual([placeStep.by, placeStep.ref?.proposalId], ['claude', p.id])
 
   await real.closePosition(wallet, 'SOL')
+  // Its close, read as the engine's close reader would before the next look.
+  db().prepare("UPDATE live_orders SET closed_at = at + 60, exit = 0, pnl = 0, close_reason = 'you' WHERE wallet = ? AND who = 'agent' AND reduce_only = 0 AND closed_at IS NULL").run(wallet)
 
   // At the smallest size Pacifica takes there's nothing smaller, and less leverage would fall under its $10.
   db().prepare('UPDATE agents SET learned = ? WHERE wallet = ?').run(JSON.stringify({ strategy: { ...strategy, marginPct: 0.1, maxPerDay: 6 } }), wallet)
   db().prepare('DELETE FROM coach_rules WHERE wallet = ?').run(wallet)
+  forgetKept(wallet)
   aMinuteLater()
   assert.deepEqual(await real.liveTick(), { placed: 0, proposed: 1 })
   const [small] = inbox.proposalsFor(wallet).filter(x => x.account === 'real')
@@ -882,6 +891,63 @@ test('real money with Claude: a no is a step with its reason; a yes is a proposa
   assert.deepEqual(inbox.proposalsFor(wallet).filter(x => x.account === 'real').map(x => [x.marginUsd, x.leverage]), [[3.55, 3]], 'still waiting, unchanged')
   real.setAgentMode(wallet, 'off')
   db().prepare('DELETE FROM coach_rules WHERE wallet = ?').run(wallet)
+})
+
+test('with real money it waits after a loss as its rules say, waits for a close it can’t read yet, and needs today’s result', async () => {
+  process.env.ANTHROPIC_API_KEY = 'test-only-not-a-key'
+  const callTrade = verdictDeps.callTrade
+  verdictDeps.callTrade = async setup => ({ take: true, why: (setup as { setup: { found: string } }).setup.found })
+  const strategy = { markets: [{ id: 'pac-SOL', symbol: 'SOL', maxLeverage: 20 }], sides: ['long'], withTrendOnly: false, entry: 'trend', maxMove1h: 0.03, leverage: 5, marginPct: 0.1, stopPct: 0.02, targetPct: 0.04, cooldownMin: 30, maxPerDay: 40, rules: [] }
+  db().prepare('UPDATE agents SET learned = ? WHERE wallet = ?').run(JSON.stringify({ strategy }), wallet)
+  db().prepare('DELETE FROM coach_rules WHERE wallet = ?').run(wallet)
+  const fresh = () => {
+    db().prepare('DELETE FROM live_proposals WHERE wallet = ?').run(wallet)
+    db().prepare('DELETE FROM agent_verdicts WHERE wallet = ?').run(wallet)
+    real.forgetReads(wallet)
+  }
+  positions = []
+  openOrders = []
+  unlock('ask')
+  // Its earlier trades here closed long ago.
+  db().prepare("UPDATE live_orders SET closed_at = closed_at - 86400 WHERE wallet = ? AND who = 'agent' AND closed_at IS NOT NULL").run(wallet)
+  try {
+    // Its SOL trade stopped out a minute ago at −$0.42: it waits its 30 minutes, and says so once.
+    const t = nowSec()
+    const sol = Number(db().prepare("INSERT INTO live_orders (wallet, who, symbol, side, amount, notional, leverage, stop, target, state, order_id, at, closed_at, exit, pnl, close_reason) VALUES (?, 'agent', 'SOL', 'long', '0.2', 14.2, 3, '69.42', '73.6', 'sent', 777001, ?, ?, 69.4, -0.42, 'stop')").run(wallet, t - 900, t - 60).lastInsertRowid)
+    fresh()
+    assert.deepEqual(await real.liveTick(), { placed: 0, proposed: 0 })
+    fresh()
+    assert.deepEqual(await real.liveTick(), { placed: 0, proposed: 0 })
+    const waits = stepsOf(wallet, { account: 'real' }).filter(x => x.text.startsWith('My SOL trade lost $0.42'))
+    assert.equal(waits.length, 1)
+    assert.match(waits[0].text, /, so I wait 30 minutes before my next one, as my rules say: until \d\d:\d\d UTC\.$/)
+
+    // Its wait is over: the setup is proposed again.
+    db().prepare('UPDATE live_orders SET closed_at = ? WHERE id = ?').run(t - 31 * 60, sol)
+    fresh()
+    assert.deepEqual(await real.liveTick(), { placed: 0, proposed: 1 })
+
+    // A trade of its own whose position is gone, its close not read yet: it waits for the close before the next one.
+    db().prepare("INSERT INTO live_orders (wallet, who, symbol, side, amount, notional, leverage, stop, state, order_id, at) VALUES (?, 'agent', 'ETH', 'long', '0.01', 30, 3, '2900', 'sent', 777002, ?)").run(wallet, t - 300)
+    fresh()
+    assert.deepEqual(await real.liveTick(), { placed: 0, proposed: 0 })
+    db().prepare("UPDATE live_orders SET closed_at = ?, exit = 3000, pnl = 0.2, close_reason = 'target' WHERE order_id = 777002").run(t - 3_600)
+    fresh()
+    assert.deepEqual(await real.liveTick(), { placed: 0, proposed: 1 })
+
+    // Today's result can't be read: its day stop can't be checked, so it waits.
+    balanceDown = true
+    fresh()
+    assert.deepEqual(await real.liveTick(), { placed: 0, proposed: 0 })
+    assert.ok(stepsOf(wallet, { account: 'real' }).some(x => x.text === 'I couldn’t read today’s result, so I can’t check my day stop. I’m waiting until I can.'))
+  } finally {
+    balanceDown = false
+    verdictDeps.callTrade = callTrade
+    delete process.env.ANTHROPIC_API_KEY
+    db().prepare('DELETE FROM live_orders WHERE wallet = ? AND order_id IN (777001, 777002)').run(wallet)
+    fresh()
+    real.setAgentMode(wallet, 'off')
+  }
 })
 
 test('withdraw: your own wallet signs; it goes to your own wallet; once only', async () => {

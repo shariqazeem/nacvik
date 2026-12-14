@@ -98,6 +98,11 @@ export type RealView = {
    */
   size: SizeView
   /**
+   * A change to its rules waiting to join its real trades (lib/agent/proven.ts): what changed, what its real trades
+   * keep meanwhile, and its practice since. null when its real trades use its rules as they are.
+   */
+  waiting?: { changes: string[]; kept: string[]; n: number; need: number; pnl: number } | null
+  /**
    * Nacvik's fee, through Pacifica's builder program: `fee` as a fraction of each order's size (0.0003 = 0.03%),
    * added to Pacifica's own fee once your wallet approves it. null while Nacvik charges nothing.
    */

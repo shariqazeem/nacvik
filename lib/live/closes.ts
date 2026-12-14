@@ -1,7 +1,9 @@
 import { db, now } from '@/lib/db'
-import { realCloseText, step } from '@/lib/agent/steps'
-import { closeNotice, notify } from '@/lib/push/notify'
-import { pacPositions, pacTrades, type PacTrade } from './pacifica'
+import { realCloseText, realPlaceText, step } from '@/lib/agent/steps'
+import { forgetVerdict } from '@/lib/agent/verdict'
+import { closeNotice, fillNotice, notify } from '@/lib/push/notify'
+import { pacOpenOrders, pacPositions, pacTrades, type PacOrder, type PacTrade } from './pacifica'
+import { closePosition, hasStop } from './real'
 import { ensure, type OrderRow } from './store'
 import { followAccount } from './streamfills'
 
@@ -76,6 +78,8 @@ function record(o: OrderRow, s: Settled) {
     .prepare('UPDATE live_orders SET closed_at = ?, exit = ?, pnl = ?, close_reason = ?, fill = COALESCE(fill, ?) WHERE id = ? AND closed_at IS NULL')
     .run(s.closedAt, s.exit, s.pnl, s.reason, s.entry, o.id).changes
   if (done !== 1) return false
+  // A yes it remembered on this market no longer stands once a trade there has closed (lib/agent/verdict.ts).
+  forgetVerdict(o.wallet, 'real', `pac-${o.symbol}`)
   const ref = { orderId: o.id, symbol: o.symbol }
   step(o.wallet, 'real', 'close', realCloseText({ symbol: o.symbol, side: o.side, reason: s.reason, exit: s.exit, pnl: s.pnl }), { key: `oc:${o.id}`, at: s.closedAt, ref, money: s.pnl })
   if (s.reason === 'stop' || s.reason === 'target' || s.reason === 'liquidated') {
@@ -104,6 +108,13 @@ export async function watchReal(): Promise<number> {
         // Followed on the live stream while its trade is open: the positions below cost no request.
         followAccount(wallet, 10 * 60_000)
         const open = new Set((await pacPositions(wallet)).map(p => p.symbol))
+        // Every trade it makes keeps its stop: checked on each look while the trade is open, not only after the fill.
+        const held = orders.filter(o => open.has(o.symbol))
+        if (held.length) {
+          const book = await pacOpenOrders(wallet).catch(() => null)
+          // A read that fails proves nothing: the next look checks again.
+          if (book) for (const o of held) await keepStop(o, book, t)
+        }
         for (const o of orders) {
           if (open.has(o.symbol)) continue
           const fills = await pacTrades(wallet, { symbol: o.symbol, startMs: o.at * 1000 - 60_000 })
@@ -127,4 +138,112 @@ export async function watchReal(): Promise<number> {
   } finally {
     watching = false
   }
+}
+
+/** Seconds between the two looks that must both find no stop before it closes the trade. */
+const NOSTOP_SEC = 45
+
+export const watchDeps = {
+  close: (wallet: string, symbol: string) => closePosition(wallet, symbol, 'agent'),
+  positions: (wallet: string) => pacPositions(wallet, { strict: true }),
+}
+
+/**
+ * One of its open trades, against the account's open orders: its stop is there, or it was missing on two looks in a
+ * row (the exchange catching up can hide it once), and then it closes the trade rather than hold it with no stop.
+ */
+export async function keepStop(o: OrderRow, book: PacOrder[], t: number): Promise<'ok' | 'seen' | 'closed' | 'failed' | 'gone'> {
+  if (hasStop(book, o.symbol, o.side === 'long' ? 'bid' : 'ask')) {
+    if (o.nostop_seen != null) db().prepare('UPDATE live_orders SET nostop_seen = NULL WHERE id = ?').run(o.id)
+    return 'ok'
+  }
+  if (o.nostop_seen == null) {
+    db().prepare('UPDATE live_orders SET nostop_seen = ? WHERE id = ?').run(t, o.id)
+    return 'seen'
+  }
+  if (t - o.nostop_seen < NOSTOP_SEC) return 'seen'
+  // A stop that just filled leaves no stop and no position: read the positions fresh before acting on it.
+  const still = await watchDeps.positions(o.wallet).catch(() => null)
+  if (!still) return 'seen'
+  if (!still.some(p => p.symbol === o.symbol)) return 'gone'
+  let closed = false
+  try {
+    await watchDeps.close(o.wallet, o.symbol)
+    closed = true
+  } catch {
+    // Said below: the trade is still open, with no stop. The next look tries again.
+  }
+  const text = closed
+    ? `My ${o.symbol} ${o.side} had no stop on the exchange any more, so I closed it. Every trade I make has a stop.`
+    : `My ${o.symbol} ${o.side} has no stop on the exchange, and my close didn’t go through. Close it on your desk now.`
+  step(o.wallet, 'real', 'close', text, { key: `nostop:${o.id}:${closed ? 'closed' : 'open'}`, ref: { orderId: o.id, symbol: o.symbol } })
+  notify(o.wallet, { kind: 'close', key: `nostop:${o.id}:${closed ? 'closed' : 'open'}`, title: closed ? `Your agent closed its ${o.symbol} trade` : `Your agent’s ${o.symbol} trade has no stop`, body: text, url: '/' })
+  if (closed) db().prepare('UPDATE live_orders SET nostop_seen = NULL WHERE id = ?').run(o.id)
+  return closed ? 'closed' : 'failed'
+}
+
+/** Looked for this long after it went out. */
+const RECONCILE_SEC = 900
+/** A row still 'sending' this long after it went out: the app stopped mid-order. */
+const SENDING_SEC = 60
+/** No opening fill this long after it went out: it didn't go through. */
+const NOFILL_SEC = 120
+
+/**
+ * The opening fills of one order the exchange didn't confirm: its side, after it went out, from one order id whose
+ * fills add up to its amount (2% either way). `taken`: order ids already recorded on other rows.
+ */
+export function matchFill(o: { side: 'long' | 'short'; amount: string; at: number }, fills: PacTrade[], taken: Set<number>): { orderId: number; price: number } | null {
+  const opening = o.side === 'long' ? 'open_long' : 'open_short'
+  const want = Number(o.amount)
+  if (!(want > 0)) return null
+  const groups = new Map<number, PacTrade[]>()
+  for (const f of [...fills].sort((a, b) => a.at - b.at)) {
+    if (f.side !== opening || f.at < o.at * 1000 - 5_000 || taken.has(f.orderId)) continue
+    groups.set(f.orderId, [...(groups.get(f.orderId) ?? []), f])
+  }
+  for (const [orderId, fs] of groups) {
+    const amount = sum(fs.map(f => f.amount))
+    if (Math.abs(amount - want) / want <= 0.02) return { orderId, price: tidy(sum(fs.map(f => f.price * f.amount)) / amount) }
+  }
+  return null
+}
+
+/**
+ * Orders the exchange didn't answer (a timeout, a gateway error) or that were mid-send when the app restarted, looked
+ * up in the account's fills. Found: it's the trade it is, with its fill, its stop check (watchReal) and, for your
+ * agent's, its place line and notice. Not found two minutes on: it didn't go through. Reads only.
+ */
+export async function reconcileOrders(): Promise<number> {
+  ensure()
+  const t = now()
+  const rows = db()
+    .prepare("SELECT * FROM live_orders WHERE reduce_only = 0 AND order_id IS NULL AND at > ? AND (state = 'unknown' OR (state = 'sending' AND at < ?)) ORDER BY id")
+    .all(t - RECONCILE_SEC, t - SENDING_SEC) as OrderRow[]
+  let found = 0
+  for (const o of rows) {
+    try {
+      const fills = await pacTrades(o.wallet, { symbol: o.symbol, startMs: o.at * 1000 - 5_000 })
+      const taken = new Set(
+        (db().prepare('SELECT order_id FROM live_orders WHERE wallet = ? AND symbol = ? AND order_id IS NOT NULL AND at >= ?').all(o.wallet, o.symbol, o.at - 60) as { order_id: number }[]).map(r => Number(r.order_id)),
+      )
+      const m = matchFill(o, fills, taken)
+      if (m) {
+        if (db().prepare("UPDATE live_orders SET state = 'sent', order_id = ?, fill = ?, error = NULL WHERE id = ? AND order_id IS NULL").run(m.orderId, m.price, o.id).changes !== 1) continue
+        found++
+        if (o.who === 'agent') {
+          step(o.wallet, 'real', 'place', `${realPlaceText({ symbol: o.symbol, side: o.side, notional: o.notional, leverage: o.leverage, stop: o.stop, why: null })} The exchange was slow to confirm it.`, { key: `o:${o.id}`, ref: { orderId: o.id, symbol: o.symbol }, by: o.by })
+          if (o.proposal_id == null) notify(o.wallet, fillNotice({ account: 'real', id: o.id, symbol: o.symbol, side: o.side, marginUsd: o.notional / o.leverage, leverage: o.leverage, fill: m.price, stop: o.stop == null ? null : Number(o.stop) }))
+        }
+        continue
+      }
+      if (t - o.at >= NOFILL_SEC) {
+        db().prepare("UPDATE live_orders SET state = 'failed', error = ? WHERE id = ? AND order_id IS NULL AND state IN ('unknown', 'sending')").run('It didn’t go through: the exchange shows no fill for it.', o.id)
+      }
+    } catch (e) {
+      // The history didn't answer: the next pass looks again.
+      console.error('reconcile', e instanceof Error ? e.message : e)
+    }
+  }
+  return found
 }

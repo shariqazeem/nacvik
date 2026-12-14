@@ -53,7 +53,8 @@ export type OrderRow = {
   order_id: number | null
   error: string | null
   reduce_only: number
-  state: 'sending' | 'sent' | 'failed' | null
+  /** 'unknown': the exchange didn't answer, so it may have gone through (lib/live/closes.ts reconciles it). */
+  state: 'sending' | 'sent' | 'failed' | 'unknown' | null
   fill: number | null
   proposal_id: number | null
   by: 'claude' | 'rules' | null
@@ -66,6 +67,8 @@ export type OrderRow = {
   /** "Would you have taken it?" on your agent's trade: 1 yes, 0 no, null not asked. */
   would: number | null
   would_at: number | null
+  /** When its open trade was first seen with no stop on the exchange. */
+  nostop_seen?: number | null
   at: number
 }
 
@@ -238,6 +241,8 @@ export function ensure() {
   // Your yes or no on your agent's trade ("Would you have taken it?").
   addColumn('live_orders', 'would', 'INTEGER')
   addColumn('live_orders', 'would_at', 'INTEGER')
+  // When its open trade was first seen with no stop on the exchange (lib/live/closes.ts); cleared when the stop shows.
+  addColumn('live_orders', 'nostop_seen', 'INTEGER')
   // Your limits (JSON MyLimitsKept; null is the defaults), and the day your own daily stop was hit.
   addColumn('live_accounts', 'mine', 'TEXT')
   addColumn('live_accounts', 'mine_stopped_day', 'INTEGER')

@@ -120,17 +120,18 @@ export type PacPosition = { symbol: string; side: 'bid' | 'ask'; amount: string;
 
 /**
  * The account's open positions: the live stream's latest snapshot when it follows the account, else a read.
- * `fresh` asks the API (falling back to the stream if the API doesn't answer).
+ * `fresh` asks the API (falling back to the stream if the API doesn't answer); `strict` asks the API and never
+ * falls back, for the read just before your agent's order.
  */
-export async function pacPositions(account: string, o: { fresh?: boolean } = {}): Promise<PacPosition[]> {
+export async function pacPositions(account: string, o: { fresh?: boolean; strict?: boolean } = {}): Promise<PacPosition[]> {
   const live = streamAccount(account)
-  if (live && !o.fresh) return live.positions
+  if (live && !o.fresh && !o.strict) return live.positions
   try {
     const rows = (await call<PacPosition[]>(`/positions?account=${encodeURIComponent(account)}`)) ?? []
     noteOpened(account, rows)
     return rows
   } catch (e) {
-    if (live) return live.positions
+    if (live && !o.strict) return live.positions
     throw e
   }
 }
