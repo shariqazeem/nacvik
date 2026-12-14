@@ -83,7 +83,7 @@ test('past prices count once tested: a failed test holds it back, too few trades
   assert.equal(readinessOf(inn({ ...base, past: { ...past, trades: 3, pnl: -2 } })).checks[3].s, 'too few in 30 days to judge')
   const lost = readinessOf(inn({ ...base, past: { ...past, trades: 12, pnl: -2.5 } }))
   assert.equal(lost.ready, false)
-  assert.equal(lost.next, 'Not yet: on the last 30 days of prices my rules made −$2.50 after fees. I keep practising, and your next trades rewrite them.')
+  assert.equal(lost.next, 'Not yet: on the last 30 days of prices my rules made −$2.50 after fees. I keep practising and look for a change that holds up, and your next trades rewrite my rules.')
   assert.equal(lost.checks[3].s, '12 trades · 2 won · last 30 days')
   assert.equal(readinessOf(inn({ ...base, past: { ...past, trades: 12, pnl: 0.8 } })).ready, true)
 })
@@ -91,7 +91,7 @@ test('past prices count once tested: a failed test holds it back, too few trades
 test('a strategy passed on to you shows whose it is', () => {
   const r = readinessOf(inn({ strategy: true, yours: 0, need: 0, practice: won(2), from: { name: 'maya', trades: 31 } }))
   assert.equal(r.checks[0].ok, true)
-  assert.equal(r.checks[0].v, 'maya’s 31 trades')
+  assert.deepEqual([r.checks[0].text, r.checks[0].v], ['Learned maya’s strategy', '31 trades'])
   assert.equal(r.checks[0].s, 'passed on to you')
 })
 

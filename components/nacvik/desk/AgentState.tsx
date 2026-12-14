@@ -1,6 +1,7 @@
 'use client'
 
-import { pct } from '@/lib/client/format'
+import { pct, usd } from '@/lib/client/format'
+import { REAL_LIMITS } from '@/lib/live/limits'
 import { PAST_TO_JUDGE } from '@/lib/agent/readiness'
 import { HoldButton, signed } from '../bits'
 import { exPairs, useHx } from '../state'
@@ -24,6 +25,10 @@ export function StateSec({ full = false }: { full?: boolean }) {
   const ex = h.example
   const per = ex ? 25 : v.real.size.perTradeUsd
   const lev = Math.min(v.real.limits.maxLeverage, lim.maxLeverage)
+  // Bounds, not estimates: your limit a trade on this account, and its day stop as the server holds it.
+  const equity = ex ? h.balance : (v.real.account?.equity ?? 0)
+  const oneTrade = equity * lim.riskPct
+  const aDay = ex ? Math.min(REAL_LIMITS.dailyLossUsd ?? 10, h.balance * lim.dailyPct) : v.real.today.agentStopUsd
   const inh = h.learned?.inherited ?? null
   const blocked = r.state === 'ready' ? h.lockedFor('agent') : null
   const rec = rd?.practice.recent
@@ -51,10 +56,30 @@ export function StateSec({ full = false }: { full?: boolean }) {
               {blocked}
             </p>
           ) : (
-            <HoldButton label="Hold to unlock" onDone={() => h.setSeat('agent')} className="k-btn w-full mt-3" data-unlock="1" />
+            <>
+              {/* The worst case before you hand it money: one trade at its stop, and a day, in dollars. */}
+              <div className="mt-3 grid grid-cols-2 gap-3" data-unlock-worst>
+                <div>
+                  <p className="k-small">One trade, at its stop</p>
+                  <p className="k-num text-[15px] font-semibold" style={{ color: 'var(--down)' }}>
+                    at most −{usd(oneTrade)}
+                  </p>
+                </div>
+                <div>
+                  <p className="k-small">A day</p>
+                  <p className="k-num text-[15px] font-semibold" style={{ color: 'var(--down)' }}>
+                    it stops at −{usd(aDay)}
+                  </p>
+                </div>
+              </div>
+              <HoldButton label="Hold to unlock" onDone={() => h.setSeat('agent')} className="k-btn w-full mt-3" data-unlock="1" />
+              <button type="button" className="k-btn sm q w-full mt-2" onClick={() => h.setSeat('together')} data-unlock-ask>
+                Unlock, and ask me before each trade
+              </button>
+            </>
           )}
           <p className="k-small mt-2">
-            It trades your balance on its own{where}: {per != null ? `$${per} a trade to start` : 'your size'}, {lev}× at most, a stop on every order, inside your limits ({pct(lim.riskPct, { dp: 0 })} a trade, −{pct(lim.dailyPct, { dp: 0 })} a day). One tap takes it back. {rd?.past ? 'Practice and past prices' : 'Its practice'}, not a promise.
+            It trades your balance on its own{where}: {per != null ? `up to $${per} a trade to start` : 'your size'}, {lev}× at most, a stop on every order, inside your limits ({pct(lim.riskPct, { dp: 0 })} a trade, −{pct(lim.dailyPct, { dp: 0 })} a day). With real money it trades only rules its practice has proved. One tap takes it back. {rd?.past ? 'Practice and past prices' : 'Its practice'}, not a promise.
           </p>
         </div>
       ) : r.state === 'trading' ? (
@@ -63,7 +88,7 @@ export function StateSec({ full = false }: { full?: boolean }) {
             <p className="text-[14px] leading-[19px] min-w-0">
               <b>{r.asks ? 'It asks before each trade.' : 'It trades your balance.'}</b>{' '}
               <span style={{ color: 'var(--ink-3)' }}>
-                {per != null ? `$${per} a trade` : 'Your size'}, {lev}× at most, inside your limits. It keeps learning.
+                {per != null ? `Up to $${per} a trade` : 'Your size'}, {lev}× at most, inside your limits. It keeps learning.
               </span>
             </p>
             <button type="button" className="k-btn sm line shrink-0" onClick={() => h.setSeat('you')} data-takeback>

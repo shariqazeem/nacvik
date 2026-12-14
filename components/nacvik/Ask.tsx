@@ -17,7 +17,7 @@ const tidy = (t: string) =>
 
 /** Ask your agent: real Claude, answering from your own record, streamed as it writes. */
 export function Ask({ bare = false }: { bare?: boolean }) {
-  const { v } = useHx()
+  const { v, example } = useHx()
   // It answers from your record, so it needs your wallet (an old practice session has no record now).
   const on = v.signedIn && !v.guest
   const [q, setQ] = useState('')
@@ -110,8 +110,14 @@ export function Ask({ bare = false }: { bare?: boolean }) {
         </p>
       )}
       <p className="k-small mt-2">
-        Your agent runs on Claude. It answers from your record: {v.me?.you.stats.trades ?? 0} closed {(v.me?.you.stats.trades ?? 0) === 1 ? 'trade' : 'trades'}
-        {(v.real.account?.equity ?? 0) > 0 ? `, ${usd(v.real.account?.equity ?? 0)} in your account` : ''}.
+        {example ? (
+          'Your agent runs on Claude. Here it answers from the example’s record.'
+        ) : (
+          <>
+            Your agent runs on Claude. It answers from your record: {v.me?.you.stats.trades ?? 0} closed {(v.me?.you.stats.trades ?? 0) === 1 ? 'trade' : 'trades'}
+            {(v.real.account?.equity ?? 0) > 0 ? `, ${usd(v.real.account?.equity ?? 0)} in your account` : ''}.
+          </>
+        )}
       </p>
     </section>
   )

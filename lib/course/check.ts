@@ -221,7 +221,7 @@ export function lessonLead(b: Basic, d: CheckDraft, levels: CheckLevel[], fmt: (
     return { ruler: { a: d.price, b: d.target, label: `+${cash(usd)} at take profit`, tone: 'up' }, line: `Your take profit at ${fmt(d.target)} closes it at +${cash(usd)}, fees in. Decided now, not in the moment.` }
   }
   const next = levelAhead(d.side, d.price, levels)
-  if (!next) return { say: 'No take profit yet, and no level ahead to set one at. Set one before you hold: decided now, not in the moment.' }
+  if (!next) return { say: 'No take profit yet, and no level ahead to set one at. Set one before you place it: decided now, not in the moment.' }
   const dist = Math.abs(next.price - d.price) / d.price
   const usd = d.size * dist - 2 * d.fee
   return { ruler: { a: d.price, b: next.price, label: `+${cash(usd)} at the level`, tone: 'up' }, line: `No take profit yet. The next level is ${pc(dist)} ${long ? 'up' : 'down'}: +${cash(usd)} there, fees in.` }

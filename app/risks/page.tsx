@@ -18,7 +18,7 @@ const TOC = [
   { id: 'stops', title: 'Stops limit losses' },
   { id: 'limits', title: 'Your limits' },
   { id: 'agent', title: 'Your agent can lose too' },
-  { id: 'calls', title: 'Calls aren’t the market' },
+  { id: 'calls', title: 'Practice isn’t the market' },
   { id: 'money', title: 'Where your money is' },
   { id: 'advice', title: 'Not advice' },
   { id: 'who', title: 'Who can use real money' },

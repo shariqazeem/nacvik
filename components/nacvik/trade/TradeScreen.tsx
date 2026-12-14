@@ -766,26 +766,20 @@ function BelowChart({ holding }: { holding: Pos | null }) {
                   <tr key={p.id} style={{ borderTop: '1px solid var(--line-2)' }}>
                     <td className="py-2.5 font-semibold">
                       <span className="flex items-center gap-2">
-                        <Ring size={10} /> {p.side === 'long' ? 'Long' : 'Short'} {p.symbol} {p.leverage}× <span className="cap text-[10.5px] px-1.5 py-[1px] rounded-[4px]" style={{ border: '1px solid var(--line)', color: 'var(--ink-3)' }}>No money</span>
+                        <Ring size={10} /> {p.side === 'long' ? 'Long' : 'Short'} {p.symbol} {p.leverage}× <span className="cap text-[10.5px] px-1.5 py-[1px] rounded-[4px]" style={{ border: '1px solid var(--line)', color: 'var(--ink-3)' }}>Practice</span>
                       </span>
                     </td>
                     <td>{usd(p.size)}</td>
                     <td>{px(p.entry)}</td>
-                    {verdictOf(p.context) == null ? (
-                      // You judge a call before you see how it goes: the mark and the result wait for your answer.
-                      <td colSpan={2}>
-                        <button type="button" onClick={() => h.go('agent')} className="press font-semibold underline underline-offset-4" data-judge-call={p.id}>
-                          Judge it first
+                    <td>{p.mark != null ? px(p.mark) : '…'}</td>
+                    <td className="font-semibold" style={{ color: tone(p.upnl ?? 0) }}>
+                      {signed(p.upnl ?? 0)}
+                      {verdictOf(p.context) == null && (
+                        <button type="button" onClick={() => h.go('agent')} className="press ml-2 k-small underline underline-offset-4" data-would-practice={p.id}>
+                          Would you take it?
                         </button>
-                      </td>
-                    ) : (
-                      <>
-                        <td>{p.mark != null ? px(p.mark) : '…'}</td>
-                        <td className="font-semibold" style={{ color: tone(p.upnl ?? 0) }}>
-                          {signed(p.upnl ?? 0)}
-                        </td>
-                      </>
-                    )}
+                      )}
+                    </td>
                     <td style={{ color: 'var(--down)' }}>{p.stop != null ? px(p.stop) : 'none'}</td>
                     <td style={{ color: p.target != null ? 'var(--up)' : 'var(--ink-3)' }}>{p.target != null ? px(p.target) : 'none'}</td>
                   </tr>

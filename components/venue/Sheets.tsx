@@ -93,7 +93,9 @@ function MeetAgent() {
       ? `I read ${n} of your ${n === 1 ? 'trade' : 'trades'} in ${h?.markets ?? 0} ${(h?.markets ?? 0) === 1 ? 'market' : 'markets'}${h?.first ? `, back to ${month(h.first)}` : ''}.`
       : h?.error
         ? 'Your history didn’t load just now. I try again in a few minutes, and I learn from every trade you make here.'
-        : 'You have no closed trades yet. I learn from your first one here.'
+        : (learned?.trades ?? 0) > 0
+          ? `I learned from ${learned!.trades} of your ${learned!.trades === 1 ? 'trade' : 'trades'}.`
+          : 'You have no closed trades yet. I learn from your first one here.'
   // A skill passed on to you is its teacher's, not yours: it says whose.
   const given = learned?.inherited && learned.inherited.keep === 'theirs' ? learned.inherited.name : null
   const next = learned?.strategy
@@ -184,7 +186,7 @@ function MeetAgent() {
           </p>
         )}
         <p className="text-[12.5px] text-ink-3 mt-2.5 leading-snug num">
-          Its limits: {v.real.size.words.size}, {REAL_LIMITS.maxLeverage}×, −{usd(v.real.today.agentStopUsd)} a day to start, always inside yours. Its size grows only with its own real record. Taking it back is one tap.
+          Its limits: {v.real.size.perTradeUsd != null ? `up to ${v.real.size.words.size}` : v.real.size.words.size}, {REAL_LIMITS.maxLeverage}×, −{usd(v.real.today.agentStopUsd)} a day to start, always inside yours. Its size grows only with its own real record. Taking it back is one tap.
         </p>
         {v.funded ? (
           <Btn className="w-full mt-4" onClick={() => finish('ticket')}>
@@ -279,7 +281,7 @@ function LimitsSheet() {
       <div className="mt-3 rounded-[16px] bg-paper-2 px-4 py-3 flex items-start gap-2.5 text-[13.5px] leading-snug num">
         <Ring size={13} className="mt-[3px] shrink-0" />
         <span>
-          Your agent: {v.real.size.words.size}, {v.real.limits.maxLeverage}×, −{usd(v.real.today.agentStopUsd)} a day, always inside yours.
+          Your agent: {v.real.size.perTradeUsd != null ? `up to ${v.real.size.words.size}` : v.real.size.words.size}, {v.real.limits.maxLeverage}×, −{usd(v.real.today.agentStopUsd)} a day, always inside yours.
         </span>
       </div>
       {(v.signedIn && !v.guest) || v.preview ? (

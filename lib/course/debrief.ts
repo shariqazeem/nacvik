@@ -172,7 +172,7 @@ function basicLines(b: Basic, t: DebriefTrade, feeRate: number): Lines {
             : `Your stop closed it at ${signedCents(pnl)}, inside the ${cash(worst)} you chose before you opened.`
           : `The most this trade could lose was ${cash(worst)}. You chose that number before you opened.`
     const v = stopPct != null ? Math.max(0.005, Math.round(stopPct * 1000) / 1000) : 0.02
-    return { you, agent: 'I set my stop before I open, and I leave it there.', next: 'Next time I’ll measure your stop against the nearest level before you hold.', rule: rule('stop-max', v) }
+    return { you, agent: 'I set my stop before I open, and I leave it there.', next: 'Next time I’ll measure your stop against the nearest level before you place it.', rule: rule('stop-max', v) }
   }
   if (b === 'leverage') {
     const moved = t.entry > 0 ? Math.abs(exit - t.entry) / t.entry : 0
@@ -182,12 +182,12 @@ function basicLines(b: Basic, t: DebriefTrade, feeRate: number): Lines {
         ? `At ${t.leverage}×, a ${pc(1 / t.leverage)} move takes the whole ${whole(t.margin)}. Liquidation came before your stop.`
         : `At ${t.leverage}×, ${sym} moved ${pc(moved)} and your ${whole(t.margin)} moved ${pc(moved * t.leverage)}: ${signedCash(gross)} before fees.`
     const v = t.leverage > 3 ? 3 : Math.max(1, Math.round(t.leverage))
-    return { you, agent: 'I keep leverage low enough that my stop closes a trade, never liquidation.', next: 'Next time I’ll show where your leverage liquidates you before you hold.', rule: rule('leverage', v) }
+    return { you, agent: 'I keep leverage low enough that my stop closes a trade, never liquidation.', next: 'Next time I’ll show where your leverage liquidates you before you place it.', rule: rule('leverage', v) }
   }
   if (b === 'cost') {
     const feePct = t.size > 0 ? t.fees / t.size : 0
     const you = `${cash(t.fees)} in fees on ${whole(t.size)} of ${sym}. ${sym} had to ${long ? 'rise' : 'fall'} ${pc(feePct)} before you made anything.`
-    return { you, agent: 'I skip moves too small to pay the fees.', next: 'Next time I’ll measure the fees against your take profit before you hold.', rule: rule('fees', 5) }
+    return { you, agent: 'I skip moves too small to pay the fees.', next: 'Next time I’ll measure the fees against your take profit before you place it.', rule: rule('fees', 5) }
   }
   if (b === 'level') {
     const near = long ? c.support : c.resistance
@@ -199,7 +199,7 @@ function basicLines(b: Basic, t: DebriefTrade, feeRate: number): Lines {
     else if (near) you = `You went in ${pc(dist(near))} from the nearest level, at ${price(near)}.`
     else you = `You went in at ${price(t.entry)} with no level near, so nothing on the chart said where you’d be wrong.`
     const agent = c.atLevel ? 'I go in at levels price has respected, like this one.' : 'I wait for a level price has respected twice.'
-    return { you, agent, next: 'Next time I’ll measure how far you are from the level before you hold.', rule: rule('level', null) }
+    return { you, agent, next: 'Next time I’ll measure how far you are from the level before you place it.', rule: rule('level', null) }
   }
   // The exit.
   const ran = heldFor(Math.max(0, (t.closed_at ?? t.opened_at) - t.opened_at))
@@ -214,7 +214,7 @@ function basicLines(b: Basic, t: DebriefTrade, feeRate: number): Lines {
           ? `Liquidated at ${price(exit)}: leverage closed it before anything else.`
           : `You closed it by hand at ${price(exit)}, ${ran} in: ${signedCents(pnl)}.${t.target == null ? ' No take profit was waiting.' : ''}`
   const agent = t.target != null ? 'I put my take profit on the order, at the next level.' : 'I set both exits before I open: the stop and a take profit.'
-  return { you, agent, next: 'Next time I’ll offer a take profit at its level before you hold.', rule: rule('target', null) }
+  return { you, agent, next: 'Next time I’ll offer a take profit at its level before you place it.', rule: rule('target', null) }
 }
 
 function habitLines(h: Habit, t: DebriefTrade, usual: number | null, feeRate: number): Lines {
@@ -228,7 +228,7 @@ function habitLines(h: Habit, t: DebriefTrade, usual: number | null, feeRate: nu
     return {
       you: lost ? `You opened ${m} after a loss. This one cost ${cents(pnl)}.` : `You opened ${m} after a loss, and this one made ${cents(pnl)}.`,
       agent: 'I wait an hour after a loss.',
-      next: 'Next time I’ll count the minutes since a loss before you hold.',
+      next: 'Next time I’ll count the minutes since a loss before you place it.',
       rule: rule('wait-after-loss', 60),
     }
   }
@@ -239,7 +239,7 @@ function habitLines(h: Habit, t: DebriefTrade, usual: number | null, feeRate: nu
     return {
       you: lost ? `You opened ${pc(run)} into a ${what}. That entry cost ${cents(pnl)}.` : `You opened ${pc(run)} into a ${what}, and it still made ${cents(pnl)}.`,
       agent: `I skip a market that just ${long ? 'ran' : 'dropped'} ${pc(v)} in an hour.`,
-      next: 'Next time I’ll measure the run before you hold.',
+      next: 'Next time I’ll measure the run before you place it.',
       rule: rule('chase', v),
     }
   }
@@ -247,7 +247,7 @@ function habitLines(h: Habit, t: DebriefTrade, usual: number | null, feeRate: nu
     return {
       you: lost ? `You went ${t.side} against the 1-hour trend. It cost ${cents(pnl)}.` : `You went ${t.side} against the 1-hour trend, and it made ${cents(pnl)}.`,
       agent: 'I trade with the 1-hour trend.',
-      next: 'Next time I’ll check the 1-hour trend before you hold.',
+      next: 'Next time I’ll check the 1-hour trend before you place it.',
       rule: rule('trend', null),
     }
   }
@@ -256,7 +256,7 @@ function habitLines(h: Habit, t: DebriefTrade, usual: number | null, feeRate: nu
     return {
       you: u != null ? `${t.leverage}×, above your usual ${u}×: ${signedCents(pnl)}. At ${u}× the same move was ${signedCents((pnl * u) / t.leverage)}.` : `At ${t.leverage}×, a ${pc(1 / t.leverage)} move takes the whole ${whole(t.margin)}. This one: ${signedCents(pnl)}.`,
       agent: u != null ? `I stay at your usual ${u}×.` : 'I stay at 3× or less.',
-      next: 'Next time I’ll measure your leverage against your usual before you hold.',
+      next: 'Next time I’ll measure your leverage against your usual before you place it.',
       rule: rule('leverage', u ?? 3),
     }
   }
@@ -266,7 +266,7 @@ function habitLines(h: Habit, t: DebriefTrade, usual: number | null, feeRate: nu
   return {
     you: !lost ? `You moved your stop wider, and this one made ${cents(pnl)}.` : worst0 != null && -pnl > worst0 + 0.005 ? `You moved your stop wider. It closed at ${signedCents(pnl)}, past the ${cash(worst0)} you first chose.` : `You moved your stop wider. It closed at ${signedCents(pnl)}.`,
     agent: 'I never move a stop wider.',
-    next: 'Next time I’ll measure your stop against the level before you hold, so it doesn’t need moving.',
+    next: 'Next time I’ll measure your stop against the level before you place it, so it doesn’t need moving.',
     rule: rule('stop-hold', null),
   }
 }

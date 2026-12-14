@@ -89,7 +89,7 @@ test('tried on past prices with nothing kept; kept, it trades by your edit, said
   assert.deepEqual(past.editNow(wallet), mine, 'the editor starts from your edit')
   assert.equal(past.pastStateOf(wallet).state, 'testing', 'its rules changed, so their test runs again')
   const said = (db().prepare('SELECT text FROM agent_steps WHERE wallet = ? ORDER BY id').all(wallet) as { text: string }[]).map(s => s.text)
-  assert.ok(said.some(s => s.startsWith('You edited my rules: Buy SOL on a dip in an uptrend') && s.endsWith('My practice, not past prices, is what makes me ready.')), said.join(' | '))
+  assert.ok(said.some(s => s.startsWith('You edited my rules: Buy SOL on a dip in an uptrend') && s.endsWith('I’m ready when my practice and past prices both hold up.')), said.join(' | '))
 
   past.answerChange(wallet, 'back', () => retested++)
   assert.equal(takenOf(wallet), null)

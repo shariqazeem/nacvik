@@ -99,7 +99,7 @@ export function Limits({ today, edit = true }: { today?: number; edit?: boolean 
           <Ring size={10} /> Your agent
         </span>
         <span className="num text-[13px] font-medium text-right" style={{ color: 'var(--agent-ink)' }}>
-          {v.real.size.words.size} · {Math.min(A.maxLeverage, mine.maxLeverage)}× · −{usd(v.real.today.agentStopUsd ?? A.dailyLossUsd ?? 10).replace('.00', '')} a day · always inside yours
+          {v.real.size.perTradeUsd != null ? `up to ${v.real.size.words.size}` : v.real.size.words.size} · {Math.min(A.maxLeverage, mine.maxLeverage)}× · −{usd(v.real.today.agentStopUsd ?? A.dailyLossUsd ?? 10).replace('.00', '')} a day · always inside yours
         </span>
       </div>
       {today != null && dayStop != null && (
@@ -162,8 +162,8 @@ export function useAgentNow(scope: 'market' | 'all' = 'market', said: string | n
                 ? `I’m watching with you.${mine.stop == null ? ' There’s no stop on this one.' : v.price != null ? ` Your stop is ${pct(Math.abs(v.price - mine.stop) / v.price, { dp: 1 })} away.` : ''}`
                 : call
                   ? verdictOf(call.context) == null
-                    ? `My call: ${call.side} ${call.symbol} from ${px(call.entry)}${call.stop != null ? `, stop ${px(call.stop)}` : ''}. No money on it. Would you have taken it? Judge it on the Agent tab before you see how it goes.`
-                    : `My call: ${call.side} ${call.symbol} from ${px(call.entry)}, ${signed(callPnl)} so far. No money on it.`
+                    ? `My practice trade: ${call.side} ${call.symbol} from ${px(call.entry)}${call.stop != null ? `, stop ${px(call.stop)}` : ''}. Practice money. Would you take it? Answer on the Agent page.`
+                    : `My practice trade: ${call.side} ${call.symbol} from ${px(call.entry)}, ${signed(callPnl)} so far. Practice money.`
                   : (fresh?.text ?? h.readText))))
   const job: JobKey = pr ? 'propose' : ex ? (h.steps[0]?.job ?? 'read') : deb ? 'debrief' : note ? 'notice' : its ? 'manage' : mine ? 'notice' : call ? 'propose' : (fresh?.job ?? 'read')
   const verb = JOBS.find(j => j.key === job)?.verb ?? 'Reads'

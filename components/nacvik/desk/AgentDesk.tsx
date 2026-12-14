@@ -137,7 +137,7 @@ export function AgentDesk() {
   const need = Math.max(1, h.readiness?.need ?? L?.needed ?? 5)
   const rules = (
     <div data-agent-rules>
-      <Hd l="What it learned from you" r={count ? (theirs ? `${count} · from ${inh!.name}’s trades` : allTrades ? `${count} · from your trades` : String(count)) : undefined} />
+      <Hd l={theirs ? `What it learned from ${inh!.name}` : 'What it learned from you'} r={count ? (theirs ? `${count} · from ${inh!.name}’s trades` : allTrades ? `${count} · from your trades` : String(count)) : undefined} />
       {L?.strategy?.headline && (
         <p className="px-4 pb-2.5 text-[16px] leading-[22px] font-[560] max-w-[620px]" data-agent-strategy>
           {L.strategy.headline}
@@ -163,14 +163,22 @@ export function AgentDesk() {
   // ---- its limits, inside yours ---------------------------------------------------------------------------------
   const lev = Math.min(v.real.limits.maxLeverage, v.real.mine.now.maxLeverage)
   const per = stranger || ex ? REAL_LIMITS.perTradeUsd : v.real.size.perTradeUsd
-  const dayStop = stranger || ex ? REAL_LIMITS.dailyLossUsd : (v.real.size.dayStopUsd ?? REAL_LIMITS.dailyLossUsd)
+  // Its day stop as the server holds it: its own, or yours when yours is tighter on this account.
+  const dayStop = stranger || ex ? (REAL_LIMITS.dailyLossUsd ?? 10) : v.real.today.agentStopUsd
+  const waiting = !stranger && !ex ? (v.real.waiting ?? null) : null
   const limits = (
     <div className="px-4 py-3" style={{ borderTop: '1px solid var(--line)' }} data-agent-limits>
       <Lab>Its limits, inside yours</Lab>
       <p className="k-num text-[14px] font-semibold mt-1">
-        {per != null ? `$${per} a trade` : 'Your size'} · {lev}× · −${dayStop} ends its day · a stop on every order
+        {per != null ? `up to $${per} a trade` : 'Your size'} · {lev}× · −${Number(dayStop.toFixed(2))} ends its day · a stop on every order
       </p>
-      {!stranger && !ex && v.real.size.words.next && <p className="k-small mt-1">{v.real.size.words.next}</p>}
+      {!stranger && !ex && h.ready.state === 'trading' && v.real.size.words.next && <p className="k-small mt-1">{v.real.size.words.next}</p>}
+      {waiting && (
+        <p className="text-[13.5px] leading-[18px] mt-2" style={{ color: 'var(--ink-2)' }} data-agent-waiting>
+          Its real trades keep {waiting.kept.join(', ')} until its new rules ({waiting.changes.join(', ')}) hold up in practice: {waiting.n} of {waiting.need} trades, {signed(waiting.pnl)}.
+        </p>
+      )}
+      {!stranger && !ex && h.ready.state !== 'trading' && <p className="k-small mt-1">With real money it trades only rules its practice has proved. A change joins its real trades after 5 practice trades at $0 or better.</p>}
     </div>
   )
 
@@ -213,6 +221,31 @@ export function AgentDesk() {
       )}
     </div>
   )
+
+  // ---- its real trades: each one it placed with real money, how it ended, and its replay ------------------------
+  const realRows = ex ? [] : (v.me?.you.closed ?? []).filter(p => p.who === 'agent').sort((x, y) => (y.closed_at ?? 0) - (x.closed_at ?? 0)).slice(0, 8)
+  const ended = (why: string | null) => (why === 'stop' ? 'its stop' : why === 'target' ? 'its take profit' : why === 'liquidated' ? 'liquidated' : 'closed')
+  const realList =
+    realRows.length || h.ready.state === 'trading' ? (
+      <div data-agent-real-trades>
+        <Hd l="Its real trades" r={real && real.trades ? `${plural(real.trades, 'trade')} · ${signed(real.pnl)}` : 'real USDC'} />
+        {realRows.length ? (
+          <div role="list">
+            {realRows.map(p => (
+              <button key={p.id} type="button" className="press w-full text-left" onClick={() => h.setReplay({ kind: 'trade', id: p.id })} data-agent-real-trade={p.id}>
+                <Rec t={p.closed_at ? hm(p.closed_at) : null} who="it" v={p.pnl != null ? signed(p.pnl) : undefined} tone={p.pnl != null ? tone(p.pnl) : undefined} why={`${p.leverage}× · ${p.stop != null ? `stop ${px(p.stop)}` : 'no stop'} · ended at ${ended(p.reason)} · replay`}>
+                  {p.side === 'long' ? 'Long' : 'Short'} {p.symbol}
+                </Rec>
+              </button>
+            ))}
+          </div>
+        ) : (
+          <p className="px-4 pb-3 k-small" data-agent-real-none>
+            None yet. Each one lands here with its replay.
+          </p>
+        )}
+      </div>
+    ) : null
 
   // ---- its practice: with practice money on live prices; each open one is yours to answer ---------------------
   const pracRows = ex ? exItems(h.readiness?.practice.n ?? 0) : [...j.items].sort((x, y) => y.openedAt - x.openedAt).slice(0, 8)
@@ -300,6 +333,7 @@ export function AgentDesk() {
         {rules}
         {!stranger && <StyleSec />}
         {!stranger && <PastSec />}
+        {!stranger && realList}
         {!stranger && practice}
         {limits}
         {buttons}
@@ -327,6 +361,7 @@ export function AgentDesk() {
         {rules}
         {!stranger && <StyleSec />}
         {!stranger && <PastSec />}
+        {!stranger && realList}
         {!stranger && practice}
         {reads}
         {ask}
@@ -368,7 +403,7 @@ function exItems(n: number): JudgeItem[] {
  * One practice trade: what it was, how it stands or ended, and your answer. An open one asks "Would you take it?":
  * one tap, kept on the trade, and your agent reads it the next time it writes your strategy.
  */
-function PracticeRow({ i }: { i: JudgeItem }) {
+export function PracticeRow({ i }: { i: JudgeItem }) {
   const wy = useWouldYou()
   const [mine, setMine] = useState<'yes' | 'no' | null>(null)
   const said = mine ?? i.verdict

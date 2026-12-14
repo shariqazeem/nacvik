@@ -148,6 +148,10 @@ export function AccountDesk() {
 }
 
 /** Before your first real order: a wallet, USDC in your account, and a trading key you approve. Gone once all three are done. */
+export function FirstOrderSetup() {
+  return <Setup />
+}
+
 function Setup() {
   const h = useHx()
   const { v } = h
@@ -218,7 +222,7 @@ function Limits() {
       />
       <div data-limits>
         <Row r={`${share(mine.riskPct)} a trade`} f={perTrade != null ? `${usd(perTrade)} at its stop, of ${usd(equity)}` : 'of your account, lost at its stop'} />
-        <Row r={`${mine.maxLeverage}× at most`} f="leverage, yours and your agent’s" />
+        <Row r={`${mine.maxLeverage}× at most`} f={`yours; your agent’s is ${Math.min(A.maxLeverage, mine.maxLeverage)}× at most`} />
         <Row r={`−${share(mine.dailyPct)} a day`} f={dayStop != null ? `−${usd(dayStop)} ends your day until 00:00 UTC` : 'of your account ends your day'} />
         <div className="k-rule" style={{ color: 'var(--agent-ink)' }}>
           <span className="min-w-0">
@@ -226,7 +230,7 @@ function Limits() {
               <WhoMark who="it" /> Your agent, inside yours
             </span>
             <span className="f pl-[18px]" style={{ color: 'var(--agent-ink)' }}>
-              {v.real.size.words.size} · {Math.min(A.maxLeverage, mine.maxLeverage)}× · −{money(v.real.today.agentStopUsd ?? A.dailyLossUsd ?? 10)} ends its day
+              {v.real.size.perTradeUsd != null ? `up to ${v.real.size.words.size}` : v.real.size.words.size} · {Math.min(A.maxLeverage, mine.maxLeverage)}× · −{money(v.real.today.agentStopUsd ?? A.dailyLossUsd ?? 10)} ends its day
             </span>
           </span>
           <span />

@@ -80,6 +80,8 @@ export function nextStep(s: NextIn): Next {
     return { key: 'its-open', eyebrow: `Its trade · ${s.its.side} ${s.its.symbol}`, title: `Open, ${money(s.its.pnl)} now.`, sub: 'One tap takes it back.', cta: 'Watch it', to: 'trade' }
   if (s.coming) return { key: 'coming', eyebrow: 'Your USDC', title: 'On its way.', sub: 'Confirmed on Solana. Your account shows it within a minute.', cta: 'Open the chart', to: 'trade' }
   if (!s.funded && startHere(s)) return startHere(s)!
+  // A trader whose history was read on connecting isn't before lesson 1: their account needs USDC, that's all.
+  if (!s.funded && s.closed > 0) return { key: 'fund', eyebrow: 'Your account', title: 'Add USDC to trade here.', sub: 'Your agent learns from your trades, and practises while you’re away. From $10.', cta: 'Add USDC', to: 'deposit' }
   if (!s.funded) return { key: 'fund', eyebrow: 'Before lesson 1', title: 'Add USDC to start the course.', sub: 'From your wallet to your trading account. From $10.', cta: 'Add USDC', to: 'deposit' }
   if (s.closed < COURSE_N) {
     const n = s.closed + 1

@@ -88,8 +88,8 @@ export function readinessOf(i: ReadinessIn): Readiness {
     {
       key: 'learned',
       ok: learned,
-      text: 'Learned your strategy',
-      v: i.from ? `${i.from.name}’s ${plural(i.from.trades, 'trade')}` : learned ? plural(i.yours, 'trade') : `${Math.min(i.yours, MIN_TRADES)} of ${MIN_TRADES} trades`,
+      text: i.from ? `Learned ${i.from.name}’s strategy` : 'Learned your strategy',
+      v: i.from ? plural(i.from.trades, 'trade') : learned ? plural(i.yours, 'trade') : `${Math.min(i.yours, MIN_TRADES)} of ${MIN_TRADES} trades`,
       s: i.from ? 'passed on to you' : i.marks ? `and ${plural(i.marks, 'mark')} you drew` : learned ? 'yours, losses included' : 'your trades and the marks you draw',
     },
     {
@@ -119,6 +119,9 @@ export function readinessOf(i: ReadinessIn): Readiness {
   const ready = checks.every(c => c.ok)
   let next: string | null = null
   if (!learned) next = i.yours ? `I write your strategy after ${plural(Math.max(1, i.need), 'more trade')} of yours.` : `I learn from your trades and the marks you draw. I write your strategy after your first ${MIN_TRADES} trades.`
+  // Past prices already say no: said now, whatever else is open, so no one waits days for an answer the screen has.
+  else if (past != null && pastJudged && !pastOk)
+    next = `Not yet: on the last ${past.days} days of prices my rules made ${usd(past.pnl)} after fees. I keep practising and look for a change that holds up, and your next trades rewrite my rules.`
   else if (!practised) next = `I’m practising your strategy: ${plural(PRACTICE_TO_READY - n, 'more practice trade')}, then I’ll tell you if I’m ready.`
   else if (!holds) next = recent.liquidated ? 'Not yet: one of my last practice trades was liquidated. I keep practising.' : `Not yet: my last ${PRACTICE_TO_READY} practice trades are ${usd(recent.pnl)} after fees. I keep practising.`
   else if (!pastOk)

@@ -103,7 +103,7 @@ export function useTicket() {
     }
     if (fit == null || fit <= 0) return
     if (d.amount > fit) setD(x => ({ ...x, amount: Math.max(n.least, Math.floor(fit)) }))
-  }, [fit, n?.squeezed, stopFit]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [fit, n?.squeezed, stopFit, d.amount]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Your agent's level on the winning side, as a take profit it can offer: resistance for a long, support for a short.
   const offer = useMemo(() => {
@@ -133,6 +133,16 @@ export function useTicket() {
     // Choosing a take profit any other way, or turning to the other side, lets go of the level.
     if ('targetPct' in p || ('side' in p && p.side !== d.side)) setPin(null)
     setD(next)
+  }
+  /**
+   * Sets the ticket as a suggestion, not as your own choice: the amount still comes down to fit your limit a trade,
+   * and a stop that leaves nothing placeable moves to the widest of 3%, 2%, 1% that fits. Start here's first trade.
+   */
+  const fitTo = (p: Partial<Draft>) => {
+    touched.current = false
+    stopTouched.current = false
+    if ('targetPct' in p || ('side' in p && p.side !== d.side)) setPin(null)
+    setD(x => ({ ...x, ...p }))
   }
   /** Sets the take profit on a price (your agent's level), or clears it. */
   const pinTarget = (at: number | null) => {
@@ -232,7 +242,7 @@ export function useTicket() {
   /** Over your limit at this stop, with room to raise it: the ticket offers your limits beside the fix. */
   const raise = Boolean(n && !block && !sent && !n.stopTooFar && (n.squeezed || n.over) && mine.riskPct < MY_BOUNDS.riskPct[1] - 1e-9)
 
-  return { v, d, set, pinTarget, lev, maxLev, n, sym, market, price, equity, free, room, fit, active, setActive, ready, connected, takerFee, builderFee, offer, dragStop, dragTarget, dragEnd, dragSeq, opening, sent, place, note, problem, repair, raise, blocked, money, mine }
+  return { v, d, set, fitTo, pinTarget, lev, maxLev, n, sym, market, price, equity, free, room, fit, active, setActive, ready, connected, takerFee, builderFee, offer, dragStop, dragTarget, dragEnd, dragSeq, opening, sent, place, note, problem, repair, raise, blocked, money, mine }
 }
 
 export type TicketState = ReturnType<typeof useTicket>

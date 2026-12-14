@@ -11,6 +11,7 @@ import type { Candle } from '@/lib/markets/types'
 import { lineAt, type ChartMark } from '@/lib/client/marks'
 import { heldOf, levelBand, lineBand, touchTol, zoneBand } from '@/lib/agent/held'
 import { useHx } from '../state'
+import { FirstOrderSetup } from '../desk/AccountDesk'
 import { Its, Lab } from '../desk/kit'
 import { useMoves } from './HowItMoves'
 import type { TicketState } from './useTicket'
@@ -49,9 +50,9 @@ export function StartHere({ t, hourly, marks, onMark, onMarkEnd, onLeave }: { t:
   const said = (k: string) => learnedLines(a).find(l => l.key === k)?.text ?? null
   const set = (x: StartAnswers) => st.answer(x)
   const next = () => st.go(i + 1)
-  // Your first real trade: $25 at 3×, or at the leverage you chose if that's lower.
+  // Your first real trade: up to $25 at 3× (or the leverage you chose, if lower), fitted to your limit a trade.
   const firstLev = Math.min(3, a.lev ?? 3, t.maxLev)
-  const setFirst = () => t.set({ lev: firstLev, amount: Math.max(n?.least ?? 10, 25), stopPct: a.stopPct ?? t.d.stopPct })
+  const setFirst = () => t.fitTo({ lev: firstLev, amount: Math.max(n?.least ?? 10, 25), stopPct: a.stopPct ?? t.d.stopPct })
 
   // The marking this lesson opened closes when you move on; the ticket below matches step 7 when you reach it.
   const marked = useRef(false)
@@ -344,21 +345,40 @@ export function StartHere({ t, hourly, marks, onMark, onMarkEnd, onLeave }: { t:
     ready = Boolean(a.tool)
   } else if (key === 'first') {
     title = 'Your first real trade'
-    line = `All of it, for real and small: $25 at ${firstLev}×, with a stop. You place it, and your agent learns from it.`
+    line = `All of it, for real and small: up to $25 at ${firstLev}×, with a stop. You place it, and your agent learns from it.`
     const setUp = () => {
       setFirst()
       document.querySelector('[data-ticket]')?.scrollIntoView({ behavior: 'smooth', block: 'center' })
     }
-    control = !st.connected ? (
-      <button type="button" className="k-btn sm press" onClick={() => v.connect()} data-start-connect>
-        Connect a wallet
-      </button>
+    const limit = pct(t.mine.riskPct, { dp: 1 })
+    const nn = t.n
+    // Connect, add USDC, approve trading: the Account page's three rows, each with its button, ticking as they're done.
+    control = !t.ready || !v.real.key.bound ? (
+      <div className="-mx-4">
+        <FirstOrderSetup />
+      </div>
     ) : (
       <button type="button" className="k-btn sm press" onClick={setUp} data-start-setup>
-        Set up $25 at {firstLev}×
+        Set up my first trade
       </button>
     )
-    result = !st.connected ? <>Then add USDC, and the ticket below places it for real. Until you place it, nothing moves.</> : !t.ready ? <>Add USDC to your account first; $10 is the least.</> : <>The ticket below is set; the order is yours to place.</>
+    result = !st.connected ? (
+      <>Until you place it, nothing moves.</>
+    ) : !t.ready ? (
+      <>
+        Your limit lets one trade lose {limit} of the account: $10 fits a small trade with a close stop, $25 a small trade, and $100 fits $25 at {firstLev}×.
+      </>
+    ) : nn && (nn.squeezed || nn.over || nn.tooSmall) ? (
+      <>
+        Even the smallest {t.sym} order could lose more than your limit ({usd(nn.cap)}) at a {pct(t.d.stopPct, { dp: 1 })} stop. Add USDC, or set a closer stop on the ticket.
+      </>
+    ) : nn ? (
+      <>
+        Set: {usd(t.d.amount)} at {t.lev}×, stop {pct(t.d.stopPct, { dp: 1 })}. At the stop it loses {usd(nn.risk)}, inside your limit of {usd(nn.cap)}. The order is yours to place.
+      </>
+    ) : (
+      <>The ticket below is set; the order is yours to place.</>
+    )
     agentHead = 'Your agent'
     agent = 'learns from every real trade you close, starting with this one.'
   } else {

@@ -7,7 +7,7 @@ import type { Record2 } from './state'
 const MIN_SPAN = 10
 
 /** Two lines on one paper: your trades in ink, your agent's calls in magenta, from the same start. */
-export function Beside({ r, height = 120, names = ['You', 'Calls'], units = ['trade', 'call'] }: { r: Record2; height?: number; names?: [string, string]; units?: [string, string] }) {
+export function Beside({ r, height = 120, names = ['You', 'Practice'], units = ['trade', 'practice trade'] }: { r: Record2; height?: number; names?: [string, string]; units?: [string, string] }) {
   const count = (n: number, u: string) => `${n} ${n === 1 ? u : `${u}s`}`
   const W = 340
   const H = height

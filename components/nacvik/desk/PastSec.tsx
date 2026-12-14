@@ -126,7 +126,7 @@ function Offer({ f, a }: { f: Found; a: Adapted }) {
           </button>
         </div>
         <p className="k-small mt-2" style={m.error ? { color: 'var(--down)' } : undefined}>
-          {m.error ? m.error.message : 'It practises the change with practice money first. Its practice, not past prices, is what makes it ready.'}
+          {m.error ? m.error.message : 'It practises the change first. Its real trades take it once 5 practice trades hold up at $0 or better.'}
         </p>
       </div>
     </div>
@@ -311,7 +311,7 @@ function EditRules({ now, run }: { now: Change; run: PastRun }) {
           Practise this
         </button>
         <p className="k-small mt-2" style={err ? { color: 'var(--down)' } : undefined}>
-          {err ?? 'Past prices, not a promise. It practises your edit with practice money first, and its practice decides when it’s ready.'}
+          {err ?? 'Past prices, not a promise. It practises your edit first; its real trades take it once 5 practice trades hold up at $0 or better.'}
         </p>
       </div>
     </div>

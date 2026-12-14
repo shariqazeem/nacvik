@@ -308,11 +308,11 @@ export function lessonOf(t: ReplayTrade, moves: Move[], held: ReturnType<typeof 
     : t.call
     ? lost
       ? worst != null
-        ? `No money on this call. Its stop kept it to ${usd(-t.pnl)}, inside the ${usd(worst)} it risked.`
-        : 'No money on this call.'
+        ? `Practice money on this one. Its stop kept it to ${usd(-t.pnl)}, inside the ${usd(worst)} it risked.`
+        : 'Practice money on this one.'
       : worst != null
-        ? `No money on this call. It risked up to ${usd(worst)}.`
-        : 'No money on this call.'
+        ? `Practice money on this one. It risked up to ${usd(worst)}.`
+        : 'Practice money on this one.'
     : lost
       ? worst != null
         ? `This ${its ? 'trade' : 'lesson'} cost ${usd(-t.pnl)}. ${its ? 'It had' : 'You’d'} chosen up to ${usd(worst)}.`

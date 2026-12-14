@@ -266,7 +266,7 @@ export async function keepEdit(wallet: string, c: Change, retest: (wallet: strin
   const found = foundOfEdit(c, run, changeWords(c, run.markets))
   takeChange(wallet, found)
   const id = event(wallet, 'agent_edit', `You edited your agent’s rules: ${found.words}. It practises them now, and tests them on past prices.`)
-  step(wallet, 'practice', 'learn', `You edited my rules: ${found.words}. On the last ${run.days} days of ${run.markets.join(' and ')} they made ${signed(run.pnl)} after fees, in ${run.trades} trade${run.trades === 1 ? '' : 's'}. I practise them now. My practice, not past prices, is what makes me ready.`, { key: `e:${id}` })
+  step(wallet, 'practice', 'learn', `You edited my rules: ${found.words}. On the last ${run.days} days of ${run.markets.join(' and ')} they made ${signed(run.pnl)} after fees, in ${run.trades} trade${run.trades === 1 ? '' : 's'}. I practise them now, and my real trades take them once 5 practice trades hold up. I’m ready when my practice and past prices both hold up.`, { key: `e:${id}` })
   retest(wallet)
   return 'It practises your edit now.'
 }
@@ -324,7 +324,7 @@ export function answerChange(wallet: string, answer: 'take' | 'keep' | 'back', r
   }
   takeChange(wallet, found)
   const id = event(wallet, 'agent_change', `You took your agent’s change: ${found.words}. It practises it now, and tests it on past prices.`)
-  step(wallet, 'practice', 'learn', `You took my change: ${found.words}. I practise it now. My practice, not past prices, is what makes me ready.`, { key: `e:${id}` })
+  step(wallet, 'practice', 'learn', `You took my change: ${found.words}. I practise it now, and my real trades take it once 5 practice trades hold up. I’m ready when my practice and past prices both hold up.`, { key: `e:${id}` })
   retest(wallet)
   return 'It practises the change now.'
 }

@@ -261,7 +261,7 @@ test('a parent passes their agent on: the skill passes, the wallet never shows, 
   assert.equal(g.strategy, true, 'it trades by the inherited skill')
   assert.equal(g.practice.n, 0, 'practice before the skill passed on doesn’t count')
   assert.equal(g.ready, false, 'no real money until it says it’s ready again')
-  assert.equal(g.checks[0].v, 'river-trader’s 6 trades')
+  assert.deepEqual([g.checks[0].text, g.checks[0].v], ['Learned river-trader’s strategy', '6 trades'])
   const acct = db().prepare('SELECT status, unlocked_at FROM live_accounts WHERE wallet = ?').get(child.wallet) as { status: string; unlocked_at: number | null }
   assert.deepEqual([acct.status, acct.unlocked_at], ['off', null], 'an unlocked agent is locked again when it takes a new skill')
 

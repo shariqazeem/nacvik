@@ -16,6 +16,8 @@ import { useLastVisit } from '../Since'
 import { useHx } from '../state'
 import { pnlNow } from '../trade/Cards'
 import { StateSec } from './AgentState'
+import { PracticeRow } from './AgentDesk'
+import { useJudge } from '../Judge'
 import { awayFor, Cells, dayOf, Hd, hm, Lab, PosRow, Rec, RuleRow, Spark, useFresh, type Who } from './kit'
 import { useRouter } from 'next/navigation'
 import { useStart } from '@/lib/client/start'
@@ -51,6 +53,7 @@ export function DeskView() {
       {d.next && <NextStrip d={d} />}
       {d.open.length > 0 && <OpenSec d={d} />}
       {d.itsDay && <DayCells d={d} />}
+      {d.r.state !== 'trading' && <PracticeSec />}
       {wide && <RulesSec />}
     </>
   )
@@ -94,7 +97,7 @@ function useDesk() {
     key: p.key,
     who: p.by === 'agent' ? 'it' : 'you',
     m: `${p.symbol} ${p.side} ${p.lev}× · ${usd(p.margin * p.lev)}`,
-    s: [`in ${px(p.entry)}`, p.stop != null ? `stop ${px(p.stop)}` : 'no stop', p.target != null ? `target ${px(p.target)}` : null].filter(Boolean).join(' · '),
+    s: [`in ${px(p.entry)}`, p.stop != null ? `stop ${px(p.stop)}` : 'no stop: only liquidation closes it', p.target != null ? `target ${px(p.target)}` : null].filter(Boolean).join(' · '),
     pnl: pnlNow(v, p),
     marketId: p.marketId,
   }))
@@ -160,13 +163,17 @@ function useDesk() {
   const took = steps.filter(s => since != null && s.at >= since && s.job === 'place').length
   const skipped = steps.filter(s => since != null && s.at >= since && s.skipped).length
 
-  // ---- its day ----
-  const dayStart = new Date(new Date(now * 1000).setHours(0, 0, 0, 0)).getTime() / 1000
-  const itsToday = steps.filter(s => s.at >= dayStart && s.money != null).reduce((a, s) => a + (s.money ?? 0), 0)
-  const placedToday = steps.filter(s => s.at >= dayStart && s.job === 'place').length
+  // ---- its day: real money only, from 00:00 UTC, as the server holds it to its day stop ----
+  const dayStart = Math.floor(now / 86_400) * 86_400
+  const itsOrders = (v.real.orders ?? []).filter(o => o.who === 'agent' && (o.kind ?? 'open') === 'open' && o.orderId != null)
+  const itsClosedToday = itsOrders.filter(o => o.closed && o.closed.at >= dayStart).reduce((a, o) => a + (o.closed?.pnl ?? 0), 0)
+  const itsOpenNow = (v.real.positions ?? []).filter(p => p.who === 'agent').reduce((a, p) => a + (p.upnl ?? 0), 0)
+  const placedToday = itsOrders.filter(o => o.at >= dayStart).length
   const strat = h.learned?.strategy ?? null
-  const dayStop = h.balance * (v.real.mine.now.dailyPct ?? 0.05)
-  const itsDay = r.state === 'trading' ? { pnl: itsToday, stop: dayStop, placed: placedToday, most: strat?.maxPerDay ?? 3, reading: (strat?.markets ?? []).map(m => m.symbol) } : null
+  const itsDay =
+    r.state === 'trading'
+      ? { pnl: itsClosedToday + itsOpenNow, stop: v.real.today.agentStopUsd, account: v.real.today.pnl, placed: placedToday, most: strat?.maxPerDay ?? 3, reading: (strat?.markets ?? []).map(m => m.symbol) }
+      : null
 
   const sinceBegan = h.record?.you.pnl ?? closed.reduce((a, p) => a + (p.pnl ?? 0), 0)
   const inTrades = all.reduce((a, p) => a + p.margin, 0) + (ex && h.agentPos ? h.agentPos.margin : 0)
@@ -265,15 +272,47 @@ function OpenSec({ d }: { d: D }) {
   )
 }
 
+/**
+ * While it learns: its open practice trades on the Desk, the newest one you haven't answered with its two buttons
+ * (your answers are among what it learns from), and how long its practice trades take, from its own record.
+ */
+function PracticeSec() {
+  const h = useHx()
+  const j = useJudge()
+  const open = j.items.filter(i => i.open)
+  if (!open.length) return null
+  const now = open.reduce((a, i) => a + (i.pnl ?? 0), 0)
+  const first = [...open].sort((x, y) => y.openedAt - x.openedAt).find(i => i.verdict == null) ?? null
+  const closed = (h.v.me?.agent.closed ?? []).filter(p => p.closed_at != null)
+  const hours = closed.length >= 2 ? closed.reduce((a, p) => a + ((p.closed_at ?? p.opened_at) - p.opened_at), 0) / closed.length / 3600 : null
+  const pace = hours != null ? `about ${hours < 1.5 ? 'an hour' : `${Math.round(hours)} hours`} each` : null
+  return (
+    <div style={{ borderTop: '1px solid var(--line)' }} data-desk-practice>
+      <Hd l="Its practice" r={`${open.length} open · ${signed(now)} now`} />
+      {first && (
+        <div role="list">
+          <PracticeRow i={first} />
+        </div>
+      )}
+      <div className="px-4 py-2.5 flex items-center justify-between gap-3">
+        <span className="k-small">practice money{pace ? ` · its practice trades take ${pace}` : ''}</span>
+        <button type="button" className="k-small underline underline-offset-2 press" onClick={() => h.go('agent')} data-desk-practice-all>
+          All on Agent
+        </button>
+      </div>
+    </div>
+  )
+}
+
 function DayCells({ d }: { d: D }) {
   const x = d.itsDay!
   const reading = x.reading.length ? x.reading[0] : 'SOL'
   return (
     <Cells
       items={[
-        { l: 'Its day', v: signed(x.pnl), tone: tone(x.pnl), s: `of a −${usd(x.stop)} stop` },
-        { l: 'Its trades', v: `${x.placed} of ${x.most}`, s: 'a day, at most' },
-        { l: 'Reading', v: reading, s: x.reading.length > 1 ? `and ${x.reading.length - 1} more` : 'on the hour' },
+        { l: 'Its day', v: signed(x.pnl), tone: tone(x.pnl), s: Math.abs(x.account - x.pnl) >= 0.01 ? `account ${signed(x.account)} · stops at −${usd(x.stop)}` : `real · stops at −${usd(x.stop)}` },
+        { l: 'Its trades', v: `${x.placed} of ${x.most}`, s: 'real, today (UTC)' },
+        { l: 'Reading', v: reading, s: x.reading.length > 1 ? `and ${x.reading.length - 1} more · every minute` : 'every minute' },
       ]}
     />
   )
@@ -336,10 +375,12 @@ function MiniChart() {
             {pct(v.change, { sign: true })}
           </span>
         )}
-        <span className="flex-1" />
+      </span>
+      {/* The legend on its own line, clear of the price tags on the chart's right edge. */}
+      <span className="flex items-center gap-3 px-4 mt-1">
         {yours.length > 0 && (
           <span className="k-small flex items-center gap-1.5">
-            <i className="k-you" /> yours
+            <i className="k-you" /> your marks
           </span>
         )}
         <span className="k-small flex items-center gap-1.5">
@@ -426,7 +467,7 @@ function RecordSec({ d }: { d: D }) {
       {shown.length === 0 ? (
         <div className="px-4 pb-4">
           <p className="text-[14px] leading-[19px]" style={{ color: 'var(--ink-2)' }}>
-            Nothing yet. Your first trade starts the record, and your agent writes beside it.
+            {h.v.signedIn && !h.v.guest ? 'Your agent started practising when you connected. Its first practice trade lands here, and your first trade starts your side of the record.' : 'Nothing yet. Your first trade starts the record, and your agent writes beside it.'}
           </p>
           <button type="button" className="k-btn sm mt-3" onClick={() => h.go('desk')}>
             Open {h.v.market?.symbol ?? 'SOL'}
