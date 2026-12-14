@@ -164,7 +164,12 @@ export function AgentDesk() {
   const lev = Math.min(v.real.limits.maxLeverage, v.real.mine.now.maxLeverage)
   const per = stranger || ex ? REAL_LIMITS.perTradeUsd : v.real.size.perTradeUsd
   // Its day stop as the server holds it: its own, or yours when yours is tighter on this account.
-  const dayStop = stranger || ex ? (REAL_LIMITS.dailyLossUsd ?? 10) : v.real.today.agentStopUsd
+  // The example's: the same rule on its own balance, as its ready card says.
+  const dayStop = ex
+    ? Math.min(REAL_LIMITS.dailyLossUsd ?? 10, h.balance * v.real.mine.now.dailyPct)
+    : stranger
+      ? (REAL_LIMITS.dailyLossUsd ?? 10)
+      : v.real.today.agentStopUsd
   const waiting = !stranger && !ex ? (v.real.waiting ?? null) : null
   const limits = (
     <div className="px-4 py-3" style={{ borderTop: '1px solid var(--line)' }} data-agent-limits>
