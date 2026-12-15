@@ -137,6 +137,22 @@ You need a Solana wallet (Phantom, Solflare, Backpack or any Wallet Standard wal
 3. **Approve trading.** Your wallet signs Pacifica's bind request for a trading key Nacvik holds encrypted, and, if you choose, Nacvik's 0.03% builder fee for exactly the rate shown.
 4. **Hold to place.** Long or Short, the stop is already on the order, and the machine has measured it. Hold the button until the fill crosses it.
 
+## How CoinGecko API is used
+
+Three places, all through the CoinGecko Pro API (`lib/coingecko.ts`), with the key on the server only. Wherever its data shows, it is labelled "Data by CoinGecko API".
+
+- **How it moves**, the feature built for this entry: on every ticket, a year of daily closes (`/coins/{id}/market_chart`) becomes a normal day (the median move), a rough day (the 1-in-20 move) and the year's worst day, in dollars at your own size and leverage, set against where your leverage liquidates (`lib/markets/moves.ts`, `app/api/moves`, [above](#how-it-moves-a-year-of-coingecko-data-on-your-ticket)). Start here teaches leverage on the same numbers.
+- **The price check** before every real order (`lib/live/pricecheck.ts`): Pacifica's mark against CoinGecko's price, at most a minute old, refused when more than 1% apart.
+- **Market context** on every setup the agent judges: rank, market cap, 24-hour volume, 24-hour and 7-day change, distance from its all-time high.
+
+## How Solana is used
+
+- **Sign in:** your wallet (Phantom, Solflare, Backpack or any Wallet Standard wallet) signs a one-time message, checked with ed25519 on the server (`lib/session.ts`). No transaction is sent.
+- **Deposit:** your wallet signs a USDC transfer into Pacifica's vault program on Solana mainnet, from 10 USDC, confirmed in seconds for a fraction of a cent (`lib/live/deposit.ts`). Its Solana calls go through the server to a Helius RPC (`app/api/solana/route.ts`), which allows only the calls a deposit needs.
+- **Trading:** real perps on Pacifica, on Solana. Your wallet signs Pacifica's bind request for a trading key Nacvik holds encrypted, and every order carries its stop, held on Pacifica ([How it is built](#how-it-is-built)).
+- **Withdraw:** your wallet signs the withdrawal, and withdrawals go to your own wallet.
+- **On chain:** the first round trip, 6 Dec 2026, is on Solscan under [What is real](#what-is-real).
+
 ## How it is built
 
 - **Stack:** Next.js 15 (App Router), React 19, Tailwind 4, framer-motion and react-query, on SQLite (better-sqlite3, WAL). The web app and the engine share the database. The first screen is rendered on the server with your session, so it arrives ready.
@@ -155,10 +171,7 @@ You need a Solana wallet (Phantom, Solflare, Backpack or any Wallet Standard wal
   - looks run beside the marking, so Claude thinking never holds up a stop.
 - **`lib/agent`:** the one next step on the Desk (`next.ts`: connect, its question, your open trade, the next lesson, then where your agent is), readiness and its announcement (`readiness.ts`, `gates.ts`), the three states (`ready.ts`), your answers on its practice (`judge.ts`, `would.ts`), the six skills (`skills.ts`: Markets, Direction, Entries, Size, Exits, Habits, each plain arithmetic on your closed trades), the learner and the strategy, the step log, proposals and coaching, the verdict cache, the daily summary.
 - **Claude** (`claude-opus-5-5` through the Anthropic SDK with structured outputs, `lib/agent/claude.ts`): writes your strategy from your own trades as plain rules with the trades and dollars behind each; gives a yes or a no with its reason on every setup, from the setup, your strategy, your rules, your recent answers and the CoinGecko context; answers Ask about your own trades. No Claude, no trade: if Claude can't be reached or today's budget is spent, the agent proposes and places nothing (`lib/agent/budget.ts`).
-- **CoinGecko** (`lib/coingecko.ts`, the Pro API with the key on the server only), three uses:
-  - **How it moves** on every ticket: a year of daily closes (`/coins/{id}/market_chart`) as a normal, rough and worst day in dollars at your leverage (`lib/markets/moves.ts`, [above](#how-it-moves-a-year-of-coingecko-data-on-your-ticket));
-  - **the price check** before every real order (`lib/live/pricecheck.ts`): Pacifica's mark against CoinGecko's price, at most a minute old, refused when more than 1% apart;
-  - **market context** on every setup the agent judges (rank, market cap, 24-hour volume, 24-hour and 7-day change, distance from its all-time high).
+- **CoinGecko** (`lib/coingecko.ts`): its three uses are under [How CoinGecko API is used](#how-coingecko-api-is-used).
 - **`lib/live`**, real money on Pacifica:
   - **Deposit:** built in the browser from Pacifica's published SDK (`deposit.ts`). Its Solana calls go through the server to a Helius RPC (`app/api/solana/route.ts`), which allows only the calls a deposit needs, so no RPC key reaches the browser.
   - **Trading key:** an ed25519 key for your account, bound by your wallet's signature, encrypted at rest with AES-256-GCM (`keys.ts`). Taking it back deletes our only copy.
@@ -171,7 +184,11 @@ You need a Solana wallet (Phantom, Solflare, Backpack or any Wallet Standard wal
 
 **Tests:** `npm test` runs 325 tests in 49 files with `tsx --test`: the trade math (fees, funding, liquidation); the course, the debrief's three lines and its habits; the ticket checks and their order; rules kept and broken, inside and outside; the replay's beats, its version (no trade, the level that never fills, the stop past the level, lower leverage, worse than yours), its path from the page's readings or the candles, and candles filled forward; What if's moves, leverage scaled, the take profit that fills and the pick made from the entry alone; How it moves (the median day, the 1-in-20 day, the worst day each way, dollars never past the margin, too few days says nothing); the one next step on the Desk (Start here before any money); readiness (each check, a liquidation, past prices, a strategy passed on) and the three states; past prices (fills, fees and slippage, the stop first, its limits, and no decision that reads the future) and the change it finds (the pick never sees the days that check it; taking a change and going back); your own edit (kept inside its limits, tried with nothing kept and in under a second, kept as yours and undone); practice on the basics (the rules alone, never counted toward ready), on the strategy your Start here answers wrote (kept inside your limits, never counted toward ready) and by pair (the busiest in turn, a pair left after a loss, a pair earned for real money); how you analyse (your tool and zone width from your marks, slips left out, and a dip into a zone your width counted as a touch); what you do mid-trade as findings with their dollars, and every lesson's source; the unlock gate and the ready announcement; your answers kept as evidence and the rule a proposal names; practice trades sized as the real trade would be on $1,000, $150, $30 and $10, and as its first real trade with no USDC; Claude's budget; your limits, the agent's limits, the day stop with trades open and earned size; Nacvik's fee, byte for byte; Pacifica signing and its rate limit; the CoinGecko price check; public agent pages, with no wallet or transaction leaking unless its owner chooses; your marks (levels, zones, lines and notes, their checks and moves, and your agent trading at them first); passing an agent on (the single-use link, readiness shown again and an unlocked agent locked, the teacher's trades as lessons with their size and why, and later trades shared only while the teacher chooses); real money carried out (an order Pacifica didn't confirm, found in the fills or failed; a missing stop closed; candles that stopped; the wait after a loss; a close not yet read; no order without today's result); and the rules it trades with real money (a change waits for 5 practice trades at $0 or better, a safer one joins at once).
 
-**Run it locally** with Node 22 or later. `.env.example` lists every variable with what it is for; the CoinGecko features need `COINGECKO_API_KEY`, a CoinGecko Pro key, used only on the server.
+![The desktop, signed out: every market on the left; the chart with your agent's two levels (resistance, 4 touches; support, 3 touches), the try ticket's stop and where 3× liquidates, and its line under the chart; the ticket with its measure (this long is against SOL's 1-hour trend), Wait, and How it moves open](docs/screens/desktop.jpg)
+
+## Setup
+
+Run it locally with Node 22 or later. `.env.example` lists every variable with what it is for; the CoinGecko features need `COINGECKO_API_KEY`, a CoinGecko Pro key, used only on the server.
 
 ```bash
 npm install
@@ -181,8 +198,6 @@ npm run dev                  # the app on http://localhost:3100
 npm run engine               # marking, agents, history, notifications
 npm test
 ```
-
-![The desktop, signed out: every market on the left; the chart with your agent's two levels (resistance, 4 touches; support, 3 touches), the try ticket's stop and where 3× liquidates, and its line under the chart; the ticket with its measure (this long is against SOL's 1-hour trend), Wait, and How it moves open](docs/screens/desktop.jpg)
 
 ## What is not there yet
 
