@@ -141,7 +141,7 @@ You need a Solana wallet (Phantom, Solflare, Backpack or any Wallet Standard wal
 
 Three places, all through the CoinGecko Pro API (`lib/coingecko.ts`), with the key on the server only. Wherever its data shows, it is labelled "Data by CoinGecko API".
 
-- **How it moves**, the feature built for this entry: on every ticket, a year of daily closes (`/coins/{id}/market_chart`) becomes a normal day (the median move), a rough day (the 1-in-20 move) and the year's worst day, in dollars at your own size and leverage, set against where your leverage liquidates (`lib/markets/moves.ts`, `app/api/moves`, [above](#how-it-moves-a-year-of-coingecko-data-on-your-ticket)). Start here teaches leverage on the same numbers.
+- **How it moves**, the feature built for this entry: on the ticket of every market CoinGecko has a coin for, a year of daily closes (`/coins/{id}/market_chart`) becomes a normal day (the median move), a rough day (the 1-in-20 move) and the year's worst day, in dollars at your own size and leverage, set against where your leverage liquidates (`lib/markets/moves.ts`, `app/api/moves`, [above](#how-it-moves-a-year-of-coingecko-data-on-your-ticket)). Start here teaches leverage on the same numbers.
 - **The price check** before every real order (`lib/live/pricecheck.ts`): Pacifica's mark against CoinGecko's price, at most a minute old, refused when more than 1% apart.
 - **Market context** on every setup the agent judges: rank, market cap, 24-hour volume, 24-hour and 7-day change, distance from its all-time high.
 
@@ -230,7 +230,7 @@ The perps build's own demo, from 8 December: [youtu.be/yfPlIlHK3dg](https://yout
 From 9 December, for CoinGecko's Long Tail:
 
 - **Learning, Ready, Trading** (13 December): one path in place of the four modes; past prices, its rules on the last 30 days, the fourth of its checks; and when they don't hold up, one change it found that did, yours to take; and practice from the moment you connect, on the basics and then on your pairs and the busiest ones, each pair's record feeding back; and how you analyse, read from your marks, with its levels drawn like yours on every pair and read the same way. Your agent learns from your trades and the marks you draw, practises your strategy with practice money all the time, and says it's ready on evidence you can check; unlocking it is yours.
-- **How it moves** (12 December), the CoinGecko feature, separate from everything above: a year of CoinGecko daily closes on every ticket, as a normal, rough and worst day in dollars at your leverage, against where it liquidates.
+- **How it moves** (12 December), the CoinGecko feature, separate from everything above: a year of CoinGecko daily closes on the ticket of every market CoinGecko has a coin for, as a normal, rough and worst day in dollars at your leverage, against where it liquidates.
 - **What if** (12 December): every trade you close opens as the same candles with one move changed, priced with fees in, with your agent's pick made from the entry alone, and Make it a rule. It replaces the replay for your trades.
 - **Today** (12 December): home for your account, with your agent's sentence, the one next step and the way there; Today, Trade and Playbook as the three tabs; your agent's face, mode and progress in the header.
 - **The chart, rebuilt** (12 December): candles in ink, levels that say what they are, its face on the rail, Its levels to read the bare chart, the axis kept clear of labels, and a calmer chart with the ticket open.
