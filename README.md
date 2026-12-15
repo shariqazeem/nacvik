@@ -2,7 +2,7 @@
 
 **Learn perps on real money. Train the agent that trades for you.**
 
-**Demo video (3 min, a real trade on mainnet):** [youtu.be/yfPlIlHK3dg](https://youtu.be/yfPlIlHK3dg) · **Live:** [nacvik.xyz](https://nacvik.xyz)
+**Demo video (2:20, a real trade on mainnet):** [youtu.be/_14SzwDI3aM](https://youtu.be/_14SzwDI3aM) · **Live:** [nacvik.xyz](https://nacvik.xyz)
 
 - **The user and the problem:** someone new to perps, or someone who keeps losing at them. Perps venues are built for volume and teach nothing. Nacvik is a perps venue on Solana that teaches: real USDC from $10, a stop on every order, and the first five trades are a course.
 - **Works end to end on Solana mainnet** at **[nacvik.xyz](https://nacvik.xyz)**: deposit from your wallet, approve trading, place with a stop, close, the debrief, the rule, withdraw. The first round trip: a 10 USDC deposit ([Solscan](https://solscan.io/tx/HpdVEbYPkxjakqmh43QiBw3QqCeacR1ZrCadcgXveJba2j3MMhRwoKqrW96Q7SL35ffnzzqY9uiaVh1WtMrGxd2)), then Pacifica orders `15498096382` (long SOL at 3×, stop $59.97) and `15498116340` (the close), 6 December 2026.
@@ -224,6 +224,8 @@ Everything else is new from 1 December:
 - **Your agent on the chart** (7 December): the trade screen as the first screen with a ticket you can try before connecting, the machine on the rail, your stop measured against its levels, the close run back second by second from prices recorded every two seconds, Trade, Agent and Learn as three tabs, the desktop as a venue, a chart you can move, and leverage measured on the chart.
 - **The handover loop** (8 December): the course of five named lessons and the tuition cap; the debrief's three lines on every close with Make it a rule; the playbook you share, with each rule's source and "you kept 3 of 4"; the ticket that remembers, with its ruler, its line, Watch and Wait, kept and broken; the replay rebuilt in three beats with its version (Compares) and a path that is never missing, on mark-price candles; "Learn perps on real money. Train the agent that trades for you." and both halves under every mode; judged calls in Shadow mode, with your judgement as evidence, and the rule of yours each proposal names.
 - **The Nacvik name and design,** and most of the test files.
+
+The perps build's own demo, from 8 December: [youtu.be/yfPlIlHK3dg](https://youtu.be/yfPlIlHK3dg).
 
 From 9 December, for CoinGecko's Long Tail:
 
