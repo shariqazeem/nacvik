@@ -73,6 +73,11 @@ async function get<T>(path: string, kind: Priority = priorityNow() ?? 'view'): P
 let marketsCache: { at: number; list: PacMarket[] } | null = null
 let marketsLoading: Promise<PacMarket[]> | null = null
 
+/** A market's maximum leverage on Pacifica, from the last list read (null before one has been). */
+export function pacMaxLeverage(symbol: string): number | null {
+  return marketsCache?.list.find(m => m.symbol === symbol)?.maxLeverage ?? null
+}
+
 /** Every perpetual market Pacifica lists (cached for 10 minutes). */
 export async function pacMarkets(): Promise<PacMarket[]> {
   if (marketsCache && Date.now() - marketsCache.at < 600_000) return marketsCache.list

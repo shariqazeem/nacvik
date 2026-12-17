@@ -4,6 +4,7 @@ import { claudeOn, writeRead } from '@/lib/agent/claude'
 import { learn, type Finding, type Rule } from '@/lib/agent/learn'
 import { BusyError, mayCall, refreshIn, waitTurn, withPriority } from '@/lib/markets/pacbudget'
 import { equityFrom, orderFromPacifica } from './history'
+import { pacMarkets } from '@/lib/markets/pacifica'
 import { PacificaError, pacEquityRange, pacFillsPage, pacLeaderboard, pacLeverages, pacOrdersPage, type PacFillRow, type PacOrderRow } from './pacifica'
 import { lessonsOf, tradesFrom } from './realtrades'
 import { fillFromPacifica, type Fill } from './roundtrips'
@@ -221,6 +222,8 @@ export async function readAddress(address: string, onStep: (s: ReadStep) => void
     .sort((a, b) => a.at - b.at || a.id - b.id)
   const orders = h.orders.map(orderFromPacifica).sort((a, b) => a.at - b.at || a.orderId - b.orderId)
   const trades = tradesFrom({ fills, orders, levs: h.levs, equityAt: equityFrom(h.equity) })
+  // Each market's maximum leverage bounds the rules: Pacifica's market list, kept for ten minutes.
+  await pacMarkets().catch(() => null)
   const lessons = lessonsOf(address, trades, [])
   const learned = learn(lessons)
   onStep({ step: 'trades', trades: learned.trades })

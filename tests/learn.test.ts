@@ -140,3 +140,17 @@ test('what you do mid-trade becomes findings with their dollars, and every lesso
   assert.equal(theirSource('from your SOL trades at your marks, 12 Dec', 'Sam'), 'from Sam’s SOL trades at Sam’s marks, 12 Dec')
   assert.equal(sourceOf([]), undefined)
 })
+
+test('high leverage that made money overall is no mistake, and the leverage rule only cites a sweet spot it sits in', () => {
+  // Wins at 25× on BTC, small wins and two bigger losses at 10× or more elsewhere, low-leverage wins in between.
+  const big = [1, 2, 3].map(() => trade({ market_id: 'pac-BTC', symbol: 'BTC', leverage: 25, max_leverage: 50, pnl: 900, exit: 104 }))
+  const hiLosers = [1, 2].map(() => trade({ market_id: 'pac-ETH', symbol: 'ETH', leverage: 12, max_leverage: 50, pnl: -150, exit: 98 }))
+  const small = [1.2, 1.4, 2.3, 1.8].map(leverage => trade({ leverage, max_leverage: 20, pnl: 20 }))
+  const l = learn([...big, ...hiLosers, ...small])
+  assert.ok(!l.mistakes.some(m => m.key === 'leverage'), 'trading at 10× or more made money here')
+  assert.ok(l.best.some(b => b.title === 'Your sweet spot is 16× and up'))
+  const rule = l.strategy!.lines!.find(r => r.key === 'leverage')!
+  assert.equal(rule.text, '2× or less.')
+  assert.equal(rule.why, '4 of your 7 winning trades ran at 2× or less.')
+  assert.equal(rule.impact, undefined, 'no dollars from a sweet spot it is not in')
+})

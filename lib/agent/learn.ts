@@ -119,6 +119,14 @@ const median = (xs: number[]) => {
   return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2
 }
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
+
+/** Leverage bands for the sweet spot: the band your winning trades made the most in. */
+const BANDS: [string, (l: number) => boolean][] = [
+  ['1–3×', l => l <= 3],
+  ['4–7×', l => l > 3 && l <= 7],
+  ['8–15×', l => l > 7 && l <= 15],
+  ['16× and up', l => l > 15],
+]
 const holdOf = (t: T) => (t.closed_at ?? t.opened_at) - t.opened_at
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
@@ -259,8 +267,10 @@ function mistakes(all: T[]): Finding[] {
     })
   }
 
+  // Only when trading at 10× or more lost money overall: its losers alone can't say it costs you (+$7,260 at 25×
+  // from an account whose 10× losers lost $470, 17 Dec).
   const high = losers.filter(t => t.leverage >= 10)
-  if (high.length >= 2 && Math.abs(sum(high)) >= 0.4 * lossTotal) {
+  if (high.length >= 2 && Math.abs(sum(high)) >= 0.4 * lossTotal && sum(all.filter(t => t.leverage >= 10)) < 0) {
     const low = all.filter(t => t.leverage < 10)
     out.push({
       key: 'leverage',
@@ -464,13 +474,7 @@ function bestMoves(all: T[]): Finding[] {
     })
   }
 
-  const bands: [string, (l: number) => boolean][] = [
-    ['1–3×', l => l <= 3],
-    ['4–7×', l => l > 3 && l <= 7],
-    ['8–15×', l => l > 7 && l <= 15],
-    ['16× and up', l => l > 15],
-  ]
-  const band = bands
+  const band = BANDS
     .map(([name, f]) => ({ name, ts: all.filter(t => f(t.leverage)) }))
     .filter(b => b.ts.length >= 2 && sum(b.ts) > 0)
     .sort((a, b) => sum(b.ts) - sum(a.ts))[0]
@@ -583,7 +587,10 @@ function strategyFrom(all: T[], best: Finding[], bad: Finding[]): Strategy {
   rules.push(`Waits ${cooldownMin} minutes after a loss before trading again${has('revenge') ? ': you lost money jumping straight back in' : has('because-after-loss') ? ': your “after a loss” trades lost' : ''}.`)
   rules.push(`At most ${maxPerDay} trades a day.`)
 
-  const lines = plainLines({ list, sides, withTrendOnly, entry, leverage, stopPct, cooldownMin, maxPerDay }, best, bad)
+  // As whole numbers, as the rule says it: at least half of them, when the rule is their middle leverage.
+  const atOrUnder = basis.filter(t => Math.round(t.leverage) <= leverage).length
+  const leverageWhy = `${atOrUnder} of your ${plural(basis.length, basis === winners ? 'winning trade' : 'trade')} ran at ${leverage}× or less.`
+  const lines = plainLines({ list, sides, withTrendOnly, entry, leverage, leverageWhy, stopPct, cooldownMin, maxPerDay }, best, bad)
   return { markets, sides, withTrendOnly, entry, maxMove1h, leverage, marginPct, stopPct, targetPct, cooldownMin, maxPerDay, rules, lines }
 }
 
@@ -593,7 +600,7 @@ function strategyFrom(all: T[], best: Finding[], bad: Finding[]): Strategy {
  * cut a mistake come first, the most expensive first.
  */
 function plainLines(
-  s: { list: string; sides: Side[]; withTrendOnly: boolean; entry: Strategy['entry']; leverage: number; stopPct: number; cooldownMin: number; maxPerDay: number },
+  s: { list: string; sides: Side[]; withTrendOnly: boolean; entry: Strategy['entry']; leverage: number; leverageWhy?: string; stopPct: number; cooldownMin: number; maxPerDay: number },
   best: Finding[],
   bad: Finding[],
 ): Rule[] {
@@ -615,10 +622,13 @@ function plainLines(
   {
     const liq = bad.find(y => y.key === 'liquidated')
     const hi = bad.find(y => y.key === 'leverage')
-    const band = best.find(y => y.key === 'leverage-band')
+    // The sweet spot backs the rule only when the rule's leverage is in it ("2× or less" because "your wins were
+    // 16× and up" read as nonsense, 17 Dec): otherwise, how many of the trades it's based on ran at it or less.
+    const sweet = best.find(y => y.key === 'leverage-band')
+    const band = sweet && BANDS.some(([name, has]) => sweet.title.endsWith(name) && has(s.leverage)) ? sweet : undefined
     const low = best.find(y => y.key === 'backed-off')
     const from = hi ?? liq ?? low ?? band
-    const why = hi ? `${n(hi)} at 10× or more lost ${dollars(hi.impact)}.` : liq ? `${liq.title}: ${dollars(liq.impact)} gone.` : low ? `When you lowered it before opening, you made ${dollars(low.impact)}.` : band ? `Your wins were ${band.title.replace('Your sweet spot is ', '')}.` : undefined
+    const why = hi ? `${n(hi)} at 10× or more lost ${dollars(hi.impact)}.` : liq ? `${liq.title}: ${dollars(liq.impact)} gone.` : low ? `When you lowered it before opening, you made ${dollars(low.impact)}.` : band ? `Your wins were ${band.title.replace('Your sweet spot is ', '')}.` : s.leverageWhy
     add('leverage', s.leverage <= 1 ? '1× only.' : `${s.leverage}× or less.`, from, why)
   }
   {

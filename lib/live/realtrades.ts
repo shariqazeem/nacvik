@@ -2,7 +2,7 @@ import { db } from '@/lib/db'
 import type { Position } from '@/lib/practice/book'
 import { BECAUSE, type Because } from '@/lib/practice/draft'
 import { readCandles, tradeContext, type MarketRead } from '@/lib/agent/read'
-import { pacCandlesBetween } from '@/lib/markets/pacifica'
+import { pacCandlesBetween, pacMaxLeverage } from '@/lib/markets/pacifica'
 import { equityAt, fillsOf, keepRead, leveragesOf, ordersOf, readOf, type KeptOrder } from './history'
 import { allMarks, markTolerance, marksAt, nearMarks, zonesAt } from '@/lib/agent/marks'
 import { tripsFrom, type Trip } from './roundtrips'
@@ -186,7 +186,9 @@ export function lessonsOf(wallet: string, trades: RealTrade[] = realTrades(walle
       kind: 'perp',
       side: t.side,
       leverage,
-      max_leverage: leverage,
+      // The market's own maximum. The trade's leverage here capped the strategy at the lowest leverage used in any
+      // market (1.2× for an account that won at 25×, 17 Dec).
+      max_leverage: Math.max(leverage, pacMaxLeverage(t.symbol) ?? leverage),
       margin,
       size: t.notional,
       qty: t.qty,

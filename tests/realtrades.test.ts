@@ -110,6 +110,7 @@ globalThis.fetch = (async (input: string | URL | Request) => {
   if (url.pathname.endsWith('/trades/history')) return page(fillRows)
   if (url.pathname.endsWith('/orders/history')) return page(orderRows)
   if (url.pathname.endsWith('/portfolio')) return ok([{ account_equity: '1000', pnl: '0', timestamp: T0 - 3_600_000 }])
+  if (url.pathname.endsWith('/info')) return ok([{ symbol: 'SOL', instrument_type: 'perpetual', max_leverage: 20, min_order_size: '10', tick_size: '0.01', lot_size: '0.01', funding_rate: '0' }])
   if (url.pathname.endsWith('/account/settings')) return ok({ margin_settings: [{ symbol: 'SOL', leverage: 4, isolated: false }] })
   throw new Error(`blocked ${url}`)
 }) as typeof fetch
@@ -229,4 +230,15 @@ test('the history round looks at an account with no trades every ten minutes, an
   db().prepare('UPDATE pac_sync SET synced_at = ? WHERE wallet = ?').run(Date.now() - 11 * 60_000, QUIET)
   await historyRound()
   assert.ok(syncState(QUIET).syncedAt! > Date.now() - 60_000, 'ten minutes on, it looks again')
+})
+
+test('a lesson carries its market’s maximum leverage, not the leverage the trade ran at', async () => {
+  const { lessonsOf } = await import('../lib/live/realtrades')
+  const { pacMarkets } = await import('../lib/markets/pacifica')
+  const before = lessonsOf(WALLET)
+  assert.ok(before.length > 0)
+  assert.ok(before.every(p => p.max_leverage === p.leverage), 'before the market list is read: the trade’s own')
+  await pacMarkets()
+  const after = lessonsOf(WALLET)
+  assert.ok(after.every(p => p.max_leverage === 20), 'SOL goes to 20× on Pacifica')
 })
