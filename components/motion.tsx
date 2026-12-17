@@ -38,6 +38,35 @@ function Digit({ d }: { d: number }) {
   )
 }
 
+/**
+ * A count that runs to its new value in about 0.7 s, for a number that arrives all at once (300 fills read).
+ * It goes on from wherever it was when the value changes again. With reduced motion, it just changes.
+ */
+export function CountUp({ value, className = '' }: { value: number; className?: string }) {
+  const [shown, setShown] = useState(value)
+  const at = useRef(value)
+  useEffect(() => {
+    const from = at.current
+    if (from === value) return
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      at.current = value
+      setShown(value)
+      return
+    }
+    const t0 = performance.now()
+    let raf = 0
+    const step = (t: number) => {
+      const k = Math.min(1, (t - t0) / 700)
+      at.current = Math.round(from + (value - from) * (1 - Math.pow(1 - k, 3)))
+      setShown(at.current)
+      if (k < 1) raf = requestAnimationFrame(step)
+    }
+    raf = requestAnimationFrame(step)
+    return () => cancelAnimationFrame(raf)
+  }, [value])
+  return <span className={className}>{shown.toLocaleString('en-US')}</span>
+}
+
 /** A class that flashes green or red for a moment whenever `value` moves up or down. */
 export function useFlash(value: number | null | undefined): string {
   const prev = useRef(value)

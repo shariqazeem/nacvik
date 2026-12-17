@@ -8,6 +8,7 @@ import type { AddressRead } from '@/lib/live/readaddress'
 import { Ring, SPRING, tone } from './bits'
 import { money, ReadBody, type Row } from './Read'
 import { useHx } from './state'
+import { CountUp } from '../motion'
 import { Lab, RuleRow } from './desk/kit'
 
 /**
@@ -32,7 +33,7 @@ function noteOf(line: ReadLine): string | null {
     case 'waiting':
       return `Waiting about ${line.seconds} s for room in Pacifica’s rate limit.`
     case 'fills':
-      return 'Reading its fills, a page at a time.'
+      return 'Reading its fills.'
     case 'orders':
       return 'Reading the orders around them, for the stops.'
     case 'trades':
@@ -48,7 +49,7 @@ export function ReadAddress() {
   const { v } = useHx()
   const [address, setAddress] = useState('')
   const [reading, setReading] = useState(false)
-  const [note, setNote] = useState('Reading its fills, a page at a time.')
+  const [note, setNote] = useState('Reading its fills.')
   const [fills, setFills] = useState(0)
   const [who, setWho] = useState('')
   const [read, setRead] = useState<AddressRead | null>(null)
@@ -64,7 +65,7 @@ export function ReadAddress() {
     setError(null)
     setRead(null)
     setFills(0)
-    setNote('Reading its fills, a page at a time.')
+    setNote('Reading its fills.')
     setWho(short(a))
     setReading(true)
     try {
@@ -218,7 +219,7 @@ export function ReadAddress() {
             <Ring size={10} live={reading} /> {reading ? 'Your agent is reading' : 'Your agent read'} <span data-read-who>{who}</span>
           </div>
           <div className="wide num text-[56px] lg:text-[88px] leading-[0.98] mt-2" data-read-fills>
-            {fills.toLocaleString('en-US')}
+            <CountUp value={fills} />
           </div>
           <h1 className="sent text-[22px] lg:text-[28px] leading-[1.2] mt-1.5 [text-wrap:balance]">
             {reading || !read
