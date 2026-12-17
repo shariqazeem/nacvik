@@ -2,6 +2,8 @@
 
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { cx } from '../bits'
+import { MY_DEFAULTS } from '@/lib/live/limits'
+import { shortOf } from '@/lib/agent/stepshort'
 
 /**
  * The desk kit (13 Dec). A dot is you, a ring is your agent, and together they are the mark. One record of what
@@ -408,5 +410,56 @@ export function Words({ children, label = 'Its words', className }: { children: 
         </div>
       </div>
     </div>
+  )
+}
+
+/** Your limits as the front door and How show them: a stop on every order, and three figures. */
+export function LimitsFigs({ boxed = false }: { boxed?: boolean }) {
+  const items = [
+    { v: `${Math.round(MY_DEFAULTS.riskPct * 100)}%`, s: 'a trade, at most' },
+    { v: `${MY_DEFAULTS.maxLeverage}×`, s: 'at most' },
+    { v: `−${Math.round(MY_DEFAULTS.dailyPct * 100)}%`, s: 'ends your day' },
+  ]
+  return (
+    <div className={boxed ? 'rounded-[6px] overflow-hidden' : undefined} style={boxed ? { boxShadow: 'inset 0 0 0 1px var(--line)' } : { borderTop: '1px solid var(--line)' }} data-visitor-limits>
+      <div className="flex items-center justify-between gap-3 px-4 pt-3 pb-2.5">
+        <span className="inline-flex items-center gap-2">
+          <i className="k-you" aria-hidden />
+          <Lab>Your limits</Lab>
+        </span>
+        <span className="k-small">a stop on every order</span>
+      </div>
+      <Figs items={items} style={{ borderTop: '1px solid var(--line)', borderBottom: boxed ? 'none' : undefined }} />
+    </div>
+  )
+}
+
+/** One of its lines, short: what it did in a few words, the sentence one tap away (the Desk, Since, the day). */
+export function ItsLine({ at, text, v, tone: tn, fresh = false, skipped = false }: { at: number; text: string; v?: ReactNode; tone?: string; fresh?: boolean; skipped?: boolean }) {
+  const s = shortOf(text)
+  return (
+    <Open
+      className={fresh ? 'fresh' : undefined}
+      hClassName="gap-2.5"
+      head={
+        <>
+          <span className="k-num text-[12px] w-[38px] shrink-0" style={{ color: 'var(--ink-3)' }}>
+            {hm(at)}
+          </span>
+          <WhoMark who="it" />
+          <span className="flex-1 min-w-0 truncate" style={skipped ? { color: 'var(--ink-3)' } : undefined}>
+            {s.short}
+          </span>
+          {v != null && v !== '—' ? (
+            <span className="k-num font-[660]" style={{ color: tn }}>
+              {v}
+            </span>
+          ) : s.note ? (
+            <span className="k-small whitespace-nowrap">{s.note}</span>
+          ) : null}
+        </>
+      }
+      words={text}
+    />
   )
 }

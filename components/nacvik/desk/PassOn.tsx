@@ -41,7 +41,7 @@ function Picture({ className = '' }: { className?: string }) {
   )
 }
 
-const NEVER = ['Your money and your wallet', 'Your account and its history of orders', 'Its unlock: theirs practises first, and says when it’s ready']
+const NEVER = ['Your money and your wallet', 'Your account and its orders', 'Its unlock']
 
 // ---- give ----------------------------------------------------------------------------------------------------
 
@@ -113,7 +113,7 @@ export function PassOn() {
       <input type="checkbox" checked={!off && follow} disabled={off} onChange={e => setFollow(e.target.checked)} className="mt-[3px] w-4 h-4 shrink-0" style={{ accentColor: 'var(--ink)' }} />
       <span className="min-w-0">
         <span className="block text-[14px] leading-[19px] font-semibold">Share my later trades too</span>
-        <span className="k-small block">Each trade you close from now on shows to them as a lesson. You can stop it any time.</span>
+        <span className="k-small block">Each trade you close from now on, as a lesson. Stop it any time.</span>
       </span>
     </label>
   )
@@ -122,9 +122,9 @@ export function PassOn() {
       <Hd l="What passes" r={ex ? 'an example' : `as of ${dateOf(Date.now() / 1000)}`} />
       <Cells
         items={[
-          { key: 'rules', l: 'Its rules', v: own || ex ? String(rules) : 'none yet', s: 'with what each made or cost' },
-          { key: 'trades', l: 'Your trades', v: String(trades), s: 'as lessons, losses included' },
-          { key: 'rec', l: 'The record', v: trades ? signed(h.record?.you.pnl ?? L?.pnl ?? 0) : 'none yet', tone: trades ? tone(h.record?.you.pnl ?? L?.pnl ?? 0) : 'var(--ink-3)', s: L ? `${L.wins} of ${trades} won` : 'dated the day you make the link' },
+          { key: 'rules', l: 'Its rules', v: own || ex ? String(rules) : 'none yet' },
+          { key: 'trades', l: 'Your trades', v: String(trades) },
+          { key: 'rec', l: 'The record', v: trades ? signed(h.record?.you.pnl ?? L?.pnl ?? 0) : 'none yet', tone: trades ? tone(h.record?.you.pnl ?? L?.pnl ?? 0) : 'var(--ink-3)' },
         ]}
       />
       <Hd l="What never passes" />
@@ -138,6 +138,9 @@ export function PassOn() {
           </li>
         ))}
       </ul>
+      <p className="px-4 pb-3 k-small" data-pass-one>
+        One person. Their agent practises first, in their own account.
+      </p>
     </div>
   )
 
@@ -256,9 +259,6 @@ export function PassOn() {
       <h1 className="k-disp" style={{ fontSize: 30, lineHeight: '32px' }}>
         Pass your agent on.
       </h1>
-      <p className="text-[15px] leading-[21px] mt-2" style={{ color: 'var(--ink-2)' }}>
-        One person gets what your agent learned from your trades: a child, a student, a friend. Their agent practises it with practice money first, in their own account, inside their own limits.
-      </p>
     </div>
   )
 

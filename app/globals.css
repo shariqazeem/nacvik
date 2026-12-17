@@ -403,6 +403,8 @@ html[data-night='1'] .k-photo { filter: brightness(.88); }
 .k-cells > * { padding: 10px 16px; min-width: 0; }
 .k-cells > * + * { box-shadow: inset 1px 0 0 var(--line); }
 .k-cells .v { font-size: 17px; line-height: 22px; font-weight: 660; display: block; margin-top: 2px; font-variant-numeric: tabular-nums; }
+.k-cells.big .v { font-size: 26px; line-height: 30px; font-weight: 720; letter-spacing: -0.01em; margin-top: 4px; }
+.k-cells.big { border-bottom: 0; }
 .k-field { box-shadow: inset 0 0 0 1px var(--line); border-radius: 6px; padding: 7px 12px; min-width: 0; }
 .k-field .v { font-size: 17px; font-weight: 660; display: block; font-variant-numeric: tabular-nums; }
 .k-chip { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; box-shadow: inset 0 0 0 1px var(--line); border-radius: 5px; font-size: 12.5px; font-weight: 560; color: var(--ink-2); white-space: nowrap; -webkit-tap-highlight-color: transparent; }

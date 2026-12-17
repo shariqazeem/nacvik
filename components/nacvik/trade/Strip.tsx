@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { useNow } from '@/components/kit'
 import { cx, Ring } from '../bits'
 import { useHx } from '../state'
+import { Open } from '../desk/kit'
 import { IDLE, type Machine, type MState, type Verb } from './machine'
 
 /**
@@ -15,6 +16,12 @@ import { IDLE, type Machine, type MState, type Verb } from './machine'
 
 const DONE: Record<Verb, string> = { Reads: 'Read', Draws: 'Drew', Measures: 'Measured', Checks: 'Checked', Notes: 'Noted', 'Runs it back': 'Ran it back' }
 const DOING: Record<Verb, string> = { Reads: 'Reading', Draws: 'Drawing', Measures: 'Measuring', Checks: 'Checking', Notes: 'Noting', 'Runs it back': 'Running it back' }
+
+/** A line's first sentence: "56.50 turned price down twice." from "56.50 turned price down twice. I marked it." */
+export function firstSentence(line: string): string {
+  const m = /^(.+?[.!?])\s+(?=[A-Z0-9“"(])/.exec(line)
+  return m ? m[1] : line
+}
 
 const NONE = () => () => {}
 export function useMachineState(m: Machine | null): MState {
@@ -80,7 +87,7 @@ export function Strip({ machine, onOpen, className = '', wide = false }: { machi
 /** The machine's log, newest first: every line is something it drew, measured or checked, with the time. */
 export function ArmLog({ machine, limit = 8 }: { machine: Machine; limit?: number }) {
   const m = useMachineState(machine)
-  const clock = (ms: number) => new Date(ms).toLocaleTimeString('en-US', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' })
+  const clock = (ms: number) => new Date(ms).toLocaleTimeString('en-US', { hour12: false, hour: '2-digit', minute: '2-digit' })
   return (
     <div data-arm-log>
       <div className="flex items-center justify-between gap-3">
@@ -88,24 +95,35 @@ export function ArmLog({ machine, limit = 8 }: { machine: Machine; limit?: numbe
           <Ring size={11} /> What your agent is doing
         </span>
         <span className="text-[11.5px]" style={{ color: 'var(--ink-3)' }}>
-          every line is a move on the chart
+          each a move on the chart
         </span>
       </div>
-      <div className="mt-2 grid">
+      <div className="mt-2 grid -mx-4">
         {m.log.length ? (
-          m.log.slice(0, limit).map(l => (
-            <div key={`${l.at}-${l.line}`} className="grid grid-cols-[62px_74px_1fr] gap-2 py-1.5 text-[13px] leading-snug" style={{ borderTop: '1px solid var(--line-2)' }}>
-              <span className="num" style={{ color: 'var(--ink-3)' }}>
-                {clock(l.at)}
-              </span>
-              <span className="font-semibold" style={{ color: 'var(--agent)' }}>
-                {DONE[l.verb]}
-              </span>
-              <span className="num" style={{ color: 'var(--ink-2)' }}>
-                {l.line}
-              </span>
-            </div>
-          ))
+          m.log.slice(0, limit).map(l => {
+            const short = firstSentence(l.line)
+            return (
+              <Open
+                key={`${l.at}-${l.line}`}
+                data="arm"
+                hClassName="gap-2.5 text-[13px]"
+                head={
+                  <>
+                    <span className="num w-[38px] shrink-0" style={{ color: 'var(--ink-3)' }}>
+                      {clock(l.at)}
+                    </span>
+                    <span className="font-semibold w-[70px] shrink-0" style={{ color: 'var(--agent)' }}>
+                      {DONE[l.verb]}
+                    </span>
+                    <span className="num flex-1 min-w-0 truncate" style={{ color: 'var(--ink-2)' }}>
+                      {short}
+                    </span>
+                  </>
+                }
+                words={short === l.line ? undefined : l.line}
+              />
+            )
+          })
         ) : (
           <p className="text-[13px] py-1.5" style={{ color: 'var(--ink-3)' }}>
             It starts by reading this chart.

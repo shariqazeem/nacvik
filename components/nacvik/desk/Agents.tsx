@@ -27,13 +27,12 @@ export function AgentsView() {
     <div className="k-page lg:max-w-[760px] lg:mx-auto lg:pt-6" data-agents>
       <div className="px-4 pt-5 pb-3">
         <h1 className="k-title">Agents</h1>
-        <p className="k-small mt-1">Agents their traders made public. Newest first. Their practice uses practice money; their traders’ trades are real.</p>
       </div>
-      <Hd l={q.isLoading ? 'Loading' : `${list.length} public`} r={<Lab>practice · real trades</Lab>} />
+      <Hd l={q.isLoading ? 'Loading' : `${list.length} public · newest first`} />
       {list.length === 0 && !q.isLoading ? (
         <div className="px-4 pb-6">
           <p className="text-[14px] leading-[19px]" style={{ color: 'var(--ink-2)' }}>
-            No agent is public yet. Yours can be the first: make it public from the Agent page, and it gets a page of its own with its record as it is.
+            None public yet. Yours can be the first, from the Agent page.
           </p>
           <div className="mt-3 flex gap-2.5">
             <button type="button" className="k-btn sm" onClick={() => h.go('agent')}>
@@ -55,7 +54,6 @@ export function AgentsView() {
                 </span>
                 <span className="k-small whitespace-nowrap">public {ago(a.publicSince)}</span>
               </span>
-              {a.headline && <span className="block mt-1 pl-[18px] text-[14px] leading-[19px]" style={{ color: 'var(--ink-2)' }}>“{a.headline}”</span>}
               <span className="mt-2 pl-[18px] grid grid-cols-2 gap-3">
                 <span className="block">
                   <Lab>Its practice</Lab>
@@ -84,7 +82,7 @@ export function AgentsView() {
               </span>
             </Link>
           ))}
-          <p className="px-4 py-4 k-small">Past trades, shown with their losses. Not advice, and not a promise.</p>
+          <p className="px-4 py-4 k-small">Past trades, losses included. Not advice.</p>
         </div>
       )}
     </div>

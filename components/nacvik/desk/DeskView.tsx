@@ -18,8 +18,7 @@ import { pnlNow } from '../trade/Cards'
 import { StateSec } from './AgentState'
 import { PracticeRow } from './AgentDesk'
 import { useJudge } from '../Judge'
-import { awayFor, Cells, dayOf, Hd, hm, Lab, Open, PosRow, Rec, Spark, useFresh, WhoMark, type Who } from './kit'
-import { shortOf } from '@/lib/agent/stepshort'
+import { awayFor, Cells, dayOf, Hd, hm, ItsLine, Lab, Open, PosRow, Rec, Spark, useFresh, WhoMark, type Who } from './kit'
 import { useRouter } from 'next/navigation'
 import { useStart } from '@/lib/client/start'
 
@@ -498,7 +497,7 @@ function RecordSec({ d }: { d: D }) {
               <div key={l.key}>
                 {before ? <div className="k-day k-lab">{head ? `Before you left · ${head}` : 'Before you left'}</div> : head && <div className="k-day k-lab">{head}</div>}
                 {l.who === 'it' && typeof l.text === 'string' && !l.acts && !l.why ? (
-                  <ItsRow at={l.at} text={l.text} v={l.v} tone={l.tone} fresh={isFresh(l.key)} />
+                  <ItsLine at={l.at} text={l.text} v={l.v} tone={l.tone} fresh={isFresh(l.key)} />
                 ) : (
                   <Rec t={hm(l.at)} who={l.who} v={l.v} tone={l.tone} why={l.why} acts={l.acts} fresh={isFresh(l.key)}>
                     {l.text}
@@ -515,33 +514,5 @@ function RecordSec({ d }: { d: D }) {
         </button>
       )}
     </div>
-  )
-}
-
-/** One of its lines in the record, short: what it did in a few words, the sentence one tap away. */
-function ItsRow({ at, text, v, tone: tn, fresh }: { at: number; text: string; v?: ReactNode; tone?: string; fresh: boolean }) {
-  const s = shortOf(text)
-  return (
-    <Open
-      className={fresh ? 'fresh' : undefined}
-      hClassName="gap-2.5"
-      head={
-        <>
-          <span className="k-num text-[12px] w-[38px] shrink-0" style={{ color: 'var(--ink-3)' }}>
-            {hm(at)}
-          </span>
-          <WhoMark who="it" />
-          <span className="flex-1 min-w-0 truncate">{s.short}</span>
-          {v != null && v !== '—' ? (
-            <span className="k-num font-[660]" style={{ color: tn }}>
-              {v}
-            </span>
-          ) : s.note ? (
-            <span className="k-small whitespace-nowrap">{s.note}</span>
-          ) : null}
-        </>
-      }
-      words={text}
-    />
   )
 }

@@ -9,7 +9,7 @@ import type { ReplayTrade } from '@/lib/client/replay'
 import { useWide } from '@/components/venue/lib'
 import { useStart } from '@/lib/client/start'
 import { CallChart, PlanChart } from './Judge'
-import { Checks, Its, Mark, States, type AgentState } from './desk/kit'
+import { Checks, Its, Mark, States, type AgentState, LimitsFigs } from './desk/kit'
 import { ReplayChart, useLessons, useReducedMotion, useReplayData } from './Replay'
 import { cx, HoldButton, signed, tone } from './bits'
 import { EX_PAST, exReadiness, useHx } from './state'
@@ -314,9 +314,7 @@ export function Landing() {
       <h1 className="wide text-[37px] lg:text-[56px] leading-[0.95] [text-wrap:balance]">
         How your <span style={{ color: 'var(--agent)' }}>agent</span> learns.
       </h1>
-      <p className="text-[15.5px] lg:text-[18px] leading-snug mt-3 lg:mt-4 max-w-[560px] [text-wrap:pretty]" style={{ color: 'var(--ink-2)' }}>
-        Played the whole way on real candles: you trade and it learns, it practises with practice money, it tells you when it’s ready, and you unlock it. A minute, no money.
-      </p>
+      <p className="k-lab mt-3 lg:mt-4">Played on real candles · a minute · no money</p>
     </header>
   )
   const tr = trackOf(beat, done)
@@ -378,9 +376,10 @@ export function Landing() {
       )}
 
       <footer className="mt-10 lg:mt-14 pt-5 grid gap-3" style={{ borderTop: '1px solid var(--line)' }} data-landing-facts>
-        <p className="text-[13.5px] leading-snug max-w-[760px] [text-wrap:pretty]" style={{ color: 'var(--ink-2)' }}>
-          Real perps on Solana, in USDC. Your limits come first: {MY_DEFAULTS.riskPct * 100}% of the account a trade at its stop, {MY_DEFAULTS.maxLeverage}× at most, and −{MY_DEFAULTS.dailyPct * 100}% ends your day. A stop on every order, yours and your agent’s, and each one is checked before it’s placed. You can lose what you put in.
-        </p>
+        <div className="max-w-[460px]">
+          <LimitsFigs boxed />
+        </div>
+        <p className="k-small">Real perps on Solana, in USDC. You can lose what you put in.</p>
         <p className="text-[13px] flex flex-wrap gap-x-5 gap-y-2 font-semibold">
           {beat < 4 && (
             <button type="button" onClick={() => h.go('desk')} className="underline underline-offset-[3px]" style={{ color: 'var(--ink-2)' }} data-landing-skip>

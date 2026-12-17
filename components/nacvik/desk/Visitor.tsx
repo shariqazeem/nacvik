@@ -9,13 +9,12 @@ import { Chart } from '../Chart'
 import { tone } from '../bits'
 import { useHx } from '../state'
 import { agentLines } from './DeskView'
-import { Lab, States } from './kit'
+import { Lab, LimitsFigs, States } from './kit'
 import { useStart } from '@/lib/client/start'
 import { START_N } from '@/lib/course/start'
 import { COURSE_N } from '@/lib/course/debrief'
 import { PRACTICE_TO_READY } from '@/lib/agent/readiness'
 import { SIZE_STEPS } from '@/lib/live/earned'
-import { MY_DEFAULTS } from '@/lib/live/limits'
 
 /**
  * The front door, signed out (17 Dec): the live SOL chart with your agent's levels on it, its three states stepping
@@ -29,12 +28,6 @@ const STEPS: { line: string; fig: string; href?: string }[] = [
   { line: 'It practises, then says it’s ready', fig: `${PRACTICE_TO_READY} practice trades` },
   { line: 'You unlock it. One tap takes it back', fig: `$${SIZE_STEPS[0]} a trade to start` },
 ]
-const LIMITS = [
-  { v: `${Math.round(MY_DEFAULTS.riskPct * 100)}%`, s: 'a trade, at most' },
-  { v: `${MY_DEFAULTS.maxLeverage}×`, s: 'at most' },
-  { v: `−${Math.round(MY_DEFAULTS.dailyPct * 100)}%`, s: 'ends your day' },
-]
-
 /** The states take turns every 2.4 s until you pick one; with reduced motion they hold on Learning. */
 function useTurns(n: number, ms: number) {
   const reduce = useReducedMotion()
@@ -136,25 +129,6 @@ export function Visitor() {
       </div>
     </>
   )
-  const limits = (boxed: boolean) => (
-    <div className={boxed ? 'rounded-[6px] overflow-hidden' : undefined} style={boxed ? { boxShadow: 'inset 0 0 0 1px var(--line)' } : { borderTop: '1px solid var(--line)' }} data-visitor-limits>
-      <div className="flex items-center justify-between gap-3 px-4 pt-3 pb-2.5">
-        <span className="inline-flex items-center gap-2">
-          <i className="k-you" aria-hidden />
-          <Lab>Your limits</Lab>
-        </span>
-        <span className="k-small">a stop on every order</span>
-      </div>
-      <div className="k-cells" style={{ gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', borderTop: '1px solid var(--line)', borderBottom: boxed ? 'none' : undefined }}>
-        {LIMITS.map(c => (
-          <div key={c.s}>
-            <span className="v">{c.v}</span>
-            <span className="k-small block">{c.s}</span>
-          </div>
-        ))}
-      </div>
-    </div>
-  )
   const foot = <p className="k-small">Real perps on Solana, in USDC. You can lose what you put in.</p>
   const headline = (
     <h1 className="k-disp">
@@ -176,7 +150,7 @@ export function Visitor() {
         <div className="px-4 pt-3 pb-4" style={{ borderTop: '1px solid var(--line)' }}>
           {ways}
         </div>
-        {limits(false)}
+        <LimitsFigs />
         <div className="px-4 pt-3 pb-6">{foot}</div>
       </div>
     )
@@ -186,7 +160,9 @@ export function Visitor() {
         {headline}
         <div className="mt-8 max-w-[460px]">{strip}</div>
         <div className="mt-5">{ways}</div>
-        <div className="mt-8 max-w-[460px]">{limits(true)}</div>
+        <div className="mt-8 max-w-[460px]">
+          <LimitsFigs boxed />
+        </div>
         <div className="mt-3">{foot}</div>
         <span className="flex-1 min-h-8" />
         <PassCard />
