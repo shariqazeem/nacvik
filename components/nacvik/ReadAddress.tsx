@@ -215,7 +215,7 @@ export function ReadAddress() {
       <div className="mx-auto max-w-[1180px] px-4 lg:px-10 pt-6 pb-12 lg:pt-14 grid grid-cols-[minmax(0,1fr)] lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)] gap-7 lg:gap-14 lg:items-start">
         <div className="min-w-0">
           <div className="text-[13px] lg:text-[14px] font-medium flex items-center gap-2" style={{ color: 'var(--ink-3)' }}>
-            <Ring size={10} live={reading} /> {reading ? `Your agent is reading ${who}` : `Your agent read ${who}`}
+            <Ring size={10} live={reading} /> {reading ? 'Your agent is reading' : 'Your agent read'} <span data-read-who>{who}</span>
           </div>
           <div className="wide num text-[56px] lg:text-[88px] leading-[0.98] mt-2" data-read-fills>
             {fills.toLocaleString('en-US')}
