@@ -27,7 +27,7 @@ export function readDoor(): Door | null {
   }
 }
 
-type Row = { title: string; usd: number; trades: number }
+export type Row = { title: string; usd: number; trades: number }
 
 /** Dollars for a read: whole dollars from $100 up, with separators; cents below, where they matter. */
 export const money = (n: number) => {
@@ -54,7 +54,7 @@ function FindingRow({ r, big }: { r: Row; big?: boolean }) {
 }
 
 /** The read, laid out: one sentence, the edge, the leaks, the net. Shared by the example and the real one. */
-function ReadBody({ sentence, edge, leaks, net, trades, big = false }: { sentence: string | null; edge: Row[]; leaks: Row[]; net: number; trades: number; big?: boolean }) {
+export function ReadBody({ sentence, edge, leaks, net, trades, big = false }: { sentence: string | null; edge: Row[]; leaks: Row[]; net: number; trades: number; big?: boolean }) {
   return (
     <>
       {sentence && (
@@ -170,7 +170,8 @@ function ReadReal({ onClose }: { onClose: () => void }) {
 
 /** A sentence when Claude hasn't written one: the best finding and the costliest leak, in dollars. */
 function sentenceOf(edge: Row[], leaks: Row[]): string | null {
-  if (edge[0] && leaks[0]) return `${edge[0].title}. ${leaks[0].title} has cost you ${money(-leaks[0].usd).slice(1)}.`
+  // A finding's title is a phrase of its own ("High leverage is costing you"), so its dollars follow a colon.
+  if (edge[0] && leaks[0]) return `${edge[0].title}. ${leaks[0].title}: ${money(leaks[0].usd)}.`
   if (edge[0]) return `${edge[0].title}.`
   if (leaks[0]) return `${leaks[0].title}: ${money(leaks[0].usd)}.`
   return null

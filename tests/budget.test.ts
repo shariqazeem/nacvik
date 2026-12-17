@@ -156,7 +156,7 @@ test('the count: every kind in one daily total in the DB; Ask has an hourly cap 
   }
   delete process.env.CLAUDE_DAILY_CALLS
   assert.deepEqual([spend('verdict'), spend('strategy'), spend('summary'), spend('ask')], ['ok', 'ok', 'ok', 'ok'])
-  assert.deepEqual(budget().byKind, { ask: 1, verdict: 1, strategy: 1, summary: 1 })
+  assert.deepEqual(budget().byKind, { ask: 1, verdict: 1, strategy: 1, summary: 1, read: 0 })
   assert.equal(budget().used, 4)
 
   // Ask's hour: full for Ask, the agents carry on.
@@ -231,7 +231,7 @@ test('every call to Claude is counted before it goes out, and none goes out once
   for await (const ev of claude.askStream({ trades: [] }, [], 'What works for me?')) if (ev.type === 'content_block_delta' && ev.delta.type === 'text_delta') words += ev.delta.text
   assert.equal(words, '**From** your record: you win with the trend.')
   assert.equal(reached.length, 4)
-  assert.deepEqual(budget().byKind, { ask: 1, verdict: 1, strategy: 1, summary: 1 })
+  assert.deepEqual(budget().byKind, { ask: 1, verdict: 1, strategy: 1, summary: 1, read: 0 })
 
   spendAll()
   const spent = (e: unknown) => e instanceof claude.ClaudeBudgetError && e.why === 'day'

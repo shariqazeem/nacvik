@@ -99,9 +99,12 @@ export function Visitor() {
         {startStrip(false)}
         <div className="px-4 pt-4">{ways}</div>
         <div className="px-4 pt-3 pb-2">{limits}</div>
-        <div className="px-4 pb-6">
+        <div className="px-4 pb-6 flex flex-col items-start gap-2">
           <Link href="/how" className="k-small underline underline-offset-2">
             See how it learns, played on a real trade
+          </Link>
+          <Link href="/read" className="k-small underline underline-offset-2" data-visitor-read>
+            Already trade perps? Read your trades by address
           </Link>
         </div>
       </div>
@@ -113,8 +116,11 @@ export function Visitor() {
         {lead}
         <div className="mt-7">{ways}</div>
         <div className="mt-4 max-w-[420px]">{limits}</div>
-        <Link href="/how" className="k-small underline underline-offset-2 mt-3">
+        <Link href="/how" className="k-small underline underline-offset-2 mt-3 self-start">
           See how it learns, played on a real trade
+        </Link>
+        <Link href="/read" className="k-small underline underline-offset-2 mt-2 self-start" data-visitor-read>
+          Already trade perps? Read your trades by address
         </Link>
         {startStrip(true)}
         <span className="flex-1 min-h-8" />

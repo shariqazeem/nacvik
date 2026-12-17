@@ -46,7 +46,7 @@ export type RealTrade = Trip & {
   read: MarketRead | null
 }
 
-type Ours = { who: 'you' | 'agent'; stop: number | null; target: number | null; leverage: number; why: string | null }
+export type Ours = { who: 'you' | 'agent'; stop: number | null; target: number | null; leverage: number; why: string | null }
 
 function oursOf(wallet: string): Map<number, Ours> {
   liveTables()
@@ -100,13 +100,29 @@ const isBecause = (v: string | null): v is Because => v != null && (BECAUSE as r
 export function realTrades(wallet: string): RealTrade[] {
   const fills = fillsOf(wallet)
   if (!fills.length) return []
-  const orders = ordersOf(wallet)
-  const ours = oursOf(wallet)
-  const levs = leveragesOf(wallet)
+  return tradesFrom({ fills, orders: ordersOf(wallet), levs: leveragesOf(wallet), equityAt: at => equityAt(wallet, at), ours: oursOf(wallet), readAt: readOf })
+}
+
+/** What a set of trades is read from: kept for a wallet (above), or held in memory for an address (./readaddress.ts). */
+export type TradesInput = {
+  fills: import('./roundtrips').Fill[]
+  orders: KeptOrder[]
+  /** The leverage set per market on the account. */
+  levs: Record<string, number>
+  equityAt: (at: number) => number | null
+  /** Orders placed through Nacvik, by order id: who placed each and what it carried. None for an address read. */
+  ours?: Map<number, Ours>
+  /** A trade's chart read at entry, when one was made. */
+  readAt?: (key: string) => string | null | undefined
+}
+
+/** The trades in a history, oldest first, each with its stop, its target, how it ended and the account's size when it opened. */
+export function tradesFrom({ fills, orders, levs, equityAt: equityWhen, ours = new Map(), readAt = () => undefined }: TradesInput): RealTrade[] {
+  if (!fills.length) return []
   return tripsFrom(fills).map(t => {
     const mine = t.openOrders.map(id => ours.get(id)).find(Boolean)
     const p = protection(t, orders)
-    const raw = readOf(t.key)
+    const raw = readAt(t.key)
     let read: MarketRead | null = null
     try {
       read = raw ? (JSON.parse(raw) as MarketRead) : null
@@ -124,7 +140,7 @@ export function realTrades(wallet: string): RealTrade[] {
       breakeven: p.breakeven,
       reason: p.reason,
       leverage: mine?.leverage ?? levs[t.symbol] ?? null,
-      equity: equityAt(wallet, t.openedAt),
+      equity: equityWhen(t.openedAt),
       because: mine && isBecause(mine.why) ? mine.why : null,
       read,
     }
@@ -136,12 +152,11 @@ export function realTrades(wallet: string): RealTrade[] {
  * have). Shaped like the practice book's positions so the learner, the notes and the clean-trade check read
  * real trades the way they always read trades.
  */
-export function lessonsOf(wallet: string, trades: RealTrade[] = realTrades(wallet)): Position[] {
+export function lessonsOf(wallet: string, trades: RealTrade[] = realTrades(wallet), marks: ReturnType<typeof allMarks> = allMarks(wallet)): Position[] {
   const yours = trades.filter(t => t.who === 'you' && t.closedAt != null && !t.truncated && t.exit != null)
   const out: Position[] = []
   let prev: { closedAt: number; pnl: number; margin: number } | null = null
-  // Your own marks on the chart, read once: each trade is read against the ones that stood when it opened.
-  const marks = allMarks(wallet)
+  // Your own marks on the chart (read once by the caller): each trade is read against the ones that stood when it opened.
   for (const t of yours.sort((a, b) => a.openedAt - b.openedAt)) {
     // Without the leverage, the position against the account is the leverage the account actually ran.
     const exposure = t.equity && t.equity > 0 ? t.notional / t.equity : null

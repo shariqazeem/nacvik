@@ -619,7 +619,7 @@ function plainLines(
     const low = best.find(y => y.key === 'backed-off')
     const from = hi ?? liq ?? low ?? band
     const why = hi ? `${n(hi)} at 10× or more lost ${dollars(hi.impact)}.` : liq ? `${liq.title}: ${dollars(liq.impact)} gone.` : low ? `When you lowered it before opening, you made ${dollars(low.impact)}.` : band ? `Your wins were ${band.title.replace('Your sweet spot is ', '')}.` : undefined
-    add('leverage', `${s.leverage}× or less.`, from, why)
+    add('leverage', s.leverage <= 1 ? '1× only.' : `${s.leverage}× or less.`, from, why)
   }
   {
     const r = bad.find(y => y.key === 'revenge') ?? bad.find(y => y.key === 'because-after-loss')

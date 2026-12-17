@@ -1,7 +1,7 @@
 import Anthropic from '@anthropic-ai/sdk'
 import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod'
 import { z } from 'zod'
-import { askHourly, spend, type ClaudeKind } from './budget'
+import { askHourly, readHourly, spend, type ClaudeKind } from './budget'
 
 /**
  * Your agent's mind: Claude (Anthropic) reads your record and writes your strategy, decides whether each
@@ -157,6 +157,31 @@ export async function writeSummary(facts: unknown): Promise<string> {
       {
         role: 'user',
         content: `I've been away. Here is what you did for me in that time, as JSON: your practice trades (practice money on live prices) and the trades you made with real USDC, how each ended and for how much (fees included), what is still open, what you asked me first and how I answered, the setups you passed on, and your log lines. Write one sentence for me about it: the thing most worth knowing. Use only these facts and numbers. Plain words, no markdown, no list, no greeting.\n\n${JSON.stringify(facts)}`,
+      },
+    ],
+  })
+  if (r.stop_reason === 'refusal' || !r.parsed_output) throw new Error('No sentence this time.')
+  return r.parsed_output.sentence
+}
+
+// ---- 5. Reading an address -----------------------------------------------------------------------
+
+export const AddressSentence = z.object({
+  sentence: z.string().describe('One plain sentence to the trader ("you"), under 120 characters: what pays them and what costs them, from the facts given.'),
+})
+
+/** One sentence on how an address trades, from its record (lib/live/readaddress.ts). Counted as a read and capped by the hour. */
+export async function writeRead(facts: unknown): Promise<string> {
+  const r = await claude('read', { hourCap: readHourly() }).beta.messages.parse({
+    model: CLAUDE_MODEL,
+    max_tokens: 1500,
+    ...FALLBACK,
+    system: cached,
+    output_config: { effort: 'low', format: betaZodOutputFormat(AddressSentence) },
+    messages: [
+      {
+        role: 'user',
+        content: `Here is my trading record from my Pacifica history, as JSON: my closed trades, wins and net after fees, my markets, the leverage and stops I use, what my record shows as my best moves and my costliest habits in dollars, and the rules worked out from it. Tell me in one short sentence, under 120 characters, how I trade: what pays me and what costs me. Use only these facts, and write any dollar figure exactly as it is written here. Plain words, no markdown, no greeting.\n\n${JSON.stringify(facts)}`,
       },
     ],
   })

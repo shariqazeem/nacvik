@@ -207,10 +207,10 @@ export function PosRow({ who, m, s, v, tone, onClick }: { who: Who; m: ReactNode
   )
 }
 
-/** A rule it trades by: the rule, where it came from, and its dollar record. */
-export function RuleRow({ r, f, v, tone }: { r: ReactNode; f?: ReactNode; v?: ReactNode; tone?: string }) {
+/** A rule it trades by: the rule, where it came from, and its dollar record. `flush`: no side padding, inside a padded column. */
+export function RuleRow({ r, f, v, tone, flush = false }: { r: ReactNode; f?: ReactNode; v?: ReactNode; tone?: string; flush?: boolean }) {
   return (
-    <div className="k-rule">
+    <div className={cx('k-rule', flush && 'flush')}>
       <span className="min-w-0">
         <span className="r">{r}</span>
         {f != null && <span className="f">{f}</span>}

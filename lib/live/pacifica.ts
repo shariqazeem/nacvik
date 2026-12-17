@@ -48,6 +48,10 @@ function validUntil(init?: RequestInit): number {
   }
 }
 
+// The same config key as the market reads (lib/markets/pacifica.ts): Pacifica counts a read against the key's
+// larger limit instead of this server's IP. Only on reads; a signed request carries its own signature.
+const CONFIG_KEY = process.env.PACIFICA_API_KEY?.trim() || null
+
 async function envelope<T>(path: string, init?: RequestInit): Promise<Envelope<T> | null> {
   const read = (init?.method ?? 'GET').toUpperCase() === 'GET'
   // Reads take their turn in Pacifica's window: your history waits for room, a screen skips when it's nearly
@@ -57,7 +61,7 @@ async function envelope<T>(path: string, init?: RequestInit): Promise<Envelope<T
   if (kind === 'view' && !mayCall('view')) throw new BusyError()
   let r: Response
   for (let attempt = 0; ; attempt++) {
-    r = await fetch(`${API}${path}`, { ...init, signal: AbortSignal.timeout(12_000), cache: 'no-store', headers: { 'content-type': 'application/json', accept: 'application/json', ...(init?.headers ?? {}) } })
+    r = await fetch(`${API}${path}`, { ...init, signal: AbortSignal.timeout(12_000), cache: 'no-store', headers: { 'content-type': 'application/json', accept: 'application/json', ...(read && CONFIG_KEY ? { 'PF-API-KEY': CONFIG_KEY } : {}), ...(init?.headers ?? {}) } })
     noteRate(r.headers, r.status)
     countCall(kind, path, r.status)
     if (r.status === 429 && attempt < 2) {
@@ -211,6 +215,12 @@ export async function pacTrades(account: string, o: { symbol?: string; startMs?:
 /** Forwards the user's own signature binding an agent key to their account. */
 /** A fill as Pacifica lists it in an account's trade history. */
 export type PacFillRow = { history_id: number; order_id: number | null; symbol: string; side: string; amount: string; price: string; entry_price: string; fee: string; pnl: string; cause: string; created_at: number }
+
+/** Pacifica's leaderboard: each account on it, and whether its trader turned on Pacifica's privacy mode. */
+export async function pacLeaderboard(): Promise<{ address: string; private: boolean }[]> {
+  const rows = await call<{ address: string; privacy_mode?: boolean }[]>('/leaderboard')
+  return (rows ?? []).map(r => ({ address: String(r.address), private: Boolean(r.privacy_mode) }))
+}
 
 /** One page of an account's fills, newest first. Public by address: no signature. */
 export function pacFillsPage(account: string, cursor: string | null = null, limit = 100): Promise<Page<PacFillRow>> {

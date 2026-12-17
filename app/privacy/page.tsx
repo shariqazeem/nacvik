@@ -1,4 +1,5 @@
 import type { Metadata } from 'next'
+import Link from 'next/link'
 import { DocPage, P, Section, Who } from '@/components/nacvik/Doc'
 
 const description = 'What Nacvik keeps about you, who else sees it, and for how long. No ads, no trackers, no email.'
@@ -13,6 +14,7 @@ export const metadata: Metadata = {
 const TOC = [
   { id: 'wallet', title: 'When you sign in' },
   { id: 'learning', title: 'What your agent learns from' },
+  { id: 'read', title: 'Reading an address' },
   { id: 'real', title: 'Real money' },
   { id: 'push', title: 'Notifications' },
   { id: 'ip', title: 'Your IP address' },
@@ -50,6 +52,14 @@ export default function Page() {
       <Section id="learning" title="What your agent learns from">
         <P>
           Your trading history on Pacifica, read by your wallet’s public address: its fills and orders, which anyone can read on Pacifica. Then everything you do here: your trades and the reasons you gave, your limits, your agent’s practice trades and work, its proposals and your answers, your corrections, and the strategy Claude wrote from your trades.
+        </P>
+      </Section>
+
+      <Section id="read" title="Reading an address">
+        <P>
+          <Link href="/read" className="font-semibold underline underline-offset-[3px]" style={{ color: 'var(--ink)' }}>
+            Read your trades
+          </Link> works without signing in. Our server asks Pacifica for the address’s public history (its fills, the orders around them, its equity and its leverage settings) and works out the read in memory. Nothing about the address is written to our database. The read is held in our server’s memory for 30 minutes under a one-way hash of the address, so asking again costs nothing, and then it’s gone. The address goes in the request’s body, not its URL, so no log keeps it. Claude gets the record’s numbers, never the address. If a trader turned on privacy mode on Pacifica, Nacvik doesn’t read their address.
         </P>
       </Section>
 

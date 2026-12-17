@@ -395,6 +395,7 @@ html[data-night='1'] .k-photo { filter: brightness(.88); }
 .k-pos .s { font-size: 12.5px; color: var(--ink-3); font-stretch: 92%; display: block; font-variant-numeric: tabular-nums; }
 .k-pos .v { font-size: 15px; font-weight: 680; text-align: right; font-variant-numeric: tabular-nums; }
 .k-rule { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; padding: 10px 16px; border-bottom: 1px solid var(--line); }
+.k-rule.flush { padding-left: 0; padding-right: 0; }
 .k-rule .r { font-size: 14px; line-height: 19px; font-weight: 600; }
 .k-rule .f { font-size: 12.5px; color: var(--ink-3); line-height: 17px; display: block; }
 .k-rule .v { font-size: 14px; font-weight: 680; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }

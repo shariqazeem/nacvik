@@ -262,6 +262,39 @@ export function fillsOf(wallet: string): Fill[] {
 
 export type KeptOrder = { orderId: number; symbol: string; side: string; type: string; status: string; price: number | null; stop: number | null; amount: number; filled: number; reduceOnly: boolean; parent: number | null; at: number; updatedAt: number }
 
+/** An order as Pacifica lists it, shaped like a kept one, for a read that keeps nothing (./readaddress.ts). */
+export function orderFromPacifica(r: PacOrderRow): KeptOrder {
+  const num = (v: string | null | undefined) => (v == null || v === '' ? null : Number(v))
+  return {
+    orderId: Number(r.order_id),
+    symbol: r.symbol,
+    side: r.side,
+    type: r.order_type,
+    status: r.order_status,
+    price: num(r.average_filled_price) ?? num(r.initial_price),
+    stop: num(r.stop_price),
+    amount: Number(r.amount),
+    filled: Number(r.filled_amount),
+    reduceOnly: Boolean(r.reduce_only),
+    parent: r.stop_parent_order_id == null ? null : Number(r.stop_parent_order_id),
+    at: Number(r.created_at),
+    updatedAt: Number(r.updated_at ?? r.created_at),
+  }
+}
+
+/** The account's equity at a moment, from points held in memory: the last at or before it, else the first after it. */
+export function equityFrom(points: { equity: number; at: number }[]): (at: number) => number | null {
+  const ps = points.filter(p => Number.isFinite(p.equity) && p.equity > 0).sort((a, b) => a.at - b.at)
+  return at => {
+    let before: number | null = null
+    for (const p of ps) {
+      if (p.at > at) return before ?? p.equity
+      before = p.equity
+    }
+    return before
+  }
+}
+
 /** Every order kept for the wallet, oldest first. */
 export function ordersOf(wallet: string): KeptOrder[] {
   ensure()
