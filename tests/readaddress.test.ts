@@ -183,6 +183,12 @@ test('an address with trades is read whole: its trades, its net after fees, what
   assert.equal(r.by, 'rules')
   assert.ok(r.sentence && r.sentence.includes(r.mistakes[0].title))
   assert.deepEqual(steps, ['fills', 'orders', 'trades'])
+  // The reveal's line: one result a closed trade, oldest first, ending on the net; the findings' trades are on it.
+  assert.equal(r.results.length, r.trades)
+  assert.ok(r.results.every((x, i) => i === 0 || x.at >= r.results[i - 1].at))
+  assert.ok(Math.abs(r.results.reduce((a, x) => a + x.pnl, 0) - r.net) < 0.01)
+  const ids = new Set(r.results.map(x => x.id))
+  assert.ok([...r.best, ...r.mistakes].every(f => f.trades.every(id => ids.has(id))))
 })
 
 test('nothing about the address is written down', () => {

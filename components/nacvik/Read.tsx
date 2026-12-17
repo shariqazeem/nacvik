@@ -3,15 +3,18 @@
 import { AnimatePresence, motion } from 'framer-motion'
 import { useEffect, useMemo, useState } from 'react'
 import type { Finding } from '@/lib/agent/learn'
-import { cx, Ex, Ring, SPRING, tone } from './bits'
+import { Ex, SPRING } from './bits'
 import { useHx } from './state'
-import { States } from './desk/kit'
+import { Its, Lab } from './desk/kit'
+import { Findings, FirstRules, ItsWords, money, Reading, ResultBlock, type Find, type FirstRule, type TradeResult } from './Reveal'
+
+export { money }
 
 /**
- * Two doors on the first screen, and the read after connect. Someone new starts with lesson one and $10. Someone
- * who already trades brings their history: on connect the agent reads up to 2,000 of their past fills, prices
- * their edge and their leaks in dollars, and writes their strategy from them. Every number on the read is
- * theirs, counted as it arrives. Nothing is placed by connecting.
+ * Two doors on the first screen, and the read after connect (17 Dec, the clean round: the same three stages as Read
+ * your trades). Someone who already trades brings their history: on connect the agent reads up to 2,000 of their
+ * past fills, counting them in, then draws the result after fees trade by trade, what pays, what costs, and the
+ * rules it starts from. Every number is theirs. Nothing is placed by connecting.
  */
 
 export type Door = 'new' | 'pro'
@@ -27,88 +30,17 @@ export function readDoor(): Door | null {
   }
 }
 
-export type Row = { title: string; usd: number; trades: number }
-
-/** Dollars for a read: whole dollars from $100 up, with separators; cents below, where they matter. */
-export const money = (n: number) => {
-  const a = Math.abs(n)
-  const sign = n > 0.005 ? '+' : n < -0.005 ? '−' : ''
-  return a >= 100 ? `${sign}$${Math.round(a).toLocaleString('en-US')}` : `${sign}$${a.toFixed(2)}`
-}
-
-/** One finding as a row: what it is, then what it made or cost, with how many trades under the dollars. */
-function FindingRow({ r, big }: { r: Row; big?: boolean }) {
-  return (
-    <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-4 py-2" style={{ borderTop: '1px solid var(--line)' }} data-read-row>
-      <span className={cx('min-w-0 font-semibold leading-snug', big ? 'text-[16px] lg:text-[17px]' : 'text-[14.5px]')}>{r.title}</span>
-      <span className="text-right shrink-0">
-        <span className={cx('block num strong leading-snug', big ? 'text-[16px] lg:text-[17px]' : 'text-[14.5px]')} style={{ color: tone(r.usd) }}>
-          {money(r.usd)}
-        </span>
-        <span className="block num text-[12px] font-medium" style={{ color: 'var(--ink-3)' }}>
-          {r.trades} {r.trades === 1 ? 'trade' : 'trades'}
-        </span>
-      </span>
-    </div>
-  )
-}
-
-/** The read, laid out: one sentence, the edge, the leaks, the net. Shared by the example and the real one. */
-export function ReadBody({ sentence, edge, leaks, net, trades, big = false }: { sentence: string | null; edge: Row[]; leaks: Row[]; net: number; trades: number; big?: boolean }) {
-  return (
-    <>
-      {sentence && (
-        <p className={cx('sent leading-[1.2] [text-wrap:balance]', big ? 'text-[24px] lg:text-[30px] mt-3' : 'text-[19px] lg:text-[23px] mt-2')} data-read-sentence>
-          {sentence}
-        </p>
-      )}
-      {edge.length > 0 && (
-        <div className={big ? 'mt-5' : 'mt-3.5'} data-read-edge>
-          <div className="text-[12.5px] lg:text-[13px] font-semibold pb-1.5" style={{ color: 'var(--ink-3)' }}>
-            Your edge · what pays you
-          </div>
-          {edge.map(r => (
-            <FindingRow key={r.title} r={r} big={big} />
-          ))}
-        </div>
-      )}
-      {leaks.length > 0 && (
-        <div className={big ? 'mt-4' : 'mt-3'} data-read-leaks>
-          <div className="text-[12.5px] lg:text-[13px] font-semibold pb-1.5" style={{ color: 'var(--ink-3)' }}>
-            Your leaks · what they cost you · never copied
-          </div>
-          {leaks.map(r => (
-            <FindingRow key={r.title} r={r} big={big} />
-          ))}
-        </div>
-      )}
-      <div className={cx('flex items-baseline justify-between gap-3 pt-2.5 mt-1', big ? 'text-[16px]' : 'text-[14.5px]')} style={{ borderTop: '1.5px solid var(--ink)' }} data-read-net>
-        <span className="strong">
-          All {trades} {trades === 1 ? 'trade' : 'trades'}
-        </span>
-        <span className="num strong" style={{ color: tone(net) }}>
-          {money(net)}
-        </span>
-      </div>
-    </>
-  )
-}
-
-const top = (fs: Finding[], sign: 1 | -1): Row[] =>
+const finds = (fs: Finding[], sign: 1 | -1): Find[] =>
   fs
     .filter(f => f.impact * sign > 0.005)
     .sort((a, b) => b.impact * sign - a.impact * sign)
-    .slice(0, 3)
-    .map(f => ({ title: f.title, usd: f.impact, trades: f.trades.length }))
+    .slice(0, 2)
+    .map(f => ({ title: f.title, detail: f.detail, impact: f.impact, trades: f.trades }))
 
 /** Pacifica's fill times are in milliseconds, our own records in seconds: read either. */
 const monthOf = (t: number) => new Date(t < 1e12 ? t * 1000 : t).toLocaleDateString('en-GB', { month: 'short', year: 'numeric' })
 
-/**
- * After connect, once per wallet: the read. While the fills arrive it counts them, honestly, and the first five
- * marks land as your closed trades are found. Then one sentence about your money, your edge and your leaks in
- * dollars, the net, and the step it reached. Someone new with no history goes straight to the desk.
- */
+/** After connect, once per wallet: the read. Someone new with no history goes straight to the desk. */
 export function ReadLive() {
   const h = useHx()
   const { v } = h
@@ -146,53 +78,57 @@ function ReadReal({ onClose }: { onClose: () => void }) {
   const learned = v.me?.agent.learned ?? null
   const reading = Boolean(hist && (hist.importing || hist.running))
   const trades = learned?.trades ?? hist?.trades ?? 0
-  const strategy = learned?.strategy ?? null
-  const edge = useMemo(() => top(learned?.best ?? [], 1), [learned?.best])
-  const leaks = useMemo(() => top(learned?.mistakes ?? [], -1), [learned?.mistakes])
-  const sentence = strategy?.headline ?? sentenceOf(edge, leaks)
+  const closed = v.me?.you.closed
+  // The line is drawn only when it is every trade the result counts (the page carries the newest 100).
+  const results = useMemo<TradeResult[]>(() => {
+    const rs = (closed ?? []).filter(p => p.pnl != null).map(p => ({ id: p.id, symbol: p.symbol, pnl: p.pnl as number, at: (p.closed_at ?? 0) * 1000 }))
+    return rs.length === trades ? rs.sort((a, b) => a.at - b.at || a.id - b.id) : []
+  }, [closed, trades])
+  const best = useMemo(() => finds(learned?.best ?? [], 1), [learned?.best])
+  const mistakes = useMemo(() => finds(learned?.mistakes ?? [], -1), [learned?.mistakes])
   return (
     <ReadView
       reading={reading}
       fills={hist?.fills ?? 0}
       trades={trades}
+      wins={learned?.wins ?? results.filter(r => r.pnl > 0).length}
       markets={hist?.markets ?? 0}
       first={hist?.first ?? null}
-      sentence={sentence}
-      edge={edge}
-      leaks={leaks}
+      sentence={learned?.strategy?.headline ?? null}
+      best={best}
+      mistakes={mistakes}
+      results={results}
+      rules={(learned?.strategy?.lines ?? []).slice(0, 4)}
       net={learned?.pnl ?? 0}
-      written={Boolean(strategy)}
       need={Math.max(0, h.readiness?.need ?? learned?.needed ?? 5)}
+      onAgent={() => {
+        onClose()
+        h.go('agent')
+      }}
       onClose={onClose}
     />
   )
 }
 
-/** A sentence when Claude hasn't written one: the best finding and the costliest leak, in dollars. */
-function sentenceOf(edge: Row[], leaks: Row[]): string | null {
-  // A finding's title is a phrase of its own ("High leverage is costing you"), so its dollars follow a colon.
-  if (edge[0] && leaks[0]) return `${edge[0].title}. ${leaks[0].title}: ${money(leaks[0].usd)}.`
-  if (edge[0]) return `${edge[0].title}.`
-  if (leaks[0]) return `${leaks[0].title}: ${money(leaks[0].usd)}.`
-  return null
-}
-
-const EX_EDGE: Row[] = [
-  { title: 'You win with the trend', usd: 3412, trades: 86 },
-  { title: 'Good entries at levels that held', usd: 1180, trades: 41 },
-  { title: 'SOL is your market', usd: 902, trades: 64 },
+const EX_BEST: Find[] = [
+  { title: 'You win with the trend', impact: 3412, trades: Array.from({ length: 86 }, (_, i) => -1 - i) },
+  { title: 'SOL is your market', impact: 902, trades: Array.from({ length: 64 }, (_, i) => -100 - i) },
 ]
-const EX_LEAKS: Row[] = [
-  { title: 'Jumping back in after a loss', usd: -2140, trades: 41 },
-  { title: 'Moving your stop further away', usd: -964, trades: 23 },
+const EX_COSTS: Find[] = [
+  { title: 'Back in after a loss', impact: -2140, trades: Array.from({ length: 41 }, (_, i) => -200 - i) },
+  { title: 'Moving your stop further away', impact: -964, trades: Array.from({ length: 23 }, (_, i) => -300 - i) },
+]
+const EX_RULES: FirstRule[] = [
+  { key: 'ex-wait', text: 'After a loss, wait an hour', impact: -2140 },
+  { key: 'ex-stop', text: 'Leave the stop where you set it', impact: -964 },
+  { key: 'ex-trend', text: 'With the 1-hour trend', impact: 3412 },
 ]
 const EX_FILLS = 1240
 const EX_MS = 6400
 
 /**
- * The read as an EXAMPLE, behind ?demo=read: a trader with 1,240 fills connects. The count climbs the way a real
- * read arrives (a page at a time), the five marks land as closed trades are found, then the read. Nobody's
- * record, and labelled.
+ * The read as an EXAMPLE, behind ?demo=read: a trader with 1,240 fills connects. The count climbs the way a real read
+ * arrives (a page at a time), then the read. Nobody's record, and labelled.
  */
 export function ReadExample() {
   const [closed, setClosed] = useState(false)
@@ -215,7 +151,6 @@ export function ReadExample() {
   // Pages of 100 arrive about a second apart: the count steps, it doesn't spin.
   const fills = k >= 1 ? EX_FILLS : Math.min(EX_FILLS, Math.floor((k * 13) ** 1.02) * 100)
   const reading = k < 1
-  const you = Math.min(5, Math.floor(k * 6.2))
   return (
     <AnimatePresence>
       {!closed && (
@@ -224,15 +159,18 @@ export function ReadExample() {
           example
           reading={reading}
           fills={fills}
-          trades={reading ? Math.round(fills * 0.31) : 384}
+          trades={384}
+          wins={151}
           markets={7}
           first={Math.floor(Date.UTC(2026, 2, 3) / 1000)}
-          sentence={reading ? null : 'You make your money with the trend and give part of it back right after a loss.'}
-          edge={reading ? [] : EX_EDGE}
-          leaks={reading ? [] : EX_LEAKS}
+          sentence="You make your money with the trend and give part of it back right after a loss."
+          best={EX_BEST}
+          mistakes={EX_COSTS}
+          results={[]}
+          rules={EX_RULES}
           net={1912}
-          written={!reading}
-          need={reading ? 5 - you : 0}
+          need={0}
+          onAgent={() => setClosed(true)}
           onClose={() => setClosed(true)}
         />
       )}
@@ -244,87 +182,83 @@ type ViewProps = {
   reading: boolean
   fills: number
   trades: number
+  wins: number
   markets: number
   first: number | null
   sentence: string | null
-  edge: Row[]
-  leaks: Row[]
+  best: Find[]
+  mistakes: Find[]
+  results: TradeResult[]
+  rules: FirstRule[]
   net: number
-  written: boolean
   need: number
   example?: boolean
+  onAgent: () => void
   onClose: () => void
 }
 
-function ReadView({ reading, fills, trades, markets, first, sentence, edge, leaks, net, written, need, example = false, onClose }: ViewProps) {
+function ReadView({ reading, fills, trades, wins, markets, first, sentence, best, mistakes, results, rules, net, need, example = false, onAgent, onClose }: ViewProps) {
   const none = !reading && trades === 0
+  const [drawn, setDrawn] = useState(false)
+  const [ringed, setRinged] = useState<number[]>([])
+  useEffect(() => {
+    if (!reading && !results.length) setDrawn(true)
+  }, [reading, results.length])
+  useEffect(() => {
+    if (!drawn || !mistakes.length) return
+    const id = window.setTimeout(() => setRinged(mistakes[0].trades), Math.min(2, best.length) * 95 + 320)
+    return () => window.clearTimeout(id)
+  }, [drawn]) // eslint-disable-line react-hooks/exhaustive-deps
+  const head = (
+    <Lab className="flex items-center gap-2 flex-wrap" style={{ letterSpacing: 0, textTransform: 'none', fontSize: 13 }}>
+      <Its />
+      <span style={{ color: 'var(--ink)' }}>Your history</span>
+      <span>
+        · {trades === 1 ? '1 trade' : `${trades} trades`}
+        {markets ? ` · ${markets === 1 ? '1 market' : `${markets} markets`}` : ''}
+        {first ? ` · since ${monthOf(first)}` : ''}
+      </span>
+      {example && <Ex />}
+    </Lab>
+  )
   return (
     <motion.div initial={{ y: '100%' }} animate={{ y: 0 }} exit={{ y: '100%' }} transition={{ type: 'spring', stiffness: 210, damping: 28 }} className="fixed inset-0 z-[66] overflow-y-auto no-sb" style={{ background: 'var(--paper)', color: 'var(--ink)' }} role="dialog" aria-modal aria-label="Your read" data-read data-reading={reading ? '1' : undefined}>
-      <div className="mx-auto max-w-[1180px] px-5 lg:px-10 pt-7 pb-[calc(110px+env(safe-area-inset-bottom))] lg:pt-14 lg:pb-8 grid grid-cols-[minmax(0,1fr)] lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)] gap-6 lg:gap-14 lg:items-start">
-        <div className="min-w-0">
-          <div className="text-[13px] lg:text-[14px] font-medium flex items-center gap-2" style={{ color: 'var(--ink-3)' }}>
-            <Ring size={10} live={reading} /> {reading ? 'Your agent is reading your history' : none ? 'Your agent looked for your history' : 'Your agent read your history'}
-            {example && <Ex />}
+      <div className="mx-auto max-w-[1180px] px-5 lg:px-10 pt-8 pb-[calc(110px+env(safe-area-inset-bottom))] lg:pt-20 lg:pb-8">
+        {reading ? (
+          <div className="max-w-[620px] mx-auto">
+            <Reading who={example ? 'an example' : 'your history'} fills={fills} stage={trades ? 'trades' : 'fills'} wait={null} />
           </div>
-          <div className="wide num text-[56px] lg:text-[88px] leading-[0.98] mt-2" data-read-fills>
-            {fills.toLocaleString('en-US')}
+        ) : none ? (
+          <div className="max-w-[620px] mx-auto">
+            {head}
+            <div className="mt-3 k-loud xl">0</div>
+            <p className="text-[17px] font-semibold mt-2">No closed trade yet.</p>
+            <p className="k-small mt-1">Your agent learns from your first close here.</p>
           </div>
-          <h1 className="sent text-[22px] lg:text-[28px] leading-[1.2] mt-1.5 [text-wrap:balance]">
-            {reading
-              ? `${fills === 1 ? 'fill' : 'fills'} read so far, newest first.`
-              : none
-                ? 'No closed trades on this wallet yet.'
-                : `${fills === 1 ? 'fill' : 'fills'} read: ${trades} ${trades === 1 ? 'trade' : 'trades'}${markets ? ` in ${markets} ${markets === 1 ? 'market' : 'markets'}` : ''}${first ? `, back to ${monthOf(first)}` : ''}.`}
-          </h1>
-          <p className="text-[15px] lg:text-[17px] leading-snug mt-2 font-medium" style={{ color: 'var(--ink-2)' }}>
-            {reading
-              ? 'Up to 2,000, a page at a time. It can take a minute, and it carries on if you leave this page.'
-              : none
-                ? 'History from other exchanges isn’t read yet. Your agent learns from your first close here.'
-                : 'Read only. Nothing was placed.'}
-          </p>
-          <div className="mt-6 lg:mt-8 rounded-[20px] px-4 py-3.5" style={{ boxShadow: 'inset 0 0 0 1px var(--line)' }} data-read-ready>
-            <States state="learning" />
-            <div className="flex items-baseline justify-between gap-3 mt-3">
-              <p className="text-[14px] lg:text-[15px] font-semibold" data-read-step>
-                {written ? 'Strategy written. It practises it now, with practice money.' : reading ? 'Your closed trades land here as they’re found.' : `${need} more ${need === 1 ? 'trade' : 'trades'}, then it writes your strategy.`}
-              </p>
-              <span className="k-num text-[13px] font-semibold shrink-0" style={{ color: 'var(--ink-3)' }}>
-                {written ? '10 practice trades next' : `${Math.max(0, 5 - need)} of 5 trades`}
-              </span>
+        ) : (
+          <div className="grid grid-cols-[minmax(0,1fr)] lg:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)] gap-6 lg:gap-14 lg:items-start">
+            <div className="min-w-0">
+              {head}
+              <div className="mt-3">
+                <ResultBlock net={net} results={results} wins={wins} ringed={ringed} onDrawn={() => setDrawn(true)} />
+              </div>
             </div>
-            <p className="k-small mt-1">It says when it’s ready. Then you choose whether to unlock it.</p>
-          </div>
-        </div>
-        <div className="min-w-0">
-          {reading && !edge.length && !leaks.length ? (
-            <div aria-hidden data-read-wait>
-              <span className="skel block h-[24px] w-[88%]" />
-              <span className="skel block h-[24px] w-[64%] mt-2" />
-              <span className="skel block h-[14px] w-[40%] mt-6" />
-              <span className="skel block h-[40px] w-full mt-2" />
-              <span className="skel block h-[40px] w-full mt-1.5" />
-              <span className="skel block h-[14px] w-[48%] mt-5" />
-              <span className="skel block h-[40px] w-full mt-2" />
+            <div className="min-w-0 lg:pt-8">
+              <Findings best={best} mistakes={mistakes} landed={drawn} />
+              {drawn && (
+                <>
+                  <FirstRules rules={rules} needed={need} k0={Math.min(2, best.length) + Math.min(2, mistakes.length)} />
+                  <ItsWords sentence={sentence} />
+                  <p className="k-small mt-4">Past trades, not a promise. You can lose what you put in.</p>
+                </>
+              )}
             </div>
-          ) : !none ? (
-            <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3 }}>
-              <ReadBody sentence={sentence} edge={edge} leaks={leaks} net={net} trades={trades} big />
-            </motion.div>
-          ) : null}
-        </div>
+          </div>
+        )}
       </div>
       <div className="fixed lg:static bottom-0 inset-x-0 px-5 pt-3 pb-[calc(12px+env(safe-area-inset-bottom))] lg:pt-0 lg:mx-auto lg:max-w-[1180px] lg:px-10 lg:pb-14 bg-[linear-gradient(to_top,var(--paper)_80%,transparent)] lg:bg-none">
-        <motion.button whileTap={{ scale: 0.97 }} transition={SPRING} type="button" onClick={onClose} className="press w-full lg:w-auto lg:min-w-[360px] h-[56px] px-6 rounded-[18px] text-[17px] font-semibold flex items-center justify-center gap-2.5" style={{ background: 'var(--ink)', color: 'var(--on-ink)' }} data-read-go>
-          {written ? (
-            <>
-              Trade. It calls beside you <Ring size={11} color="var(--on-ink)" />
-            </>
-          ) : reading ? (
-            'Go to Trade'
-          ) : (
-            'Make your first trade'
-          )}
+        <motion.button whileTap={{ scale: 0.97 }} transition={SPRING} type="button" onClick={trades > 0 && !reading ? onAgent : onClose} className="k-btn w-full lg:w-auto lg:min-w-[360px]" style={{ height: 52, fontSize: 16 }} data-read-go>
+          {reading ? 'Look around while it reads' : trades > 0 ? 'Your agent' : 'Make your first trade'}
         </motion.button>
       </div>
     </motion.div>

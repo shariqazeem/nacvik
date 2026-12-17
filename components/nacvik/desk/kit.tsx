@@ -250,9 +250,9 @@ export function awayFor(sec: number): string {
 // ---- The clean round (17 Dec): a figure and a label, a shape for every count, one tap for its words. ----
 
 /** The one large number of a screen: 44 px in the wide cut; `m`, 34 px, beside a gauge. */
-export function Loud({ children, tone, m = false, className }: { children: ReactNode; tone?: string; m?: boolean; className?: string }) {
+export function Loud({ children, tone, m = false, className, style }: { children: ReactNode; tone?: string; m?: boolean; className?: string; style?: CSSProperties }) {
   return (
-    <span className={cx('k-loud', m && 'm', className)} style={tone ? { color: tone } : undefined}>
+    <span className={cx('k-loud', m && 'm', className)} style={tone || style ? { ...style, ...(tone ? { color: tone } : {}) } : undefined}>
       {children}
     </span>
   )
@@ -341,16 +341,16 @@ export function Curve({ pts, h = 96, className }: { pts: number[]; h?: number; c
  * A row with words behind it: the row shows the figure, and a tap unfolds the sentence under it, word for word
  * ("Its words"). Nothing the agent says is deleted; it waits one tap away. With no words, a plain row.
  */
-export function Open({ head, words, big = false, className, hClassName, data }: { head: ReactNode; words?: ReactNode; big?: boolean; className?: string; hClassName?: string; data?: string }) {
+export function Open({ head, words, big = false, flush = false, className, hClassName, data }: { head: ReactNode; words?: ReactNode; big?: boolean; flush?: boolean; className?: string; hClassName?: string; data?: string }) {
   const [on, setOn] = useState(false)
   if (words == null || words === '' || words === false)
     return (
-      <div className={cx('k-open', className)} data-open={data}>
+      <div className={cx('k-open', flush && 'flush', className)} data-open={data}>
         <div className={cx('k-open-h', hClassName)}>{head}</div>
       </div>
     )
   return (
-    <div className={cx('k-open', on && 'on', className)} data-open={data}>
+    <div className={cx('k-open', flush && 'flush', on && 'on', className)} data-open={data}>
       <button type="button" className={cx('k-open-h', hClassName)} aria-expanded={on} onClick={() => setOn(o => !o)}>
         {head}
         <i className="k-chev" aria-hidden />

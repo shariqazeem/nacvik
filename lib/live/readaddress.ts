@@ -71,6 +71,8 @@ export type AddressRead = {
   rules: Rule[]
   /** Closed trades still needed before there are rules. */
   needed: number
+  /** Each closed trade's result after fees, oldest first: the line the reveal draws, ending on `net`. Ids match `best`/`mistakes` trades. */
+  results: { id: number; symbol: string; pnl: number; at: number }[]
   at: number
 }
 
@@ -274,6 +276,10 @@ export async function readAddress(address: string, onStep: (s: ReadStep) => void
     mistakes,
     rules,
     needed: learned.needed,
+    results: lessons
+      .filter(p => p.status === 'closed' && p.pnl != null)
+      .sort((a, b) => (a.closed_at ?? 0) - (b.closed_at ?? 0) || a.id - b.id)
+      .map(p => ({ id: p.id, symbol: p.symbol, pnl: Math.round((p.pnl ?? 0) * 10_000) / 10_000, at: (p.closed_at ?? 0) * 1000 })),
     at: Date.now(),
   }
 }

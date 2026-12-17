@@ -24,6 +24,7 @@ const NAMES: { test: (p: string) => boolean; name: string }[] = [
   { test: p => p.startsWith('/risks'), name: 'What can go wrong' },
   { test: p => p.startsWith('/privacy'), name: 'Privacy' },
   { test: p => p.startsWith('/how'), name: 'How it learns' },
+  { test: p => p.startsWith('/read'), name: 'Read' },
 ]
 
 /** Pages that are the brand's own front door show the word instead of a page name. */
