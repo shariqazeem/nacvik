@@ -488,7 +488,7 @@ export function StartHere({ t, hourly, marks, onPic, onMark, onMarkEnd, onLeave 
 
   const lines = learnedLines(a)
   return (
-    <div className="px-4 py-3.5" data-start={key ?? 'done'}>
+    <div className="px-4 py-3.5" style={{ opacity: t.settled && st.synced ? 1 : 0, transition: 'opacity 0.25s ease' }} inert={!(t.settled && st.synced) || undefined} data-start={key ?? 'done'}>
       <div className="flex items-center justify-between gap-3">
         <Lab>{key ? `Start here · ${i + 1} of ${START_N}` : 'Start here'}</Lab>
         <button type="button" className="k-small underline underline-offset-2" onClick={onLeave} data-start-leave>

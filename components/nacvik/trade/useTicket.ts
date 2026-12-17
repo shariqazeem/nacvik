@@ -36,6 +36,14 @@ export function useTicket() {
   const connected = (v.signedIn && !v.guest) || Boolean(v.preview)
   const ready = connected && v.funded
   const [dRaw, setD] = useState<Draft>({ side: 'long', amount: 20, lev: Math.min(3, maxLev), stopPct: 0.02, targetPct: null })
+  // The draft starts at $20 and fits your limit once your account answers. Until then its figures would be the
+  // default's, so they wait for the account: at most 2.5 s, then they show whatever is known.
+  const [waited, setWaited] = useState(false)
+  useEffect(() => {
+    const id = setTimeout(() => setWaited(true), 2500)
+    return () => clearTimeout(id)
+  }, [])
+  const settled = !v.loading || waited
   // A take profit set at your agent's level stays on that price while the market moves; its percentage is worked
   // out from the price of the moment, and again when the order goes.
   const [pin, setPin] = useState<number | null>(null)
@@ -242,7 +250,7 @@ export function useTicket() {
   /** Over your limit at this stop, with room to raise it: the ticket offers your limits beside the fix. */
   const raise = Boolean(n && !block && !sent && !n.stopTooFar && (n.squeezed || n.over) && mine.riskPct < MY_BOUNDS.riskPct[1] - 1e-9)
 
-  return { v, d, set, fitTo, pinTarget, lev, maxLev, n, sym, market, price, equity, free, room, fit, active, setActive, ready, connected, takerFee, builderFee, offer, dragStop, dragTarget, dragEnd, dragSeq, opening, sent, place, note, problem, repair, raise, blocked, money, mine }
+  return { v, d, set, fitTo, pinTarget, lev, maxLev, n, sym, market, price, equity, free, room, fit, active, setActive, ready, connected, settled, takerFee, builderFee, offer, dragStop, dragTarget, dragEnd, dragSeq, opening, sent, place, note, problem, repair, raise, blocked, money, mine }
 }
 
 export type TicketState = ReturnType<typeof useTicket>

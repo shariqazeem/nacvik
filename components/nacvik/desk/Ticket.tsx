@@ -121,7 +121,7 @@ export function Ticket({ t, onPlaced, wide = false }: { t: TicketState; onPlaced
     </button>
   )
   return (
-    <div className="min-w-0" data-ticket>
+    <div className="min-w-0" style={{ opacity: t.settled ? 1 : 0, transition: 'opacity 0.25s ease' }} inert={!t.settled || undefined} data-ticket>
       <div className="k-seg slide" role="group" aria-label="Long or short" style={{ ['--n' as string]: 2, ['--i' as string]: d.side === 'short' ? 1 : 0 }}>
         {(['long', 'short'] as const).map(k => (
           <button key={k} type="button" aria-pressed={d.side === k} onClick={() => set({ side: k })} data-side-pick={k}>
