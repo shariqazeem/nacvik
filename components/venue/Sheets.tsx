@@ -1,14 +1,15 @@
 'use client'
 
-import { AnimatePresence, motion } from 'framer-motion'
-import { useEffect, useState, type ReactNode } from 'react'
+import { animate, AnimatePresence, motion, useReducedMotion } from 'framer-motion'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { pct, usd } from '@/lib/client/format'
 import { FEE_SOL, NO_FEE_SOL, REAL_LIMITS, type MyLimits } from '@/lib/client/real'
 import { cx } from '@/components/ui'
 import { Dot, Ring } from '@/components/nacvik/bits'
 import { Btn, Example, IcCheck, IcWallet, Sheet, tell } from './bits'
 import { isDeclared, setDeclared, shortAddr, solscanTx } from './lib'
-import { tuitionLine } from '@/lib/course/debrief'
+import { COURSE_N, tuitionLine } from '@/lib/course/debrief'
+import { States } from '@/components/nacvik/desk/kit'
 import { useVenue } from './store'
 
 /** Every sheet the venue opens, one at a time: meeting your agent, your limits, moving USDC, and the trading key. */
@@ -64,48 +65,68 @@ function ConnectFirst() {
   )
 }
 
-const SKILL_NAMES = ['Markets', 'Direction', 'Entries', 'Size', 'Exits', 'Habits']
-/** Pacifica's fill times are in milliseconds, our own records in seconds: read either. */
-const month = (t: number) => new Date(t < 1e12 ? t * 1000 : t).toLocaleDateString('en-GB', { month: 'short', year: 'numeric' })
+/** A count that runs up to its figure as it arrives, and stands still with reduced motion. */
+function CountUp({ to }: { to: number }) {
+  const reduce = useReducedMotion()
+  const [shown, setShown] = useState(reduce ? to : 0)
+  const at = useRef(reduce ? to : 0)
+  useEffect(() => {
+    if (reduce) {
+      at.current = to
+      setShown(to)
+      return
+    }
+    const c = animate(at.current, to, {
+      duration: Math.min(1.1, 0.5 + Math.abs(to - at.current) / 120),
+      ease: [0.3, 0.7, 0.2, 1],
+      onUpdate: x => {
+        at.current = x
+        setShown(Math.round(x))
+      },
+    })
+    return () => c.stop()
+  }, [to, reduce])
+  return <>{shown}</>
+}
 
 /**
- * You are the dot. Your agent is the ring. It says its first line, then reads your Pacifica history in front
- * of you: the trades it found, the markets, and the six skills it builds from them. Then the way it earns
- * your money, and the next step: USDC in, or your first trade.
+ * Meeting your agent (17 Dec). You are the dot, your agent the ring. The count of your trades it read, loud, while it
+ * reads them; where it is on its way (it learns from you, it says when, you unlock it); three figures for what comes
+ * next; then USDC in, or a look around. Its limits open from a tap.
  */
 function MeetAgent() {
   const v = useVenue()
   const [t, setT] = useState(0)
+  const [lims, setLims] = useState(false)
   useEffect(() => {
-    const ids = [setTimeout(() => setT(1), 350), setTimeout(() => setT(2), 1000), setTimeout(() => setT(3), 1500)]
+    const ids = [setTimeout(() => setT(1), 350), setTimeout(() => setT(2), 900), setTimeout(() => setT(3), 1400)]
     return () => ids.forEach(clearTimeout)
   }, [])
   const h = v.me?.history ?? null
   const learned = v.me?.agent.learned ?? null
-  const skills = learned?.skills ?? []
   const reading = !h || h.importing || h.running
   const n = h?.trades ?? 0
-  const line = reading
-    ? n > 0
-      ? `Reading your trading history. ${n} ${n === 1 ? 'trade' : 'trades'} so far.`
-      : 'Reading your trading history.'
-    : n > 0
-      ? `I read ${n} of your ${n === 1 ? 'trade' : 'trades'} in ${h?.markets ?? 0} ${(h?.markets ?? 0) === 1 ? 'market' : 'markets'}${h?.first ? `, back to ${month(h.first)}` : ''}.`
-      : h?.error
-        ? 'Your history didn’t load just now. I try again in a few minutes, and I learn from every trade you make here.'
-        : (learned?.trades ?? 0) > 0
-          ? `I learned from ${learned!.trades} of your ${learned!.trades === 1 ? 'trade' : 'trades'}.`
-          : 'You have no closed trades yet. I learn from your first one here.'
-  // A skill passed on to you is its teacher's, not yours: it says whose.
-  const given = learned?.inherited && learned.inherited.keep === 'theirs' ? learned.inherited.name : null
-  const next = learned?.strategy
-    ? given
-      ? `I start from ${given}’s skill. I practise it now, with practice money on live prices, and tell you when I’m ready.`
-      : 'I have a strategy from your trades. I practise it now, with practice money on live prices, and tell you when I’m ready.'
-    : `${Math.max(1, learned?.needed ?? 5)} more of your trades and I write your strategy.`
-  // The course's tuition, capped before it starts: on the account, or on a $25 deposit while it's empty.
+  const here = learned?.trades ?? 0
+  // The loud figure: the trades it read from your history, or learned from here. None yet says so in a line.
+  const count = n > 0 ? n : here > 0 ? here : null
+  const markets = h?.markets ?? 0
+  const countLab = reading ? 'reading your trades' : n > 0 ? `of your trades read${markets ? ` · ${markets} ${markets === 1 ? 'market' : 'markets'}` : ''}` : 'of your trades learned from'
+  const none = h?.error ? 'Your history didn’t load just now. It tries again in a few minutes.' : 'No closed trades yet. It learns from your first one here.'
+  // The three figures: the course left, what it can lose at your limits (on a $25 deposit while the account is
+  // empty), and its own limit to start.
+  const done = v.me?.you.stats.trades ?? 0
+  const left = Math.max(0, COURSE_N - done)
   const equity = v.real.account?.equity ?? 0
-  const tuition = tuitionLine(equity, v.real.mine.now.riskPct, v.me?.you.stats.trades ?? 0, equity > 0 ? null : 25)
+  const per = Math.floor((equity > 0 ? equity : 25) * v.real.mine.now.riskPct * 100) / 100
+  const most = left > 0 ? Math.round(per * left * 100) / 100 : per
+  const on = equity > 0 ? '' : ' · on $25'
+  const size = v.real.size.perTradeUsd
+  const figs = [
+    { v: left > 0 ? `${left} ${left === 1 ? 'trade' : 'trades'}` : `${COURSE_N} of ${COURSE_N}`, s: left === 0 ? 'the course, done' : left === COURSE_N ? 'the course: your first five' : 'left in the course', tone: undefined },
+    { v: `−${usd(most)}`, s: `${left > 0 ? `at most, at ${left === 1 ? 'its stop' : 'their stops'}` : 'a trade at most, at its stop'}${on}`, tone: 'var(--down)' },
+    { v: size != null ? `$${size} · ${REAL_LIMITS.maxLeverage}×` : `${REAL_LIMITS.maxLeverage}×`, s: size != null ? (size <= 25 ? 'its limit, to start' : 'its limit a trade') : 'its leverage, at most', tone: undefined },
+  ]
+  const state = v.real.agentMode !== 'off' ? 'trading' : 'learning'
   const finish = (to: 'deposit' | 'ticket' | null) => {
     if (to === 'deposit') return v.open('deposit')
     v.close()
@@ -116,85 +137,75 @@ function MeetAgent() {
   }
   return (
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.2 }} className="pt-3 pb-1" data-onboard="agent">
-      <div className="flex items-center justify-center gap-5">
-        <motion.span initial={{ scale: 0, y: -18 }} animate={{ scale: 1, y: 0 }} transition={{ type: 'spring', stiffness: 380, damping: 17 }} className="inline-flex flex-col items-center gap-2">
+      <div className="flex items-center justify-center gap-4" aria-label="You and your agent">
+        <motion.span initial={{ scale: 0, y: -18 }} animate={{ scale: 1, y: 0 }} transition={{ type: 'spring', stiffness: 380, damping: 17 }} className="inline-flex">
           <Dot size={44} />
-          <span className="text-[13px] font-semibold text-ink-2">You</span>
         </motion.span>
-        <motion.span initial={{ scaleX: 0 }} animate={t >= 1 ? { scaleX: 1 } : {}} transition={{ duration: 0.45 }} className="block h-[2px] w-14 bg-line origin-left -mt-6" />
-        <motion.span initial={{ scale: 0.4, opacity: 0 }} animate={t >= 1 ? { scale: 1, opacity: 1 } : {}} transition={{ type: 'spring', stiffness: 300, damping: 18 }} className="inline-flex flex-col items-center gap-2">
+        <motion.span initial={{ scaleX: 0 }} animate={t >= 1 ? { scaleX: 1 } : {}} transition={{ duration: 0.45 }} className="block h-[2px] w-16 bg-line origin-left" />
+        <motion.span initial={{ scale: 0.4, opacity: 0 }} animate={t >= 1 ? { scale: 1, opacity: 1 } : {}} transition={{ type: 'spring', stiffness: 300, damping: 18 }} className="inline-flex">
           <Ring size={44} live={reading} />
-          <span className="text-[13px] font-semibold" style={{ color: 'var(--agent-ink)' }}>
-            Your agent
-          </span>
         </motion.span>
       </div>
-      <motion.h2 initial={{ opacity: 0, y: 8 }} animate={t >= 2 ? { opacity: 1, y: 0 } : {}} className="font-heading font-black tight text-[28px] leading-[1.05] text-center mt-4">
-        Meet your agent
-      </motion.h2>
-      <motion.p initial={{ opacity: 0, y: 8 }} animate={t >= 2 ? { opacity: 1, y: 0 } : {}} transition={{ delay: 0.1 }} className="text-[15px] text-ink-2 leading-snug text-center mt-2 [text-wrap:balance]">
-        It learns how you trade from your real trades: your trading history first, then every trade you make here.
-      </motion.p>
 
-      <motion.div initial={{ opacity: 0, y: 8 }} animate={t >= 3 ? { opacity: 1, y: 0 } : {}} className="mt-4 rounded-[20px] bg-paper-2 p-4" data-history>
-        <div className="flex gap-3">
-          <Ring size={16} live={reading} className="mt-[3px] shrink-0" />
-          <p className="text-[15px] leading-snug font-semibold num" aria-live="polite">
-            {line}
-          </p>
-        </div>
-        {n > 0 && (
-          <ul className="mt-3 grid grid-cols-3 gap-1.5" data-skills>
-            {SKILL_NAMES.map(name => {
-              const s = skills.find(x => x.name === name)
-              const on = s?.state === 'learned'
-              return (
-                <li key={name} className={cx('h-9 rounded-[11px] px-2.5 flex items-center gap-1.5 text-[13px] font-semibold', on ? 'bg-white' : 'text-ink-3')} style={on ? { boxShadow: 'inset 0 0 0 1px var(--line)' } : { boxShadow: 'inset 0 0 0 1px var(--line)' }}>
-                  <span className="inline-block w-2 h-2 rounded-full shrink-0" style={on ? { background: 'var(--agent)' } : { boxShadow: 'inset 0 0 0 1.5px var(--ink-3)' }} />
-                  {name}
-                </li>
-              )
-            })}
-          </ul>
+      <motion.div initial={{ opacity: 0, y: 8 }} animate={t >= 2 ? { opacity: 1, y: 0 } : {}} className="mt-4 text-center min-h-[96px] flex flex-col items-center justify-center" aria-live="polite" data-history>
+        {count != null ? (
+          <>
+            <span className="font-heading font-black tight num text-[64px] leading-none" data-history-count>
+              <CountUp to={count} />
+            </span>
+            <span className="mt-2.5 inline-flex items-center gap-2 text-[11.5px] font-semibold tracking-[0.08em] uppercase text-ink-3">
+              <Ring size={11} live={reading} />
+              {countLab}
+            </span>
+          </>
+        ) : reading ? (
+          <span className="inline-flex items-center gap-2 text-[11.5px] font-semibold tracking-[0.08em] uppercase text-ink-3">
+            <Ring size={11} live />
+            reading your trades
+          </span>
+        ) : (
+          <p className="text-[15px] leading-snug text-ink-2 [text-wrap:balance] max-w-[320px]">{none}</p>
         )}
-        {!reading && <p className="text-[13.5px] text-ink-2 leading-snug mt-3">{next}</p>}
+      </motion.div>
+
+      <motion.div initial={{ opacity: 0, y: 8 }} animate={t >= 3 ? { opacity: 1, y: 0 } : {}} className="mt-4" data-onboard-states>
+        <States state={state} />
+        <div className="grid grid-cols-3 mt-2 text-center text-[12.5px] leading-[16px] text-ink-3">
+          <span>it learns from you</span>
+          <span>it says when</span>
+          <span>you unlock it</span>
+        </div>
       </motion.div>
 
       <motion.div initial={{ opacity: 0 }} animate={t >= 3 ? { opacity: 1 } : {}} transition={{ delay: 0.15 }}>
-        <ol className="mt-4 grid gap-2 text-[14px] leading-snug" data-earns>
-          {[
-            ['You trade. It learns.', 'Your first five trades teach one basic each: the stop, leverage, cost, the level, the exit.'],
-            ['It practises. You check.', 'The basics from the start, then your strategy, with practice money on live prices. Its losses count too.'],
-            ['It says it’s ready. You decide.', 'With the evidence. Unlock it, and it trades inside your limits. One tap takes it back.'],
-          ].map(([k, rest], i) => (
-            <li key={k} className="flex items-start gap-2.5">
-              <span className="w-[20px] h-[20px] rounded-full grid place-items-center shrink-0 text-[11px] font-bold num mt-[1px]" style={{ boxShadow: 'inset 0 0 0 1.5px var(--agent)', color: 'var(--agent-ink)' }}>
-                {i + 1}
+        <div className="k-cells -mx-5 md:-mx-6 mt-4" style={{ gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', borderTop: '1px solid var(--line)' }} data-onboard-figs>
+          {figs.map(f => (
+            <div key={f.s} className="!pl-5 md:!pl-6 first:!pl-5 md:first:!pl-6">
+              <span className="v" style={f.tone ? { color: f.tone } : undefined}>
+                {f.v}
               </span>
-              <span>
-                <b className="font-semibold">{k}</b> {rest}
-              </span>
-            </li>
+              <span className="k-small block">{f.s}</span>
+            </div>
           ))}
-        </ol>
-        {tuition && (
-          <p className="text-[14px] mt-3 leading-snug num font-semibold flex gap-2" data-tuition>
-            <span className="mt-[3px]">
-              <Dot size={9} />
-            </span>
-            {tuition}
-          </p>
-        )}
-        <p className="text-[12.5px] text-ink-3 mt-2.5 leading-snug num">
-          Its limits: {v.real.size.perTradeUsd != null ? `up to ${v.real.size.words.size}` : v.real.size.words.size}, {REAL_LIMITS.maxLeverage}×, −{usd(v.real.today.agentStopUsd)} a day to start, always inside yours. Its size grows only with its own real record. Taking it back is one tap.
-        </p>
+        </div>
+        <button type="button" onClick={() => setLims(x => !x)} aria-expanded={lims} className="mt-3 inline-flex items-center gap-1.5 text-[13px] font-semibold text-ink-2 press" data-onboard-limits>
+          Its limits <i className="k-chev" aria-hidden />
+        </button>
+        <AnimatePresence initial={false}>
+          {lims && (
+            <motion.p initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} transition={{ duration: 0.18 }} className="text-[12.5px] text-ink-3 mt-1.5 leading-snug num overflow-hidden">
+              Its limits: {v.real.size.perTradeUsd != null ? `up to ${v.real.size.words.size}` : v.real.size.words.size}, {REAL_LIMITS.maxLeverage}×, −{usd(v.real.today.agentStopUsd)} a day to start, always inside yours. Its size grows only with its own real record. Taking it back is one tap.
+            </motion.p>
+          )}
+        </AnimatePresence>
+        <p className="text-[13px] text-ink-3 mt-3 leading-snug">You can lose what you put in.</p>
         {v.funded ? (
-          <Btn className="w-full mt-4" onClick={() => finish('ticket')}>
+          <Btn className="w-full mt-3" onClick={() => finish('ticket')}>
             <span data-first-trade>Build my first trade</span>
           </Btn>
         ) : (
           <>
-            <Btn className="w-full mt-4" onClick={() => finish('deposit')}>
+            <Btn className="w-full mt-3" onClick={() => finish('deposit')}>
               <span data-onboard-add>Add USDC to trade</span>
             </Btn>
             <button onClick={() => finish(null)} className="w-full h-11 mt-1 text-[14.5px] font-semibold text-ink-2 press" data-onboard-later>

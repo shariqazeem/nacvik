@@ -18,7 +18,8 @@ import { pnlNow } from '../trade/Cards'
 import { StateSec } from './AgentState'
 import { PracticeRow } from './AgentDesk'
 import { useJudge } from '../Judge'
-import { awayFor, Cells, dayOf, Hd, hm, Lab, PosRow, Rec, RuleRow, Spark, useFresh, type Who } from './kit'
+import { awayFor, Cells, dayOf, Hd, hm, Lab, Open, PosRow, Rec, Spark, useFresh, WhoMark, type Who } from './kit'
+import { shortOf } from '@/lib/agent/stepshort'
 import { useRouter } from 'next/navigation'
 import { useStart } from '@/lib/client/start'
 
@@ -282,7 +283,9 @@ function PracticeSec() {
   const open = j.items.filter(i => i.open)
   if (!open.length) return null
   const now = open.reduce((a, i) => a + (i.pnl ?? 0), 0)
-  const first = [...open].sort((x, y) => y.openedAt - x.openedAt).find(i => i.verdict == null) ?? null
+  // The one waiting for your call first; otherwise the newest, so the section always shows a trade.
+  const newest = [...open].sort((x, y) => y.openedAt - x.openedAt)
+  const first = newest.find(i => i.verdict == null) ?? newest[0] ?? null
   const closed = (h.v.me?.agent.closed ?? []).filter(p => p.closed_at != null)
   const hours = closed.length >= 2 ? closed.reduce((a, p) => a + ((p.closed_at ?? p.opened_at) - p.opened_at), 0) / closed.length / 3600 : null
   const pace = hours != null ? `about ${hours < 1.5 ? 'an hour' : `${Math.round(hours)} hours`} each` : null
@@ -295,7 +298,7 @@ function PracticeSec() {
         </div>
       )}
       <div className="px-4 py-2.5 flex items-center justify-between gap-3">
-        <span className="k-small">practice money{pace ? ` · its practice trades take ${pace}` : ''}</span>
+        <span className="k-small">practice money{pace ? ` · ${pace}` : ''}</span>
         <button type="button" className="k-small underline underline-offset-2 press" onClick={() => h.go('agent')} data-desk-practice-all>
           All on Agent
         </button>
@@ -326,16 +329,26 @@ function RulesSec() {
   return (
     <div className="pt-1" data-desk-rules>
       <Hd l="The rules it trades by" r={`${lines.length} · from your trades`} />
-      {h.learned?.strategy?.headline && (
-        <p className="px-4 pb-2.5 text-[14px] leading-[19px]" style={{ color: 'var(--ink-2)' }}>
-          {h.learned.strategy.headline}
-        </p>
-      )}
-      <div role="list">
+      <div>
         {lines.slice(0, 3).map(l => (
-          // A rule's money is what your record says: made by keeping it (green), or lost when it was broken (grey,
-          // with the reason under it), so a good rule never reads as a losing one.
-          <RuleRow key={l.key} r={l.text} f={l.why} v={l.impact != null ? signed(l.impact) : undefined} tone={l.impact == null ? undefined : l.impact > 0 ? 'var(--up)' : 'var(--ink-3)'} />
+          // A rule's money is what your record says: made by keeping it (green), or lost when it was broken (grey),
+          // so a good rule never reads as a losing one. Why it holds opens on a tap.
+          <Open
+            key={l.key}
+            data={`rule-${l.key}`}
+            hClassName="gap-3"
+            head={
+              <>
+                <span className="flex-1 min-w-0 truncate font-[560]">{l.text}</span>
+                {l.impact != null && (
+                  <span className="k-num font-[660]" style={{ color: l.impact > 0 ? 'var(--up)' : 'var(--ink-3)' }}>
+                    {signed(l.impact)}
+                  </span>
+                )}
+              </>
+            }
+            words={l.why}
+          />
         ))}
       </div>
       {lines.length > 3 && (
@@ -484,9 +497,13 @@ function RecordSec({ d }: { d: D }) {
             return (
               <div key={l.key}>
                 {before ? <div className="k-day k-lab">{head ? `Before you left · ${head}` : 'Before you left'}</div> : head && <div className="k-day k-lab">{head}</div>}
-                <Rec t={hm(l.at)} who={l.who} v={l.v} tone={l.tone} why={l.why} acts={l.acts} fresh={isFresh(l.key)}>
-                  {l.text}
-                </Rec>
+                {l.who === 'it' && typeof l.text === 'string' && !l.acts && !l.why ? (
+                  <ItsRow at={l.at} text={l.text} v={l.v} tone={l.tone} fresh={isFresh(l.key)} />
+                ) : (
+                  <Rec t={hm(l.at)} who={l.who} v={l.v} tone={l.tone} why={l.why} acts={l.acts} fresh={isFresh(l.key)}>
+                    {l.text}
+                  </Rec>
+                )}
               </div>
             )
           })}
@@ -498,5 +515,33 @@ function RecordSec({ d }: { d: D }) {
         </button>
       )}
     </div>
+  )
+}
+
+/** One of its lines in the record, short: what it did in a few words, the sentence one tap away. */
+function ItsRow({ at, text, v, tone: tn, fresh }: { at: number; text: string; v?: ReactNode; tone?: string; fresh: boolean }) {
+  const s = shortOf(text)
+  return (
+    <Open
+      className={fresh ? 'fresh' : undefined}
+      hClassName="gap-2.5"
+      head={
+        <>
+          <span className="k-num text-[12px] w-[38px] shrink-0" style={{ color: 'var(--ink-3)' }}>
+            {hm(at)}
+          </span>
+          <WhoMark who="it" />
+          <span className="flex-1 min-w-0 truncate">{s.short}</span>
+          {v != null && v !== '—' ? (
+            <span className="k-num font-[660]" style={{ color: tn }}>
+              {v}
+            </span>
+          ) : s.note ? (
+            <span className="k-small whitespace-nowrap">{s.note}</span>
+          ) : null}
+        </>
+      }
+      words={text}
+    />
   )
 }

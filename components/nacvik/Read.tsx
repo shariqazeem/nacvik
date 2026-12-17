@@ -50,8 +50,8 @@ export function ReadLive() {
   const [closed, setClosed] = useState(false)
   // Decided once, when the first answer about your history arrives: show the read, or don't.
   useEffect(() => {
-    // The first-visit sheet goes first: the read waits until it is closed, so its count and line play where they're seen.
-    if (shown != null || !wallet || !hist || v.sheet === 'onboard') return
+    // The first-visit sheet goes first, and any sheet it opens (Add USDC): the read waits until none is open.
+    if (shown != null || !wallet || !hist || v.sheet != null) return
     let seen = false
     try {
       seen = localStorage.getItem(SEEN_KEY + wallet) === '1'

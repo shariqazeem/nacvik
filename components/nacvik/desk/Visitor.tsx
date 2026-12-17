@@ -1,33 +1,65 @@
 'use client'
 
 import Link from 'next/link'
-import { useMemo, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { pct, px } from '@/lib/client/format'
 import { useWide } from '@/components/venue/lib'
 import { Chart } from '../Chart'
 import { tone } from '../bits'
 import { useHx } from '../state'
 import { agentLines } from './DeskView'
-import { Lab, Rec } from './kit'
+import { Lab, States } from './kit'
 import { useStart } from '@/lib/client/start'
 import { START_N } from '@/lib/course/start'
+import { COURSE_N } from '@/lib/course/debrief'
+import { PRACTICE_TO_READY } from '@/lib/agent/readiness'
+import { SIZE_STEPS } from '@/lib/live/earned'
+import { MY_DEFAULTS } from '@/lib/live/limits'
 
 /**
- * The front door, signed out: the live desk. A real SOL chart with your agent's levels on it, its read in one
- * line, what you do here in three parts, and one way in. Nothing on it is an example.
+ * The front door, signed out (17 Dec): the live SOL chart with your agent's levels on it, its three states stepping
+ * on their own with one line and one figure each, two ways in, and your limits as three figures. Nothing on it is an
+ * example.
  */
 
-const PARTS: { t: string; s: string }[] = [
-  { t: 'Learn', s: 'Five lessons, each on a trade of yours.' },
-  { t: 'Teach', s: 'It writes your rules from your trades and marks.' },
-  { t: 'Pass it on', s: 'Give its skill to a child or a student.' },
+const STATES = ['learning', 'ready', 'trading'] as const
+const STEPS: { line: string; fig: string; href?: string }[] = [
+  { line: 'It learns from your trades and marks', fig: `${COURSE_N} trades`, href: '/how' },
+  { line: 'It practises, then says it’s ready', fig: `${PRACTICE_TO_READY} practice trades` },
+  { line: 'You unlock it. One tap takes it back', fig: `$${SIZE_STEPS[0]} a trade to start` },
 ]
+const LIMITS = [
+  { v: `${Math.round(MY_DEFAULTS.riskPct * 100)}%`, s: 'a trade, at most' },
+  { v: `${MY_DEFAULTS.maxLeverage}×`, s: 'at most' },
+  { v: `−${Math.round(MY_DEFAULTS.dailyPct * 100)}%`, s: 'ends your day' },
+]
+
+/** The states take turns every 2.4 s until you pick one; with reduced motion they hold on Learning. */
+function useTurns(n: number, ms: number) {
+  const reduce = useReducedMotion()
+  const [i, setI] = useState(0)
+  const [held, setHeld] = useState(false)
+  useEffect(() => {
+    if (held || reduce) return
+    const t = window.setInterval(() => setI(k => (k + 1) % n), ms)
+    return () => window.clearInterval(t)
+  }, [held, reduce, n, ms])
+  return {
+    i,
+    pick: (k: number) => {
+      setHeld(true)
+      setI(k)
+    },
+  }
+}
 
 export function Visitor() {
   const start = useStart()
   const h = useHx()
   const { v } = h
   const wide = useWide()
+  const turns = useTurns(STATES.length, 2400)
   const lines = useMemo(() => agentLines(h.read), [h.read])
   const chart = (height: string) => (
     <div style={{ height }}>
@@ -47,104 +79,122 @@ export function Visitor() {
       <span className="k-small">1h · its levels</span>
     </div>
   )
-  const read = (
-    <Rec t="now" who="it">
-      {h.readText || 'Reading the hourly chart.'}
-    </Rec>
+  const step = STEPS[turns.i]
+  const said = (
+    <>
+      <span className="min-w-0 flex-1 text-[15px] leading-[20px] font-[640] [text-wrap:balance]">{step.line}</span>
+      <span className="k-num text-[14px] leading-[20px] whitespace-nowrap" style={{ color: 'var(--ink-3)' }}>
+        {step.fig}
+      </span>
+      {step.href && <i className="k-chev r shrink-0" aria-hidden />}
+    </>
   )
-  const ways = (
-    <div className="flex gap-2.5">
-      <button type="button" onClick={v.connect} className="k-btn flex-1 lg:flex-none lg:px-6" data-visitor-connect>
-        Connect a wallet
-      </button>
-      <Link href="/agent?demo=auto" className="k-btn line flex-1 lg:flex-none lg:px-6" data-visitor-record>
-        See an agent’s record
-      </Link>
+  const strip = (
+    <div data-visitor-states>
+      <States state={STATES[turns.i]} onPick={turns.pick} />
+      <div className="min-h-[56px] flex items-center">
+        <AnimatePresence mode="wait" initial={false}>
+          <motion.div
+            key={turns.i}
+            initial={{ opacity: 0, y: 5 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -5 }}
+            transition={{ duration: 0.16, ease: [0.3, 0.7, 0.2, 1] }}
+            className="w-full"
+          >
+            {step.href ? (
+              <Link href={step.href} className="flex items-center gap-3 py-2 press" aria-label={`${step.line}: see it, played on a real trade`} data-visitor-how>
+                {said}
+              </Link>
+            ) : (
+              <div className="flex items-center gap-3 py-2">{said}</div>
+            )}
+          </motion.div>
+        </AnimatePresence>
+      </div>
     </div>
   )
-  // New to perps: Start here, the same strip as on Learn and the Desk, until it's done or skipped.
-  const startStrip = (inset: boolean) =>
-    start.done || start.skipped ? null : (
-      <div className={inset ? 'k-next mt-6 max-w-[520px] rounded-[6px]' : 'k-next'} style={inset ? { border: '1px solid var(--line)' } : undefined} data-visitor-start>
-        <div className="min-w-0 flex-1">
-          <Lab>{start.begun ? `New to perps · step ${Math.min(start.step + 1, START_N)} of ${START_N}` : 'New to perps · Start here'}</Lab>
-          <p className="mt-1 text-[14px] leading-[19px]">Long and short, leverage, the stop, size and costs, on the live chart with example money.</p>
-        </div>
-        <Link href="/trade?start" className="k-btn sm shrink-0" data-visitor-start-go>
-          {start.begun ? 'Continue' : 'Start'}
+  const ways = (
+    <>
+      <div className="flex gap-2.5">
+        <button type="button" onClick={v.connect} className="k-btn flex-1 lg:flex-none lg:px-6" data-visitor-connect>
+          Connect a wallet
+        </button>
+        <Link href="/read" className="k-btn line flex-1 lg:flex-none lg:px-6" data-visitor-read>
+          Read my trades
         </Link>
       </div>
-    )
-  const limits = <p className="k-small">Your limits: 2% of the account a trade at its stop, 5× at most, −5% ends the day. A stop on every order. You can lose what you put in.</p>
+      <div className="flex flex-wrap gap-2 mt-2.5">
+        {!(start.done || start.skipped) && (
+          <Link href="/trade?start" className="k-chip k-hit press" data-visitor-start>
+            {start.begun ? `Start here · step ${Math.min(start.step + 1, START_N)} of ${START_N}` : 'New to perps? Start here'}
+          </Link>
+        )}
+        <Link href="/agent?demo=auto" className="k-chip k-hit press" data-visitor-record>
+          See an agent’s record
+        </Link>
+      </div>
+    </>
+  )
+  const limits = (boxed: boolean) => (
+    <div className={boxed ? 'rounded-[6px] overflow-hidden' : undefined} style={boxed ? { boxShadow: 'inset 0 0 0 1px var(--line)' } : { borderTop: '1px solid var(--line)' }} data-visitor-limits>
+      <div className="flex items-center justify-between gap-3 px-4 pt-3 pb-2.5">
+        <span className="inline-flex items-center gap-2">
+          <i className="k-you" aria-hidden />
+          <Lab>Your limits</Lab>
+        </span>
+        <span className="k-small">a stop on every order</span>
+      </div>
+      <div className="k-cells" style={{ gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', borderTop: '1px solid var(--line)', borderBottom: boxed ? 'none' : undefined }}>
+        {LIMITS.map(c => (
+          <div key={c.s}>
+            <span className="v">{c.v}</span>
+            <span className="k-small block">{c.s}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+  const foot = <p className="k-small">Real perps on Solana, in USDC. You can lose what you put in.</p>
   const headline = (
     <h1 className="k-disp">
       Train the <span style={{ color: 'var(--agent)' }}>agent</span> that trades for&nbsp;you.
     </h1>
   )
-  const lead = <p className="k-body mt-3 max-w-[460px]" style={{ color: 'var(--ink-2)' }}>Real perps on Solana, in USDC. It learns from your trades and the levels you mark, practises with practice money, and tells you when it’s ready to trade for you.</p>
 
   if (!wide)
     return (
       <div className="k-page" data-visitor>
-        <div className="px-4 pt-5 pb-4">
-          {headline}
-          {lead}
-        </div>
+        <div className="px-4 pt-5 pb-4">{headline}</div>
         <div style={{ borderTop: '1px solid var(--line)' }}>
           {head}
           {chart('230px')}
-          <div style={{ borderTop: '1px solid var(--line)' }}>{read}</div>
         </div>
-        <Parts />
-        {startStrip(false)}
-        <div className="px-4 pt-4">{ways}</div>
-        <div className="px-4 pt-3 pb-2">{limits}</div>
-        <div className="px-4 pb-6 flex flex-col items-start gap-2">
-          <Link href="/how" className="k-small underline underline-offset-2">
-            See how it learns, played on a real trade
-          </Link>
-          <Link href="/read" className="k-small underline underline-offset-2" data-visitor-read>
-            Already trade perps? Read your trades by address
-          </Link>
+        <div className="px-4 pt-3" style={{ borderTop: '1px solid var(--line)' }}>
+          {strip}
         </div>
+        <div className="px-4 pt-3 pb-4" style={{ borderTop: '1px solid var(--line)' }}>
+          {ways}
+        </div>
+        {limits(false)}
+        <div className="px-4 pt-3 pb-6">{foot}</div>
       </div>
     )
   return (
     <div className="k-cols" style={{ gridTemplateColumns: 'minmax(520px, 600px) minmax(0, 1fr)' }} data-visitor>
       <div className="flex flex-col px-10 pt-14 pb-8">
         {headline}
-        {lead}
-        <div className="mt-7">{ways}</div>
-        <div className="mt-4 max-w-[420px]">{limits}</div>
-        <Link href="/how" className="k-small underline underline-offset-2 mt-3 self-start">
-          See how it learns, played on a real trade
-        </Link>
-        <Link href="/read" className="k-small underline underline-offset-2 mt-2 self-start" data-visitor-read>
-          Already trade perps? Read your trades by address
-        </Link>
-        {startStrip(true)}
+        <div className="mt-8 max-w-[460px]">{strip}</div>
+        <div className="mt-5">{ways}</div>
+        <div className="mt-8 max-w-[460px]">{limits(true)}</div>
+        <div className="mt-3">{foot}</div>
         <span className="flex-1 min-h-8" />
         <PassCard />
       </div>
       <div className="flex flex-col">
         {head}
-        <div className="flex-1 min-h-[360px] px-1">{chart('100%')}</div>
-        <div style={{ borderTop: '1px solid var(--line)' }}>{read}</div>
-        <Parts wide />
+        <div className="flex-1 min-h-[360px] px-1 pb-4">{chart('100%')}</div>
       </div>
-    </div>
-  )
-}
-
-function Parts({ wide = false }: { wide?: boolean }) {
-  return (
-    <div className="k-cells" style={{ gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', borderTop: wide ? '1px solid var(--line)' : undefined }}>
-      {PARTS.map(p => (
-        <div key={p.t} className={wide ? '!px-5 !py-4' : undefined}>
-          <span className="block text-[14px] font-bold">{p.t}</span>
-          <span className="k-small block mt-1">{p.s}</span>
-        </div>
-      ))}
     </div>
   )
 }
@@ -157,7 +207,7 @@ function PassCard({ children }: { children?: ReactNode }) {
       <img src="/object/pair.jpg" alt="Two agent objects: one learned from your trades, the other passed on" width={150} height={94} className="k-photo block w-[150px] h-[94px] object-cover rounded-[4px] shrink-0" style={{ background: 'var(--panel)' }} />
       <div className="min-w-0">
         <p className="text-[14px] font-bold leading-[19px]">An agent is made to be passed on.</p>
-        <p className="k-small mt-1">A parent to a child, a teacher to a student. They get its rules and its record; their agent practises first, and says when it’s ready on their account.</p>
+        <p className="k-small mt-1">A parent to a child, a teacher to a student. Theirs starts from its rules and its record, and practises first.</p>
         {children}
       </div>
     </div>
