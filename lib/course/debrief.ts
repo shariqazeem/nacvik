@@ -58,6 +58,8 @@ export type Debrief = {
    */
   state: 'new' | 'kept' | 'broken' | 'standing' | 'made'
   stateLine: string | null
+  /** For a rule this trade kept or broke: how often it has held, and what breaking it cost this time. */
+  count?: { kept: number; of: number; cost: number | null }
   /** The rule already in the playbook for this lesson, if any. */
   existing: PlayRule | null
   /** The chart at the entry isn't read yet: the habits that need it may still change the lesson. */
@@ -311,15 +313,18 @@ export function debriefOf(
   const existing = broke ?? mine.find(r => r.active && r.key === lines.rule.key) ?? null
   let state: Debrief['state'] = 'new'
   let stateLine: string | null = null
+  let tally: Debrief['count']
   if (existing) {
     const count = keptCount(existing, o.all, o.waits?.[existing.key] ?? 0)
     const k = existing.at <= t.opened_at ? keptRule(existing.key, existing.value, t) : null
     const pnl = t.pnl ?? 0
     if (k === false) {
       state = 'broken'
+      tally = { kept: count.kept, of: count.of, cost: pnl < -0.0005 ? pnl : null }
       stateLine = `You broke your rule: ${lowerFirst(existing.text)}${pnl < -0.0005 ? ` It cost ${cents(pnl)}.` : ''} Broken ${count.of - count.kept} of ${count.of}.`
     } else if (k === true) {
       state = 'kept'
+      tally = { kept: count.kept, of: count.of, cost: null }
       stateLine = `You kept your rule: ${lowerFirst(existing.text)} Kept ${count.kept} of ${count.of}.`
     } else if (existing.tradeId != null && existing.tradeId === t.id) {
       state = 'made'
@@ -329,7 +334,20 @@ export function debriefOf(
       stateLine = `Already in the playbook${existing.fromTrade ? `, from trade ${existing.fromTrade}` : ''}: ${lowerFirst(existing.text)}`
     }
   }
-  return { label, what, ...lines, state, stateLine, existing, pending: !hasRead(c) }
+  return { label, what, ...lines, state, stateLine, ...(tally ? { count: tally } : {}), existing, pending: !hasRead(c) }
+}
+
+/**
+ * The rule a lesson offers, in a line about the agent: "Next time I'll measure the run before you place it." becomes
+ * "Next time, it measures the run."
+ */
+export function offerOf(next: string): string {
+  const m = next.match(/^Next time,? I(?:’|')ll (\S+) (.*)$/)
+  if (!m) return next
+  const v = m[1]
+  const verb = /(s|sh|ch|x|z)$/.test(v) ? `${v}es` : /[^aeiou]y$/.test(v) ? `${v.slice(0, -1)}ies` : `${v}s`
+  const rest = m[2].replace(/ before you place it(?=[,.])/, '')
+  return `Next time, it ${verb} ${rest}`
 }
 
 /** The course's line for one of your first five trades: that basic, on that trade's own numbers. */
@@ -337,6 +355,58 @@ export function lessonLine(n: number, t: DebriefTrade, feeRate = TAKER_FEE): { n
   const b = basicFor(n)
   if (!b) return null
   return { name: BASIC_NAME[b], you: basicLines(b, t, feeRate).you }
+}
+
+/** A figure the lesson puts on the trade's chart: a price, and what it says there. */
+export type LessonTag = { price: number; text: string; tone: 'down' | 'up' | 'agent' | 'ink'; /** Where it sits: on its own line across the chart, at the entry, or at the exit. */ at: 'line' | 'entry' | 'exit' }
+
+/**
+ * The course's lesson in one line (17 Dec, the clean round), with the figure it puts on the trade's chart. The longer
+ * line (`lessonLine`) stays behind "Its words". Same numbers, from the trade itself.
+ */
+export function lessonShort(n: number, t: DebriefTrade, feeRate = TAKER_FEE): { name: string; line: string; tag: LessonTag | null } | null {
+  const b = basicFor(n)
+  return b ? lessonShortOf(b, t, feeRate) : null
+}
+
+/** The same, for a basic by name: a lesson that comes round again after the first five. */
+export function lessonShortOf(b: Basic, t: DebriefTrade, feeRate = TAKER_FEE): { name: string; line: string; tag: LessonTag | null } {
+  const name = BASIC_NAME[b]
+  const c = t.context ?? {}
+  const long = t.side === 'long'
+  const pnl = t.pnl ?? 0
+  const stopPct = stopPctOf(t)
+  const worst = stopPct != null ? lossAtStop(t.size, stopPct, feeRate) : null
+  const exit = t.exit ?? t.entry
+  if (b === 'stop') {
+    if (t.stop == null || worst == null) return { name, line: `No stop on this one, so all ${whole(t.margin)} was at risk.`, tag: null }
+    return { name, line: 'Your stop set the most this trade could lose.', tag: { price: t.stop, text: `Stop ${price(t.stop)} · −${cents(worst)} at most`, tone: 'down', at: 'line' } }
+  }
+  if (b === 'leverage') {
+    const away = 1 / Math.max(1, t.leverage)
+    const liq = long ? t.entry * (1 - away) : t.entry * (1 + away)
+    if (t.reason === 'liquidated') return { name, line: `At ${t.leverage}×, a ${pc(away)} move took all ${whole(t.margin)}.`, tag: { price: liq, text: `Liquidation ${price(liq)}`, tone: 'down', at: 'line' } }
+    return { name, line: `At ${t.leverage}×, liquidation was ${pc(away)} away.`, tag: { price: liq, text: `Liquidation ${price(liq)} · ${long ? '−' : '+'}${pc(away)}`, tone: 'down', at: 'line' } }
+  }
+  if (b === 'cost') return { name, line: `This trade paid ${cents(t.fees)} to open and close.`, tag: { price: t.entry, text: `fees ${cents(t.fees)}`, tone: 'ink', at: 'entry' } }
+  if (b === 'level') {
+    const near = long ? c.support : c.resistance
+    if (!hasRead(c)) return { name, line: `You went in at ${price(t.entry)}.`, tag: null }
+    if (c.atLevel && near) return { name, line: `You went in ${pc(Math.abs(t.entry - near) / t.entry)} ${long ? 'above' : 'under'} a level ${t.symbol} had respected.`, tag: { price: near, text: `level ${price(near)}`, tone: 'agent', at: 'line' } }
+    const levels = [c.support, c.resistance].filter((p): p is number => p != null)
+    if (!levels.length) return { name, line: 'You went in with no level near.', tag: null }
+    const nearest = levels.sort((a, b2) => Math.abs(t.entry - a) - Math.abs(t.entry - b2))[0]
+    return { name, line: `You went in ${pc(Math.abs(t.entry - nearest) / t.entry)} from the nearest level.`, tag: { price: nearest, text: `level ${price(nearest)}`, tone: 'agent', at: 'line' } }
+  }
+  // The exit, against what the stop put at risk.
+  if (worst != null && worst > 0.0005) {
+    const r = pnl / worst
+    if (pnl > 0.0005) return { name, line: `You closed at ${r.toFixed(1)} times what you risked.`, tag: { price: exit, text: `${r.toFixed(1)}× what you risked`, tone: 'up', at: 'exit' } }
+    const share = Math.min(1, Math.abs(r))
+    return { name, line: share >= 0.995 ? 'You lost what you risked, and no more.' : `You lost ${pc(share)} of what you risked.`, tag: { price: exit, text: `${pc(share)} of the risk`, tone: 'down', at: 'exit' } }
+  }
+  const ran = heldFor(Math.max(0, (t.closed_at ?? t.opened_at) - t.opened_at))
+  return { name, line: t.reason === 'target' ? 'Your take profit closed it.' : `You closed it by hand, ${ran} in, with no stop set.`, tag: null }
 }
 
 /** Your trades, oldest first, each with its place: what every debrief counts from. */

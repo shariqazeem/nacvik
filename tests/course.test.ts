@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { cents, courseLine, debriefOf, habitOf, numbered, signedCents, usualLeverage, type DebriefTrade } from '../lib/course/debrief'
+import { cents, courseLine, debriefOf, habitOf, lessonShort, numbered, offerOf, signedCents, usualLeverage, type DebriefTrade } from '../lib/course/debrief'
 import { insideOutside, keptCount, keptRule, ruleText, sourceWords, type PlayRule } from '../lib/course/rules'
 
 const T0 = 1_800_000_000
@@ -156,4 +156,30 @@ test('a trade’s own result reads as its result card shows it: to the cent, thr
   assert.equal(cents(-0.005), '$0.005')
   assert.equal(signedCents(-0.0003), '$0.00')
   assert.equal(cents(0.12), '$0.12')
+})
+
+test('each of the five in one line, with the figure it puts on the trade’s chart', () => {
+  const t = trade()
+  assert.deepEqual(lessonShort(1, t), { name: 'The stop', line: 'Your stop set the most this trade could lose.', tag: { price: 98, text: 'Stop $98.00 · −$1.55 at most', tone: 'down', at: 'line' } })
+  const lev = lessonShort(2, t)!
+  assert.equal(lev.line, 'At 3×, liquidation was 33% away.')
+  assert.equal(lev.tag?.text, 'Liquidation $66.67 · −33%')
+  assert.equal(lessonShort(3, t)!.line, 'This trade paid $0.05 to open and close.')
+  assert.equal(lessonShort(4, t)!.line, 'You went in 1.5% from the nearest level.')
+  assert.equal(lessonShort(4, t)!.tag?.text, 'level $98.50')
+  assert.equal(lessonShort(5, t)!.line, 'You lost 42% of what you risked.')
+  assert.equal(lessonShort(5, trade({ exit: 104, pnl: 2.48 }))!.line, 'You closed at 1.6 times what you risked.')
+  assert.equal(lessonShort(1, trade({ stop: null }))!.line, 'No stop on this one, so all $20 was at risk.')
+  assert.equal(lessonShort(6, t), null)
+  // One line each: short enough to read at a glance.
+  for (let n = 1; n <= 5; n++) assert.ok(lessonShort(n, t)!.line.split(' ').length <= 12)
+})
+
+test('the rule a lesson offers, said about the agent in one line', () => {
+  assert.equal(offerOf('Next time I’ll measure your stop against the nearest level before you place it.'), 'Next time, it measures your stop against the nearest level.')
+  assert.equal(offerOf('Next time I’ll check the 1-hour trend before you place it.'), 'Next time, it checks the 1-hour trend.')
+  assert.equal(offerOf('Next time I’ll show where your leverage liquidates you before you place it.'), 'Next time, it shows where your leverage liquidates you.')
+  assert.equal(offerOf('Next time I’ll measure your stop against the level before you place it, so it doesn’t need moving.'), 'Next time, it measures your stop against the level, so it doesn’t need moving.')
+  // Every lesson the course and the habits can give turns into the short form.
+  for (let n = 1; n <= 5; n++) assert.match(offerOf(debriefOf(trade(), { ...base, n }).next), /^Next time, it [a-z]+s /)
 })

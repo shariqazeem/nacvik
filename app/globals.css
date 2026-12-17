@@ -492,11 +492,34 @@ button.k-open-h:active { background: var(--panel); }
 .k-marks i { height: 12px; border-radius: 1.5px; background: var(--line); }
 .k-marks i.on { background: var(--ink); animation: k-tick .24s ease-out both; }
 @keyframes k-rise { from { opacity: 0; transform: translateY(6px); } }
+/* A lesson's figure arrives on its chart with the line it belongs to. */
+.k-tagin { animation: k-fade .35s ease .1s both; }
+/* Learn (17 Dec): the five as a strip, the lesson in one line, the rule it offers in a box. */
+.k-five { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; padding: 12px 16px 14px; }
+.k-five > * { display: block; text-align: left; min-width: 0; }
+.k-five i { display: block; height: 3px; border-radius: 2px; background: var(--line); margin-bottom: 7px; overflow: hidden; }
+.k-five i b { display: block; height: 100%; background: var(--ink); transform-origin: left; animation: k-grow .45s cubic-bezier(.2,.7,.2,1) both; animation-delay: calc(var(--k, 0) * 70ms); }
+.k-five.sel .done:not(.on) i b { background: var(--ink-3); }
+.k-five .n { display: block; font-size: 12.5px; line-height: 16px; font-weight: 560; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.k-five .done .n { color: var(--ink-2); }
+.k-five .on .n, .k-five .next .n { color: var(--ink); font-weight: 700; }
+.k-five .v { display: block; font-size: 12px; line-height: 16px; margin-top: 1px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+@keyframes k-grow { from { transform: scaleX(0); } }
+.k-lesson { font-size: 19px; line-height: 25px; font-weight: 640; letter-spacing: -0.01em; text-wrap: balance; margin-top: 6px; max-width: 640px; }
+@media (min-width: 1024px) { .k-lesson { font-size: 23px; line-height: 30px; } }
+.k-offer { border: 1px solid var(--line); border-radius: 12px; padding: 13px 14px; transition: border-color .25s ease; }
+.k-offer.on { border-color: var(--ink); }
+.k-offer-l { font-size: 15px; line-height: 21px; font-weight: 580; color: var(--ink); text-wrap: pretty; }
+.k-btn.md { height: 40px; font-size: 14px; padding: 0 15px; border-radius: 6px; }
+.k-fold.on { grid-template-rows: 1fr; }
+[aria-expanded="true"] > .k-chev { transform: translateY(2px) rotate(-135deg); }
+.k-roll { display: inline-block; animation: k-roll .35s ease both; }
+@keyframes k-roll { from { transform: translateY(60%); opacity: 0; } }
 .k-land { animation: k-rise .28s ease both; animation-delay: calc(var(--k, 0) * 95ms); }
 .k-ringed { position: absolute; width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 50%; box-shadow: 0 0 0 1.5px var(--down); animation: k-fade .3s ease both; pointer-events: none; }
 .k-tag { position: absolute; font-size: 12.5px; line-height: 16px; font-weight: 700; white-space: nowrap; text-shadow: 0 0 3px var(--paper), 0 0 3px var(--paper), 0 0 3px var(--paper); animation: k-fade .25s ease both; pointer-events: none; font-variant-numeric: tabular-nums; }
 @media (prefers-reduced-motion: reduce) {
-  .k-marks i.on, .k-land, .k-ringed, .k-tag { animation: none; }
+  .k-marks i.on, .k-land, .k-ringed, .k-tag, .k-tagin, .k-five i b, .k-roll { animation: none; }
   .k-open.fresh, .k-viewin { animation: none; }
   .k-gauge .on, .k-ticks i.on, .k-split > span, .k-curve .ln, .k-curve .dot, .k-live::after { animation: none; }
   .k-fold, .k-chev, button.k-open-h { transition: none; }

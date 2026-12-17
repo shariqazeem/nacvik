@@ -6,7 +6,7 @@ import { createPortal } from 'react-dom'
 import type { PositionView } from '@/lib/views'
 import type { CoachRule } from '@/lib/client/agent'
 import { feeRate } from '@/lib/client/real'
-import { asDebriefTrade, debriefOf, numbered, type Debrief, type DebriefTrade } from '@/lib/course/debrief'
+import { asDebriefTrade, cents, debriefOf, numbered, offerOf, type Debrief, type DebriefTrade } from '@/lib/course/debrief'
 import { sourceWords } from '@/lib/course/rules'
 import { cx, Dot, Ring } from './bits'
 import { Safe } from './Safe'
@@ -201,6 +201,116 @@ function DebriefInner({ d, n, t, example = false, onMade, stagger = false, offer
           </motion.div>
         )}
       </AnimatePresence>
+    </div>
+  )
+}
+
+/**
+ * Learn's lesson, cut down (17 Dec): the rule this lesson offers, in a box with its mark. Make it a rule and the box
+ * takes an ink edge, its mark fills and its switch appears; a rule this trade kept or broke shows its count. Not yet
+ * folds it away. The three lines it came from sit behind "Its words" (DebriefWords).
+ */
+export function RuleOffer({ d, n, t, example = false, offer: canOffer = true, onMade }: { d: Debrief; n: number; t: DebriefTrade; example?: boolean; /** False on a lesson with no trade behind it: the line, without the buttons. */ offer?: boolean; onMade?: (r: CoachRule) => void }) {
+  const h = useHx()
+  const [made, setMade] = useState<CoachRule | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [later, setLater] = useState(() => (typeof window === 'undefined' ? false : notYetOf(t.id)))
+  const state = made ? 'made' : d.state
+  const rule = made ?? d.existing
+  const live = rule ? h.rules.find(r => r.key === rule.key) : undefined
+  const on = live ? live.active : true
+  const fresh = state === 'new'
+  const make = async () => {
+    if (busy) return
+    setBusy(true)
+    const local: CoachRule = { key: d.rule.key, text: d.rule.text, why: `From trade ${n}, today.`, source: 'lesson', at: Math.floor(Date.now() / 1000), active: true, value: d.rule.value, fromTrade: n, tradeId: t.id }
+    const r = await h.makeRule(t.id, local)
+    setBusy(false)
+    if (!r) return
+    setMade(r)
+    onMade?.(r)
+  }
+  const c = d.count
+  const status: ReactNode =
+    state === 'kept' && c ? (
+      `Kept here · ${c.kept} of ${c.of}`
+    ) : state === 'broken' && c ? (
+      <>
+        Broken here
+        {c.cost != null && (
+          <>
+            {' · cost '}
+            <b className="font-semibold" style={{ color: 'var(--down)' }}>
+              {cents(c.cost)}
+            </b>
+          </>
+        )}
+        {` · kept ${c.kept} of ${c.of}`}
+      </>
+    ) : made ? (
+      example ? 'A rule · in this example only' : `A rule · from trade ${n}`
+    ) : rule?.fromTrade ? (
+      `A rule · from trade ${rule.fromTrade}`
+    ) : (
+      'A rule'
+    )
+  return (
+    <AnimatePresence initial={false}>
+      {(!fresh || !later) && (
+        <motion.div key="offer" exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.22 }} className="overflow-hidden">
+          <div className={cx('k-offer', !fresh && 'on')} data-offer={state}>
+            {d.what.kind === 'habit' && <span className="k-lab block mb-2">{d.label}</span>}
+            <div className="flex items-start gap-2.5">
+              <RuleMark size={17} inked={!fresh} fresh={Boolean(made)} className="mt-[2px]" />
+              <div className="min-w-0 flex-1">
+                <p className="k-offer-l">{fresh ? offerOf(d.next) : (rule?.text ?? d.rule.text)}</p>
+                {!fresh && <p className="k-small mt-0.5">{status}</p>}
+              </div>
+              {!fresh && rule && (
+                <button type="button" role="switch" aria-checked={on} aria-label={`${rule.text} ${on ? 'On' : 'Off'}`} className="k-chip k-hit press shrink-0" style={on ? { boxShadow: 'inset 0 0 0 1px var(--ink)', color: 'var(--ink)', fontWeight: 660 } : {}} onClick={() => h.setRule(rule.key, !on)} data-rule-switch={rule.key}>
+                  {on ? 'On' : 'Off'}
+                </button>
+              )}
+            </div>
+            {fresh && canOffer && (
+              <div className="flex gap-2 mt-3 pl-[27px]">
+                <button type="button" data-make-rule onClick={make} disabled={busy} className="k-btn md press">
+                  {busy ? 'Writing it' : 'Make it a rule'}
+                </button>
+                <button
+                  type="button"
+                  data-not-yet
+                  onClick={() => {
+                    saveNotYet(t.id)
+                    setLater(true)
+                  }}
+                  className="k-btn md line press"
+                >
+                  Not yet
+                </button>
+              </div>
+            )}
+          </div>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  )
+}
+
+/** The three lines behind "Its words": what you learned, what it learned, and next time (or the rule that stands). */
+export function DebriefWords({ d }: { d: Debrief }) {
+  const third = d.state === 'new' ? d.next.replace(/^Next time,? /, '').replace(/^i’ll/, 'I’ll') : <Cost text={d.stateLine ?? ''} />
+  return (
+    <div className="grid gap-1.5" data-debrief-words>
+      <Line mark={<Dot size={9} />} k="You learned">
+        {d.you}
+      </Line>
+      <Line mark={<Ring size={10} />} k="I learned" kColor="var(--agent)">
+        {d.agent}
+      </Line>
+      <Line mark={<RuleMark size={14} inked={d.state !== 'new'} />} k={d.state === 'new' ? 'Next time' : 'Your rule'}>
+        {third}
+      </Line>
     </div>
   )
 }

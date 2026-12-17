@@ -13,7 +13,7 @@ import { feeRate } from '@/lib/client/real'
 import { samplesBetween } from '@/lib/client/samples'
 import { fillForward, fromView, heldWithoutStop, indexAt, lessonOf, money, movesOf, pickTf, realChartLessons, windowOf, type Move, type ReplayTrade } from '@/lib/client/replay'
 import { beatsOf, type Beats, type Pt } from '@/lib/course/beats'
-import { debriefOf, usualLeverage, type Debrief, type DebriefTrade } from '@/lib/course/debrief'
+import { debriefOf, usualLeverage, type Debrief, type DebriefTrade, type LessonTag } from '@/lib/course/debrief'
 import { useWide } from '@/components/venue/lib'
 import { cx, Dot, Ex, HaloText, Ring, signed, tone } from './bits'
 import { useHx } from './state'
@@ -128,6 +128,7 @@ export function ReplayChart({
   range,
   onStopDrag,
   bare = false,
+  tag = null,
 }: {
   d: Ready
   until?: number
@@ -141,6 +142,8 @@ export function ReplayChart({
   onStopDrag?: (price: number) => void
   /** The replay without its Set up · Open · Closed line: the times only. */
   bare?: boolean
+  /** The lesson's figure on the chart (lib/course/debrief.ts lessonShort), shown once the exit has drawn. */
+  tag?: LessonTag | null
 }) {
   const box = useRef<HTMLDivElement>(null)
   const [W, setW] = useState(variant === 'thumb' ? 104 : 360)
@@ -263,6 +266,19 @@ export function ReplayChart({
         {entered && lines && inRange(t.stop) && <line x1={xIn} x2={W - R + (play ? 0 : 8)} y1={y(t.stop)} y2={y(t.stop)} stroke="var(--down)" strokeWidth={play ? 1.5 : 1.2} />}
         {entered && lines && inRange(t.target) && <line x1={xIn} x2={W - R + (play ? 0 : 8)} y1={y(t.target)} y2={y(t.target)} stroke="var(--up)" strokeWidth={play ? 1.5 : 1.2} />}
         {thumb && t.exit != null && <line x1={xIn} x2={xOut} y1={y(t.entry)} y2={exitY} stroke={result} strokeWidth={1.8} strokeLinecap="round" />}
+        {/* On a card, each line says what it is, in the margin, unless the result or the lesson's figure is there. */}
+        {variant === 'card' &&
+          entered &&
+          [
+            { k: 'stop', p: t.stop, text: 'Stop', color: 'var(--down)' },
+            { k: 'tp', p: t.target, text: 'Take profit', color: 'var(--up)' },
+          ].map(l =>
+            inRange(l.p) && !(tag && Math.abs(tag.price - l.p) < 1e-9) && !(out && t.exit != null && Math.abs(y(l.p) - exitY) < 18) ? (
+              <text key={l.k} x={W - R + 7} y={y(l.p) + 4} fontSize={11.5} fontWeight={600} fill={l.color} className="num" data-card-line={l.k}>
+                {l.text}
+              </text>
+            ) : null,
+          )}
         {!thumb && wait?.verdict === 'cost' && iBest >= 0 && u >= iBest && (
           <ellipse cx={x(iBest)} cy={y(t.side === 'long' ? cs[iBest].h : cs[iBest].l)} rx={Math.max(10, xw * 1.8)} ry={play ? 15 : 11} fill="none" stroke="var(--ink)" strokeWidth={1.5} />
         )}
@@ -283,6 +299,40 @@ export function ReplayChart({
             {signed(t.pnl)}
           </text>
         )}
+        {tag && !thumb && (() => {
+          const col = tag.tone === 'down' ? 'var(--down)' : tag.tone === 'up' ? 'var(--up)' : tag.tone === 'agent' ? 'var(--agent)' : 'var(--ink)'
+          const top = T + 4
+          const bottom = height - B - 4
+          const ty = Math.min(bottom, Math.max(top, y(tag.price)))
+          const off = ty !== y(tag.price)
+          const atEntry = tag.at === 'entry'
+          const atExit = tag.at === 'exit' && t.exit != null
+          const isStop = t.stop != null && Math.abs(tag.price - t.stop) < 1e-9
+          const isLevel = level != null && Math.abs(tag.price - level) < 1e-9
+          const text = off ? `${ty === bottom ? '↓' : '↑'} ${tag.text}` : tag.text
+          // A figure at the exit waits for the exit; one on a line arrives with the entry, as the line does.
+          if (atExit ? !out : !entered) return null
+          if (atEntry)
+            return (
+              <HaloText x={Math.min(xIn + 10, W - R - 90)} y={y(t.entry) + 22} fontSize={12.5} fontWeight={700} fill={col} halo={4} className="num k-tagin" data-lesson-tag>
+                {text}
+              </HaloText>
+            )
+          if (atExit)
+            return (
+              <HaloText x={Math.max(L + 90, xOut - 12)} y={exitY - 14} textAnchor="end" fontSize={12.5} fontWeight={700} fill={col} halo={4} className="num k-tagin" data-lesson-tag>
+                {text}
+              </HaloText>
+            )
+          return (
+            <g className="k-tagin" data-lesson-tag>
+              {!isStop && !isLevel && <line x1={L} x2={W - R + (play ? 0 : 8)} y1={ty} y2={ty} stroke={col} strokeWidth={1.3} strokeDasharray="5 4" />}
+              <HaloText x={W - R - 6} y={tag.price < t.entry ? (ty + 15 > bottom + 4 ? ty - 7 : ty + 15) : ty - 16 < top ? ty + 15 : ty - 7} textAnchor="end" fontSize={12.5} fontWeight={700} fill={col} halo={4} className="num">
+                {text}
+              </HaloText>
+            </g>
+          )
+        })()}
         {right.map(l => (
           <text key={l.k} x={W - R + 7} y={l.y} fontSize={12} fontWeight={l.bold ? 700 : 600} fill={l.color} className="num">
             {l.text}
