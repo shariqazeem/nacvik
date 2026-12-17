@@ -16,7 +16,7 @@ import { verdictOf } from '@/lib/agent/judge'
 import { useNow } from '@/components/kit'
 import { useHx } from '../state'
 import { levelsOf, type ChartLine, type LiqMark, type RunbackView } from './TradeChart'
-import { CandleToggle, LevelsToggle, NChart, type ChartPoint, type YourMark } from './NChart'
+import { CandleToggle, LevelsToggle, NChart, type ChartPoint, type StartPic, type YourMark } from './NChart'
 import { useArm, useMachineRef, type ArmDraft, type ArmTrade } from './useArm'
 import { useTicket } from './useTicket'
 import { lineAt, useMarks, type MarkKind, type MarkMove } from '@/lib/client/marks'
@@ -170,6 +170,8 @@ export function TradeScreen({ home = false }: { home?: boolean }) {
     window.history.replaceState(null, '', u)
   }, [])
   const [tool, setTool] = useState<MarkKind>('level')
+  // Start here's picture of its step, on the chart while the lesson is open.
+  const [pic, setPic] = useState<StartPic | null>(null)
   const [pending, setPending] = useState<Pend | null>(null)
   const [note, setNote] = useState('')
   const [moving, setMoving] = useState<Record<string, MarkMove>>({})
@@ -406,7 +408,8 @@ export function TradeScreen({ home = false }: { home?: boolean }) {
       onDragEnd={t.dragEnd}
       fmt={x => px(x).replace('$', '')}
       marks={stranger ? null : { you: Math.min(5, h.readiness?.yours ?? 0), practice: h.readiness?.practice.n ?? 0 }}
-      liq={liq}
+      liq={pic?.k === 'bands' && pic.liq ? pic.liq : liq}
+      pic={pic}
       bare
       yours={yours}
       marking={marking && !runback}
@@ -490,7 +493,7 @@ export function TradeScreen({ home = false }: { home?: boolean }) {
   )
   const lessonOn = startOpen && !holding && !closed
   const strip = lessonOn ? (
-    <StartHere t={t} hourly={hourly} marks={mk.marks} onMark={k => (setMarking(true), setTool(k), setPending(null), setNote(''), setAsking(null), setAnswer(null))} onMarkEnd={() => (setPending(null), setNote(''), setMarking(false))} onLeave={leaveStart} />
+    <StartHere t={t} hourly={hourly} marks={mk.marks} onPic={setPic} onMark={k => (setMarking(true), setTool(k), setPending(null), setNote(''), setAsking(null), setAnswer(null))} onMarkEnd={() => (setPending(null), setNote(''), setMarking(false))} onLeave={leaveStart} />
   ) : (
     <NowLine machine={machine} onOpen={() => h.go('agent')} />
   )

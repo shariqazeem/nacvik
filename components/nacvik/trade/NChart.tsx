@@ -33,6 +33,12 @@ import { drawHead, halo, HEAD_BOT, HEAD_TOP, markX, pill, RAIL_Y, readPal, TOP_R
 import type { Eye } from '../kit/Face'
 
 type Bar = CandlestickData<UTCTimestamp>
+
+/**
+ * Start here's picture of its step, drawn under everything else on the live chart: the side a trade earns on, a normal
+ * and a rough day around the price (with liquidation, through `liq`), or what the stop puts at risk.
+ */
+export type StartPic = { k: 'sides'; side: 'long' | 'short' } | { k: 'bands'; normal: number | null; rough: number | null; liq?: LiqMark | null } | { k: 'risk'; stop: number }
 type Props = {
   marketId: string
   tf: Tf
@@ -47,6 +53,8 @@ type Props = {
   fmt: (p: number) => string
   marks?: Marks | null
   liq?: LiqMark | null
+  /** Start here's picture of its step. */
+  pic?: StartPic | null
   /** A sheet is open over the chart's lower part (the phone's ticket). */
   sheet?: boolean
   className?: string
@@ -241,6 +249,7 @@ type Scene = {
   levels: MLevel[]
   lines: ChartLine[]
   liq: LiqMark | null
+  pic?: StartPic | null
   you: YouMark | null
   marks: Marks | null
   eye?: Eye
@@ -405,6 +414,80 @@ class Ink implements ISeriesPrimitive<Time> {
     return out
   }
 
+  /** Start here's picture, under the candles' marks: tints and a bracket, never over the price. */
+  private picture(c: CanvasRenderingContext2D, w: number, top: number, bot: number, taken: number[]) {
+    const p = this.pal
+    const pic = this.sc.pic
+    const last = this.bars[this.bars.length - 1]
+    if (!pic || !last) return
+    const now = last.close
+    const py = this.y(now)
+    if (py == null) return
+    const at = (y: number | null, edge: number) => (y == null ? edge : Math.min(bot, Math.max(top, y)))
+    const yy = at(py, (top + bot) / 2)
+    const pc = (f: number) => `${(f * 100).toFixed(1)}%`
+    c.save()
+    if (pic.k === 'sides') {
+      const up = pic.side === 'long'
+      c.globalAlpha = p.night ? 0.13 : 0.075
+      c.fillStyle = up ? p.up : p.down
+      c.fillRect(0, top, w, yy - top)
+      c.fillStyle = up ? p.down : p.up
+      c.fillRect(0, yy, w, bot - yy)
+      c.restore()
+      halo(c, up ? 'Earns above' : 'Loses above', 12, yy - 14, up ? p.up : p.down, p, 12, 700, 'left')
+      halo(c, up ? 'Loses below' : 'Earns below', 12, yy + 15, up ? p.down : p.up, p, 12, 700, 'left')
+      taken.push(yy - 14, yy + 15)
+      return
+    }
+    if (pic.k === 'bands') {
+      if (pic.normal == null || pic.rough == null) {
+        c.restore()
+        return
+      }
+      const band = (f: number, alpha: number) => {
+        const a = at(this.y(now * (1 + f)), top)
+        const b = at(this.y(now * (1 - f)), bot)
+        c.globalAlpha = alpha
+        c.fillStyle = p.ink
+        c.fillRect(0, a, w, b - a)
+        return [a, b] as const
+      }
+      const [ra, rb] = band(pic.rough, p.night ? 0.07 : 0.035)
+      const [na, nb] = band(pic.normal, p.night ? 0.1 : 0.06)
+      c.globalAlpha = 1
+      c.strokeStyle = p.ink3
+      c.lineWidth = 1
+      c.setLineDash([3, 3])
+      for (const y of [na, nb]) {
+        c.beginPath()
+        c.moveTo(0, y)
+        c.lineTo(w, y)
+        c.stroke()
+      }
+      c.restore()
+      halo(c, `Normal day ±${pc(pic.normal)}`, 12, na + 12, p.ink2, p, 11.5, 700, 'left')
+      taken.push(na + 12)
+      // The rough day's edge, where it's on the chart; past it, the whole height is inside one.
+      if (ra > top + 4) halo(c, `1 day in 20 ±${pc(pic.rough)}`, 12, ra + 12, p.ink3, p, 11.5, 700, 'left')
+      else if (rb < bot - 4) halo(c, `1 day in 20 ±${pc(pic.rough)}`, 12, rb - 12, p.ink3, p, 11.5, 700, 'left')
+      // Inside it all: said on the side away from liquidation's arrow.
+      else halo(c, `1 day in 20 ±${pc(pic.rough)}: the whole chart`, 12, pic.liq?.side === 'short' ? bot - 14 : top + 12, p.ink3, p, 11.5, 700, 'left')
+      return
+    }
+    // What the stop risks: the band from the price to the stop. The stop's own label carries the dollars.
+    const sy = this.y(pic.stop)
+    if (sy != null) {
+      const a = at(Math.min(yy, sy), top)
+      const b = at(Math.max(yy, sy), bot)
+      c.globalAlpha = p.night ? 0.16 : 0.09
+      c.fillStyle = p.down
+      c.fillRect(0, a, w, b - a)
+    }
+    c.restore()
+    void taken
+  }
+
   private paint(c: CanvasRenderingContext2D, w: number, h: number) {
     if (!this.series || !this.chart) return
     const p = this.pal
@@ -417,6 +500,7 @@ class Ink implements ISeriesPrimitive<Time> {
     const handles: Partial<Record<LineKey, number>> = {}
     // Rows already holding words, so its level labels find another.
     const taken: number[] = []
+    if (sc.pic) this.picture(c, w, top, bot, taken)
 
     // Where this leverage closes you out.
     if (sc.liq) {
@@ -945,7 +1029,7 @@ function gripWords(mk: YourMark, part: GripPart): string {
   return `Your mark at ${at}. Drag to move it, tap to remove it.`
 }
 
-function LiveChart({ marketId, tf, live, levels, machine, lines = [], you = null, onDrag, onDragEnd, marks = null, liq = null, sheet = false, className = '', eye, bare = false, yours = [], marking = false, onPend, onMoveMark, onMoveMarkEnd, onTapMark }: Props) {
+function LiveChart({ marketId, tf, live, levels, machine, lines = [], you = null, onDrag, onDragEnd, marks = null, liq = null, pic = null, sheet = false, className = '', eye, bare = false, yours = [], marking = false, onPend, onMoveMark, onMoveMarkEnd, onTapMark }: Props) {
   const box = useRef<HTMLDivElement>(null)
   const host = useRef<HTMLDivElement>(null)
   const legend = useRef<HTMLDivElement>(null)
@@ -969,7 +1053,7 @@ function LiveChart({ marketId, tf, live, levels, machine, lines = [], you = null
 
   // The scene the canvas draws, kept current on every render (the machine's frames don't need React).
   const shown = useLevelsShown()
-  const scene: Scene = { levels: shown ? levels : [], lines, liq, you, marks, eye, drag, bottom, atNow, small, still, bare, yours }
+  const scene: Scene = { levels: shown ? levels : [], lines, liq, pic, you, marks, eye, drag, bottom, atNow, small, still, bare, yours }
   const sceneRef = useRef(scene)
   sceneRef.current = scene
   useEffect(() => {
