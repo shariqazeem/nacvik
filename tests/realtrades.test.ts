@@ -209,3 +209,24 @@ test('a trade your agent placed through Nacvik is its record, not your lesson', 
   assert.deepEqual([t.who, t.source, t.leverage], ['agent', 'nacvik', 3])
   assert.equal(lessonsOf(WALLET).length, 1)
 })
+
+test('the history round looks at an account with no trades every ten minutes, and at a trading one every round', async () => {
+  process.env.HISTORY_ROUND_MS = '0'
+  const { syncHistory, syncState } = await import('../lib/live/history')
+  const { historyRound } = await import('../lib/live/learnreal')
+  const { db } = await import('../lib/db')
+  const QUIET = 'Quiet111111111111111111111111111111111111111'
+  // This fake Pacifica gives every account the same fills: none, from here.
+  fillRows = []
+  orderRows = []
+  await syncHistory(QUIET)
+  assert.equal(syncState(QUIET).fills, 0)
+  const was = syncState(QUIET).syncedAt
+  const before = syncState(WALLET).syncedAt
+  await historyRound()
+  assert.equal(syncState(QUIET).syncedAt, was, 'looked at a minute ago: not again')
+  assert.notEqual(syncState(WALLET).syncedAt, before, 'the trading account, every round')
+  db().prepare('UPDATE pac_sync SET synced_at = ? WHERE wallet = ?').run(Date.now() - 11 * 60_000, QUIET)
+  await historyRound()
+  assert.ok(syncState(QUIET).syncedAt! > Date.now() - 60_000, 'ten minutes on, it looks again')
+})

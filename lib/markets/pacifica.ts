@@ -166,12 +166,15 @@ async function klines(symbol: string, interval: string, start: number, end: numb
   return get<KRow[]>(`/kline?${q}`, kind)
 }
 
-/** The last `limit` candles of a market, oldest first (cached for 20 seconds). */
-export async function pacCandles(symbol: string, tf: Tf, limit = 200): Promise<Candle[]> {
+/**
+ * The last `limit` candles of a market, oldest first: cached for 20 seconds (a minute for hourly and longer
+ * frames), or up to `maxAgeMs` when the caller says older is fine.
+ */
+export async function pacCandles(symbol: string, tf: Tf, limit = 200, maxAgeMs?: number): Promise<Candle[]> {
   const key = `${symbol}:${tf}:${limit}`
   const hit = candleCache.get(key)
   // Short frames refresh faster; hourly and daily candles barely change within a minute.
-  if (hit && Date.now() - hit.at < (tf === '5m' || tf === '15m' ? 20_000 : 60_000)) return hit.candles
+  if (hit && Date.now() - hit.at < (maxAgeMs ?? (tf === '5m' || tf === '15m' ? 20_000 : 60_000))) return hit.candles
   const start = Date.now() - (limit + 1) * TF_SEC[tf] * 1000
   const rows = await klines(symbol, TF_PAC[tf], start, null)
   const candles = rows.map(k => ({ ts: k.t, o: Number(k.o), h: Number(k.h), l: Number(k.l), c: Number(k.c), v: Number(k.v) })).sort((a, b) => a.ts - b.ts)

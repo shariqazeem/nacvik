@@ -134,9 +134,9 @@ export async function livePrice(id: string): Promise<number | null> {
   return (await pricesFor([id], 1_000)).get(id)?.price ?? null
 }
 
-/** A market's candles, oldest first. */
-export async function candlesFor(id: string, tf: Tf, limit = 200): Promise<Candle[]> {
-  if (id.startsWith('pac-')) return pacCandles(id.slice(4), tf, limit)
+/** A market's candles, oldest first; up to `maxAgeMs` old when the caller says older is fine (Pacifica's markets). */
+export async function candlesFor(id: string, tf: Tf, limit = 200, maxAgeMs?: number): Promise<Candle[]> {
+  if (id.startsWith('pac-')) return pacCandles(id.slice(4), tf, limit, maxAgeMs)
   if (id.startsWith('sol-')) return jupCandles(id.slice(4), tf, limit)
   return []
 }

@@ -15,20 +15,22 @@ import { fillFromPacifica, type Fill } from './roundtrips'
  * nothing is written to the database. A read is held in memory for 30 minutes under a hash of the address,
  * so a refresh costs nothing, then it's gone.
  *
- * It reads the newest fills (two pages of 100, four with Pacifica's config key), the orders around them (for
- * the stops), the equity curve and the leverage settings. Each of those costs about 10 of the 100 credits
- * Pacifica gives this server's IP a minute (measured 17 Dec; 300 with the key, and cheaper), so reads go one
- * at a time, in a line, and each request waits for room in the window at a screen's priority, above the
- * reserve that what traders do needs (lib/markets/pacbudget.ts), saying so while it waits. Where the orders read don't reach back as far as the
- * fills, the older fills are left out: a trade whose stop can't be seen would read as one without a stop. One
+ * It reads the newest fills (300 in one request, 1,000 with Pacifica's config key), the orders around them
+ * (for the stops; Pacifica pages those 100 at a time), the equity curve and the leverage settings. Each
+ * request costs about 10 of the 100 credits Pacifica gives this server's IP a minute (measured 17 Dec; 300
+ * with the key, and cheaper), so reads go one at a time, in a line, and each request waits for room in the
+ * window at a screen's priority, above the reserve that what traders do needs (lib/markets/pacbudget.ts),
+ * saying so while it waits. Where the orders read don't reach back as far as the fills, the older fills are
+ * left out: a trade whose stop can't be seen would read as one without a stop. One
  * sentence comes from Claude, counted as a read (lib/agent/budget.ts); without Claude it is written from the
  * findings. Pacifica's API serves every account's history, but a trader can turn on privacy mode there: an
  * address with it on (from Pacifica's leaderboard, read once an hour) isn't read.
  */
 
 const KEYED = Boolean(process.env.PACIFICA_API_KEY?.trim())
-const FILL_PAGES = KEYED ? 4 : 2
-const ORDER_PAGES = KEYED ? 5 : 3
+/** Fills in one request: Pacifica serves up to 1,000 a page. Orders come 100 to a page. */
+const FILLS = KEYED ? 1000 : 300
+const ORDER_PAGES = KEYED ? 8 : 3
 const GAP_MS = Number(process.env.PAC_READ_GAP_MS ?? 250)
 /** What one history request costs in Pacifica's window, about: it waits until there's that much room. */
 const HEAVY = 10
@@ -162,20 +164,10 @@ async function isPrivate(address: string, onStep: (s: ReadStep) => void): Promis
 
 /** The fills and orders Pacifica has for the address, newest first, read a page at a time. */
 async function history(address: string, onStep: (s: ReadStep) => void) {
-  const rows: PacFillRow[] = []
-  let cursor: string | null = null
-  let complete = false
-  for (let i = 0; i < FILL_PAGES; i++) {
-    if (i > 0) await wait(GAP_MS)
-    const p = await heavy(onStep, { step: 'fills', fills: rows.length }, () => pacFillsPage(address, cursor))
-    rows.push(...p.rows)
-    onStep({ step: 'fills', fills: rows.length })
-    if (!p.more || !p.rows.length || p.next == null) {
-      complete = true
-      break
-    }
-    cursor = p.next
-  }
+  const p = await heavy(onStep, { step: 'fills', fills: 0 }, () => pacFillsPage(address, null, FILLS))
+  const rows: PacFillRow[] = p.rows
+  const complete = !p.more || !p.rows.length || p.next == null
+  onStep({ step: 'fills', fills: rows.length })
   if (!rows.length) return { rows, orders: [] as PacOrderRow[], from: null, complete, equity: [] as { equity: number; at: number }[], levs: {} as Record<string, number> }
 
   onStep({ step: 'orders' })

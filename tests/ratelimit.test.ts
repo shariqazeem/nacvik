@@ -26,6 +26,7 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
   }
   if (url.includes('/info/prices')) return ok([{ symbol: 'SOL', mark: '70', mid: '70', oracle: '70', funding: '0', open_interest: '1', volume_24h: '1', yesterday_price: '69', timestamp: Date.now() }])
   if (url.includes('/account?')) return ok({ balance: '25', account_equity: '25', available_to_spend: '25', available_to_withdraw: '25', taker_fee: '0.0004', positions_count: 0 })
+  if (url.includes('/kline/mark')) return ok(Array.from({ length: 160 }, (_, i) => ({ t: 1_700_000_000_000 + i * 3_600_000, o: '70', h: '71', l: '69', c: '70', v: '1' })))
   if (url.includes('/account/leverage')) return ok({})
   if (url.includes('/agent/bind')) return ok({})
   throw new Error(`blocked ${url}`)
@@ -148,4 +149,23 @@ test('a signed request goes once more only while its signature is valid: approvi
   await assert.rejects(bindAgent({ account, agentWallet: bs58.encode(agent.publicKey), signature: 'sig', timestamp: Date.now(), expiryWindow: 30_000 }), /rate limited/)
   assert.equal(asked.length, 2)
   fresh()
+})
+
+test('the agent reads hourly candles up to five minutes old; a chart on screen keeps its minute', async () => {
+  const { pacCandles } = await import('../lib/markets/pacifica')
+  fresh()
+  const kline = () => asked.filter(a => a.path.endsWith('/kline/mark')).length
+  const n = kline()
+  await pacCandles('SOL', '1h', 160, 5 * 60_000)
+  assert.equal(kline(), n + 1)
+  const real = Date.now
+  try {
+    Date.now = () => real() + 3 * 60_000
+    await pacCandles('SOL', '1h', 160, 5 * 60_000)
+    assert.equal(kline(), n + 1, 'three minutes on, the agent uses what it has')
+    await pacCandles('SOL', '1h', 160)
+    assert.equal(kline(), n + 2, 'a chart asks again after a minute')
+  } finally {
+    Date.now = real
+  }
 })

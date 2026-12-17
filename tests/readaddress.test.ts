@@ -90,10 +90,11 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
     }
     if (account === ADDR || account === BUSY_ORDERS) return ok(FILLS)
     if (account === DEEP) {
-      // A long history: every page says there's more.
-      const n = Number(url.searchParams.get('cursor') ?? 0)
-      const rows = Array.from({ length: 100 }, (_, i) => ({ history_id: 10_000 + n * 100 + i, order_id: null, symbol: 'SOL', side: 'open_long', amount: '1', price: '100', entry_price: '100', fee: '0.01', pnl: '-0.01', cause: 'normal', created_at: T0 - (n * 100 + i) * MIN }))
-      return ok(rows, true, String(n + 1))
+      // A long history: every page, as long as asked for, says there's more.
+      const from = Number(url.searchParams.get('cursor') ?? 0)
+      const limit = Number(url.searchParams.get('limit') ?? 100)
+      const rows = Array.from({ length: limit }, (_, i) => ({ history_id: 10_000 + from + i, order_id: null, symbol: 'SOL', side: 'open_long', amount: '1', price: '100', entry_price: '100', fee: '0.01', pnl: '-0.01', cause: 'normal', created_at: T0 - (from + i) * MIN }))
+      return ok(rows, true, String(from + limit))
     }
     return ok([])
   }
@@ -203,9 +204,11 @@ test('a read is held for a while, and two asks at once make one read', async () 
   assert.equal((calls['/trades/history'] ?? 0) - before, 1)
 })
 
-test('a long history stops at the newest 200 fills without Pacifica’s config key, and says so', async () => {
+test('a long history stops at the newest 300 fills, one request, without Pacifica’s config key, and says so', async () => {
+  const before = calls['/trades/history'] ?? 0
   const r = await readAddress(DEEP)
-  assert.equal(r.fills, 200)
+  assert.equal(r.fills, 300)
+  assert.equal((calls['/trades/history'] ?? 0) - before, 1)
   assert.equal(r.complete, false)
   assert.equal(r.trades, 0)
   assert.equal(r.sentence, null)
@@ -228,7 +231,7 @@ test('reads go one at a time, in a line, and each hears how many are ahead', asy
   const heard: Record<string, string[]> = { a: [], b: [], c: [] }
   const step = (k: string) => (x: { step: string; ahead?: number }) => heard[k].push(x.step === 'queued' ? `queued ${x.ahead}` : x.step)
   const [a, b, c] = await Promise.all([readHeld(ADDR, step('a')), readHeld(BUSY_ORDERS, step('b')), readHeld(DEEP, step('c'))])
-  assert.deepEqual([a.trades, b.trades, c.fills], [6, 2, 200])
+  assert.deepEqual([a.trades, b.trades, c.fills], [6, 2, 300])
   // Every request for one account before any for the next: never two reads at once.
   const runs = order
     .slice(from)

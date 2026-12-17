@@ -8,11 +8,14 @@ import { ensure as liveTables } from './store'
 /**
  * How your agent keeps up with your real trading. A first import reads your Pacifica history (up to 2,000
  * fills) and the chart at your recent entries, then relearns. After that, the engine's history round, every
- * two minutes, reads what's new for every wallet that has real money or history here. A round that finds a
+ * two minutes, reads what's new for every wallet that has real money or history here (every ten minutes for an
+ * account with no trades yet). A round that finds a
  * new trade reads its entry and relearns. Rounds never overlap, and one wallet failing never stops the rest.
  */
 
 const ROUND_MS = Number(process.env.HISTORY_ROUND_MS ?? 120_000)
+/** An account with no trades on Pacifica is looked at every ten minutes, not every round: each look costs the same as a busy account's. */
+const QUIET_MS = 10 * 60_000
 const g = globalThis as unknown as { __historyRound?: { running: boolean; last: number }; __imports?: Map<string, Promise<void>> }
 // The first round waits a full interval: after a deploy the web app warms its market caches first.
 const round = (g.__historyRound ??= { running: false, last: Date.now() })
@@ -35,6 +38,8 @@ export async function historyRound(force = false): Promise<{ wallets: number; ad
   try {
     for (const w of wallets) {
       try {
+        const s = syncState(w)
+        if (!force && s.fills === 0 && s.syncedAt != null && Date.now() - s.syncedAt < QUIET_MS) continue
         // Background: it waits for room in Pacifica's window, so it never takes what your next tap needs.
         const r = await withPriority('background', () => syncHistory(w))
         if (r.skipped) continue
