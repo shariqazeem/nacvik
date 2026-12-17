@@ -3,10 +3,10 @@
 import { AnimatePresence, motion } from 'framer-motion'
 import { useEffect, useMemo, useState } from 'react'
 import type { Finding } from '@/lib/agent/learn'
-import { Ex, SPRING } from './bits'
+import { cx, Ex, SPRING } from './bits'
 import { useHx } from './state'
 import { Its, Lab } from './desk/kit'
-import { Findings, FirstRules, ItsWords, money, Reading, ResultBlock, type Find, type FirstRule, type TradeResult } from './Reveal'
+import { Findings, FirstRules, ItsWords, money, Reading, ResultBlock, type Find, type FirstRule, type ReadStage, type TradeResult } from './Reveal'
 
 export { money }
 
@@ -50,7 +50,8 @@ export function ReadLive() {
   const [closed, setClosed] = useState(false)
   // Decided once, when the first answer about your history arrives: show the read, or don't.
   useEffect(() => {
-    if (shown != null || !wallet || !hist) return
+    // The first-visit sheet goes first: the read waits until it is closed, so its count and line play where they're seen.
+    if (shown != null || !wallet || !hist || v.sheet === 'onboard') return
     let seen = false
     try {
       seen = localStorage.getItem(SEEN_KEY + wallet) === '1'
@@ -67,7 +68,7 @@ export function ReadLive() {
         // Private mode: it may show again next visit.
       }
     }
-  }, [shown, wallet, hist])
+  }, [shown, wallet, hist, v.sheet])
   return <AnimatePresence>{shown && !closed && <ReadReal key="read" onClose={() => setClosed(true)} />}</AnimatePresence>
 }
 
@@ -156,6 +157,7 @@ export function ReadExample() {
       {!closed && (
         <ReadView
           key="read-ex"
+          stage={k < 0.62 ? 'fills' : k < 0.85 ? 'orders' : 'trades'}
           example
           reading={reading}
           fills={fills}
@@ -193,12 +195,14 @@ type ViewProps = {
   net: number
   need: number
   example?: boolean
+  stage?: ReadStage
   onAgent: () => void
   onClose: () => void
 }
 
-function ReadView({ reading, fills, trades, wins, markets, first, sentence, best, mistakes, results, rules, net, need, example = false, onAgent, onClose }: ViewProps) {
+function ReadView({ reading, fills, trades, wins, markets, first, sentence, best, mistakes, results, rules, net, need, example = false, stage, onAgent, onClose }: ViewProps) {
   const none = !reading && trades === 0
+  const narrow = reading || none
   const [drawn, setDrawn] = useState(false)
   const [ringed, setRinged] = useState<number[]>([])
   useEffect(() => {
@@ -226,7 +230,7 @@ function ReadView({ reading, fills, trades, wins, markets, first, sentence, best
       <div className="mx-auto max-w-[1180px] px-5 lg:px-10 pt-8 pb-[calc(110px+env(safe-area-inset-bottom))] lg:pt-20 lg:pb-8">
         {reading ? (
           <div className="max-w-[620px] mx-auto">
-            <Reading who={example ? 'an example' : 'your history'} fills={fills} stage={trades ? 'trades' : 'fills'} wait={null} />
+            <Reading who={example ? 'an example' : 'your history'} fills={fills} stage={stage ?? (trades ? 'trades' : 'fills')} wait={null} />
           </div>
         ) : none ? (
           <div className="max-w-[620px] mx-auto">
@@ -256,7 +260,7 @@ function ReadView({ reading, fills, trades, wins, markets, first, sentence, best
           </div>
         )}
       </div>
-      <div className="fixed lg:static bottom-0 inset-x-0 px-5 pt-3 pb-[calc(12px+env(safe-area-inset-bottom))] lg:pt-0 lg:mx-auto lg:max-w-[1180px] lg:px-10 lg:pb-14 bg-[linear-gradient(to_top,var(--paper)_80%,transparent)] lg:bg-none">
+      <div className={cx('fixed lg:static bottom-0 inset-x-0 px-5 pt-3 pb-[calc(12px+env(safe-area-inset-bottom))] lg:pt-0 lg:mx-auto lg:pb-14 bg-[linear-gradient(to_top,var(--paper)_80%,transparent)] lg:bg-none', narrow ? 'lg:max-w-[620px] lg:px-0' : 'lg:max-w-[1180px] lg:px-10')}>
         <motion.button whileTap={{ scale: 0.97 }} transition={SPRING} type="button" onClick={trades > 0 && !reading ? onAgent : onClose} className="k-btn w-full lg:w-auto lg:min-w-[360px]" style={{ height: 52, fontSize: 16 }} data-read-go>
           {reading ? 'Look around while it reads' : trades > 0 ? 'Your agent' : 'Make your first trade'}
         </motion.button>
