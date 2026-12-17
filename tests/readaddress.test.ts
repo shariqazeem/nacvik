@@ -41,6 +41,8 @@ const DEEP = bs58.encode(new Uint8Array(32).fill(9))
 const UNKNOWN = bs58.encode(new Uint8Array(32).fill(10))
 const BUSY_ORDERS = bs58.encode(new Uint8Array(32).fill(11))
 const PRIVATE = bs58.encode(new Uint8Array(32).fill(12))
+const LOW = bs58.encode(new Uint8Array(32).fill(13))
+let lowServed = false
 
 type FillRow = { history_id: number; order_id: number; symbol: string; side: string; amount: string; price: string; entry_price: string; fee: string; pnl: string; cause: string; created_at: number }
 let hid = 0
@@ -80,6 +82,12 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
   await new Promise(r => setTimeout(r, 2))
   if (account === UNKNOWN) return new Response(JSON.stringify({ success: false, error: 'Account not found' }), { status: 404 })
   if (route === '/trades/history') {
+    if (account === LOW) {
+      // Pacifica says its window is nearly spent: 15 credits left, a fresh one in a second.
+      const first = !lowServed
+      lowServed = true
+      return new Response(JSON.stringify({ success: true, data: FILLS, next_cursor: null, has_more: false }), { status: 200, headers: { 'content-type': 'application/json', ...(first ? { ratelimit: '"credits";r=150;t=1' } : {}) } })
+    }
     if (account === ADDR || account === BUSY_ORDERS) return ok(FILLS)
     if (account === DEEP) {
       // A long history: every page says there's more.
@@ -119,6 +127,7 @@ const { budget } = await import('../lib/agent/budget')
 const { equityFrom, orderFromPacifica } = await import('../lib/live/history')
 const { forgetReads, isAddress, plainSentence, readAddress, readHeld, ReadError } = await import('../lib/live/readaddress')
 const { POST } = await import('../app/api/read/route')
+const { resetBudget } = await import('../lib/markets/pacbudget')
 
 const codeOf = async (p: Promise<unknown>) => {
   try {
@@ -243,6 +252,15 @@ test('a trader who turned on Pacifica’s privacy mode isn’t read, and the lis
   const lists = calls['/leaderboard']
   await readAddress(ADDR)
   assert.equal(calls['/leaderboard'], lists)
+})
+
+test('when Pacifica’s window is nearly spent, a read waits for room and says so instead of failing', async () => {
+  forgetReads()
+  const steps: string[] = []
+  const r = await readAddress(LOW, x => steps.push(x.step))
+  resetBudget()
+  assert.equal(r.trades, 6)
+  assert.deepEqual(steps.slice(0, 4), ['fills', 'orders', 'waiting', 'orders'])
 })
 
 test('no history, an unknown account and a wrong address each say what happened', async () => {

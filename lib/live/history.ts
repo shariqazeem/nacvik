@@ -202,8 +202,10 @@ export async function syncHistory(wallet: string): Promise<SyncResult> {
       cursor = p.next
     }
 
-    // Nothing new since the last sync: one read was enough.
-    if (!first && added === 0) {
+    // Nothing new since the last sync: one read was enough. The same for an account with no fills at all:
+    // its orders, equity and leverage only matter around trades, and reading them every round for an empty
+    // account took most of Pacifica's window (three of them did, 17 Dec). Its first fill brings the full read.
+    if (added === 0) {
       db().prepare('UPDATE pac_sync SET running_since = NULL, synced_at = ?, error = NULL WHERE wallet = ?').run(Date.now(), wallet)
       return { added, fills: syncState(wallet).fills, complete }
     }

@@ -18,8 +18,8 @@ import { fillFromPacifica, type Fill } from './roundtrips'
  * It reads the newest fills (two pages of 100, four with Pacifica's config key), the orders around them (for
  * the stops), the equity curve and the leverage settings. Each of those costs about 10 of the 100 credits
  * Pacifica gives this server's IP a minute (measured 17 Dec; 300 with the key, and cheaper), so reads go one
- * at a time, in a line, and each request waits for room in the window above what traders need
- * (lib/markets/pacbudget.ts), saying so while it waits. Where the orders read don't reach back as far as the
+ * at a time, in a line, and each request waits for room in the window at a screen's priority, above the
+ * reserve that what traders do needs (lib/markets/pacbudget.ts), saying so while it waits. Where the orders read don't reach back as far as the
  * fills, the older fills are left out: a trade whose stop can't be seen would read as one without a stop. One
  * sentence comes from Claude, counted as a read (lib/agent/budget.ts); without Claude it is written from the
  * findings. Pacifica's API serves every account's history, but a trader can turn on privacy mode there: an
@@ -119,10 +119,26 @@ export function plainSentence(best: Finding[], mistakes: Finding[], trades: numb
   return null
 }
 
-/** Waits for room in Pacifica's window for one history request, saying so when it has to wait. */
-async function room(onStep: (s: ReadStep) => void) {
-  if (!mayCall('background', HEAVY)) onStep({ step: 'waiting', seconds: Math.max(1, Math.ceil(refreshIn() / 1000)) })
-  if (!(await waitTurn('background', 70_000, HEAVY))) throw new BusyError()
+/**
+ * One history request when Pacifica's window has room for it, saying so while it waits. A read is someone
+ * waiting at the screen, so it goes at a screen's priority: ahead of the engine's background syncing, and
+ * still leaving the reserve that anything a trader does needs. If another request takes the room first, it
+ * waits again, twice at most.
+ */
+async function heavy<T>(onStep: (s: ReadStep) => void, now: ReadStep, fn: () => Promise<T>): Promise<T> {
+  for (let i = 0; ; i++) {
+    const waits = !mayCall('view', HEAVY)
+    if (waits) onStep({ step: 'waiting', seconds: Math.max(1, Math.ceil(refreshIn() / 1000)) })
+    if (!(await waitTurn('view', 70_000, HEAVY))) throw new BusyError()
+    // Back to what it was doing.
+    if (waits) onStep(now)
+    try {
+      return await fn()
+    } catch (e) {
+      if (e instanceof BusyError && i < 2) continue
+      throw e
+    }
+  }
 }
 
 const keyOf = (address: string) => crypto.createHash('sha256').update(address).digest('hex')
@@ -134,8 +150,7 @@ async function isPrivate(address: string, onStep: (s: ReadStep) => void): Promis
   const held = gp.__readPrivacy
   if (!held || Date.now() - held.at > 3_600_000) {
     try {
-      await room(onStep)
-      const rows = await pacLeaderboard()
+      const rows = await heavy(onStep, { step: 'fills', fills: 0 }, pacLeaderboard)
       gp.__readPrivacy = { at: Date.now(), keys: new Set(rows.filter(r => r.private).map(r => keyOf(r.address))) }
     } catch {
       // Without the list, ask again in ten minutes; until then, the last list (or none).
@@ -152,8 +167,7 @@ async function history(address: string, onStep: (s: ReadStep) => void) {
   let complete = false
   for (let i = 0; i < FILL_PAGES; i++) {
     if (i > 0) await wait(GAP_MS)
-    await room(onStep)
-    const p = await pacFillsPage(address, cursor)
+    const p = await heavy(onStep, { step: 'fills', fills: rows.length }, () => pacFillsPage(address, cursor))
     rows.push(...p.rows)
     onStep({ step: 'fills', fills: rows.length })
     if (!p.more || !p.rows.length || p.next == null) {
@@ -171,8 +185,7 @@ async function history(address: string, onStep: (s: ReadStep) => void) {
   let covered = false
   for (let i = 0; i < ORDER_PAGES; i++) {
     await wait(GAP_MS)
-    await room(onStep)
-    const p = await pacOrdersPage(address, oc)
+    const p = await heavy(onStep, { step: 'orders' }, () => pacOrdersPage(address, oc))
     orders.push(...p.rows)
     // Orders older than the oldest fill read can't belong to these trades.
     if (!p.more || !p.rows.length || p.next == null || p.rows.some(r => Number(r.created_at) < oldest - 60_000)) {
@@ -184,11 +197,9 @@ async function history(address: string, onStep: (s: ReadStep) => void) {
   // How far back the orders reach, when not as far as the fills: older fills are left out.
   const from = covered ? null : Math.min(...orders.map(r => Number(r.created_at)))
   await wait(GAP_MS)
-  await room(onStep)
-  const equity = await pacEquityRange(address, 'all').catch(() => [])
+  const equity = await heavy(onStep, { step: 'orders' }, () => pacEquityRange(address, 'all')).catch(() => [])
   await wait(GAP_MS)
-  await room(onStep)
-  const lev = await pacLeverages(address).catch(() => null)
+  const lev = await heavy(onStep, { step: 'orders' }, () => pacLeverages(address)).catch(() => null)
   const levs = lev ? Object.fromEntries([...lev].map(([k, v]) => [k, v.leverage])) : {}
   return { rows, orders, from, complete: complete && covered, equity, levs }
 }
@@ -198,7 +209,7 @@ export async function readAddress(address: string, onStep: (s: ReadStep) => void
   if (!isAddress(address)) throw new ReadError('address')
   let h: Awaited<ReturnType<typeof history>>
   try {
-    h = await withPriority('background', async () => {
+    h = await withPriority('view', async () => {
       if (await isPrivate(address, onStep)) throw new ReadError('private')
       return history(address, onStep)
     })

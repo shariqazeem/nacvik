@@ -129,6 +129,20 @@ const row = (h: number, side: string, amount: number, price: number, entry: numb
 })
 const ord = (o: Record<string, unknown>) => ({ symbol: 'SOL', side: 'ask', initial_price: null, average_filled_price: null, amount: '1', filled_amount: '0', stop_parent_order_id: null, reduce_only: true, ...o })
 
+test('an account with no fills costs one request a round: never its orders, equity or settings', async () => {
+  const { syncHistory, syncState } = await import('../lib/live/history')
+  fillRows = []
+  orderRows = []
+  const EMPTY = 'Empty111111111111111111111111111111111111111'
+  for (let round = 0; round < 3; round++) {
+    asked.length = 0
+    const r = await syncHistory(EMPTY)
+    assert.equal(r.added, 0)
+    assert.deepEqual(asked, ['/api/v1/trades/history'])
+  }
+  assert.equal(syncState(EMPTY).fills, 0)
+})
+
 test('the history is read once, page by page, and reading it again changes nothing', async () => {
   const { syncHistory, syncState } = await import('../lib/live/history')
   const { realTrades, lessonsOf } = await import('../lib/live/realtrades')
