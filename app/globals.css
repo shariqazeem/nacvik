@@ -439,3 +439,50 @@ html[data-night='1'] .k-photo { filter: brightness(.88); }
   .k-cols > *:last-child { border-right: 0; }
   .k-stick { position: sticky; top: 56px; height: calc(100dvh - 56px); overflow-y: auto; overscroll-behavior: contain; align-self: start; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
 }
+
+/* ---- The clean round (17 Dec): a figure and a label, a shape for every count, one tap for its words. ---- */
+.k-loud { font-size: 44px; line-height: 46px; font-weight: 820; font-stretch: 112%; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.k-loud.m { font-size: 34px; line-height: 36px; }
+/* What is live now: its ring, breathing. Only on what is live. */
+.k-live { position: relative; display: inline-block; width: 9px; height: 9px; flex: none; vertical-align: 1px; }
+.k-live::before, .k-live::after { content: ''; position: absolute; inset: 0; border-radius: 50%; }
+.k-live::before { box-shadow: inset 0 0 0 2.5px var(--agent); }
+.k-live::after { border: 1px solid var(--agent); animation: hx-breathe 2.2s ease-out infinite; }
+/* Arcs, ticks and splits fill once, on first view. The filled state is the element's own, so nothing waits on a frame. */
+@keyframes k-draw { from { stroke-dashoffset: 1; } }
+.k-gauge .on { stroke-dasharray: 1; stroke-dashoffset: 0; animation: k-draw .3s cubic-bezier(.3,.7,.2,1) both; animation-delay: calc(150ms + var(--k, 0) * 100ms); }
+.k-ticks { display: inline-flex; gap: 3px; vertical-align: middle; flex: none; }
+.k-ticks i { width: 5px; height: 12px; border-radius: 1px; background: var(--line); }
+@keyframes k-tick { from { background: var(--line); } }
+.k-ticks i.on { background: var(--agent); animation: k-tick .24s ease both; animation-delay: calc(200ms + var(--k, 0) * 80ms); }
+.k-split { display: block; height: 8px; border-radius: 2px; overflow: hidden; background: var(--line); }
+.k-split > span { display: flex; height: 100%; transform-origin: left; animation: k-grow .7s cubic-bezier(.2,.8,.2,1) both; }
+.k-split i { display: block; height: 100%; }
+@keyframes k-grow { from { transform: scaleX(0); } }
+@keyframes k-line { from { stroke-dashoffset: 1; } }
+.k-curve .ln { stroke-dasharray: 1; stroke-dashoffset: 0; animation: k-line .9s cubic-bezier(.3,.7,.2,1) both; }
+@keyframes k-fade { from { opacity: 0; } }
+.k-curve .dot { animation: k-fade .3s ease both; animation-delay: calc(500ms + var(--k, 0) * 12ms); }
+/* A row with its words behind it: the row is the figure; a tap unfolds the sentence under it. */
+.k-open { border-bottom: 1px solid var(--line); }
+.k-open-h { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 0 16px; text-align: left; font-size: 14px; -webkit-tap-highlight-color: transparent; }
+button.k-open-h { cursor: pointer; transition: background .12s ease; }
+button.k-open-h:active { background: var(--panel); }
+.k-chev { width: 7px; height: 7px; border-right: 1.5px solid var(--ink-3); border-bottom: 1.5px solid var(--ink-3); transform: translateY(-2px) rotate(45deg); flex: none; transition: transform .16s ease; }
+.k-open.on .k-chev { transform: translateY(2px) rotate(-135deg); }
+.k-chev.r { transform: rotate(-45deg); }
+.k-fold { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .26s cubic-bezier(.2,.8,.2,1); }
+.k-fold > div { overflow: hidden; min-height: 0; }
+.k-open.on > .k-fold { grid-template-rows: 1fr; }
+.k-cm { width: 12px; height: 12px; border-radius: 999px; flex: none; box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--ink-3) 55%, transparent); transition: box-shadow .3s ease; }
+.k-cm.ok { box-shadow: inset 0 0 0 3.5px var(--agent); }
+.k-words { padding: 0 16px 12px; font-size: 14px; line-height: 20px; color: var(--ink-2); max-width: 640px; }
+.k-words.big { font-size: 17px; line-height: 24px; font-weight: 560; color: var(--ink); }
+.k-open.fresh { animation: k-in .18s ease-out both; }
+/* A view of the Agent page arrives with a short fade, so a tap shows what changed. */
+.k-viewin { animation: k-fade .2s ease both; }
+@media (prefers-reduced-motion: reduce) {
+  .k-open.fresh, .k-viewin { animation: none; }
+  .k-gauge .on, .k-ticks i.on, .k-split > span, .k-curve .ln, .k-curve .dot, .k-live::after { animation: none; }
+  .k-fold, .k-chev, button.k-open-h { transition: none; }
+}

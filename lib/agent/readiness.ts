@@ -22,7 +22,11 @@ export const PRACTICE_TO_READY = 10
 export const PAST_TO_JUDGE = 5
 
 export type ReadyKey = 'learned' | 'practised' | 'holds' | 'past'
-export type ReadyCheck = { key: ReadyKey; ok: boolean; text: string; v: string; s?: string }
+/**
+ * One check: `short` and `sv` are the row on screen (a name and a figure); `text`, `v` and `s` are its words, one tap
+ * away (17 Dec, the clean round).
+ */
+export type ReadyCheck = { key: ReadyKey; ok: boolean; short: string; sv: string; text: string; v: string; s?: string }
 
 /** One of its practice trades, closed: what it made after fees and how it ended. */
 export type PracticeTrade = { pnl: number | null; reason?: string | null }
@@ -88,6 +92,8 @@ export function readinessOf(i: ReadinessIn): Readiness {
     {
       key: 'learned',
       ok: learned,
+      short: i.from ? `${i.from.name}’s strategy` : 'Your strategy',
+      sv: i.from ? plural(i.from.trades, 'trade') : learned ? `${plural(i.yours, 'trade')}${i.marks ? ` · ${plural(i.marks, 'mark')}` : ''}` : `${Math.min(i.yours, MIN_TRADES)} of ${MIN_TRADES} trades`,
       text: i.from ? `Learned ${i.from.name}’s strategy` : 'Learned your strategy',
       v: i.from ? plural(i.from.trades, 'trade') : learned ? plural(i.yours, 'trade') : `${Math.min(i.yours, MIN_TRADES)} of ${MIN_TRADES} trades`,
       s: i.from ? 'passed on to you' : i.marks ? `and ${plural(i.marks, 'mark')} you drew` : learned ? 'yours, losses included' : 'your trades and the marks you draw',
@@ -95,6 +101,8 @@ export function readinessOf(i: ReadinessIn): Readiness {
     {
       key: 'practised',
       ok: practised,
+      short: 'Practice trades',
+      sv: `${Math.min(n, PRACTICE_TO_READY)} of ${PRACTICE_TO_READY}`,
       text: `Practised it ${PRACTICE_TO_READY} times`,
       v: `${Math.min(n, PRACTICE_TO_READY)} of ${PRACTICE_TO_READY}`,
       s: i.open ? `practice money · ${i.open} open now` : 'practice money, live prices',
@@ -102,6 +110,8 @@ export function readinessOf(i: ReadinessIn): Readiness {
     {
       key: 'holds',
       ok: holds,
+      short: `Last ${PRACTICE_TO_READY} at $0 or better`,
+      sv: recent.liquidated ? 'a liquidation' : recent.n ? `${usd(recent.pnl)}${recent.n < PRACTICE_TO_READY ? ' so far' : ''}` : 'none closed',
       text: 'Practice at $0 or better',
       v: recent.n ? `${usd(recent.pnl)}${recent.n < PRACTICE_TO_READY ? ' so far' : ''}` : 'none closed yet',
       s: recent.liquidated ? 'a liquidation in its last trades' : recent.n ? `last ${recent.n} · ${recent.wins} won · after fees` : `its last ${PRACTICE_TO_READY}, after fees`,
@@ -111,6 +121,8 @@ export function readinessOf(i: ReadinessIn): Readiness {
     checks.push({
       key: 'past',
       ok: learned && pastOk,
+      short: `Past ${past?.days ?? 30} days`,
+      sv: past != null ? (pastJudged ? usd(past.pnl) : plural(past.trades, 'trade')) : !learned ? 'not tested yet' : i.pastNote === 'failed' ? 'couldn’t test' : 'testing now',
       text: 'Past prices agree',
       v: past != null ? (pastJudged ? usd(past.pnl) : plural(past.trades, 'trade')) : !learned ? 'not tested yet' : i.pastNote === 'failed' ? 'couldn’t test' : 'testing now',
       s: past == null ? 'its rules on the last 30 days of prices' : pastJudged ? `${plural(past.trades, 'trade')} · ${past.wins} won · last ${past.days} days` : `too few in ${past.days} days to judge`,

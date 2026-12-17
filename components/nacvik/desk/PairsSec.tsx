@@ -3,7 +3,7 @@
 import type { PairRecord } from '@/lib/agent/pairrecord'
 import { signed, tone } from '../bits'
 import { exPairs, useHx } from '../state'
-import { Hd, RuleRow } from './kit'
+import { Hd, Open, RuleRow } from './kit'
 
 const day = (sec: number) => new Date(sec * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' })
 const plural = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`
@@ -47,10 +47,11 @@ export function PairsSec() {
         })}
       </div>
       {(states.has('earned') || states.has('left')) && (
-        <p className="px-4 py-2.5 k-small" data-agent-pairs-key>
-          {states.has('earned') && 'Earned: 5 practice trades or more there, at $0 or better after fees. Once you unlock it, it trades your pairs and the ones it earned. '}
-          {states.has('left') && 'Left: a loss took its last trades there below $0, so it stays off that pair for a week.'}
-        </p>
+        <Open
+          data="pairs-key"
+          head={<span className="flex-1 k-small">{states.has('earned') ? 'How it earns a pair' : 'Why it left a pair'}</span>}
+          words={`${states.has('earned') ? 'Earned: 5 practice trades or more there, at $0 or better after fees. Once you unlock it, it trades your pairs and the ones it earned. ' : ''}${states.has('left') ? 'Left: a loss took its last trades there below $0, so it stays off that pair for a week.' : ''}`}
+        />
       )}
     </div>
   )

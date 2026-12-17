@@ -17,6 +17,7 @@ const tidy = (t: string) =>
 
 /** Ask your agent: real Claude, answering from your own record, streamed as it writes. */
 export function Ask({ bare = false }: { bare?: boolean }) {
+  const [info, setInfo] = useState(false)
   const { v, example } = useHx()
   // It answers from your record, so it needs your wallet (an old practice session has no record now).
   const on = v.signedIn && !v.guest
@@ -103,13 +104,18 @@ export function Ask({ bare = false }: { bare?: boolean }) {
         <button type="submit" disabled={!on || !q.trim() || busy} className="k-btn" style={{ height: 44 }}>
           Ask
         </button>
+        {bare && (
+          <button type="button" className="k-btn line press shrink-0" style={{ height: 44, width: 44, padding: 0, fontWeight: 700 }} aria-label="How it answers" aria-expanded={info} onClick={() => setInfo(o => !o)} data-ask-info>
+            i
+          </button>
+        )}
       </form>
       {err && (
         <p className="text-[13.5px] mt-2" style={{ color: 'var(--down)' }} role="alert">
           {err}
         </p>
       )}
-      <p className="k-small mt-2">
+      <p className="k-small mt-2" hidden={bare && !info}>
         {example ? (
           'Your agent runs on Claude. Here it answers from the example’s record.'
         ) : (

@@ -247,6 +247,123 @@ export function awayFor(sec: number): string {
   return `${Math.round(h / 24)} days`
 }
 
+// ---- The clean round (17 Dec): a figure and a label, a shape for every count, one tap for its words. ----
+
+/** The one large number of a screen: 44 px in the wide cut; `m`, 34 px, beside a gauge. */
+export function Loud({ children, tone, m = false, className }: { children: ReactNode; tone?: string; m?: boolean; className?: string }) {
+  return (
+    <span className={cx('k-loud', m && 'm', className)} style={tone ? { color: tone } : undefined}>
+      {children}
+    </span>
+  )
+}
+
+/**
+ * Its ready checks as its ring, cut into one arc a check. An arc turns magenta when its check holds; the ring stays
+ * hollow, as its ring always is. The held arcs fill one after another on first view.
+ */
+export function Gauge({ oks, size = 76 }: { oks: boolean[]; size?: number }) {
+  const n = Math.max(2, oks.length)
+  const sw = size >= 60 ? 7 : 4.5
+  const r = (size - sw) / 2
+  const c = size / 2
+  const gap = size >= 60 ? 10 : 18
+  const pt = (a: number) => [c + r * Math.cos(((a - 90) * Math.PI) / 180), c + r * Math.sin(((a - 90) * Math.PI) / 180)]
+  const arcs = Array.from({ length: n }, (_, i) => {
+    const a0 = (i * 360) / n + gap / 2
+    const a1 = a0 + 360 / n - gap
+    const [x0, y0] = pt(a0)
+    const [x1, y1] = pt(a1)
+    return { ok: Boolean(oks[i]), d: `M${x0.toFixed(2)} ${y0.toFixed(2)}A${r} ${r} 0 ${a1 - a0 > 180 ? 1 : 0} 1 ${x1.toFixed(2)} ${y1.toFixed(2)}` }
+  })
+  let k = 0
+  return (
+    <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="k-gauge block shrink-0" role="img" aria-label={`${oks.filter(Boolean).length} of ${oks.length} checks hold`} data-gauge={oks.map(o => (o ? 1 : 0)).join('')}>
+      {arcs.map((a, i) => (
+        <path key={`b${i}`} d={a.d} fill="none" stroke="var(--line)" strokeWidth={sw} />
+      ))}
+      {arcs.map((a, i) => (a.ok ? <path key={`a${i}`} d={a.d} pathLength={1} className="on" fill="none" stroke="var(--agent)" strokeWidth={sw} style={{ '--k': k++ } as CSSProperties} /> : null))}
+    </svg>
+  )
+}
+
+/** One small mark a thing counted, filled as they happen: its practice trades toward ready. */
+export function Ticks({ n, on }: { n: number; on: number }) {
+  const lit = Math.max(0, Math.min(n, on))
+  return (
+    <span className="k-ticks" role="img" aria-label={`${lit} of ${n}`}>
+      {Array.from({ length: n }, (_, i) => (
+        <i key={i} className={i < lit ? 'on' : undefined} style={i < lit ? ({ '--k': i } as CSSProperties) : undefined} />
+      ))}
+    </span>
+  )
+}
+
+/** One bar in two parts of a whole: when price came to your marks, how often it turned and how often it went through. */
+export function Split({ a, b, aTone = 'var(--ink)', bTone = 'color-mix(in srgb, var(--ink-3) 45%, transparent)' }: { a: number; b: number; aTone?: string; bTone?: string }) {
+  const t = a + b || 1
+  return (
+    <span className="k-split" role="img" aria-label={`${a} and ${b}`}>
+      <span>
+        <i style={{ width: `${(a / t) * 100}%`, background: aTone }} />
+        <i style={{ width: `${(b / t) * 100}%`, background: bTone }} />
+      </span>
+    </span>
+  )
+}
+
+/**
+ * A result over time: the line, one dot a trade (green made money, red lost it) and the $0 line, dashed. It draws
+ * left to right on first view, the order the trades happened in. The width follows its box; the dots stay round.
+ */
+export function Curve({ pts, h = 96, className }: { pts: number[]; h?: number; className?: string }) {
+  if (pts.length < 2) return null
+  const lo = Math.min(0, ...pts)
+  const hi = Math.max(0, ...pts)
+  const span = hi - lo || 1
+  const W = 1000
+  const x = (i: number) => (i / (pts.length - 1)) * (W - 16) + 8
+  const y = (p: number) => 8 + (1 - (p - lo) / span) * (h - 16)
+  const d = pts.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)} ${y(p).toFixed(1)}`).join('')
+  const last = pts[pts.length - 1]
+  return (
+    <svg viewBox={`0 0 ${W} ${h}`} preserveAspectRatio="none" width="100%" height={h} className={cx('k-curve block', className)} aria-hidden>
+      <line x1={0} x2={W} y1={y(0)} y2={y(0)} stroke="var(--line)" strokeWidth={1} strokeDasharray="3 3" vectorEffect="non-scaling-stroke" />
+      <path className="ln" d={d} pathLength={1} fill="none" stroke={last >= 0 ? 'var(--up)' : 'var(--down)'} strokeWidth={1.75} strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+      {pts.slice(1).map((p, i) => (
+        <line key={i} className="dot" x1={x(i + 1)} x2={x(i + 1)} y1={y(p)} y2={y(p)} stroke={p >= pts[i] ? 'var(--up)' : 'var(--down)'} strokeWidth={5} strokeLinecap="round" vectorEffect="non-scaling-stroke" style={{ '--k': i } as CSSProperties} />
+      ))}
+    </svg>
+  )
+}
+
+/**
+ * A row with words behind it: the row shows the figure, and a tap unfolds the sentence under it, word for word
+ * ("Its words"). Nothing the agent says is deleted; it waits one tap away. With no words, a plain row.
+ */
+export function Open({ head, words, big = false, className, hClassName, data }: { head: ReactNode; words?: ReactNode; big?: boolean; className?: string; hClassName?: string; data?: string }) {
+  const [on, setOn] = useState(false)
+  if (words == null || words === '' || words === false)
+    return (
+      <div className={cx('k-open', className)} data-open={data}>
+        <div className={cx('k-open-h', hClassName)}>{head}</div>
+      </div>
+    )
+  return (
+    <div className={cx('k-open', on && 'on', className)} data-open={data}>
+      <button type="button" className={cx('k-open-h', hClassName)} aria-expanded={on} onClick={() => setOn(o => !o)}>
+        {head}
+        <i className="k-chev" aria-hidden />
+      </button>
+      <div className="k-fold" inert={!on}>
+        <div>
+          <div className={cx('k-words', big && 'big')}>{words}</div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 /** A small line chart: equity, or a record's running result. */
 export function Spark({ pts, w = 96, h = 30, color = 'var(--ink)' }: { pts: number[]; w?: number; h?: number; color?: string }) {
   if (pts.length < 2) return null

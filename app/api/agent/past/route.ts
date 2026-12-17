@@ -21,7 +21,7 @@ export async function GET(req: NextRequest) {
     const now = editNow(wallet)
     const drift = editDrift(wallet)
     if (p.state !== 'ok') return json({ ...p, taken, now, drift })
-    return json({ ...p, run: { ...p.run, list: p.run.list.slice(0, 12) }, taken, now, drift })
+    return json({ ...p, run: { ...p.run, list: p.run.list.slice(0, 60) }, taken, now, drift })
   } catch (e) {
     console.error('past', e instanceof Error ? e.message : e)
     return fail('Its test on past prices didn’t load. Try again.', 500)
