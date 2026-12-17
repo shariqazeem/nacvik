@@ -377,3 +377,36 @@ export function Spark({ pts, w = 96, h = 30, color = 'var(--ink)' }: { pts: numb
     </svg>
   )
 }
+
+/** Figures in a row: each a value and, under it, what it is; hairlines between (17 Dec). */
+export function Figs({ items, className, style }: { items: { v: ReactNode; s?: ReactNode; tone?: string; key?: string }[]; className?: string; style?: CSSProperties }) {
+  return (
+    <div className={cx('k-cells', className)} style={{ gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))`, ...style }}>
+      {items.map((c, i) => (
+        <div key={c.key ?? i}>
+          <span className="v" style={c.tone ? { color: c.tone } : undefined}>
+            {c.v}
+          </span>
+          {c.s != null && <span className="k-small block">{c.s}</span>}
+        </div>
+      ))}
+    </div>
+  )
+}
+
+/** A quiet tap ("Its words" by default) that opens the sentences behind a control, in place. */
+export function Words({ children, label = 'Its words', className }: { children: ReactNode; label?: string; className?: string }) {
+  const [on, setOn] = useState(false)
+  return (
+    <div className={className}>
+      <button type="button" className="k-small inline-flex items-center gap-1 font-semibold press min-h-[32px]" style={{ color: 'var(--ink-2)' }} aria-expanded={on} onClick={() => setOn(o => !o)}>
+        {label} <i className="k-chev" aria-hidden />
+      </button>
+      <div className={cx('k-fold', on && 'on')} inert={!on}>
+        <div>
+          <p className="k-small pb-1 max-w-[520px]">{children}</p>
+        </div>
+      </div>
+    </div>
+  )
+}

@@ -13,7 +13,7 @@ import { TellMe } from '../Push'
 import { signed, tone } from '../bits'
 import { useHx } from '../state'
 import { markOf, pnlNow } from '../trade/Cards'
-import { Cells, Hd, Lab, WhoMark } from './kit'
+import { Cells, Figs, Hd, Lab, Open, WhoMark, Words } from './kit'
 
 /**
  * Your account (/account), as the desk draws it: add, withdraw, your limits, your orders. Your money on
@@ -53,7 +53,6 @@ export function AccountDesk() {
           <div className="k-figxl k-num mt-1" data-account-equity>
             {usd(equity)}
           </div>
-          <p className="k-small mt-0.5">Real USDC in your own trading account, on Solana</p>
         </>
       ) : (
         <p className="text-[16px] leading-[22px] font-[600] mt-1.5 max-w-[420px]">Connect your Solana wallet to see your account. Your agent reads your trading history first.</p>
@@ -71,7 +70,7 @@ export function AccountDesk() {
         </button>
       </div>
       <p className="k-small mt-2" data-everything>
-        Your agent can trade from everything in your account, inside your limits and its own. Add only what you’d let it trade. Withdrawals go to your own wallet.
+        Your agent can trade all of it, inside your limits. Add only what you’d let it trade.
       </p>
       {r.today.mineStopped ? (
         <p className="mt-2 px-3 py-2.5 text-[13.5px] k-num" style={{ background: 'var(--panel)', border: '1px solid var(--line)', borderRadius: 6 }} data-day-stop>
@@ -179,11 +178,11 @@ function Setup() {
               {x.title}
               {x.ok && <span className="k-small font-normal">done</span>}
             </span>
-            {!x.ok && <span className="f pl-[15px]">{x.note}</span>}
+            {!x.ok && next?.k === x.k && <span className="f pl-[15px]">{x.note}</span>}
           </span>
           <span className="v">
-            {!x.ok && (
-              <button type="button" className={next?.k === x.k ? 'k-btn sm' : 'k-btn sm q'} onClick={x.go} disabled={ex || !x.ready || (x.k === 'wallet' && signIn.busy)} data-check-go={x.k}>
+            {!x.ok && next?.k === x.k && (
+              <button type="button" className="k-btn sm" onClick={x.go} disabled={ex || !x.ready || (x.k === 'wallet' && signIn.busy)} data-check-go={x.k}>
                 {x.cta}
               </button>
             )}
@@ -194,7 +193,7 @@ function Setup() {
   )
 }
 
-/** Your limits, and your agent's inside them, with what today's losses have used of your day stop. */
+/** Your limits and your agent's inside them, three figures each; the day stop as a meter once any of it is used. */
 function Limits() {
   const h = useHx()
   const { v } = h
@@ -210,10 +209,16 @@ function Limits() {
   const stopped = v.real.today.mineStopped
   const agentStopped = v.real.today.stopped && !stopped
   const looser = nextDay ? (Object.keys(nextDay).filter(x => x !== 'from') as (keyof typeof mine)[]) : []
+  const itsLev = Math.min(A.maxLeverage, mine.maxLeverage)
+  const itsDay = v.real.today.agentStopUsd ?? A.dailyLossUsd ?? 10
   return (
     <div data-limits-section>
       <Hd
-        l="Your limits"
+        l={
+          <span className="inline-flex items-center gap-2">
+            <WhoMark who="you" /> Your limits
+          </span>
+        }
         r={
           <button type="button" className="k-btn sm q" onClick={() => v.open('limits')} data-money-limits>
             Change
@@ -221,55 +226,55 @@ function Limits() {
         }
       />
       <div data-limits>
-        <Row r={`${share(mine.riskPct)} a trade`} f={perTrade != null ? `${usd(perTrade)} at its stop, of ${usd(equity)}` : 'of your account, lost at its stop'} />
-        <Row r={`${mine.maxLeverage}× at most`} f={`yours; your agent’s is ${Math.min(A.maxLeverage, mine.maxLeverage)}× at most`} />
-        <Row r={`−${share(mine.dailyPct)} a day`} f={dayStop != null ? `−${usd(dayStop)} ends your day until 00:00 UTC` : 'of your account ends your day'} />
-        <div className="k-rule" style={{ color: 'var(--agent-ink)' }}>
-          <span className="min-w-0">
-            <span className="r flex items-center gap-2">
-              <WhoMark who="it" /> Your agent, inside yours
+        <Figs
+          style={{ borderTop: '1px solid var(--line)' }}
+          items={[
+            { key: 'risk', v: `${share(mine.riskPct)} a trade`, s: perTrade != null ? `${usd(perTrade)} at its stop` : 'at its stop' },
+            { key: 'lev', v: `${mine.maxLeverage}×`, s: 'at most' },
+            { key: 'day', v: `−${share(mine.dailyPct)} a day`, s: dayStop != null ? `−${usd(dayStop)} ends it` : 'ends your day' },
+          ]}
+        />
+        <Hd
+          l={
+            <span className="inline-flex items-center gap-2" style={{ color: 'var(--agent-ink)' }}>
+              <WhoMark who="it" /> Its limits
             </span>
-            <span className="f pl-[18px]" style={{ color: 'var(--agent-ink)' }}>
-              {v.real.size.perTradeUsd != null ? `up to ${v.real.size.words.size}` : v.real.size.words.size} · {Math.min(A.maxLeverage, mine.maxLeverage)}× · −{money(v.real.today.agentStopUsd ?? A.dailyLossUsd ?? 10)} ends its day
-            </span>
-          </span>
-          <span />
-        </div>
+          }
+          r="inside yours"
+        />
+        <Figs
+          style={{ borderTop: '1px solid var(--line)' }}
+          items={[
+            { key: 'size', v: v.real.size.perTradeUsd != null ? `${money(v.real.size.perTradeUsd)} a trade` : 'your size', s: v.real.size.perTradeUsd != null ? 'grows with its record' : 'inside your limits' },
+            { key: 'lev', v: `${itsLev}×`, s: 'at most' },
+            { key: 'day', v: `−${money(itsDay)}`, s: 'a day, at most' },
+          ]}
+        />
       </div>
-      {today != null && dayStop != null && (
+      {today != null && dayStop != null && (lost > 0 || stopped || agentStopped) && (
         <div className="px-4 py-3" style={{ borderBottom: '1px solid var(--line)' }} data-limits-today>
           <div className="h-[4px] overflow-hidden" style={{ background: 'var(--line)', borderRadius: 2 }}>
             <div className="h-full" style={{ width: `${Math.max(k * 100, lost > 0 ? 3 : 0)}%`, background: 'var(--ink)', transition: 'width .5s ease' }} />
           </div>
           <div className="k-small k-num mt-1.5" style={stopped || agentStopped ? { color: 'var(--ink)', fontWeight: 600 } : undefined}>
-            {stopped ? 'Your day stop is reached. Trading opens again at 00:00 UTC.' : agentStopped ? 'Your agent’s day stop is reached. You can still trade.' : `${usd(lost)} of your ${usd(dayStop)} day stop used today.`}
+            {stopped ? 'Your day stop is reached. Trading opens again at 00:00 UTC.' : agentStopped ? 'Your agent’s day stop is reached. You can still trade.' : `${usd(lost)} of ${usd(dayStop)} used today`}
           </div>
         </div>
       )}
       <p className="px-4 py-3 k-small" style={{ borderBottom: '1px solid var(--line)' }}>
-        A stop on every order, yours and your agent’s. The server checks each one before it’s placed.
+        A stop on every order. The server checks each one.
         {looser.length > 0 && nextDay ? ` From 00:00 UTC: ${looser.map(x => (x === 'maxLeverage' ? `${nextDay[x]}×` : x === 'riskPct' ? `${share(nextDay[x] ?? 0)} a trade` : `−${share(nextDay[x] ?? 0)} a day`)).join(', ')}.` : ''}
       </p>
     </div>
   )
 }
 
-const Row = ({ r, f, v }: { r: ReactNode; f?: ReactNode; v?: ReactNode }) => (
-  <div className="k-rule">
-    <span className="min-w-0">
-      <span className="r k-num">{r}</span>
-      {f && <span className="f k-num">{f}</span>}
-    </span>
-    <span className="v">{v}</span>
-  </div>
-)
-
 function OpenTrades({ list, on }: { list: Pos[]; on: boolean }) {
   const { v } = useHx()
   return (
     <div data-open-trades>
-      <Hd l="Open trades" r={list.length ? `${list.length} open` : undefined} />
-      {list.length ? list.map(p => <PositionRow key={p.key} p={p} />) : <Empty>{!on ? 'Your open trades land here.' : (v.real.account?.balance ?? 0) > 0 ? 'None open.' : 'No USDC in it yet. Add some from your wallet to trade.'}</Empty>}
+      <Hd l="Open trades" r={list.length ? `${list.length} open` : 'none'} />
+      {list.length ? list.map(p => <PositionRow key={p.key} p={p} />) : !on || (v.real.account?.balance ?? 0) > 0 ? null : <Empty>No USDC in it yet.</Empty>}
     </div>
   )
 }
@@ -318,32 +323,41 @@ function PositionRow({ p }: { p: Pos }) {
   )
 }
 
+/** Why an order wasn't placed, in plain words: a busy exchange says so instead of its raw error. */
+export function notPlaced(error: string): string {
+  if (/rate limit/i.test(error)) return 'The exchange was busy just then, so nothing was placed.'
+  return `Not placed: ${error}`
+}
+
 function Orders({ on }: { on: boolean }) {
   const { v } = useHx()
   const now = useNow(60_000)
   const orders = on ? v.real.orders : []
   return (
     <div data-orders>
-      <Hd l="Orders" r={orders.length ? `${orders.length} ${orders.length === 1 ? 'order' : 'orders'}` : undefined} />
-      {orders.length ? (
-        orders.slice(0, 20).map(o => (
-          <div key={o.id} className="k-pos" data-order>
-            <span className="w">
-              <WhoMark who={o.who === 'agent' ? 'it' : 'you'} />
-            </span>
-            <span className="min-w-0">
-              <span className="m block truncate k-num">
-                {o.kind === 'close' ? (o.side === 'long' ? 'Closed long' : 'Closed short') : o.side === 'long' ? 'Long' : 'Short'} {o.symbol} {o.leverage}× · {money(o.notional)} size
-              </span>
-              <span className="s">{o.error ? <span style={{ color: 'var(--ink-2)' }}>Not placed: {o.error}</span> : o.orderId != null ? `Order ${o.orderId}` : 'Sent'}</span>
-              {o.why && <span className="s">{plain(o.why)}</span>}
-            </span>
-            <span className="k-small k-num text-right">{ago(o.at, now)}</span>
-          </div>
-        ))
-      ) : (
-        <Empty>No orders yet. Each one lands here with its order id.</Empty>
-      )}
+      <Hd l="Orders" r={orders.length ? `${orders.length} ${orders.length === 1 ? 'order' : 'orders'}` : 'none'} />
+      {orders.slice(0, 20).map(o => {
+        const what = `${o.kind === 'close' ? (o.side === 'long' ? 'Closed long' : 'Closed short') : o.side === 'long' ? 'Long' : 'Short'} ${o.symbol} ${o.leverage}× · ${money(o.notional)}`
+        // The order's id and its reason, one tap away; a close's reason ("closed the whole position") says nothing new.
+        const words = [o.error ? notPlaced(o.error) : null, o.why && o.kind !== 'close' ? plain(o.why) : null, o.orderId != null ? `Order ${o.orderId}` : null].filter(Boolean).join(' ')
+        return (
+          <Open
+            key={o.id}
+            data="order"
+            hClassName="gap-2.5"
+            head={
+              <>
+                <WhoMark who={o.who === 'agent' ? 'it' : 'you'} />
+                <span className="flex-1 min-w-0 truncate k-num font-[600]" style={o.error ? { color: 'var(--ink-3)' } : undefined}>
+                  {what}
+                </span>
+                <span className="k-small k-num whitespace-nowrap">{o.error ? 'not placed' : ago(o.at, now)}</span>
+              </>
+            }
+            words={words || undefined}
+          />
+        )
+      })}
     </div>
   )
 }
@@ -353,8 +367,8 @@ function Closed({ on }: { on: boolean }) {
   const closed = on ? (v.me?.you.closed ?? []) : []
   return (
     <div data-closed>
-      <Hd l="Your closed trades" r={closed.length ? `${closed.length} closed` : undefined} />
-      {closed.length ? closed.slice(0, 20).map(p => <HistoryRow key={p.id} p={p} />) : <Empty>None yet. Each one lands here with your agent’s note on it.</Empty>}
+      <Hd l="Your closed trades" r={closed.length ? `${closed.length} closed` : 'none'} />
+      {closed.slice(0, 20).map(p => <HistoryRow key={p.id} p={p} />)}
     </div>
   )
 }
@@ -388,7 +402,7 @@ function Activity() {
   const rows = v.real.activity
   return (
     <div data-activity>
-      <Hd l="Deposits and withdrawals" />
+      <Hd l="Deposits and withdrawals" r={rows.length ? undefined : 'none'} />
       {rows.length ? (
         rows.slice(0, 12).map((a, i) => (
           <div key={i} className="k-pos" style={{ gridTemplateColumns: 'minmax(0, 1fr) auto' }}>
@@ -411,9 +425,7 @@ function Activity() {
             <span className="k-small k-num text-right">{ago(a.at, now)}</span>
           </div>
         ))
-      ) : (
-        <Empty>No deposits yet.</Empty>
-      )}
+      ) : null}
     </div>
   )
 }
@@ -426,14 +438,15 @@ function Key({ on }: { on: boolean }) {
   return (
     <div data-box="key">
       <Hd l="Trading key" r={k.bound ? `approved${when ? ` ${when}` : ''}` : 'none yet'} />
-      <div className="px-4 pb-3" style={{ borderBottom: '1px solid var(--line)' }}>
-        <p className="text-[13.5px] leading-[19px]" style={{ color: 'var(--ink-2)' }}>
-          {k.bound ? 'It places orders inside your limits. Withdrawals go to your own wallet.' : 'You approve one before your first real order. It places orders inside your limits.'}
-        </p>
-        <button type="button" className="k-btn sm q mt-2.5" onClick={() => v.open(k.bound ? 'key' : 'approve')} data-money={k.bound ? 'key' : 'approve'}>
-          {k.bound ? 'Take the key back' : 'Approve trading'}
-        </button>
-        {k.bound && <p className="k-small mt-1.5">Taking the key back deletes our only copy of the trading key.</p>}
+      <div className="px-4 pb-2" style={{ borderBottom: '1px solid var(--line)' }}>
+        <div className="flex items-start justify-between gap-3">
+          <Words className="min-w-0 flex-1">
+            {k.bound ? 'It places orders inside your limits. Withdrawals go to your own wallet. Taking the key back deletes our only copy of the trading key.' : 'You approve one before your first real order. It places orders inside your limits. Withdrawals go to your own wallet.'}
+          </Words>
+          <button type="button" className={k.bound ? 'k-btn sm q shrink-0' : 'k-btn sm shrink-0'} onClick={() => v.open(k.bound ? 'key' : 'approve')} data-money={k.bound ? 'key' : 'approve'}>
+            {k.bound ? 'Take the key back' : 'Approve trading'}
+          </button>
+        </div>
       </div>
       {k.bound && v.real.builder && <Fee />}
     </div>
@@ -458,19 +471,20 @@ function Fee() {
     }
   }
   return (
-    <div className="k-rule" data-fee={b.approved ? 'approved' : 'open'}>
-      <span className="min-w-0">
-        <span className="r">Nacvik’s fee</span>
-        <span className="f k-num">
-          Of each order’s size, added to the exchange’s fee: {usd(1000 * b.fee)} on a $1,000 order. {b.approved ? 'Approved.' : 'You approve it once, in your wallet.'}
-        </span>
-        {!b.approved && (
-          <button type="button" className="k-btn sm q mt-2" onClick={() => void go()} disabled={busy} data-money="fee">
-            {busy ? 'Sign in your wallet…' : 'Approve in your wallet'}
-          </button>
-        )}
-      </span>
-      <span className="v">{b.words}</span>
+    <div data-fee={b.approved ? 'approved' : 'open'}>
+      <Hd l="Nacvik’s fee" r={`${b.words}${b.approved ? ' · approved' : ''}`} />
+      <div className="px-4 pb-2" style={{ borderBottom: '1px solid var(--line)' }}>
+        <div className="flex items-start justify-between gap-3">
+          <Words className="min-w-0 flex-1">
+            Of each order’s size, added to the exchange’s fee: {usd(1000 * b.fee)} on a $1,000 order. {b.approved ? 'Approved.' : 'You approve it once, in your wallet.'}
+          </Words>
+          {!b.approved && (
+            <button type="button" className="k-btn sm shrink-0" onClick={() => void go()} disabled={busy} data-money="fee">
+              {busy ? 'Sign in your wallet…' : 'Approve in your wallet'}
+            </button>
+          )}
+        </div>
+      </div>
     </div>
   )
 }
@@ -506,9 +520,9 @@ function Wallet() {
 function Docs() {
   return (
     <div className="px-4 py-3" data-doc-links>
-      <p className="k-small" data-real-markets>
-        With real USDC your agent trades only markets CoinGecko also prices, and each order is checked against it first. It doesn’t trade stock, metal, oil or FX perps with real USDC.
-      </p>
+      <Words label="What it trades with real USDC · crypto only">
+        <span data-real-markets>With real USDC your agent trades only markets CoinGecko also prices, and each order is checked against it first. It doesn’t trade stock, metal, oil or FX perps with real USDC.</span>
+      </Words>
       <p className="mt-2.5 flex gap-4 text-[13px] font-semibold">
         <Link href="/risks" className="underline underline-offset-[3px]" style={{ color: 'var(--ink-2)' }}>
           What can go wrong
