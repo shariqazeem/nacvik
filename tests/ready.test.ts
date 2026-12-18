@@ -49,7 +49,7 @@ test('ready only when its practice beats luck: luck alone takes it that far at m
   assert.ok(ok.luck.pot >= LUCK_ODDS)
   assert.equal(ok.luck.counted, 10)
   const holds = ok.checks.find(c => c.key === 'holds')!
-  assert.deepEqual([holds.short, holds.text, holds.s], ['Beats luck', 'Practice beats luck', 'luck alone gets here at most 1 time in 20'])
+  assert.deepEqual([holds.short, holds.text, holds.s], ['Beats luck', 'Practice beats luck', 'luck alone gets this far at most 1 time in 79 · ready at 1 in 20'])
   assert.match(holds.sv, /^1 in \d+$/)
   const r = readyOf({ readiness: ok, mode: 'off', stranger: false })
   assert.equal(r.state, 'ready')

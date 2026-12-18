@@ -167,11 +167,9 @@ export function readinessOf(i: ReadinessIn): Readiness {
       v: luckV,
       s: liquidated
         ? `a liquidation in its last ${LIQ_WINDOW} practice trades`
-        : beats
-          ? `luck alone gets here at most 1 time in ${LUCK_ODDS}`
-          : bet.pot >= 2
-            ? `luck alone gets this far 1 time in ${Math.floor(bet.pot)} · ready at 1 in ${LUCK_ODDS}`
-            : `ready when luck alone gets this far at most 1 time in ${LUCK_ODDS}`,
+        : bet.pot >= 2
+          ? `luck alone gets this far at most ${oddsWords(bet.pot).replace('1 in', '1 time in')} · ready at 1 in ${LUCK_ODDS}`
+          : `ready when luck alone gets this far at most 1 time in ${LUCK_ODDS}`,
     },
   ]
   if (i.past !== undefined)
