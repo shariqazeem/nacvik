@@ -12,6 +12,8 @@ const INK3 = '#8a8a8a'
 const LINE = '#e6e6e6'
 const AGENT = '#D21DBE'
 const FONT = "Archivo, 'Helvetica Neue', Arial, sans-serif"
+/** Whole percents from 10%, one decimal from 1%, two under it (2,000 agents make every share a multiple of 0.05%). */
+const pct = v => { const p = v * 100; return p >= 10 ? `${Math.round(p)}%` : p >= 1 ? `${(Math.round(p * 10 + 1e-9) / 10).toFixed(1)}%` : `${(Math.round(p * 100 + 1e-9) / 100).toFixed(2)}%` }
 
 function chart({ title, sub, series, file, note }) {
   const W = 960, H = 540, L = 84, R = 180, T = 112, B = 72
@@ -32,7 +34,7 @@ function chart({ title, sub, series, file, note }) {
     const pts = s.curve.map((v, d) => `${x(d).toFixed(1)},${y(v).toFixed(1)}`).join(' ')
     out.push(`<polyline points="${pts}" fill="none" stroke="${s.color}" stroke-width="${s.width ?? 3}" ${s.dash ? `stroke-dasharray="${s.dash}"` : ''} stroke-linejoin="round" stroke-linecap="round"/>`)
     const end = s.curve[120]
-    out.push(`<text x="${x(120) + 12}" y="${y(end) + 5 + (s.dy ?? 0)}" font-size="15" font-weight="700" fill="${s.color}">${(end * 100).toFixed(end < 0.1 ? 1 : 0)}%</text>`)
+    out.push(`<text x="${x(120) + 12}" y="${y(end) + 5 + (s.dy ?? 0)}" font-size="15" font-weight="700" fill="${s.color}">${pct(end)}</text>`)
     out.push(`<text x="${x(120) + 12}" y="${y(end) + 23 + (s.dy ?? 0)}" font-size="12.5" fill="${s.color === INK3 ? INK3 : s.color}">${s.label}</text>`)
   }
   if (note) out.push(`<text x="${L}" y="${H - 22}" font-size="12.5" fill="${INK3}">${note}</text>`)

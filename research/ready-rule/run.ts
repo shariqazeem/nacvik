@@ -97,7 +97,8 @@ const pct = (x: number) => `${(100 * x).toFixed(1)}%`
 const BY_TRADE = [10, 20, 30, 50, 100, 200]
 const BY_DAY = [7, 14, 30, 60, 90, 120].filter(d => d <= DAYS)
 const table = RULES.map((r, i) => {
-  const fp = results.map(x => x[i])
+  // Within the window only: a practice trade opened before the last day can close after it, and that check doesn't count.
+  const fp = results.map(x => x[i]).map(f => (f && f.day <= DAYS ? f : null))
   return {
     rule: r.name,
     byTrade: Object.fromEntries(BY_TRADE.map(n => [n, fp.filter(f => f && f.trade <= n).length / AGENTS])),

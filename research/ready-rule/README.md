@@ -18,7 +18,8 @@ ready. Until 18 December 2026, most of them heard it.
   DOGE and HYPE (`data/`, from `fetch-candles.py`). Each agent starts on a random day and runs 120 days.
 - **Played the way the app plays it.** Practice trades go forward from the day the agent has its strategy, about 3 a
   day. The past-prices check reruns its rules on the 30 days before every check, every 6 hours, as the engine does.
-  A candle that touches both the stop and the take profit counts as the stop.
+  A candle that touches both the stop and the take profit counts as the stop. A practice trade still open on day 120
+  doesn't count.
 - **Asked the way the app asks.** After every practice trade and every re-test, the harness calls the app's own ready
   function (`before/readiness.ts`, exactly as it ran until 18 Dec; `lib/agent/readiness.ts` for the rule that
   replaced it) and records the first time it says ready. The engine asks all day, so luck gets every chance it gets in
@@ -34,8 +35,8 @@ its rules made $0 or better on the last 30 days of prices.
 | Strategies with no edge | Told ready within 30 days | Within 120 days |
 | --- | --- | --- |
 | Coin flips, about 3 practice trades a day | 48.8% | 83.6% |
-| About 2.6 practice trades a day | 49.0% | 85.0% |
-| Trading one side only, as a strategy can | 52.2% | 90.1% |
+| About 2.6 practice trades a day | 49.1% | 85.0% |
+| Trading one side only, as a strategy can | 52.3% | 90.2% |
 | Taking every change it offers when past prices disagree | 98.4% | 100% |
 | No fees and no slippage at all | 87.3% | 99.8% |
 
@@ -64,9 +65,9 @@ the bet. On screen the pot is the odds: "1 in 6" means luck alone gets this far 
 
 | Strategies with no edge | Rule until 18 Dec, within 120 days | Bet against luck, within 120 days |
 | --- | --- | --- |
-| Coin flips, about 3 practice trades a day | 83.6% | 0.4% |
-| About 2.6 practice trades a day | 85.0% | 0.4% |
-| Trading one side only | 90.1% | 1.2% |
+| Coin flips, about 3 practice trades a day | 83.6% | 0.35% |
+| About 2.6 practice trades a day | 85.0% | 0.45% |
+| Trading one side only | 90.2% | 1.3% |
 | Taking every change it offers | 100% | 0.6% |
 | No fees and no slippage at all | 99.8% | 3.1% |
 
@@ -95,7 +96,7 @@ We tried other sets of bet sizes. They let a strong edge through about 10% soone
 - In the app, Claude says yes or no to each setup before it practises. Here that yes is a random 60%, so it adds
   nothing. In the app it's part of the strategy being tested.
 - The 1-in-20 promise is about luck. A market that moves one way for months pays any strategy that trades only that
-  way, and the bet can't tell that from skill (one-sided coin flips reached ready 1.2% of the time here). Ready says
+  way, and the bet can't tell that from skill (one-sided coin flips reached ready 1.3% of the time here). Ready says
   its practice beat luck. It doesn't say the future will look like its practice.
 - The smaller gates still use "at $0 or better" over 5 trades: a change joining its real trades, a pair earned for
   real money, and its earned sizes. They act only after you unlock it, inside your limits. They get the same test next.
