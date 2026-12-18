@@ -180,9 +180,9 @@ function agentCalls(n: number) {
     db()
       .prepare(
         `INSERT INTO positions (wallet, who, market_id, symbol, kind, side, leverage, max_leverage, margin, size, qty, entry, liq, stop, target, fee_open, funding, funded_at, status, opened_at, closed_at, exit, fee_close, pnl, reason, hi, lo, context)
-         VALUES (?, 'agent', 'pac-SOL', 'SOL', 'perp', 'long', 3, 20, 25, 75, 1, 70, 49, 68.6, 72.8, 0.03, 0, ?, 'closed', ?, ?, 71, 0.03, 0.9, 'target', 71, 70, ?)`,
+         VALUES (?, 'agent', 'pac-SOL', 'SOL', 'perp', 'long', 3, 20, 25, 75, 1, 70, 49, 68.6, 72.8, 0.03, 0, ?, 'closed', ?, ?, 72.8, 0.03, 2.94, 'target', 72.8, 70, ?)`,
       )
-      .run(wallet, t + i * 100, t + i * 100, t + i * 100 + 50, JSON.stringify({ review: { verdict: i % 2 ? 'no' : 'yes', reason: null, at: t + i * 100 + 60 } }))
+      .run(wallet, t + i * 100, t + i * 100, t + i * 100 + 50, JSON.stringify({ stopPct: 0.02, review: { verdict: i % 2 ? 'no' : 'yes', reason: null, at: t + i * 100 + 60 } }))
 }
 function cleanTrade(i: number) {
   const t = nowSec() - 10_000 + i * 100
@@ -399,7 +399,7 @@ test('your agent: learning, ready, unlocked; asking first is yours to choose; a 
   db()
     .prepare('INSERT INTO agents (wallet, status, learned, trained_on, version, updated_at) VALUES (?, ?, ?, 5, 1, ?) ON CONFLICT(wallet) DO UPDATE SET status = excluded.status, learned = excluded.learned')
     .run(wallet, 'ready', JSON.stringify({ strategy }), nowSec())
-  // It practises first: ten practice trades on its strategy, at $0 or better after fees, before it says it's ready.
+  // It practises first: ten practice trades on its strategy, and they have to beat luck, before it says it's ready.
   assert.throws(() => real.setAgentMode(wallet, 'ask'), /practising your strategy: 10 more practice trades/)
   agentCalls(9)
   assert.throws(() => real.setAgentMode(wallet, 'auto'), /1 more practice trade,/)

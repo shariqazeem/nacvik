@@ -4,7 +4,7 @@ import { notify, readyNotice } from '@/lib/push/notify'
 import { signed, step } from './steps'
 import { allMarks } from './marks'
 import { agentOf } from './trader'
-import { PAST_TO_JUDGE, readinessOf, type PastResult, type Readiness } from './readiness'
+import { oddsWords, PAST_TO_JUDGE, readinessOf, riskAtEntry, type PastResult, type PracticeTrade, type Readiness } from './readiness'
 import { pastStateOf } from './past'
 
 /**
@@ -21,9 +21,18 @@ export function readinessFor(wallet: string, past?: PastResult | null): Readines
   const inh = inheritedOf(wallet)
   const theirs = inh && inh.keep === 'theirs' ? inh : null
   const from = theirs ? theirs.since : (a?.started_at ?? 0)
-  const practice = db()
-    .prepare("SELECT pnl, reason FROM positions WHERE wallet = ? AND who = 'agent' AND status = 'closed' AND opened_at >= ? AND COALESCE(CASE WHEN json_valid(context) THEN json_extract(context, '$.basics') END, 0) = 0 ORDER BY closed_at DESC, id DESC LIMIT 200")
-    .all(wallet, from) as { pnl: number | null; reason: string | null }[]
+  // Every practice trade since it had your strategy: its bet against luck counts them all, each by what it risked at entry.
+  const rows = db()
+    .prepare(
+      "SELECT pnl, reason, size, fee_open, margin, entry, stop, CASE WHEN json_valid(context) THEN json_extract(context, '$.stopPct') END AS stop_pct FROM positions WHERE wallet = ? AND who = 'agent' AND status = 'closed' AND opened_at >= ? AND COALESCE(CASE WHEN json_valid(context) THEN json_extract(context, '$.basics') END, 0) = 0 ORDER BY closed_at DESC, id DESC LIMIT 5000",
+    )
+    .all(wallet, from) as { pnl: number | null; reason: string | null; size: number; fee_open: number; margin: number; entry: number; stop: number | null; stop_pct: number | null }[]
+  const practice: PracticeTrade[] = rows.map(r => {
+    // Its stop at entry, as a share of price, as recorded when it went in (a row from before that record: its stop);
+    // a trade without one risked its whole margin.
+    const stopPct = r.stop_pct != null && r.stop_pct > 0 ? r.stop_pct : r.stop != null && r.entry > 0 ? Math.abs(r.entry - r.stop) / r.entry : 0
+    return { pnl: r.pnl, reason: r.reason, risk: stopPct >= 0.002 ? riskAtEntry(r.size, stopPct, r.fee_open) : r.margin + r.fee_open }
+  })
   const open = (db().prepare("SELECT COUNT(*) AS n FROM positions WHERE wallet = ? AND who = 'agent' AND status = 'open' AND COALESCE(CASE WHEN json_valid(context) THEN json_extract(context, '$.basics') END, 0) = 0").get(wallet) as { n: number }).n
   const strategy = Boolean(L?.strategy)
   return readinessOf({
@@ -54,7 +63,7 @@ function isUnlocked(wallet: string): boolean {
 }
 
 /**
- * It tells you itself. The first time its practice holds up, it says "I'm ready" with the evidence: a line in its
+ * It tells you itself. The first time its practice beats luck, it says "I'm ready" with the evidence: a line in its
  * work, and a notice to your phone (at most one a day, in case its practice crosses $0 back and forth). If it
  * stops holding up before you unlock it, it says that too, quietly, so it can tell you again later. Nothing is
  * unlocked here: that is always your tap. Never throws.
@@ -65,13 +74,12 @@ export function announceReady(wallet: string): 'ready' | 'not' | null {
     const r = readinessFor(wallet)
     const was = lastSaid(wallet)
     if (r.ready && was?.kind !== 'ready') {
-      const rec = r.practice.recent
       const past = r.past && r.past.trades >= PAST_TO_JUDGE ? ` On the last ${r.past.days} days of prices my rules made ${signed(r.past.pnl)}.` : ''
-      const text = `I’m ready. I learned your strategy and practised it ${r.practice.n} times: the last ${rec.n} won ${rec.wins}, ${signed(rec.pnl)} after fees.${past} Unlock me when you want me to trade your balance, inside your limits.`
+      const text = `I’m ready. I practised your strategy ${r.practice.n} times, and luck alone takes practice this far ${oddsWords(r.luck.pot).replace('1 in', 'at most 1 time in')}.${past} Unlock me when you want me to trade your balance, inside your limits.`
       const id = event(wallet, 'agent_says_ready', text)
       step(wallet, 'practice', 'learn', text, { key: `e:${id}` })
       const lastTold = (db().prepare("SELECT MAX(at) AS at FROM events WHERE wallet = ? AND kind = 'agent_says_ready' AND id < ?").get(wallet, id) as { at: number | null }).at
-      if (!lastTold || now() - lastTold > 86_400) notify(wallet, readyNotice({ at: now(), n: r.practice.n, wins: rec.wins, pnl: rec.pnl }))
+      if (!lastTold || now() - lastTold > 86_400) notify(wallet, readyNotice({ at: now(), n: r.practice.n, odds: oddsWords(r.luck.pot).replace('1 in', 'at most 1 time in') }))
       return 'ready'
     }
     if (!r.ready && was?.kind === 'ready') {

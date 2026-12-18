@@ -21,7 +21,7 @@ export type Ready = {
   mode: (typeof STATES)[number]
   /** What it does now, in one plain line. */
   verb: string
-  /** Where it is, short: "3 of 5 trades", "6 of 10 practice trades", "Ready to unlock", "Inside your limits". */
+  /** Where it is, short: "3 of 5 trades", "6 of 10 practice trades", "Luck 1 in 6, ready at 1 in 20", "Ready to unlock". */
   count: string
   /** What comes next, in its own words. */
   next: string
@@ -66,7 +66,11 @@ export function readyOf({ readiness: r, mode, stranger }: ReadyIn): Ready {
             : open?.key === 'practised'
               ? `${Math.min(r.practice.n, PRACTICE_TO_READY)} of ${PRACTICE_TO_READY} practice trades`
               : open?.key === 'holds'
-                ? `Practice ${open.v}`
+                ? open.v === 'not yet'
+                  ? 'Practising: luck not beaten yet'
+                  : open.v === 'a liquidation'
+                    ? 'Practice: a liquidation'
+                    : `Luck ${open.v}, ready at 1 in ${r.luck.odds}`
                 : open?.key === 'past'
                   ? `Past prices ${open.v}`
                   : 'Practising'

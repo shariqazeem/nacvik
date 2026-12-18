@@ -301,6 +301,19 @@ export function Ticks({ n, on }: { n: number; on: number }) {
   )
 }
 
+/**
+ * Its bet against luck on the way to ready (lib/agent/readiness.ts): the pot on a log scale, from 1 (where it starts)
+ * to the odds it needs, so each step of the bar is the same multiple of evidence.
+ */
+export function LuckBar({ pot, odds = 20 }: { pot: number; odds?: number }) {
+  const f = Math.max(0, Math.min(1, Math.log(Math.max(1, pot)) / Math.log(odds)))
+  return (
+    <span className="k-luck" role="img" aria-label={`${pot >= 2 ? `1 in ${Math.floor(pot)}` : 'Not past luck yet'}, ready at 1 in ${odds}`} data-luck={pot.toFixed(2)}>
+      <i style={{ width: `${(f * 100).toFixed(1)}%` }} />
+    </span>
+  )
+}
+
 /** One bar in two parts of a whole: when price came to your marks, how often it turned and how often it went through. */
 export function Split({ a, b, aTone = 'var(--ink)', bTone = 'color-mix(in srgb, var(--ink-3) 45%, transparent)' }: { a: number; b: number; aTone?: string; bTone?: string }) {
   const t = a + b || 1

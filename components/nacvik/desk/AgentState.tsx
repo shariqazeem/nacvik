@@ -4,12 +4,12 @@ import Link from 'next/link'
 import { useState, type ReactNode } from 'react'
 import { pct, usd } from '@/lib/client/format'
 import { REAL_LIMITS } from '@/lib/live/limits'
-import { PAST_TO_JUDGE, type ReadyCheck } from '@/lib/agent/readiness'
+import { oddsWords, PAST_TO_JUDGE, type ReadyCheck } from '@/lib/agent/readiness'
 import { usePast } from '@/lib/client/agent'
 import { Sheet } from '@/components/venue/bits'
 import { HoldButton, signed } from '../bits'
 import { exPairs, EX_PAST, useHx } from '../state'
-import { Cells, Gauge, Its, Lab, Loud, Open, Spark, States, Ticks } from './kit'
+import { Cells, Gauge, Its, Lab, LuckBar, Loud, Open, Spark, States, Ticks } from './kit'
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 const andList = (xs: string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`)
@@ -45,7 +45,9 @@ function StateCompact() {
       ? `${per != null ? `up to $${per} a trade` : 'your size'}${r.asks ? ' · asks you first' : ''}`
       : r.state === 'ready'
         ? `${done} of ${checks.length} checks hold`
-        : `${done} of ${checks.length || 4} checks · ${rd?.practice.n ?? 0} of ${rd?.practice.toReady ?? 10} practice`
+        : rd && rd.practice.n >= rd.practice.toReady
+          ? `${done} of ${checks.length || 4} checks · luck ${rd.luck.pot >= 2 ? oddsWords(rd.luck.pot) : 'not beaten'}, ready at 1 in ${rd.luck.odds}`
+          : `${done} of ${checks.length || 4} checks · ${rd?.practice.n ?? 0} of ${rd?.practice.toReady ?? 10} practice`
   return (
     <div className="k-sec" data-agent-state={r.state}>
       <div className="flex items-center gap-3.5">
@@ -58,7 +60,7 @@ function StateCompact() {
             <span className="block k-small k-num mt-0.5 truncate">{sub}</span>
             {r.state === 'learning' && rd && (
               <span className="block mt-1.5 max-w-[180px]">
-                <Ticks n={rd.practice.toReady ?? 10} on={rd.practice.n} />
+                {rd.practice.n >= rd.practice.toReady ? <LuckBar pot={rd.luck.pot} odds={rd.luck.odds} /> : <Ticks n={rd.practice.toReady ?? 10} on={rd.practice.n} />}
               </span>
             )}
           </span>
@@ -129,7 +131,7 @@ function StateFull({ onPast, onEdit }: { onPast?: () => void; onEdit?: () => voi
   const where = own.length ? `, on ${andList(own)}${earned.length ? `, and on ${andList(earned)}, where its practice holds up` : ''}` : ''
   const said =
     rd && rec
-      ? `I learned ${inh && inh.keep === 'theirs' ? `${inh.name}’s strategy` : `your strategy from ${plural(rd.yours, 'trade')}${rd.marks ? ` and ${plural(rd.marks, 'mark')}` : ''}`}, and practised it ${plural(rd.practice.n, 'time')}: the last ${rec.n} won ${rec.wins}, ${signed(rec.pnl)} after fees.${rd.past && rd.past.trades >= PAST_TO_JUDGE ? ` On the last ${rd.past.days} days of prices my rules made ${signed(rd.past.pnl)}.` : ''}`
+      ? `I learned ${inh && inh.keep === 'theirs' ? `${inh.name}’s strategy` : `your strategy from ${plural(rd.yours, 'trade')}${rd.marks ? ` and ${plural(rd.marks, 'mark')}` : ''}`}, and practised it ${plural(rd.practice.n, 'time')}. Luck alone gets that far at most ${oddsWords(rd.luck.pot).replace('1 in', '1 time in')}.${rd.past && rd.past.trades >= PAST_TO_JUDGE ? ` On the last ${rd.past.days} days of prices my rules made ${signed(rd.past.pnl)}.` : ''}`
       : null
   const past = usePast()
   const run = ex ? EX_PAST : past.data?.state === 'ok' ? past.data.run : null
@@ -137,7 +139,13 @@ function StateFull({ onPast, onEdit }: { onPast?: () => void; onEdit?: () => voi
   const [why, setWhy] = useState(false)
   const checks = rd?.checks ?? []
   const extra = (c: ReadyCheck) =>
-    c.key === 'practised' ? <Ticks n={rd?.practice.toReady ?? 10} on={rd?.practice.n ?? 0} /> : c.key === 'past' && run && run.trades > 0 ? <Spark pts={run.curve} w={56} h={18} color={run.pnl >= 0 ? 'var(--up)' : 'var(--down)'} /> : undefined
+    c.key === 'practised' ? (
+      <Ticks n={rd?.practice.toReady ?? 10} on={rd?.practice.n ?? 0} />
+    ) : c.key === 'holds' && rd ? (
+      <span className="block w-[56px]">
+        <LuckBar pot={rd.luck.pot} odds={rd.luck.odds} />
+      </span>
+    ) : c.key === 'past' && run && run.trades > 0 ? <Spark pts={run.curve} w={56} h={18} color={run.pnl >= 0 ? 'var(--up)' : 'var(--down)'} /> : undefined
 
   return (
     <div data-agent-state={r.state}>

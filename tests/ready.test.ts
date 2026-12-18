@@ -1,10 +1,11 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readyOf, STATES } from '../lib/agent/ready'
-import { PRACTICE_TO_READY, readinessOf, type PracticeTrade, type ReadinessIn } from '../lib/agent/readiness'
+import { LUCK_ODDS, luckOf, PRACTICE_TO_READY, readinessOf, type PracticeTrade, type ReadinessIn } from '../lib/agent/readiness'
 
 const inn = (over: Partial<ReadinessIn>): ReadinessIn => ({ strategy: false, yours: 0, need: 5, marks: 0, practice: [], open: 0, ...over })
-const trades = (...pnl: number[]): PracticeTrade[] => pnl.map(p => ({ pnl: p, reason: p > 0 ? 'target' : 'stop' }))
+// Each risked $0.20 when it went in, so a $0.40 win is twice what it risked.
+const trades = (...pnl: number[]): PracticeTrade[] => pnl.map(p => ({ pnl: p, reason: p > 0 ? 'target' : 'stop', risk: 0.2 }))
 const won = (n: number, pnl = 0.4) => trades(...Array.from({ length: n }, () => pnl))
 const learning = (over: Partial<ReadinessIn>) => readyOf({ readiness: readinessOf(inn(over)), mode: 'off', stranger: false })
 
@@ -40,31 +41,72 @@ test('with your strategy it practises: ten practice trades closed, counted in it
   assert.equal(p.s, 'practice money · 1 open now')
 })
 
-test('ready only when every check holds: its last ten at $0 or better after fees, none liquidated', () => {
-  const ok = readinessOf(inn({ strategy: true, yours: 5, need: 0, practice: trades(0.76, -0.48, 1.2, -0.7, 1.2, 0.92, -0.8, 1.1, 1.2, -0.34) }))
+test('ready only when its practice beats luck: luck alone takes it that far at most 1 time in 20', () => {
+  // Ten wins of twice what each risked: luck alone gets that far far less often than 1 time in 20.
+  const ok = readinessOf(inn({ strategy: true, yours: 5, need: 0, practice: won(10) }))
   assert.equal(ok.ready, true)
   assert.equal(ok.next, null)
-  assert.deepEqual(ok.practice.recent, { n: 10, wins: 6, pnl: 4.06, liquidated: 0 })
+  assert.ok(ok.luck.pot >= LUCK_ODDS)
+  assert.equal(ok.luck.counted, 10)
+  const holds = ok.checks.find(c => c.key === 'holds')!
+  assert.deepEqual([holds.short, holds.text, holds.s], ['Beats luck', 'Practice beats luck', 'luck alone gets here at most 1 time in 20'])
+  assert.match(holds.sv, /^1 in \d+$/)
   const r = readyOf({ readiness: ok, mode: 'off', stranger: false })
   assert.equal(r.state, 'ready')
   assert.equal(r.count, 'Ready to unlock')
   assert.equal(r.next, 'Unlock, and it trades your balance on its own, inside your limits.')
   assert.equal(r.done, r.total)
-  // Down after fees: not yet, and it says by how much.
+  // What the old rule called ready (its last ten at $0 or better: six won, +$4.06, each risking $0.50) is luck's level.
+  const old = readinessOf(inn({ strategy: true, yours: 5, need: 0, practice: trades(0.76, -0.48, 1.2, -0.7, 1.2, 0.92, -0.8, 1.1, 1.2, -0.34).map(t => ({ ...t, risk: 0.5 })) }))
+  assert.equal(old.ready, false)
+  assert.equal(old.practice.recent.pnl, 4.06)
+  assert.equal(old.next, 'Not yet: luck alone could take my practice this far 1 time in 2. I’m ready at 1 in 20. I keep practising.')
+  assert.equal(readyOf({ readiness: old, mode: 'off', stranger: false }).count, 'Luck 1 in 2, ready at 1 in 20')
+  // Down after fees: it hasn't beaten luck at all.
   const down = readinessOf(inn({ strategy: true, yours: 5, need: 0, practice: won(10, -0.12) }))
-  assert.equal(down.ready, false)
-  assert.equal(down.next, 'Not yet: my last 10 practice trades are −$1.20 after fees. I keep practising.')
-  assert.equal(readyOf({ readiness: down, mode: 'off', stranger: false }).count, 'Practice −$1.20')
-  // Only the last ten count: an old loss doesn't hold it back for ever.
-  assert.equal(readinessOf(inn({ strategy: true, yours: 5, need: 0, practice: [...won(10, 0.2), ...won(5, -3)] })).ready, true)
+  assert.equal(down.next, 'Not yet: my practice hasn’t beaten luck. I’m ready when luck alone would get this far at most 1 time in 20. I keep practising.')
+  assert.equal(readyOf({ readiness: down, mode: 'off', stranger: false }).count, 'Practising: luck not beaten yet')
+  // On its way: it says how far luck alone would get, and where ready is.
+  const half = readinessOf(inn({ strategy: true, yours: 5, need: 0, practice: [...won(5), ...won(5, -0.1)] }))
+  assert.equal(half.ready, false)
+  assert.match(half.next!, /^Not yet: luck alone could take my practice this far 1 time in \d+\. I’m ready at 1 in 20\. I keep practising\.$/)
+  assert.match(readyOf({ readiness: half, mode: 'off', stranger: false }).count, /^Luck 1 in \d+, ready at 1 in 20$/)
+  // Every trade counts, not only the last ten: losses before a good run stay in the bet, so luck can't wait them out.
+  assert.equal(readinessOf(inn({ strategy: true, yours: 5, need: 0, practice: [...won(10, 0.2), ...won(5, -0.4)] })).ready, false)
+  // A trade with nothing to measure what it risked isn't bet on.
+  assert.equal(luckOf([{ pnl: 5, reason: 'target' }, { pnl: 5, reason: 'target', risk: 0 }]).counted, 0)
 })
 
-test('a liquidation in its last ten keeps it learning, whatever the total', () => {
-  const p = [...won(9, 2), { pnl: -0.3, reason: 'liquidated' }]
+test('luck alone reaches ready at most 1 time in 20, checked after every trade', () => {
+  // Coin flips with no edge at all, no fees either: win or lose what was risked, half the time each. Checked after
+  // every trade for 200 trades, as the engine checks it all day.
+  let seed = 7
+  const rand = () => ((seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) / 4294967296)
+  const runs = 1500
+  let ever = 0
+  for (let k = 0; k < runs; k++) {
+    const p: PracticeTrade[] = []
+    for (let n = 0; n < 200; n++) {
+      p.unshift({ pnl: rand() < 0.5 ? 1 : -1, reason: 'stop', risk: 1 })
+      if (luckOf(p).pot >= LUCK_ODDS) {
+        ever++
+        break
+      }
+    }
+  }
+  assert.ok(ever / runs <= 1 / LUCK_ODDS, `${ever} of ${runs} coin flips reached ready`)
+  assert.ok(ever > 0, 'the test can see luck at all')
+})
+
+test('a liquidation in its last 30 keeps it learning, whatever the total', () => {
+  const p = [...won(29, 2), { pnl: -0.3, reason: 'liquidated', risk: 0.2 }]
   const r = readinessOf(inn({ strategy: true, yours: 5, need: 0, practice: p }))
   assert.equal(r.ready, false)
-  assert.equal(r.next, 'Not yet: one of my last practice trades was liquidated. I keep practising.')
-  assert.equal(r.checks.find(c => c.key === 'holds')!.s, 'a liquidation in its last trades')
+  assert.equal(r.next, 'Not yet: one of my last 30 practice trades was liquidated. I keep practising.')
+  assert.equal(r.checks.find(c => c.key === 'holds')!.s, 'a liquidation in its last 30 practice trades')
+  assert.equal(r.checks.find(c => c.key === 'holds')!.v, 'a liquidation')
+  // Thirty trades later it no longer holds it back on its own.
+  assert.equal(readinessOf(inn({ strategy: true, yours: 5, need: 0, practice: [...won(30, 2), { pnl: -0.3, reason: 'liquidated', risk: 0.2 }] })).ready, true)
 })
 
 test('past prices count once tested: a failed test holds it back, too few trades to judge does not', () => {

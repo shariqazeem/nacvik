@@ -7,9 +7,19 @@ import { MIN_TRADES } from './learn'
  *
  *   1. It learned your strategy: from at least MIN_TRADES of your closed trades (your Pacifica history counts).
  *   2. It practised it: at least PRACTICE_TO_READY of its practice trades closed on your strategy.
- *   3. Its practice holds up: its last PRACTICE_TO_READY of them are at $0 or better after fees, none liquidated.
+ *   3. Its practice beats luck: its bet against luck (below) has reached LUCK_ODDS, none of its last LIQ_WINDOW
+ *      practice trades liquidated.
  *   4. Past prices agree: its rules over the last days of its markets are at $0 or better after fees
  *      (lib/agent/backtest.ts). Too few trades there to judge doesn't hold it back, and the line says so.
+ *
+ * The bet against luck (3). Until 18 Dec, 3 was "its last 10 at $0 or better", checked again after every trade. Tested
+ * on a year of Pacifica's prices with strategies that have no edge at all, that told most of them they were ready
+ * (research/ready-rule). Now it bets: a pot starts at 1, and on every practice trade it bets a share of the pot that
+ * the trade makes money, the result counted in units of what the trade risked at entry (a loss beyond twice that
+ * counts as twice; a liquidation fails 3 on its own). Five shares at once, 2.5% to 40%, averaged. With no edge after
+ * fees the pot is expected never to grow, so luck alone takes it to LUCK_ODDS at most 1 time in LUCK_ODDS, however long
+ * it practises and however often it's checked (Ville's inequality); with a real edge it grows. "1 in 6" on screen is the
+ * pot: luck alone gets this far at most 1 time in 6.
  *
  * Then you can unlock it: it trades your balance on its own, inside your limits, and keeps learning. Pure on
  * purpose (no database, no network), so the server's gate for real money, every screen and the tests read the same
@@ -18,6 +28,12 @@ import { MIN_TRADES } from './learn'
 
 export { MIN_TRADES }
 export const PRACTICE_TO_READY = 10
+/** Ready when luck alone would take its practice this far at most 1 time in this many. */
+export const LUCK_ODDS = 20
+/** A liquidation in this many of its latest practice trades holds it back on its own. */
+export const LIQ_WINDOW = 30
+/** The shares of the pot it bets on each trade, all at once, averaged. */
+const SHARES = [0.025, 0.05, 0.1, 0.2, 0.4]
 /** Fewer trades than this on past prices is too few to judge either way. */
 export const PAST_TO_JUDGE = 5
 
@@ -28,8 +44,36 @@ export type ReadyKey = 'learned' | 'practised' | 'holds' | 'past'
  */
 export type ReadyCheck = { key: ReadyKey; ok: boolean; short: string; sv: string; text: string; v: string; s?: string }
 
-/** One of its practice trades, closed: what it made after fees and how it ended. */
-export type PracticeTrade = { pnl: number | null; reason?: string | null }
+/**
+ * One of its practice trades, closed: what it made after fees, how it ended, and what it risked when it went in (the
+ * loss if its stop filled, fees in; riskAtEntry). A trade without a risk isn't bet on.
+ */
+export type PracticeTrade = { pnl: number | null; reason?: string | null; risk?: number | null }
+
+/** What a trade risked when it went in: the loss if its stop filled, with the taker fee both ways. */
+export const riskAtEntry = (size: number, stopPct: number, feeOpen: number, fee = 0.0004) => size * (stopPct + fee * (1 - stopPct)) + feeOpen
+
+/** A trade's result in units of what it risked, a loss beyond twice that counted as twice; null when it has no risk. */
+export function inRisk(t: PracticeTrade): number | null {
+  if (t.pnl == null || !t.risk || !(t.risk > 0)) return null
+  return Math.max(-2, t.pnl / t.risk)
+}
+
+/** Its bet against luck over these trades (newest first, as they're read): the pot, from 1, and how many it bet on. */
+export function luckOf(practice: PracticeTrade[]): { pot: number; counted: number } {
+  const pots = SHARES.map(() => 1)
+  let counted = 0
+  for (let k = practice.length - 1; k >= 0; k--) {
+    const x = inRisk(practice[k])
+    if (x == null) continue
+    counted++
+    for (let j = 0; j < SHARES.length; j++) pots[j] *= 1 + SHARES[j] * x
+  }
+  return { pot: pots.reduce((a, b) => a + b, 0) / SHARES.length, counted }
+}
+
+/** The pot as odds people read: "1 in 6". */
+export const oddsWords = (pot: number) => `1 in ${pot >= 1000 ? '1,000+' : Math.floor(pot)}`
 
 /** Its rules on past prices (lib/agent/backtest.ts): the trades they took and what they made after fees. */
 export type PastResult = { days: number; trades: number; wins: number; pnl: number; worstDay: number | null; markets: string[]; from: number; to: number }
@@ -66,6 +110,8 @@ export type Readiness = {
   need: number
   marks: number
   practice: { n: number; toReady: number; open: number; recent: { n: number; wins: number; pnl: number; liquidated: number } }
+  /** Its bet against luck: the pot (1 to start), the pot it needs, and how many practice trades it bet on. */
+  luck: { pot: number; odds: number; counted: number; liquidated: boolean }
   past: PastResult | null
 }
 
@@ -83,7 +129,12 @@ export function readinessOf(i: ReadinessIn): Readiness {
   }
   const learned = i.strategy
   const practised = learned && n >= PRACTICE_TO_READY
-  const holds = practised && recent.pnl >= 0 && recent.liquidated === 0
+  const bet = luckOf(i.practice)
+  const liquidated = i.practice.slice(0, LIQ_WINDOW).some(p => p.reason === 'liquidated')
+  const luck = { pot: Math.round(bet.pot * 100) / 100, odds: LUCK_ODDS, counted: bet.counted, liquidated }
+  const beats = bet.pot >= LUCK_ODDS
+  const holds = practised && beats && !liquidated
+  const luckV = liquidated ? 'a liquidation' : bet.pot >= 2 ? oddsWords(bet.pot) : 'not yet'
   const past = i.past ?? null
   const pastJudged = past != null && past.trades >= PAST_TO_JUDGE
   const pastOk = i.past === undefined ? true : past == null ? false : !pastJudged || past.pnl >= 0
@@ -110,11 +161,17 @@ export function readinessOf(i: ReadinessIn): Readiness {
     {
       key: 'holds',
       ok: holds,
-      short: `Last ${PRACTICE_TO_READY} at $0 or better`,
-      sv: recent.liquidated ? 'a liquidation' : recent.n ? `${usd(recent.pnl)}${recent.n < PRACTICE_TO_READY ? ' so far' : ''}` : 'none closed',
-      text: 'Practice at $0 or better',
-      v: recent.n ? `${usd(recent.pnl)}${recent.n < PRACTICE_TO_READY ? ' so far' : ''}` : 'none closed yet',
-      s: recent.liquidated ? 'a liquidation in its last trades' : recent.n ? `last ${recent.n} · ${recent.wins} won · after fees` : `its last ${PRACTICE_TO_READY}, after fees`,
+      short: 'Beats luck',
+      sv: luckV,
+      text: 'Practice beats luck',
+      v: luckV,
+      s: liquidated
+        ? `a liquidation in its last ${LIQ_WINDOW} practice trades`
+        : beats
+          ? `luck alone gets here at most 1 time in ${LUCK_ODDS}`
+          : bet.pot >= 2
+            ? `luck alone gets this far 1 time in ${Math.floor(bet.pot)} · ready at 1 in ${LUCK_ODDS}`
+            : `ready when luck alone gets this far at most 1 time in ${LUCK_ODDS}`,
     },
   ]
   if (i.past !== undefined)
@@ -135,7 +192,12 @@ export function readinessOf(i: ReadinessIn): Readiness {
   else if (past != null && pastJudged && !pastOk)
     next = `Not yet: on the last ${past.days} days of prices my rules made ${usd(past.pnl)} after fees. I keep practising and look for a change that holds up, and your next trades rewrite my rules.`
   else if (!practised) next = `I’m practising your strategy: ${plural(PRACTICE_TO_READY - n, 'more practice trade')}, then I’ll tell you if I’m ready.`
-  else if (!holds) next = recent.liquidated ? 'Not yet: one of my last practice trades was liquidated. I keep practising.' : `Not yet: my last ${PRACTICE_TO_READY} practice trades are ${usd(recent.pnl)} after fees. I keep practising.`
+  else if (!holds)
+    next = liquidated
+      ? `Not yet: one of my last ${LIQ_WINDOW} practice trades was liquidated. I keep practising.`
+      : bet.pot >= 2
+        ? `Not yet: luck alone could take my practice this far 1 time in ${Math.floor(bet.pot)}. I’m ready at 1 in ${LUCK_ODDS}. I keep practising.`
+        : `Not yet: my practice hasn’t beaten luck. I’m ready when luck alone would get this far at most 1 time in ${LUCK_ODDS}. I keep practising.`
   else if (!pastOk)
     next =
       past != null
@@ -154,6 +216,7 @@ export function readinessOf(i: ReadinessIn): Readiness {
     need: learned ? 0 : Math.max(1, i.need),
     marks: i.marks,
     practice: { n, toReady: PRACTICE_TO_READY, open: i.open ?? 0, recent },
+    luck,
     past,
   }
 }

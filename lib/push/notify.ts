@@ -237,13 +237,13 @@ export function closeNotice(o: { account: Account; id: number; symbol: string; s
   }
 }
 
-/** Your agent says it's ready: its practice held up. Unlocking it is yours, on the Agent page. */
-export function readyNotice(o: { at: number; n: number; wins: number; pnl: number }): Notice {
+/** Your agent says it's ready: its practice beat luck. Unlocking it is yours, on the Agent page. */
+export function readyNotice(o: { at: number; n: number; odds: string }): Notice {
   return {
     kind: 'ready',
     key: `ready:${o.at}`,
     title: 'Your agent says it’s ready',
-    body: `It practised your strategy ${o.n} times: the last 10 won ${o.wins}, ${signed(o.pnl)} after fees. See why, then unlock it if you want.`,
+    body: `It practised your strategy ${o.n} times, and luck alone gets that far ${o.odds}. See why, then unlock it if you want.`,
     url: '/agent',
     until: o.at + 86_400,
     tag: 'agent-ready',

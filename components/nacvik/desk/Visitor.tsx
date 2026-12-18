@@ -13,7 +13,6 @@ import { Lab, LimitsFigs, States } from './kit'
 import { useStart } from '@/lib/client/start'
 import { START_N } from '@/lib/course/start'
 import { COURSE_N } from '@/lib/course/debrief'
-import { PRACTICE_TO_READY } from '@/lib/agent/readiness'
 import { SIZE_STEPS } from '@/lib/live/earned'
 
 /**
@@ -25,7 +24,7 @@ import { SIZE_STEPS } from '@/lib/live/earned'
 const STATES = ['learning', 'ready', 'trading'] as const
 const STEPS: { line: string; fig: string; href?: string }[] = [
   { line: 'It learns from your trades and marks', fig: `${COURSE_N} trades`, href: '/how' },
-  { line: 'It practises, then says it’s ready', fig: `${PRACTICE_TO_READY} practice trades` },
+  { line: 'It practises, then says it’s ready', fig: 'when it beats luck' },
   { line: 'You unlock it. One tap takes it back', fig: `$${SIZE_STEPS[0]} a trade to start` },
 ]
 /** The states take turns every 2.4 s until you pick one; with reduced motion they hold on Learning. */

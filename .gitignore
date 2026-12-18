@@ -8,3 +8,6 @@ var
 next-env.d.ts
 .DS_Store
 .claude
+
+# The ready-rule test keeps its prices compressed (research/ready-rule/data/*.json.gz).
+research/ready-rule/data/*.json

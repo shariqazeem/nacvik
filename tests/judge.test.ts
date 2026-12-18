@@ -145,7 +145,7 @@ test('your answers on its practice trades are kept as evidence; readiness counts
   assert.equal(r.practice.recent.pnl, 0.55)
 })
 
-test('it tells you itself: once when its practice holds up, quietly when it stops, and never once unlocked', async () => {
+test('it tells you itself: once when its practice beats luck, quietly when it stops, and never once unlocked', async () => {
   const { announceReady } = await import('../lib/agent/gates')
   const wallet = 'JudgeTestWallet1111111111111111111111111111'
   const close = (pnl: number, at: number) =>
@@ -154,8 +154,9 @@ test('it tells you itself: once when its practice holds up, quietly when it stop
         "INSERT INTO positions (wallet, who, market_id, symbol, kind, side, leverage, max_leverage, margin, size, qty, entry, liq, stop, target, fee_open, funded_at, status, opened_at, closed_at, pnl, reason, hi, lo) VALUES (?, 'agent', 'pac-SOL', 'SOL', 'perp', 'long', 3, 20, 20, 60, 0.6, 100, 67, 98, 104, 0.024, ?, 'closed', ?, ?, ?, ?, 100, 100)",
       )
       .run(wallet, at - 600, at - 600, at, pnl, pnl > 0 ? 'target' : 'stop')
-  for (let i = 0; i < 5; i++) close(0.1, since + 1_000 + i * 60)
-  // Practice holds up, but its rules haven't been tested on past prices yet: it says nothing until they have.
+  // Each risked about $1.25 (its stop 2% away, fees in); a win at its take profit makes about +$2.30.
+  for (let i = 0; i < 10; i++) close(2.3, since + 1_000 + i * 60)
+  // Its practice beats luck, but its rules haven't been tested on past prices yet: it says nothing until they have.
   assert.equal(readinessFor(wallet).ready, false)
   assert.equal(announceReady(wallet), null, 'it never said ready, so there is nothing to take back')
   const { savePast } = await import('../lib/agent/past')
@@ -165,12 +166,12 @@ test('it tells you itself: once when its practice holds up, quietly when it stop
   assert.equal(announceReady(wallet), null, 'said once')
   const said = db().prepare("SELECT text FROM events WHERE wallet = ? AND kind = 'agent_says_ready'").all(wallet) as { text: string }[]
   assert.equal(said.length, 1)
-  assert.match(said[0].text, /^I’m ready\. I learned your strategy and practised it 10 times: the last 10 won 9, \+\$1\.05 after fees\./)
+  assert.match(said[0].text, /^I’m ready\. I practised your strategy 15 times, and luck alone takes practice this far at most 1 time in \d+\. On the last 30 days of prices my rules made \+\$2\.40\./)
   close(-3, since + 2_000)
   assert.equal(announceReady(wallet), 'not')
   assert.equal(announceReady(wallet), null)
   // Ready again, but you unlocked it: it trades, so there's nothing to tell.
-  for (let i = 0; i < 10; i++) close(0.2, since + 3_000 + i * 60)
+  for (let i = 0; i < 3; i++) close(2.3, since + 3_000 + i * 60)
   const { ensure } = await import('../lib/live/store')
   ensure()
   db()

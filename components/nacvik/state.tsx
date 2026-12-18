@@ -110,9 +110,21 @@ export const exPairs = (n: number): PairRecord[] => {
 }
 /** The EXAMPLE agent's rules on past prices: nine trades at $25 and 3×, four won, each stop −$1.59 and take profit +$2.91. */
 export const EX_PAST: PastRun = { days: 30, trades: 9, wins: 4, pnl: 3.69, worstDay: -1.59, markets: ['SOL'], from: 0, to: 0, list: [], open: 0, marginUsd: 25, leverage: 3, curve: [0, -1.59, 1.32, -0.27, 2.64, 1.05, -0.54, 2.37, 0.78, 3.69] }
-/** An example agent's readiness after n of its ten practice trades: labelled as an example wherever it shows. */
+/**
+ * The EXAMPLE agent's 31 practice trades before those ten, newest first. Ready means its practice beat luck
+ * (lib/agent/readiness.ts), which takes a long record: these 41 trades, 23 won, +$14.19 after fees, take luck to 1 in 22.
+ * Each risked $0.50 (its stop at entry, fees in).
+ */
+const EX_EARLIER = [0.94, -0.5, 1.06, 0.88, -0.47, -0.52, 1.12, -0.49, 0.97, 1.04, -0.46, 0.9, -0.51, 1.08, -0.48, 0.86, 1.15, -0.53, -0.5, 1.02, 0.94, -0.5, 1.06, 0.88, -0.47, -0.52, 1.12, -0.49, 0.97, 1.04, -0.46]
+const exTrade = (pnl: number) => ({ pnl, reason: pnl > 0 ? 'target' : 'stop', risk: 0.5 })
+/** The example's whole practice record, after fees: what its ready line quotes. */
+export const EX_PRACTICE_PNL = Math.round([...EX_PRACTICE, ...EX_EARLIER].reduce((a, b) => a + b, 0) * 100) / 100
+/**
+ * An example agent's readiness: before ten practice trades it's learning on the first n of them; from ten, its whole
+ * record (the ten shown and the 31 before them), and ready. Labelled as an example wherever it shows.
+ */
 export const exReadiness = (n: number, yours = 14, marks = 9, open = 0): Readiness =>
-  readinessOf({ strategy: true, yours, need: 0, marks, practice: exPractice(n).map(pnl => ({ pnl, reason: pnl > 0 ? 'target' : 'stop' })), open, past: EX_PAST })
+  readinessOf({ strategy: true, yours, need: 0, marks, practice: (n >= 10 ? [...EX_PRACTICE, ...EX_EARLIER] : exPractice(n)).map(exTrade), open, past: EX_PAST })
 const exCurve = (pnls: number[]) => {
   let x = 0
   return [0, ...[...pnls].reverse().map(p => (x = Math.round((x + p) * 100) / 100))]

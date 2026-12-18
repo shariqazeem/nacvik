@@ -461,6 +461,8 @@ html[data-night='1'] .k-photo { filter: brightness(.88); }
 @keyframes k-tick { from { background: var(--line); } }
 .k-ticks i.on { background: var(--agent); animation: k-tick .24s ease both; animation-delay: calc(200ms + var(--k, 0) * 80ms); }
 .k-split { display: block; height: 8px; border-radius: 2px; overflow: hidden; background: var(--line); }
+.k-luck { position: relative; display: block; width: 100%; height: 6px; border-radius: 2px; overflow: hidden; background: var(--line); }
+.k-luck i { display: block; height: 100%; background: var(--agent); transform-origin: left; animation: k-grow .7s cubic-bezier(.2,.8,.2,1) both; }
 .k-split > span { display: flex; height: 100%; transform-origin: left; animation: k-grow .7s cubic-bezier(.2,.8,.2,1) both; }
 .k-split i { display: block; height: 100%; }
 @keyframes k-grow { from { transform: scaleX(0); } }

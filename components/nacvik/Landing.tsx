@@ -12,7 +12,8 @@ import { CallChart, PlanChart } from './Judge'
 import { Checks, Its, Mark, States, type AgentState, LimitsFigs } from './desk/kit'
 import { ReplayChart, useLessons, useReducedMotion, useReplayData } from './Replay'
 import { cx, HoldButton, signed, tone } from './bits'
-import { EX_PAST, exReadiness, useHx } from './state'
+import { oddsWords } from '@/lib/agent/readiness'
+import { EX_PAST, EX_PRACTICE_PNL, exReadiness, useHx } from './state'
 
 /**
  * The front door, for someone who hasn't connected: not a page about Nacvik but its whole loop, played in a
@@ -36,7 +37,7 @@ const BEATS = [
 /** Where the agent stands as the story plays: four of your trades, then five; nine practice trades, then ten; ready; trading. */
 function trackOf(beat: Beat, done: boolean): { state: AgentState; count: string; note: string } {
   if (beat === 0) return { state: 'learning', count: `${done ? 5 : 4} of 5 trades`, note: 'Five of your trades write its strategy.' }
-  if (beat === 1) return { state: 'learning', count: `${done ? 10 : 9} of 10 practice trades`, note: 'Practice money, live prices. Losses count too.' }
+  if (beat === 1) return { state: 'learning', count: `${done ? 10 : 9} of 10 practice trades`, note: 'Practice money, live prices. Losses count, and it has to beat luck.' }
   if (beat === 2) return { state: done ? 'trading' : 'ready', count: done ? 'Unlocked' : 'Ready to unlock', note: 'It tells you when. You decide.' }
   return { state: 'trading', count: `${DOCK} a trade to start`, note: 'One tap takes it back.' }
 }
@@ -100,7 +101,7 @@ export function Landing() {
 
   // Beat two: its practice trade, your answer before its result shows.
   const [verdict, setVerdict] = useState<boolean | null>(null)
-  // Beat three: the evidence it is ready on, an example's: five of your trades, three marks, ten practice trades.
+  // Beat three: the evidence it is ready on, an example’s: five of your trades, three marks, 41 practice trades that beat luck.
   const exR = useMemo(() => exReadiness(10, 5, 3, 0), [])
 
   // Beat four: its first trade, priced from the live price when the beat opens, then held still.
@@ -188,7 +189,6 @@ export function Landing() {
         <Next on={() => go(2)} ready label="Next: is it ready?" />
       )
   } else if (beat === 2) {
-    const rec = exR.practice.recent
     stage = (
       <div className="py-1" data-landing-ready>
         <p className="flex items-center gap-2 text-[19px] leading-[24px] font-bold">
@@ -199,8 +199,8 @@ export function Landing() {
     )
     says = !done ? (
       <>
-        I learned your strategy from 5 trades and 3 marks, and practised it 10 times: the last 10 won {rec.wins},{' '}
-        <span className="num font-semibold whitespace-nowrap" style={{ color: tone(rec.pnl) }}>{signed(rec.pnl)}</span> after fees, and on the last 30 days of prices my rules made{' '}
+        I learned your strategy from 5 trades and 3 marks, and practised it {exR.practice.n} times,{' '}
+        <span className="num font-semibold whitespace-nowrap" style={{ color: tone(EX_PRACTICE_PNL) }}>{signed(EX_PRACTICE_PNL)}</span> after fees. Luck alone gets that far at most {oddsWords(exR.luck.pot).replace('1 in', '1 time in')}, and on the last 30 days of prices my rules made{' '}
         <span className="num font-semibold whitespace-nowrap" style={{ color: tone(EX_PAST.pnl) }}>{signed(EX_PAST.pnl)}</span>. I’m ready when you are.
       </>
     ) : (
