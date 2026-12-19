@@ -1,4 +1,4 @@
-import { countCall, mayCall, noteRate, priorityNow, waitTurn, type Priority } from './pacbudget'
+import { costOf, countCall, mayCall, noteRate, priorityNow, waitTurn, type Priority } from './pacbudget'
 import { streamPrices } from './pacstream'
 import { FRAME_MS, type Candle, type Category, type Frame, type Tf } from './types'
 
@@ -52,7 +52,7 @@ const CONFIG_KEY = process.env.PACIFICA_API_KEY?.trim() || null
 
 async function get<T>(path: string, kind: Priority = priorityNow() ?? 'view'): Promise<T> {
   // Background reads wait for room in Pacifica's window; a screen's read goes unless the window is nearly spent.
-  if (kind === 'background' && !(await waitTurn('background', 20_000))) throw new MarketDataError('Pacifica is busy; read later')
+  if (kind === 'background' && !(await waitTurn('background', 20_000, costOf(path)))) throw new MarketDataError('Pacifica is busy; read later')
   if (kind === 'view' && !mayCall('view')) throw new MarketDataError('Pacifica is busy for a moment')
   for (let attempt = 0; ; attempt++) {
     const r = await fetch(`${PACIFICA_API}${path}`, { signal: AbortSignal.timeout(10_000), cache: 'no-store', headers: CONFIG_KEY ? { 'PF-API-KEY': CONFIG_KEY } : undefined })

@@ -8,6 +8,7 @@ import { now } from '@/lib/db'
 import { reconcileOrders, watchReal } from '@/lib/live/closes'
 import { historyRound } from '@/lib/live/learnreal'
 import { liveTick } from '@/lib/live/live'
+import { withPriority } from '@/lib/markets/pacbudget'
 import { pricesFor } from '@/lib/markets/universe'
 import { allOpen, tick } from '@/lib/practice/book'
 import { drainPush } from '@/lib/push/send'
@@ -50,7 +51,9 @@ async function look() {
   beat(start, start + LOOK_SEC)
   try {
     try {
-      const n = await agentsTick()
+      // Practice reads wait for room in Pacifica's window, so the charts people are looking at come first. A busy
+      // window skips one agent's look for a minute (each look is caught on its own); real money below never waits.
+      const n = await withPriority('background', () => agentsTick())
       if (n) log(`agents opened ${n}`)
     } catch (e) {
       log('agents failed', e instanceof Error ? e.message : e)

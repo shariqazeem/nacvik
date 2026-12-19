@@ -26,6 +26,15 @@ export function priorityNow(): Priority | undefined {
 /** Credits each kind leaves untouched for the kinds above it. */
 const RESERVE: Record<Priority, number> = { user: 0, view: 12, background: 40 }
 
+/**
+ * About what one read takes from Pacifica's window (measured 17 Dec): a page of candles or history, a portfolio
+ * or account settings ten to twelve credits; prices, an account or open orders about one. A background read
+ * waits for room for all of it plus the reserve, so a round of pages never spends what the screens need.
+ */
+export function costOf(path: string): number {
+  return /\/(kline\/|trades\/history|orders\/history|positions\/history|funding\/history|portfolio|account\/settings|account\/balance\/history)/.test(path) ? 12 : 1
+}
+
 type State = { left: number | null; until: number; limited: number }
 const g = globalThis as unknown as { __pacBudget?: State }
 const s = (g.__pacBudget ??= { left: null, until: 0, limited: 0 })

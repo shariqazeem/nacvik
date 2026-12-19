@@ -29,6 +29,7 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
   if (url.includes('/kline/mark')) return ok(Array.from({ length: 160 }, (_, i) => ({ t: 1_700_000_000_000 + i * 3_600_000, o: '70', h: '71', l: '69', c: '70', v: '1' })))
   if (url.includes('/account/leverage')) return ok({})
   if (url.includes('/agent/bind')) return ok({})
+  if (url.includes('/trades/history')) return ok([])
   throw new Error(`blocked ${url}`)
 }) as typeof fetch
 
@@ -168,4 +169,34 @@ test('the agent reads hourly candles up to five minutes old; a chart on screen k
   } finally {
     Date.now = real
   }
+})
+
+test('a page of history waits for room for itself and the reserve, so a round of pages leaves the screens theirs', async () => {
+  const { costOf } = await import('../lib/markets/pacbudget')
+  const { pacFillsPage } = await import('../lib/live/pacifica')
+  assert.equal(costOf('/api/v1/trades/history?account=a&limit=100'), 12)
+  assert.equal(costOf('/api/v1/kline/mark?symbol=SOL&interval=1h'), 12)
+  assert.equal(costOf('/api/v1/account/balance/history?account=a'), 12)
+  assert.equal(costOf('/api/v1/info/prices'), 1)
+  assert.equal(costOf('/api/v1/account?account=a'), 1)
+  assert.equal(costOf('/api/v1/orders?account=a'), 1)
+
+  // 45 left: room for a one-credit read above the background reserve of 40, not for a page of about twelve.
+  fresh()
+  noteRate(new Headers({ ratelimit: '"credits";r=450;t=1' }), 200)
+  assert.equal(mayCall('background'), true)
+  assert.equal(mayCall('background', costOf('/trades/history')), false)
+  const t0 = Date.now()
+  const p = await withPriority('background', () => pacFillsPage(bs58.encode(nacl.sign.keyPair().publicKey)))
+  assert.deepEqual(p.rows, [])
+  assert.ok(Date.now() - t0 >= 900, `it waited for the next window (${Date.now() - t0} ms)`)
+  assert.deepEqual(asked.map(a => a.path), ['/api/v1/trades/history'])
+
+  // With room for the page and the reserve, it goes at once.
+  fresh()
+  noteRate(new Headers({ ratelimit: '"credits";r=600;t=30' }), 200)
+  const t1 = Date.now()
+  await withPriority('background', () => pacFillsPage(bs58.encode(nacl.sign.keyPair().publicKey)))
+  assert.ok(Date.now() - t1 < 500)
+  fresh()
 })

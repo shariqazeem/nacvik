@@ -1,5 +1,5 @@
 import crypto from 'node:crypto'
-import { BusyError, countCall, mayCall, noteRate, priorityNow, refreshIn, waitTurn } from '@/lib/markets/pacbudget'
+import { BusyError, costOf, countCall, mayCall, noteRate, priorityNow, refreshIn, waitTurn } from '@/lib/markets/pacbudget'
 import { backoffMs } from '@/lib/markets/pacifica'
 import { noteOpened, streamAccount } from '@/lib/markets/pacstream'
 import { signedRequest } from './sign'
@@ -57,7 +57,7 @@ async function envelope<T>(path: string, init?: RequestInit): Promise<Envelope<T
   // Reads take their turn in Pacifica's window: your history waits for room, a screen skips when it's nearly
   // spent (and shows its last good answer). What you do, and every signed request, always goes.
   const kind = read ? (priorityNow() ?? 'view') : 'user'
-  if (kind === 'background' && !(await waitTurn('background', 25_000))) throw new BusyError()
+  if (kind === 'background' && !(await waitTurn('background', 25_000, costOf(path)))) throw new BusyError()
   if (kind === 'view' && !mayCall('view')) throw new BusyError()
   let r: Response
   for (let attempt = 0; ; attempt++) {
