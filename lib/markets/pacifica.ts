@@ -161,7 +161,8 @@ type KRow = { t: number; o: string; h: string; l: string; c: string; v: string }
  * no holes; the trade candles skip every minute nobody traded, which left gaps in a quiet market's chart and in
  * a short trade's replay. Trade candles only for a market that has no mark candles.
  */
-async function klines(symbol: string, interval: string, start: number, end: number | null, kind: Priority = 'view'): Promise<KRow[]> {
+// Candles read in the caller's lane (withPriority): the agents' practice waits for room, your own tap always goes.
+async function klines(symbol: string, interval: string, start: number, end: number | null, kind: Priority = priorityNow() ?? 'view'): Promise<KRow[]> {
   const q = `symbol=${encodeURIComponent(symbol)}&interval=${interval}&start_time=${Math.floor(start)}${end != null ? `&end_time=${Math.floor(end)}` : ''}`
   const mark = await get<KRow[]>(`/kline/mark?${q}`, kind).catch(e => {
     if (e instanceof MarketDataError && /answered 40[04]/.test(e.message)) return null

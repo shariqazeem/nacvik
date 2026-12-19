@@ -200,3 +200,22 @@ test('a page of history waits for room for itself and the reserve, so a round of
   assert.ok(Date.now() - t1 < 500)
   fresh()
 })
+
+test('the agents’ practice candles read in the background lane; a chart’s read with the same room goes at once', async () => {
+  const { pacCandles } = await import('../lib/markets/pacifica')
+  const kline = () => asked.filter(a => a.path.endsWith('/kline/mark')).length
+
+  // 45 left: a screen's read goes; the practice look's read waits for the next window.
+  fresh()
+  noteRate(new Headers({ ratelimit: '"credits";r=450;t=30' }), 200)
+  await pacCandles('SOL', '15m', 121)
+  assert.equal(kline(), 1, 'a chart on screen reads at once')
+
+  fresh()
+  noteRate(new Headers({ ratelimit: '"credits";r=450;t=1' }), 200)
+  const t0 = Date.now()
+  await withPriority('background', () => pacCandles('SOL', '15m', 122))
+  assert.ok(Date.now() - t0 >= 900, `it waited for room (${Date.now() - t0} ms)`)
+  assert.equal(kline(), 1)
+  fresh()
+})

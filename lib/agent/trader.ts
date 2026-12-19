@@ -305,7 +305,9 @@ export async function agentsTick(): Promise<number> {
     )
     .all(now() - 7 * 86_400) as { wallet: string }[]
   const look = Math.floor(now() / LOOK_SEC)
+  // Each look starts one agent further on, so when Pacifica's window is tight no agent is always the one that waits.
+  const k = rows.length ? look % rows.length : 0
   let n = 0
-  for (const r of rows) n += await agentTick(r.wallet, look).catch(() => 0)
+  for (const r of [...rows.slice(k), ...rows.slice(0, k)]) n += await agentTick(r.wallet, look).catch(() => 0)
   return n
 }
