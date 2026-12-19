@@ -55,6 +55,38 @@ test('prices: one connection subscribes to every market; nothing counts until it
   assert.equal(m.size, 25)
 })
 
+test('prices: a connection that goes quiet without closing, or never opens, is let go and a new one opens', () => {
+  const realNow = Date.now
+  const sock = () => FakeSocket.all.filter(w => w.url.includes('pacifica') && w.sent.some(s => s.params?.source === 'prices')).at(-1)!
+  const rows = Array.from({ length: 25 }, (_, i) => ({ symbol: i ? `X${i}` : 'SOL', mark: '61', mid: '61', oracle: '61', funding: '0', open_interest: '1', volume_24h: '2', yesterday_price: '56', timestamp: 2 }))
+  try {
+    const first = sock()
+    first.push({ channel: 'prices', data: rows })
+    assert.equal(streamPrices()?.get('SOL')?.mark, 61)
+    // Open, never closed, and nothing for 31 s: callers ask the API, and the socket is replaced.
+    const t0 = realNow()
+    Date.now = () => t0 + 31_000
+    const before = FakeSocket.all.length
+    assert.equal(streamPrices(), null)
+    assert.equal(FakeSocket.all.length, before + 1, 'a new connection')
+    assert.equal(first.readyState, 3, 'the quiet one is closed')
+    // The new one is still opening 31 s later: let go too.
+    const opening = FakeSocket.all.at(-1)!
+    Date.now = () => t0 + 62_000
+    assert.equal(streamPrices(), null)
+    assert.equal(FakeSocket.all.length, before + 2)
+    assert.equal(opening.readyState, 3)
+    // This one opens and its prices flow: live again, and nothing else is replaced.
+    const next = FakeSocket.all.at(-1)!
+    next.open()
+    next.push({ channel: 'prices', data: rows.map(r => ({ ...r, mark: '62' })) })
+    assert.equal(streamPrices()?.get('SOL')?.mark, 62)
+    assert.equal(FakeSocket.all.length, before + 2)
+  } finally {
+    Date.now = realNow
+  }
+})
+
 test('an account: its own connection, three subscriptions, snapshots that replace, fills in the history’s shape', () => {
   const wallet = 'EsWeTestWallet1111111111111111111111111111'
   const fills: { wallet: string; f: unknown[] }[] = []

@@ -18,6 +18,12 @@ const PING_MS = 25_000
 const IDLE_MS = 180_000
 /** Prices older than this aren't live any more, and callers go back to asking. */
 const PRICES_FRESH_MS = 9_000
+/**
+ * A price connection still opening, or open with no prices, for this long is one that will never close by itself
+ * (Pacifica sends every price every 3 s). It's let go and a new one opens; until then callers ask the API, which
+ * spends the credits a chart needs.
+ */
+const SILENT_MS = 30_000
 
 const enabled = () => (process.env.PAC_STREAM === 'on' || (process.env.PAC_STREAM !== 'off' && !process.env.NODE_TEST_CONTEXT)) && typeof WebSocket === 'function'
 
@@ -27,7 +33,8 @@ export type StreamInfo = { balance: string; account_equity: string; available_to
 /** A fill, in the shape of the API's trade history (history_id, order_id, side, amount, price, entry_price, fee, pnl net of the fee, cause, created_at). */
 export type StreamFill = { history_id: number; order_id: number | null; symbol: string; side: string; amount: string; price: string; entry_price: string; fee: string; pnl: string; cause: string; created_at: number }
 
-type Conn = { ws: WebSocket | null; open: boolean; retries: number; ping: ReturnType<typeof setInterval> | null; retry: ReturnType<typeof setTimeout> | null }
+/** `since`: when the socket was made, then when it opened. */
+type Conn = { ws: WebSocket | null; open: boolean; since: number; retries: number; ping: ReturnType<typeof setInterval> | null; retry: ReturnType<typeof setTimeout> | null }
 type Account = Conn & {
   wallet: string
   wanted: number
@@ -50,7 +57,7 @@ type State = {
 }
 
 const g = globalThis as unknown as { __pacStream?: State }
-const st = (g.__pacStream ??= { prices: { ws: null, open: false, retries: 0, ping: null, retry: null, map: null, at: 0 }, accounts: new Map(), listeners: new Set(), sweep: null })
+const st = (g.__pacStream ??= { prices: { ws: null, open: false, since: 0, retries: 0, ping: null, retry: null, map: null, at: 0 }, accounts: new Map(), listeners: new Set(), sweep: null })
 
 const unref = <T>(t: T): T => {
   ;(t as { unref?: () => void }).unref?.()
@@ -86,8 +93,10 @@ function connect(c: Conn, onOpen: (ws: WebSocket) => void, onMessage: (m: { chan
     return
   }
   c.ws = ws
+  c.since = Date.now()
   ws.onopen = () => {
     c.open = true
+    c.since = Date.now()
     c.retries = 0
     onOpen(ws)
     c.ping = unref(setInterval(() => send(ws, { method: 'ping' }), PING_MS))
@@ -116,6 +125,20 @@ function connect(c: Conn, onOpen: (ws: WebSocket) => void, onMessage: (m: { chan
     c.open = false
     again()
   }
+}
+
+/** Lets a connection go without waiting for its close, which a silent socket may never send. */
+function drop(c: Conn) {
+  const ws = c.ws
+  if (!ws) return
+  ws.onopen = ws.onmessage = ws.onerror = ws.onclose = null
+  if (c.ping) clearInterval(c.ping)
+  c.ping = null
+  c.ws = null
+  c.open = false
+  try {
+    ws.close()
+  } catch {}
 }
 
 // ---- prices ----
@@ -147,6 +170,7 @@ function onPrices(m: { channel?: string; data?: unknown }) {
 export function streamPrices(): Map<string, PacPrice> | null {
   if (!enabled()) return null
   const p = st.prices
+  if (p.ws && Date.now() - Math.max(p.since, p.at) > SILENT_MS) drop(p)
   if (!p.ws && !p.retry) connect(p, ws => send(ws, { method: 'subscribe', params: { source: 'prices' } }), onPrices, () => true)
   return p.open && p.map && Date.now() - p.at < PRICES_FRESH_MS ? p.map : null
 }
@@ -246,7 +270,7 @@ export function watchAccount(wallet: string, pinMs = 0) {
   if (!enabled() || !wallet || wallet.startsWith('guest')) return
   let a = st.accounts.get(wallet)
   if (!a) {
-    a = { ws: null, open: false, retries: 0, ping: null, retry: null, wallet, wanted: 0, pinnedUntil: 0, info: null, positions: null, li: 0, opened: new Map(), fills: 0, gone: false }
+    a = { ws: null, open: false, since: 0, retries: 0, ping: null, retry: null, wallet, wanted: 0, pinnedUntil: 0, info: null, positions: null, li: 0, opened: new Map(), fills: 0, gone: false }
     st.accounts.set(wallet, a)
   }
   const acc = a
