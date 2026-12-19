@@ -126,7 +126,8 @@ Your agent trades by what it learned from your trades, and you can show it more 
 | The first real orders: long SOL, $10.30 at 3× with its stop at $59.97 (22:58 UTC), closed by hand (22:59 UTC) | Pacifica order ids `15498096382` and `15498116340` |
 | Nacvik's builder code `NACVIK` at 0.03%, registered by Pacifica on 7 Dec 2026 | `fee_rate` 0.0003 in Pacifica's `GET /api/v1/builder/overview` |
 | An agent in public: its practice, its trader's real trades, its playbook rules with where each came from, its real orders with their stops | `/r/<name>`, switched on by its trader from the Agent tab (`lib/agent/public.ts`); an unknown name answers 404 |
-| 325 tests in 49 files | `npm test` |
+| How fast leverage liquidates: a 20× SOL long opened at 00:00 UTC each day of the past year was liquidated the same day on 150 of 364 days, by the app's own liquidation maths on Pacifica's mark prices | [`research/liquidation`](research/liquidation) |
+| 351 tests in 51 files | `npm test` |
 
 ## Three minutes to a real trade
 
