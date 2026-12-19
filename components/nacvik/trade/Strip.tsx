@@ -98,7 +98,8 @@ export function ArmLog({ machine, limit = 8 }: { machine: Machine; limit?: numbe
           each a move on the chart
         </span>
       </div>
-      <div className="mt-2 grid -mx-4">
+      {/* One column that never grows past the panel: a long line ends in an ellipsis instead of running off the edge. */}
+      <div className="mt-2 grid grid-cols-[minmax(0,1fr)] -mx-4">
         {m.log.length ? (
           m.log.slice(0, limit).map(l => {
             const short = firstSentence(l.line)

@@ -331,7 +331,8 @@ export function TradeScreen({ home = false }: { home?: boolean }) {
   // The ticket is on the page now, on a phone too: while nothing is open, asked or just closed, you are deciding.
   const deciding = !holding && !asked && !closed && !seenHere && !!t.n
   // A closed trade on screen (its result and run-back) puts the ticket away: nothing to measure until the next one.
-  const draft: ArmDraft = !holding && !closed && t.n ? { side: t.d.side, stop: t.n.stop, stopUsd: t.n.risk, target: t.n.target, targetUsd: t.n.win, seq: t.dragSeq, lev: t.lev, liq: t.n.liq } : null
+  // While its practice trade shows, your ticket is put away: your agent doesn't measure what you can't see.
+  const draft: ArmDraft = !holding && !closed && !seenHere && t.n ? { side: t.d.side, stop: t.n.stop, stopUsd: t.n.risk, target: t.n.target, targetUsd: t.n.win, seq: t.dragSeq, lev: t.lev, liq: t.n.liq } : null
   // The ticket remembers: what this order repeats from your own trades, and the course's lesson for it.
   const fmtPx = (x: number) => px(x).replace('$', '')
   const checkDraft = useMemo(
