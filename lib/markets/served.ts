@@ -1,4 +1,6 @@
 import { lastGood, lastGoodOrRetry, type LastGood, type TooOld } from './lastgood'
+import { waitTurn } from './pacbudget'
+import { MarketDataError } from './pacifica'
 import { candlesFor, getMarket, listPerps, pricesFor, searchMarkets, trendingTokens } from './universe'
 import type { Candle, Market, Tf } from './types'
 
@@ -53,7 +55,20 @@ export function marketServed(id: string): Promise<LastGood<Market | null>> {
 /** A market's candles, oldest first; cold with Pacifica failing, one more quick try. */
 export function candlesServed(id: string, tf: Tf, limit = 200): Promise<LastGood<Candle[]>> {
   const short = tf === '5m' || tf === '15m'
-  return lastGoodOrRetry(`candles:${id}:${tf}:${limit}`, short ? 10_000 : 30_000, () => candlesFor(id, tf, limit), v => v.length > 0, short ? OLD.candlesShort : OLD.candles)
+  return lastGoodOrRetry(`candles:${id}:${tf}:${limit}`, short ? 10_000 : 30_000, () => candlesWaiting(id, tf, limit), v => v.length > 0, short ? OLD.candlesShort : OLD.candles)
+}
+
+/**
+ * When Pacifica's window is spent, a chart's candles wait for its turn (up to 8 s) instead of failing at once:
+ * a market you just opened draws as soon as the window refreshes, not on the screen's next try.
+ */
+async function candlesWaiting(id: string, tf: Tf, limit: number): Promise<Candle[]> {
+  try {
+    return await candlesFor(id, tf, limit)
+  } catch (e) {
+    if (!(e instanceof MarketDataError) || !/busy|answered 429/.test(e.message) || !(await waitTurn('view', 8_000))) throw e
+    return candlesFor(id, tf, limit)
+  }
 }
 
 /** Live prices for the markets asked about: what's known, empty when nothing is. Never fails. */

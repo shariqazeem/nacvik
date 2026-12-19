@@ -1112,6 +1112,34 @@ test('when Pacifica’s balance history doesn’t answer, no day stop is decided
   }
 })
 
+test('a withdrawal made on Pacifica a moment ago counts before a day stops: the stop is worked out on the same fresh history', async () => {
+  const fresh = bs58.encode(nacl.sign.keyPair().publicKey)
+  real.prepareBind(fresh, { declared: true })
+  const kept = { points, account, history }
+  const realNow = Date.now
+  try {
+    points = []
+    history = []
+    account = { ...kept.account!, balance: '40', account_equity: '40', available_to_spend: '40', available_to_withdraw: '40' }
+    real.forgetReads(fresh)
+    let t = (await real.realView(fresh)).today
+    assert.deepEqual([t.pnl, t.stopped, t.stopUsd], [0, false, 2])
+    // $20 taken out on Pacifica itself, then down $1.50 on trading. Six seconds on, the screen's next look reads the
+    // account again but keeps the minute-old history from before the withdrawal, so at first it looks like −$21.50.
+    history = [{ amount: '-20', balance: '20', pending_balance: '0', event_type: 'withdraw', created_at: Date.now() }]
+    account = { ...account, balance: '18.5', account_equity: '18.5', available_to_spend: '18.5', available_to_withdraw: '18.5' }
+    Date.now = () => realNow() + 6_000
+    t = (await real.realView(fresh)).today
+    // The second read is fresh: down $1.50, and the day had $20 left to trade, so its stop is $1 and it holds.
+    assert.deepEqual([+(t.pnl ?? 0).toFixed(2), t.stopUsd, t.mineStopped, t.stopped], [-1.5, 1, true, true])
+  } finally {
+    Date.now = realNow
+    points = kept.points
+    account = kept.account
+    history = kept.history
+  }
+})
+
 test('take the key back: our only copy is deleted, the agent is off, a new approval makes a new key', async () => {
   unlock('ask')
   const res = real.takeKeyBack(wallet)

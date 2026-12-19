@@ -393,7 +393,7 @@ class Ink implements ISeriesPrimitive<Time> {
     }
     const last = this.bars[this.bars.length - 1]
     if (last) add(last.close, p.ink, p.onInk)
-    for (const l of sc.lines) add(l.price, l.k === 'stop' ? p.down : l.k === 'target' ? p.up : p.ink2, '#FFFFFF')
+    for (const l of sc.lines) add(l.price, l.its ? p.agent : l.k === 'stop' ? p.down : l.k === 'target' ? p.up : p.ink2, '#FFFFFF')
     for (const l of sc.levels) if ((this.m.drawn[l.key] ?? 0) >= 1 && !onLine(sc.lines, l.price) && !sc.yours.some(y => y.on === l.price)) add(l.price, p.paper, p.agent)
     if (sc.liq) add(sc.liq.price, p.paper, p.down)
     const lastT = this.bars.length ? this.bars[this.bars.length - 1].time : null
@@ -804,17 +804,17 @@ class Ink implements ISeriesPrimitive<Time> {
     for (const ln of sc.lines) {
       const ly = this.y(ln.price)
       if (ly == null) continue
-      const col = ln.k === 'stop' ? p.down : ln.k === 'target' ? p.up : p.ink
+      const col = ln.its ? p.agent : ln.k === 'stop' ? p.down : ln.k === 'target' ? p.up : p.ink
       c.save()
       c.strokeStyle = col
       c.lineWidth = ln.k === 'entry' ? 1 : 1.5
-      if (ln.k !== 'entry') c.setLineDash([5, 4])
+      if (ln.k !== 'entry') c.setLineDash(ln.its ? [2, 4] : [5, 4])
       c.beginPath()
       c.moveTo(0, ly)
       c.lineTo(w, ly)
       c.stroke()
       c.restore()
-      pills.push({ y: ly, text: ln.label, fill: col, color: ln.k === 'entry' ? p.onInk : '#FFFFFF', grip: !!ln.drag })
+      pills.push({ y: ly, text: ln.label, fill: col, color: ln.k === 'entry' && !ln.its ? p.onInk : '#FFFFFF', grip: !!ln.drag })
       if (ln.drag) handles[ln.k] = ly
     }
     pills.sort((a, b) => a.y - b.y)
@@ -1251,7 +1251,18 @@ function LiveChart({ marketId, tf, live, levels, machine, lines = [], you = null
   useEffect(() => {
     const a = api.current
     const data = q.data
-    if (!a || !data?.length) return
+    if (!a) return
+    if (!data?.length) {
+      // Another market or candle size with nothing to draw yet: the last one's candles go at once, so its price
+      // never sits under this market's lines while the new candles load.
+      if (keyRef.current !== `${marketId}:${tf}` && a.ink.bars.length) {
+        a.series.setData([])
+        a.ink.bars = []
+        keyRef.current = ''
+        a.ink.request()
+      }
+      return
+    }
     const bars: Bar[] = []
     for (const c of data) {
       const t = sec(c.ts)

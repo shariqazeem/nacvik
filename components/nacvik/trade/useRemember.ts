@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import type { Candle, Tf } from '@/lib/markets/types'
+import { candlesQuery } from '@/components/venue/Chart'
 import type { PositionView } from '@/lib/views'
 import type { CoachRule } from '@/lib/client/agent'
 import { readCandles, tradeContext } from '@/lib/agent/market-read'
@@ -18,18 +19,16 @@ import { checkOf, lessonLead, type Check, type CheckDraft, type CheckLevel, type
  * And the course: before each of your first five trades, the lesson it is about, and its first measure.
  */
 
+const last200 = (list: Candle[]) => list.slice(-200)
+
+/** The chart's own candles (one request per market and size), the last 200. */
 function useCandles(id: string | null, tf: Tf) {
   return useQuery({
-    queryKey: ['remember-candles', id, tf],
-    queryFn: async () => {
-      const r = await fetch(`/api/candles?id=${encodeURIComponent(id!)}&tf=${tf}`, { signal: AbortSignal.timeout(12_000) })
-      if (!r.ok) throw new Error('No candles')
-      return ((await r.json()) as { candles: Candle[] }).candles
-    },
+    ...candlesQuery(id ?? '', tf),
+    select: last200,
     enabled: id != null,
     staleTime: 60_000,
     refetchOnWindowFocus: false,
-    retry: 1,
   })
 }
 

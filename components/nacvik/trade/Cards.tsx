@@ -13,6 +13,8 @@ import { cx, Dot, Ex, HoldButton, Ring, signed, SPRING, tone } from '../bits'
 import { useHx } from '../state'
 import { DebriefBlock, DebriefPending, useDebrief } from '../Debrief'
 import { BASICS, BASIC_NAME, COURSE_N } from '@/lib/course/debrief'
+import { grossPnl } from '@/lib/practice/math'
+import { verdictOf } from '@/lib/agent/judge'
 
 /**
  * The panel under the chart changes job: the open trade (its result live, what closing now leaves after fees,
@@ -114,6 +116,96 @@ export function PositionCard({ p, onClose }: { p: Pos; onClose: () => void }) {
       <button data-close onClick={onClose} className="press mt-3 w-full h-[54px] rounded-[18px] text-[16.5px] font-semibold" style={{ boxShadow: 'inset 0 0 0 1.5px var(--ink)' }}>
         {its ? 'Close its trade' : 'Close position'}
       </button>
+    </div>
+  )
+}
+
+/**
+ * One of its practice trades, opened from the list under the chart: where it stands, its lines, and the reason it
+ * wrote when it opened it. Practice money; it closes on its own stop or take profit.
+ */
+export function PracticeCard({ p, onAnswer, onBack }: { p: PositionView; onAnswer: () => void; onBack: () => void }) {
+  const now = useNow()
+  const pnl = p.upnl ?? 0
+  // What it makes or loses at each line, the way the list counts it: price move, then funding so far.
+  const at = (x: number) => grossPnl(p.side, p.qty, p.entry, x) - p.funding
+  const shade = Math.abs(pnl) < 0.0005 ? 'var(--ink)' : pnl > 0 ? 'var(--up)' : 'var(--down)'
+  const said = verdictOf(p.context)
+  const ends = p.stop != null && p.target != null ? 'its stop or take profit' : p.stop != null ? 'its stop' : p.target != null ? 'its take profit' : null
+  return (
+    <div data-practice-card={p.id} className="min-w-0">
+      <div className="flex items-center justify-between gap-3">
+        <span className="text-[13.5px] font-semibold flex items-center gap-2 min-w-0">
+          <Ring size={11} />
+          <span className="truncate">
+            Its practice trade <span style={{ color: 'var(--ink-3)', fontWeight: 500 }}>· {p.side === 'long' ? 'Long' : 'Short'} {p.symbol} {p.leverage}×</span>
+          </span>
+        </span>
+        <span className="text-[12.5px] num font-medium shrink-0" style={{ color: 'var(--ink-3)' }}>
+          open {held(Math.max(0, now - p.opened_at))}
+        </span>
+      </div>
+      <div className="flex items-baseline gap-3 mt-1">
+        <span className="wide num text-[46px] leading-[1.02]" style={{ color: shade }} data-pnl>
+          {p.upnl == null ? '…' : fine(pnl)}
+        </span>
+        <span className="num text-[15px] font-semibold" style={{ color: shade }}>
+          {p.upnl != null && p.margin > 0 ? `${pnl >= 0 ? '+' : '−'}${Math.abs((pnl / p.margin) * 100).toFixed(2)}%` : ''}
+        </span>
+      </div>
+      <p className="text-[14px] mt-1" style={{ color: 'var(--ink-2)' }}>
+        Practice money.{ends && ` It closes at ${ends}.`}
+      </p>
+      <div className="grid grid-cols-4 gap-2 mt-3 pt-3" style={{ borderTop: '1px solid var(--line)' }}>
+        <Cell k="Size">{usd(p.size)}</Cell>
+        <Cell k="Entry">{px(p.entry).replace('$', '')}</Cell>
+        <Cell k="Stop" color="var(--down)">
+          {p.stop != null ? px(p.stop).replace('$', '') : 'none'}
+        </Cell>
+        <Cell k="Take profit" color={p.target != null ? 'var(--up)' : 'var(--ink-3)'}>
+          {p.target != null ? px(p.target).replace('$', '') : 'none'}
+        </Cell>
+      </div>
+      {(p.stop != null || p.target != null) && (
+        <p className="text-[13.5px] leading-snug num mt-2.5" style={{ color: 'var(--ink-2)' }} data-practice-ends>
+          {p.stop != null && (
+            <>
+              At its stop <b className="font-semibold" style={{ color: 'var(--down)' }}>{fine(at(p.stop))}</b>
+            </>
+          )}
+          {p.stop != null && p.target != null && ', at its take profit '}
+          {p.stop == null && p.target != null && 'At its take profit '}
+          {p.target != null && (
+            <b className="font-semibold" style={{ color: 'var(--up)' }}>
+              {fine(at(p.target))}
+            </b>
+          )}
+          .
+        </p>
+      )}
+      {p.why && (
+        <div className="mt-3 pt-3" style={{ borderTop: '1px solid var(--line)' }} data-practice-why>
+          <div className="text-[11.5px] font-medium" style={{ color: 'var(--ink-3)' }}>
+            Why it opened it
+          </div>
+          <p className="text-[14px] leading-snug mt-1">{p.why}</p>
+        </div>
+      )}
+      {said && (
+        <p className="text-[13.5px] mt-2.5" style={{ color: 'var(--ink-2)' }} data-practice-said>
+          You said you’d {said === 'yes' ? 'take' : 'skip'} it.
+        </p>
+      )}
+      <div className="mt-3 flex gap-2">
+        {said == null && (
+          <button type="button" onClick={onAnswer} className="press flex-1 h-[54px] rounded-[18px] text-[16px] font-semibold" style={{ background: 'var(--ink)', color: 'var(--on-ink)' }} data-practice-answer>
+            Would you take it?
+          </button>
+        )}
+        <button type="button" onClick={onBack} className="press flex-1 h-[54px] rounded-[18px] text-[16px] font-semibold" style={{ boxShadow: 'inset 0 0 0 1.5px var(--ink)' }} data-practice-back>
+          Back to your ticket
+        </button>
+      </div>
     </div>
   )
 }

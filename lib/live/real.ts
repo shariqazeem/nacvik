@@ -394,14 +394,24 @@ async function flowsOf(wallet: string, maxAgeMs: number): Promise<PacBalanceEven
 }
 
 /**
+ * How old today's history reads may be on a first look. Pacifica adds an equity point every 15 minutes, so a point
+ * read a few minutes ago draws the same day; the account's equity itself is always read fresh. These two history
+ * reads are Pacifica's costliest, and a screen asks for today every few seconds: read every time, they spent the
+ * credits a chart needs. Before any day stop holds, todayOf reads everything again with nothing kept (FRESH).
+ */
+type ReadAges = { points: number; flows: number }
+const FIRST_LOOK: ReadAges = { points: 5 * 60_000, flows: 60_000 }
+const FRESH: ReadAges = { points: 0, flows: 0 }
+
+/**
  * Today's PnL from Pacifica's own numbers. With its equity history: its own arithmetic (pnlToday). Without it
  * (a new account has no points for its first minutes): the equity against the day's first reading, less what
  * Pacifica credited after that reading. Null when Pacifica's balance history didn't answer: no stop is decided
  * on a guess.
  */
-async function pacificaPnl(wallet: string, equity: number, day: number, maxAgeMs: number, start: { equity: number; ms: number } | null): Promise<number | null> {
+async function pacificaPnl(wallet: string, equity: number, day: number, ages: ReadAges, start: { equity: number; ms: number } | null): Promise<number | null> {
   const dayStartMs = day * 86_400_000
-  const [points, flows] = await Promise.all([cached(`eq:${wallet}:${day}`, maxAgeMs, () => pacEquityHistory(wallet, dayStartMs - 2 * 3_600_000)).catch(() => []), flowsOf(wallet, maxAgeMs)])
+  const [points, flows] = await Promise.all([cached(`eq:${wallet}:${day}`, ages.points, () => pacEquityHistory(wallet, dayStartMs - 2 * 3_600_000)).catch(() => []), flowsOf(wallet, ages.flows)])
   return pnlToday({ equityNow: equity, points, flows, dayStartMs }) ?? (start ? equity - start.equity - flowsAfter(start.ms, flows) : null)
 }
 
@@ -432,15 +442,15 @@ async function todayOf(wallet: string, r: AccountRow | undefined, equity: number
   const start = startOf(r)
   // The day stop is a share of the money the day had to trade: its first reading, plus what came in or went
   // out on Pacifica since.
-  const flows = read && start ? await flowsOf(wallet, 5_000).catch(() => null) : null
+  const flows = read && start ? await flowsOf(wallet, FIRST_LOOK.flows).catch(() => null) : null
   // Your agent's size and its own day stop, earned on its real record.
   const size = earnedFor(wallet)
   const stops = dayStops(start ? start.equity + (flows ? flowsAfter(start.ms, flows) : 0) : read ? equity : null, mine, size.dayStopUsd)
   const was = { agent: r?.stopped_day === day, you: r?.mine_stopped_day === day }
   const held = (pnl: number | null): Today => ({ pnl, stopped: was.agent || was.you, mineStopped: was.you, stops, mine, size })
   if (!read) return held(null)
-  const pnl = await pacificaPnl(wallet, equity, day, 5_000, start).catch(() => null)
-  const crosses = (x: number) => ({ agent: !was.agent && stoppedToday(x, stops.agent), you: !was.you && stops.you != null && stoppedToday(x, stops.you) })
+  const pnl = await pacificaPnl(wallet, equity, day, FIRST_LOOK, start).catch(() => null)
+  const crosses = (x: number, s = stops) => ({ agent: !was.agent && stoppedToday(x, s.agent), you: !was.you && s.you != null && stoppedToday(x, s.you) })
   if (pnl == null) return held(null)
   const first = crosses(pnl)
   if (!first.agent && !first.you) return held(pnl)
@@ -449,29 +459,33 @@ async function todayOf(wallet: string, r: AccountRow | undefined, equity: number
   forgetReads(wallet)
   const again = await pacAccount(wallet).catch(() => null)
   const eq = again ? Number(again.account_equity) : NaN
-  const sure = Number.isFinite(eq) ? await pacificaPnl(wallet, eq, day, 0, start).catch(() => null) : null
+  const sure = Number.isFinite(eq) ? await pacificaPnl(wallet, eq, day, FRESH, start).catch(() => null) : null
   // Couldn't read it again: no new orders this time from whoever crossed, but the day isn't stopped on one read.
   if (sure == null) return { pnl, stopped: true, mineStopped: was.you || first.you, stops, mine, size }
-  const now2 = crosses(sure)
+  // The stops themselves on that same fresh history (already read, so no new request): money that came in or went
+  // out in the last minute counts before a day stops.
+  const fresh = start ? await flowsOf(wallet, 5_000).catch(() => null) : null
+  const sureStops = start && fresh ? dayStops(start.equity + flowsAfter(start.ms, fresh), mine, size.dayStopUsd) : stops
+  const now2 = crosses(sure, sureStops)
   if (r && now2.you) {
     db().prepare('UPDATE live_accounts SET mine_stopped_day = ? WHERE wallet = ?').run(day, wallet)
     r.mine_stopped_day = day
-    const text = `Trading stopped for today: the account is down ${usd(-sure)}, past your day stop of −${usd(stops.you ?? 0)} (${+(mine.dailyPct * 100).toFixed(1)}% of the account). It opens again at 00:00 UTC.`
+    const text = `Trading stopped for today: the account is down ${usd(-sure)}, past your day stop of −${usd(sureStops.you ?? 0)} (${+(mine.dailyPct * 100).toFixed(1)}% of the account). It opens again at 00:00 UTC.`
     const id = event(wallet, 'live_stopped', text)
     step(wallet, 'real', 'manage', text, { key: `e:${id}` })
-    notify(wallet, stopNotice({ day, lossUsd: -sure, limitUsd: stops.you ?? 0 }))
+    notify(wallet, stopNotice({ day, lossUsd: -sure, limitUsd: sureStops.you ?? 0 }))
   }
   if (r && now2.agent) {
     db().prepare('UPDATE live_accounts SET stopped_day = ? WHERE wallet = ?').run(day, wallet)
     r.stopped_day = day
     if (!now2.you) {
-      const text = `Your agent stopped for today: the account is down ${usd(-sure)}, past its −${usd(stops.agent)} day stop. It trades again at 00:00 UTC.`
+      const text = `Your agent stopped for today: the account is down ${usd(-sure)}, past its −${usd(sureStops.agent)} day stop. It trades again at 00:00 UTC.`
       const id = event(wallet, 'live_stopped', text)
       step(wallet, 'real', 'manage', text, { key: `e:${id}` })
     }
   }
   const you = was.you || now2.you
-  return { pnl: sure, stopped: was.agent || now2.agent || you, mineStopped: you, stops, mine, size }
+  return { pnl: sure, stopped: was.agent || now2.agent || you, mineStopped: you, stops: sureStops, mine, size }
 }
 
 // ---- orders: yours, your agent's, and closing ----

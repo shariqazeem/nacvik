@@ -21,7 +21,8 @@ import { IDLE, RAISED, type Machine, type MLevel, type MState } from './machine'
  */
 
 export type LineKey = 'stop' | 'target' | 'entry'
-export type ChartLine = { k: LineKey; price: number; label: string; drag?: boolean }
+/** `its`: one of your agent's practice trades, drawn in its colour beside yours. */
+export type ChartLine = { k: LineKey; price: number; label: string; drag?: boolean; its?: boolean }
 export type YouMark = { price: number; ts: number | null }
 /** Where this leverage closes you out: drawn while you decide, and while a trade is open. */
 export type LiqMark = { price: number; lev: number; side: 'long' | 'short'; dist: number }

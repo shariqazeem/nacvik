@@ -36,31 +36,44 @@ function keep(market: string, tf: Tf, list: Candle[]) {
   } catch {}
 }
 
-/** `deep`: the 500 candles a chart you can move back in time needs, instead of the last 160. */
-export function useCandles(market: string, tf: Tf, refreshMs = 30_000, deep = false) {
-  const key = deep ? `${market}:deep` : market
-  return useQuery({
-    queryKey: ['venue-candles', market, tf, deep ? 'deep' : 'last'],
-    queryFn: async () => {
+/**
+ * One request per market and candle size: the 500 candles a chart you can move back in time needs. Every screen
+ * that wants the last 160 reads the same answer, so opening a market asks Pacifica once, not once per screen.
+ */
+export function candlesQuery(market: string, tf: Tf) {
+  return {
+    queryKey: ['venue-candles', market, tf],
+    queryFn: async (): Promise<Candle[]> => {
       try {
-        const r = await fetch(`/api/candles?id=${encodeURIComponent(market)}&tf=${tf}${deep ? '&all=1' : ''}`, { signal: AbortSignal.timeout(12_000) })
+        const r = await fetch(`/api/candles?id=${encodeURIComponent(market)}&tf=${tf}&all=1`, { signal: AbortSignal.timeout(12_000) })
         if (!r.ok) throw new Error('No candles')
-        const list = ((await r.json()) as { candles: Candle[] }).candles.slice(deep ? -500 : -160)
-        if (list.length) keep(key, tf, list)
+        const list = ((await r.json()) as { candles: Candle[] }).candles.slice(-500)
+        if (list.length) keep(market, tf, list)
         return list
       } catch (e) {
         // The venue didn't answer: keep drawing the last candles and ask again quietly.
-        const last = lastGood(key, tf)
+        const last = lastGood(market, tf)
         if (last) return last
         throw e
       }
     },
-    placeholderData: () => lastGood(key, tf) ?? (deep ? lastGood(market, tf) : undefined),
-    // One upstream failure is at most four requests: now, then 1 s, 3 s and 9 s later. After that, every 30 s.
+    placeholderData: () => lastGood(market, tf),
+    // One upstream failure is at most four requests: now, then 1 s, 3 s and 9 s later.
     retry: 3,
-    retryDelay: n => 1000 * 3 ** n,
-    refetchInterval: q => (q.state.status === 'error' ? 30_000 : refreshMs),
+    retryDelay: (n: number) => 1000 * 3 ** n,
     staleTime: 20_000,
+  }
+}
+
+const last160 = (list: Candle[]) => list.slice(-160)
+
+/** `deep`: all 500 candles, for a chart you can move back in time; otherwise the last 160. */
+export function useCandles(market: string, tf: Tf, refreshMs = 30_000, deep = false) {
+  return useQuery({
+    ...candlesQuery(market, tf),
+    select: deep ? undefined : last160,
+    // A market with nothing drawn yet asks again every 3 s until it has candles; after that, every refreshMs.
+    refetchInterval: q => (q.state.status === 'error' ? (q.state.data?.length ? 30_000 : 3_000) : refreshMs),
   })
 }
 

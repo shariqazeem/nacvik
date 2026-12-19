@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Tf } from '@/lib/markets/types'
+import { grossPnl } from '@/lib/practice/math'
+import type { PositionView } from '@/lib/views'
 import { compact, pct, px, usd } from '@/lib/client/format'
 import { keepSample, samplesBetween } from '@/lib/client/samples'
 import { runbackOf, type How } from '@/lib/client/runback'
@@ -25,7 +27,7 @@ import { useExampleClose } from './useExampleClose'
 import { Ticket } from '../desk/Ticket'
 import { useRemember } from './useRemember'
 import { RememberRow } from './Remember'
-import { CloseSheet, fine, livePnl, pnlNow, PositionCard, ResultCard } from './Cards'
+import { CloseSheet, fine, livePnl, pnlNow, PositionCard, PracticeCard, ResultCard } from './Cards'
 import { ArmLog, NowLine } from './Strip'
 import { StartHere } from './StartHere'
 import { zoneHalfOf } from '@/lib/agent/style'
@@ -145,6 +147,13 @@ export function TradeScreen({ home = false }: { home?: boolean }) {
   )
   const its = ex ? exIts : (open.find(p => p.by === 'agent') ?? null)
   const holding: Pos | null = mine ?? its
+  // One of its practice trades, opened from the list under the chart: drawn on its market's chart beside yours.
+  const [seeIts, setSeeIts] = useState<number | null>(null)
+  const seen = seeIts != null && !ex ? ((v.me?.agent.open ?? []).find(p => p.id === seeIts) ?? null) : null
+  const seenHere = seen && seen.market_id === v.marketId ? seen : null
+  useEffect(() => {
+    if (seen && seen.market_id !== v.marketId) setSeeIts(null)
+  }, [v.marketId]) // eslint-disable-line react-hooks/exhaustive-deps
   const pr = h.proposal
   // A deposit confirmed on Solana that your account doesn't show yet: said over the ticket, counted in seconds.
   const coming = t.connected && !v.funded ? ((v.real.activity ?? []).find(a => a.kind === 'deposit' && a.status === 'pending') ?? null) : null
@@ -378,12 +387,19 @@ export function TradeScreen({ home = false }: { home?: boolean }) {
       // What it asks you to take, drawn before you answer: its stop and its target, in dollars, fees in.
       out.push({ k: 'stop', price: pr.stop, label: `Its stop ${signed(-pr.worstUsd)}` })
       if (pr.target != null && pr.bestUsd != null) out.push({ k: 'target', price: pr.target, label: `Its target ${signed(pr.bestUsd)}` })
-    } else if (t.n && !asked && !closed) {
+    } else if (t.n && !asked && !closed && !seenHere) {
       out.push({ k: 'stop', price: t.n.stop, label: `Stop ${signed(-t.n.risk)}`, drag: true })
       if (t.n.target != null && t.n.win != null) out.push({ k: 'target', price: t.n.target, label: `Take profit ${signed(t.n.win)}${t.offer?.on ? ' · its level' : ''}`, drag: true })
     }
+    if (seenHere) {
+      // Its practice trade, in its colour, with what it makes or loses at each line (practice money, as in the list).
+      const at = (x: number) => grossPnl(seenHere.side, seenHere.qty, seenHere.entry, x) - seenHere.funding
+      out.push({ k: 'entry', price: seenHere.entry, label: `Its practice in ${px(seenHere.entry).replace('$', '')}`, its: true })
+      if (seenHere.stop != null) out.push({ k: 'stop', price: seenHere.stop, label: `Its stop ${signed(at(seenHere.stop))}`, its: true })
+      if (seenHere.target != null) out.push({ k: 'target', price: seenHere.target, label: `Its take profit ${signed(at(seenHere.target))}`, its: true })
+    }
     return out
-  }, [holding?.key, holding?.stop, holding?.target, holding?.entry, armTrade, t.n, t.offer?.on, asked, pr, closed, levels])
+  }, [holding?.key, holding?.stop, holding?.target, holding?.entry, armTrade, t.n, t.offer?.on, asked, pr, closed, levels, seenHere?.id, seenHere?.stop, seenHere?.target, seenHere?.funding])
 
   const onDrag = useCallback((k: 'stop' | 'target' | 'entry', p: number) => (k === 'stop' ? t.dragStop(p) : k === 'target' ? t.dragTarget(p) : undefined), [t])
   const replayId = exClose ? null : (lesson?.id ?? null)
@@ -619,6 +635,8 @@ export function TradeScreen({ home = false }: { home?: boolean }) {
     <PositionCard p={holding} onClose={() => (holding.key.startsWith('ex-') ? tell('This one is an example. A real trade closes from here.') : setCloseOpen(true))} />
   ) : closed ? (
     <ResultCard c={closed} lesson={lesson} onNext={next} onReplay={replayId != null ? () => h.setReplay({ kind: 'trade', id: replayId, fresh: false }) : null} onRule={() => machine.say('Written into the playbook. I’ll hold us both to it.', 'Notes', 'rule-made')} example={exClose != null} />
+  ) : seenHere ? (
+    <PracticeCard p={seenHere} onAnswer={() => h.go('agent')} onBack={() => setSeeIts(null)} />
   ) : (
     <>
       {coming && <OnItsWay amount={coming.amount} at={coming.at} />}
@@ -645,7 +663,14 @@ export function TradeScreen({ home = false }: { home?: boolean }) {
               {finding}
             </div>
           )}
-          <BelowChart holding={holding} />
+          <BelowChart
+            holding={holding}
+            seeing={seenHere?.id ?? null}
+            onSee={p => {
+              if (p.market_id !== v.marketId) v.pick(p.market_id)
+              setSeeIts(cur => (cur === p.id && p.market_id === v.marketId ? null : p.id))
+            }}
+          />
         </section>
         <aside className="tr-side min-w-0">
           <div className="min-w-0">{panel}</div>
@@ -694,8 +719,11 @@ function OnItsWay({ amount, at }: { amount: number; at: number }) {
   )
 }
 
-/** Under the chart on a desktop: your open trades and its practice trades, as a venue lists them. */
-function BelowChart({ holding }: { holding: Pos | null }) {
+/**
+ * Under the chart on a desktop: your open trades and its practice trades, as a venue lists them. A trade opens on
+ * its own market's chart: yours with its lines, its practice trade with its lines in its colour.
+ */
+function BelowChart({ holding, seeing, onSee }: { holding: Pos | null; seeing: number | null; onSee: (p: PositionView) => void }) {
   const h = useHx()
   const { v } = h
   const [tab, setTab] = useState<'positions' | 'calls' | 'history'>('positions')
@@ -741,8 +769,16 @@ function BelowChart({ holding }: { holding: Pos | null }) {
               (all.length ? (
                 all.map(p => {
                   const pnl = pnlNow(v, p)
+                  const here = p.marketId === v.marketId
                   return (
-                    <tr key={p.key} style={{ borderTop: '1px solid var(--line-2)' }}>
+                    <tr
+                      key={p.key}
+                      style={{ borderTop: '1px solid var(--line-2)', background: here ? 'var(--panel)' : undefined }}
+                      className="cursor-pointer hover:bg-paper-2"
+                      onClick={() => p.marketId !== h.v.marketId && h.v.pick(p.marketId)}
+                      title={here ? undefined : `Open ${p.symbol}’s chart`}
+                      data-position-row={p.key}
+                    >
                       <td className="py-2.5 font-semibold">
                         <span className="flex items-center gap-2">
                           {p.by === 'agent' ? <Ring size={10} /> : <Dot size={8} />}
@@ -766,7 +802,15 @@ function BelowChart({ holding }: { holding: Pos | null }) {
             {tab === 'calls' &&
               (calls.length ? (
                 calls.map(p => (
-                  <tr key={p.id} style={{ borderTop: '1px solid var(--line-2)' }}>
+                  <tr
+                    key={p.id}
+                    style={{ borderTop: '1px solid var(--line-2)', background: seeing === p.id ? 'var(--panel)' : undefined }}
+                    className="cursor-pointer hover:bg-paper-2"
+                    onClick={() => onSee(p)}
+                    aria-pressed={seeing === p.id}
+                    title={seeing === p.id ? 'Back to your ticket' : `See it on ${p.symbol}’s chart`}
+                    data-practice-row={p.id}
+                  >
                     <td className="py-2.5 font-semibold">
                       <span className="flex items-center gap-2">
                         <Ring size={10} /> {p.side === 'long' ? 'Long' : 'Short'} {p.symbol} {p.leverage}× <span className="cap text-[10.5px] px-1.5 py-[1px] rounded-[4px]" style={{ border: '1px solid var(--line)', color: 'var(--ink-3)' }}>Practice</span>
@@ -778,7 +822,7 @@ function BelowChart({ holding }: { holding: Pos | null }) {
                     <td className="font-semibold" style={{ color: tone(p.upnl ?? 0) }}>
                       {signed(p.upnl ?? 0)}
                       {verdictOf(p.context) == null && (
-                        <button type="button" onClick={() => h.go('agent')} className="press ml-2 k-small underline underline-offset-4" data-would-practice={p.id}>
+                        <button type="button" onClick={e => (e.stopPropagation(), h.go('agent'))} className="press ml-2 k-small underline underline-offset-4" data-would-practice={p.id}>
                           Would you take it?
                         </button>
                       )}
