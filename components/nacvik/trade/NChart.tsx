@@ -800,7 +800,7 @@ class Ink implements ISeriesPrimitive<Time> {
     this.onMarks(grips)
 
     // Your lines, each with its pill at the right: the pill is what you hold to drag it.
-    const pills: { y: number; text: string; fill: string; color: string; grip: boolean }[] = []
+    const pills: { y: number; text: string; fill: string; color: string; grip: boolean; its: boolean }[] = []
     for (const ln of sc.lines) {
       const ly = this.y(ln.price)
       if (ly == null) continue
@@ -814,12 +814,27 @@ class Ink implements ISeriesPrimitive<Time> {
       c.lineTo(w, ly)
       c.stroke()
       c.restore()
-      pills.push({ y: ly, text: ln.label, fill: col, color: ln.k === 'entry' && !ln.its ? p.onInk : '#FFFFFF', grip: !!ln.drag })
+      pills.push({ y: ly, text: ln.label, fill: col, color: ln.k === 'entry' && !ln.its ? p.onInk : '#FFFFFF', grip: !!ln.drag, its: !!ln.its })
       if (ln.drag) handles[ln.k] = ly
     }
-    pills.sort((a, b) => a.y - b.y)
-    for (let i = 1; i < pills.length; i++) if (pills[i].y - pills[i - 1].y < PILL_GAP) pills[i].y = pills[i - 1].y + PILL_GAP
-    for (const q of pills) pill(c, q.text, L - 2, q.y, q.fill, q.color, p, 'left', q.grip)
+    // Its practice trade's pills stand in a column of their own, beside yours: two trades on one market, a few cents
+    // apart, never stack their words on each other.
+    const column = (list: typeof pills, x: number) => {
+      list.sort((a, b) => a.y - b.y)
+      for (let i = 1; i < list.length; i++) if (list[i].y - list[i - 1].y < PILL_GAP) list[i].y = list[i - 1].y + PILL_GAP
+      let edge = x
+      for (const q of list) {
+        const box = pill(c, q.text, x, q.y, q.fill, q.color, p, 'left', q.grip)
+        edge = Math.max(edge, box.x + box.w)
+      }
+      return edge
+    }
+    const ownPills = pills.filter(q => !q.its)
+    const edge = column(ownPills, L - 2)
+    column(
+      pills.filter(q => q.its),
+      ownPills.length ? edge + 8 : L - 2,
+    )
 
     // You: the dot where you got in.
     if (sc.you) {

@@ -124,7 +124,7 @@ export function PositionCard({ p, onClose }: { p: Pos; onClose: () => void }) {
  * One of its practice trades, opened from the list under the chart: where it stands, its lines, and the reason it
  * wrote when it opened it. Practice money; it closes on its own stop or take profit.
  */
-export function PracticeCard({ p, onAnswer, onBack }: { p: PositionView; onAnswer: () => void; onBack: () => void }) {
+export function PracticeCard({ p, apart, back, onAnswer, onBack }: { p: PositionView; apart: string | null; back: string; onAnswer: () => void; onBack: () => void }) {
   const now = useNow()
   const pnl = p.upnl ?? 0
   // What it makes or loses at each line, the way the list counts it: price move, then funding so far.
@@ -154,7 +154,7 @@ export function PracticeCard({ p, onAnswer, onBack }: { p: PositionView; onAnswe
         </span>
       </div>
       <p className="text-[14px] mt-1" style={{ color: 'var(--ink-2)' }}>
-        Practice money.{ends && ` It closes at ${ends}.`}
+        Practice money{apart ? `, apart from ${apart}` : ''}.{ends && ` It closes at ${ends}.`}
       </p>
       <div className="grid grid-cols-4 gap-2 mt-3 pt-3" style={{ borderTop: '1px solid var(--line)' }}>
         <Cell k="Size">{usd(p.size)}</Cell>
@@ -203,7 +203,7 @@ export function PracticeCard({ p, onAnswer, onBack }: { p: PositionView; onAnswe
           </button>
         )}
         <button type="button" onClick={onBack} className="press flex-1 h-[54px] rounded-[18px] text-[16px] font-semibold" style={{ boxShadow: 'inset 0 0 0 1.5px var(--ink)' }} data-practice-back>
-          Back to your ticket
+          {back}
         </button>
       </div>
     </div>

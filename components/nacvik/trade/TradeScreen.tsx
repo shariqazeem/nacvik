@@ -329,7 +329,7 @@ export function TradeScreen({ home = false }: { home?: boolean }) {
   }, [holding?.key, holding?.stop, holding?.target]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // The ticket is on the page now, on a phone too: while nothing is open, asked or just closed, you are deciding.
-  const deciding = !holding && !asked && !closed && !!t.n
+  const deciding = !holding && !asked && !closed && !seenHere && !!t.n
   // A closed trade on screen (its result and run-back) puts the ticket away: nothing to measure until the next one.
   const draft: ArmDraft = !holding && !closed && t.n ? { side: t.d.side, stop: t.n.stop, stopUsd: t.n.risk, target: t.n.target, targetUsd: t.n.win, seq: t.dragSeq, lev: t.lev, liq: t.n.liq } : null
   // The ticket remembers: what this order repeats from your own trades, and the course's lesson for it.
@@ -631,12 +631,20 @@ export function TradeScreen({ home = false }: { home?: boolean }) {
       <ProposalCard p={pr} c={c} actions={false} />
       <ProposalActions p={pr} c={c} className="mt-3" />
     </div>
+  ) : seenHere ? (
+    // The practice trade you opened from the list, even on a market where a real trade is open: that one stays on
+    // the chart, and one tap brings its card back.
+    <PracticeCard
+      p={seenHere}
+      apart={holding ? (holding.by === 'agent' ? 'its real trade here' : 'your real trade here') : null}
+      back={holding ? (holding.by === 'agent' ? 'Back to its real trade' : 'Back to your trade') : closed ? 'Back to your result' : 'Back to your ticket'}
+      onAnswer={() => h.go('agent')}
+      onBack={() => setSeeIts(null)}
+    />
   ) : holding ? (
     <PositionCard p={holding} onClose={() => (holding.key.startsWith('ex-') ? tell('This one is an example. A real trade closes from here.') : setCloseOpen(true))} />
   ) : closed ? (
     <ResultCard c={closed} lesson={lesson} onNext={next} onReplay={replayId != null ? () => h.setReplay({ kind: 'trade', id: replayId, fresh: false }) : null} onRule={() => machine.say('Written into the playbook. I’ll hold us both to it.', 'Notes', 'rule-made')} example={exClose != null} />
-  ) : seenHere ? (
-    <PracticeCard p={seenHere} onAnswer={() => h.go('agent')} onBack={() => setSeeIts(null)} />
   ) : (
     <>
       {coming && <OnItsWay amount={coming.amount} at={coming.at} />}
@@ -669,6 +677,10 @@ export function TradeScreen({ home = false }: { home?: boolean }) {
             onSee={p => {
               if (p.market_id !== v.marketId) v.pick(p.market_id)
               setSeeIts(cur => (cur === p.id && p.market_id === v.marketId ? null : p.id))
+            }}
+            onPosition={p => {
+              if (p.marketId !== v.marketId) v.pick(p.marketId)
+              setSeeIts(null)
             }}
           />
         </section>
@@ -723,7 +735,7 @@ function OnItsWay({ amount, at }: { amount: number; at: number }) {
  * Under the chart on a desktop: your open trades and its practice trades, as a venue lists them. A trade opens on
  * its own market's chart: yours with its lines, its practice trade with its lines in its colour.
  */
-function BelowChart({ holding, seeing, onSee }: { holding: Pos | null; seeing: number | null; onSee: (p: PositionView) => void }) {
+function BelowChart({ holding, seeing, onSee, onPosition }: { holding: Pos | null; seeing: number | null; onSee: (p: PositionView) => void; onPosition: (p: Pos) => void }) {
   const h = useHx()
   const { v } = h
   const [tab, setTab] = useState<'positions' | 'calls' | 'history'>('positions')
@@ -775,7 +787,7 @@ function BelowChart({ holding, seeing, onSee }: { holding: Pos | null; seeing: n
                       key={p.key}
                       style={{ borderTop: '1px solid var(--line-2)', background: here ? 'var(--panel)' : undefined }}
                       className="cursor-pointer hover:bg-paper-2"
-                      onClick={() => p.marketId !== h.v.marketId && h.v.pick(p.marketId)}
+                      onClick={() => onPosition(p)}
                       title={here ? undefined : `Open ${p.symbol}’s chart`}
                       data-position-row={p.key}
                     >
