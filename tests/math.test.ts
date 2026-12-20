@@ -40,3 +40,11 @@ test('stops must sit on the right side and before liquidation', () => {
   assert.match(stopProblem('long', 100, 92.5, 90, null)!, /liquidation/)
   assert.match(stopProblem('short', 100, 107.5, null, 101)!, /below/)
 })
+
+test('funding: under a tenth of a cent an hour is said in words, never $0.000', async () => {
+  const { fundingLine } = await import('../components/nacvik/trade/useArm')
+  assert.equal(fundingLine(0.000224), 'Funding costs this trade less than $0.001 an hour at today’s rate.')
+  assert.equal(fundingLine(-0.0002), 'Funding pays this trade less than $0.001 an hour at today’s rate.')
+  assert.equal(fundingLine(0.0123), 'Funding costs this trade $0.012 an hour at today’s rate.')
+  assert.equal(fundingLine(-0.25), 'Funding pays this trade $0.25 an hour at today’s rate.')
+})

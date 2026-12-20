@@ -21,6 +21,11 @@ const money = (n: number) => {
   const a = Math.abs(n)
   return `$${a < 0.1 && a > 0 ? a.toFixed(3) : a.toFixed(2)}`
 }
+/** An hour of funding, in words: under a tenth of a cent says so, never "$0.000". */
+export const fundingLine = (perHour: number) => {
+  const amount = Math.abs(perHour) < 0.0005 ? 'less than $0.001' : money(perHour)
+  return perHour >= 0 ? `Funding costs this trade ${amount} an hour at today’s rate.` : `Funding pays this trade ${amount} an hour at today’s rate.`
+}
 
 export type ArmTrade = {
   key: string
@@ -217,7 +222,7 @@ export function useArm({
       }
       if (funding != null && Math.abs(funding) > 0) {
         const perHour = trade.size * funding * (trade.side === 'long' ? 1 : -1)
-        options.push({ kind: 'say', key: `funding:${trade.key}`, line: perHour >= 0 ? `Funding costs this trade ${money(perHour)} an hour at today’s rate.` : `Funding pays this trade ${money(-perHour)} an hour at today’s rate.` })
+        options.push({ kind: 'say', key: `funding:${trade.key}`, line: fundingLine(perHour) })
       }
       const pick = options.find(o => o.key !== lastMeasure.current?.key && !(o.kind === 'say' && machine.s.last === o.key))
       if (!pick) return
