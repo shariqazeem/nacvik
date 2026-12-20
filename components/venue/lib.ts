@@ -11,10 +11,11 @@ import { levelWas, type LevelWas } from '@/lib/levels'
 
 export type Tab = 'trade' | 'markets' | 'agent' | 'account'
 
-/** Funding per hour as a signed percentage, the way venues print it: +0.0013%. */
+/** Funding per hour as a signed percentage, the way venues print it: +0.0013%. None at all reads 0%, not 0.0000%. */
 export function fundingText(f: number | null | undefined): string {
   if (f == null || !Number.isFinite(f)) return '—'
   const v = f * 100
+  if (v === 0) return '0%'
   return `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(4)}%`
 }
 

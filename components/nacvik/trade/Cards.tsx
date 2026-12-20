@@ -27,7 +27,8 @@ import { verdictOf } from '@/lib/agent/judge'
 export function fine(n: number, sign = true) {
   const a = Math.abs(n)
   if (a < 0.0005) return usd(0) // never "−$0.000"
-  if (a < 0.01) return `${sign ? (n > 0 ? '+' : '−') : n < 0 ? '−' : ''}$${a.toFixed(3)}`
+  // Under a cent once rounded: $0.0096 is "$0.01", never "$0.010".
+  if (Math.round(a * 1000) < 10) return `${sign ? (n > 0 ? '+' : '−') : n < 0 ? '−' : ''}$${a.toFixed(3)}`
   return sign ? signed(n) : usd(n)
 }
 
