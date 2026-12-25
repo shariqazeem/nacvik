@@ -14,7 +14,7 @@ const TOKEN_PROGRAM = new PublicKey('TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA
 const ATA_PROGRAM = new PublicKey('ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL')
 /** sha256("global:deposit")[0..8]: the Anchor tag of the deposit instruction. */
 const DEPOSIT_TAG = [242, 35, 198, 137, 82, 225, 242, 182]
-export const MIN_DEPOSIT = 10
+export { MIN_DEPOSIT } from './limits'
 
 export const usdcAccountOf = (owner: PublicKey) => PublicKey.findProgramAddressSync([owner.toBuffer(), TOKEN_PROGRAM.toBuffer(), USDC_MINT.toBuffer()], ATA_PROGRAM)[0]
 

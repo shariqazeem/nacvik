@@ -5,7 +5,7 @@ export default function manifest(): MetadataRoute.Manifest {
   return {
     name: 'Nacvik',
     short_name: 'Nacvik',
-    description: 'Learn perps on real money. Train the agent that trades for you. Every trade teaches you, and every lesson trains it.',
+    description: 'Train the agent that trades for you. It learns from your trades, and it can’t use your USDC until its practice beats luck and you unlock it.',
     start_url: '/',
     display: 'standalone',
     background_color: '#FFFFFF',

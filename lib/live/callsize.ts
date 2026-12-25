@@ -62,8 +62,3 @@ export async function callSize(
   return why ? { why } : null
 }
 
-/** Forget the account reads (tests, and after a deposit you just made). */
-export function forgetCallReads(wallet?: string) {
-  if (wallet) reads.delete(wallet)
-  else reads.clear()
-}

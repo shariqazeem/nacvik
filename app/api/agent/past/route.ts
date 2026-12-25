@@ -21,7 +21,7 @@ export async function GET(req: NextRequest) {
     const now = editNow(wallet)
     const drift = editDrift(wallet)
     if (p.state !== 'ok') return json({ ...p, taken, now, drift })
-    return json({ ...p, run: { ...p.run, list: p.run.list.slice(0, 60) }, taken, now, drift })
+    return json({ ...p, run: { ...p.run, list: p.run.list.slice(0, 120) }, taken, now, drift })
   } catch (e) {
     console.error('past', e instanceof Error ? e.message : e)
     return fail('Its test on past prices didn’t load. Try again.', 500)
@@ -35,7 +35,7 @@ export async function POST(req: NextRequest) {
   const answer = body?.answer
   if (answer !== 'take' && answer !== 'keep' && answer !== 'back') return fail('Answer take, keep or back.', 400)
   try {
-    return json({ ok: true, said: answerChange(wallet, answer) })
+    return json({ ok: true, ...answerChange(wallet, answer) })
   } catch (e) {
     return fail(e instanceof Error ? e.message : 'That didn’t go through. Try again.', 409)
   }

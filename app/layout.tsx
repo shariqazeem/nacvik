@@ -3,7 +3,8 @@ import { Archivo } from 'next/font/google'
 import { cookies } from 'next/headers'
 import './globals.css'
 import { Providers } from '@/components/Providers'
-import { LOOK_COOKIE } from '@/lib/look'
+import { firstLook } from '@/lib/markets/served'
+import { strangersTry } from '@/lib/open'
 import { COOKIE, isGuest, walletOf } from '@/lib/session'
 
 const site = process.env.NEXT_PUBLIC_SITE_URL ?? 'http://localhost:3100'
@@ -14,14 +15,15 @@ const archivo = Archivo({ subsets: ['latin'], axes: ['wdth'], variable: '--font-
 // Night colours are set before the first paint, so the page never flashes the wrong paper.
 const NIGHT = `try{var q=new URLSearchParams(location.search).get('demo');if(q==='night'||(!q&&localStorage.getItem('nv-night')==='1'))document.documentElement.dataset.night='1'}catch(e){}`
 
-const description = 'Learn perps on real money. Train the agent that trades for you. Every trade teaches you, and every lesson trains it. Perps on Solana, real USDC from $10, a stop on every order. Your first five trades are a course. Your agent learns how you trade, practises with practice money, and tells you when it’s ready. You choose whether to unlock it, and one tap takes it back.'
-const headline = 'Nacvik: learn perps on real money. Train the agent that trades for you.'
+// One story, everywhere a link to Nacvik shows: you trade, it learns, it proves itself, you unlock it.
+const description = 'Trade perps on Solana and an AI agent learns how you trade. It practises on live prices with practice money, and it can’t use your USDC until its practice beats luck and you unlock it.'
+const headline = 'Nacvik: train the agent that trades for you'
 
 export const metadata: Metadata = {
   metadataBase: new URL(site),
-  title: { default: 'Nacvik: learn perps on real money, train the agent that trades for you', template: '%s · Nacvik' },
+  title: { default: headline, template: '%s · Nacvik' },
   description,
-  // The card itself is app/opengraph-image.tsx (and app/twitter-image.tsx for X).
+  // The card itself is app/opengraph-image.png; a public agent has its own (app/r/[name]/opengraph-image.tsx).
   openGraph: { title: headline, description, siteName: 'Nacvik', type: 'website' },
   twitter: { card: 'summary_large_image', title: headline, description, site: '@nacvik' },
   appleWebApp: { capable: true, title: 'Nacvik', statusBarStyle: 'default' },
@@ -45,12 +47,11 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const jar = await cookies()
   const wallet = walletOf(jar.get(COOKIE)?.value)
   const session = { wallet, guest: isGuest(wallet) }
-  const looked = jar.get(LOOK_COOKIE)?.value === '1'
   return (
     <html lang="en" className={archivo.variable} suppressHydrationWarning>
-      <body className="font-sans antialiased">
+      <body>
         <script dangerouslySetInnerHTML={{ __html: NIGHT }} />
-        <Providers now={Math.floor(Date.now() / 1000)} session={session} looked={looked}>
+        <Providers now={Math.floor(Date.now() / 1000)} session={session} tryIt={strangersTry()} look={firstLook()}>
           {children}
         </Providers>
       </body>

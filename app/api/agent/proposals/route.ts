@@ -12,6 +12,6 @@ export async function GET(req: NextRequest) {
     return json({ proposals: proposalsFor(wallet) })
   } catch (e) {
     console.error('proposals', e instanceof Error ? e.message : e)
-    return fail('Your agent’s proposals didn’t load. Try again.', 500)
+    return fail('What your agent asks didn’t load. Try again.', 500)
   }
 }

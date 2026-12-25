@@ -1,31 +1,24 @@
-import { jupCandles, jupPrices, jupSearch, jupToken, jupTrending, type JupToken } from './jupiter'
-import { pacCandles, pacCategory, pacMarkets, pacName, pacPrices, type PacMarket, type PacPrice } from './pacifica'
+import { jupCandles, jupPrices, jupToken, type JupToken } from './jupiter'
+import { pacCandles, pacCandlesNow, pacCategory, pacMarkets, pacName, pacPrices, type PacMarket, type PacPrice } from './pacifica'
 import type { Candle, Market, Tf } from './types'
 
 /**
- * Everything you can trade, in one shape: Pacifica's perps (live-ready) and any Solana token
- * (practice, priced from Jupiter). Market ids say which is which: `pac-SOL`, `sol-<mint>`.
+ * Every market in one shape: Pacifica's perps, and the Solana tokens of old practice trades (lib/markets/types.ts).
+ * Market ids say which is which: `pac-SOL`, `sol-<mint>`.
  */
 
 export const pacId = (symbol: string) => `pac-${symbol}`
 export const solId = (mint: string) => `sol-${mint}`
 
-/** A token thinner than this can't be practised safely: one trade would move its price. */
-export const MIN_LIQUIDITY = 25_000
-
-/** The most leverage a practice trade may use on a Solana token, from how deep its liquidity is. */
-export function tokenMaxLeverage(liquidity: number | null | undefined): number {
+/** The most leverage a practice trade could use on a Solana token, from how deep its liquidity is. */
+function tokenMaxLeverage(liquidity: number | null | undefined): number {
   const l = liquidity ?? 0
   if (l >= 20_000_000) return 10
   if (l >= 5_000_000) return 5
   if (l >= 1_000_000) return 3
-  if (l >= MIN_LIQUIDITY) return 2
+  if (l >= 25_000) return 2
   return 0
 }
-
-// Pacifica serves an icon for every market it lists, stocks, gold, oil and currencies included: the same files its
-// own app shows. A pair (SOL-USDC) wears its base's icon. If one ever fails to load, the market's letters hold its place.
-export const pacIcon = (symbol: string) => `https://app.pacifica.fi/imgs/tokens/${encodeURIComponent(symbol.split('-')[0])}.svg`
 
 function perpMarket(m: PacMarket, p: PacPrice | undefined): Market {
   return {
@@ -33,10 +26,8 @@ function perpMarket(m: PacMarket, p: PacPrice | undefined): Market {
     kind: 'perp',
     symbol: m.symbol,
     name: pacName(m.symbol),
-    icon: pacIcon(m.symbol),
     category: pacCategory(m.symbol),
     maxLeverage: m.maxLeverage,
-    pacSymbol: m.symbol,
     price: p?.mark ?? null,
     change24h: p && p.yesterday > 0 ? p.mark / p.yesterday - 1 : null,
     volume24h: p?.volume24h ?? null,
@@ -53,10 +44,8 @@ function tokenMarket(t: JupToken): Market {
     kind: 'token',
     symbol: t.symbol,
     name: t.name,
-    icon: t.icon,
     category: 'crypto',
     maxLeverage: tokenMaxLeverage(t.liquidity),
-    mint: t.mint,
     price: t.price,
     change24h: t.change24h,
     volume24h: t.volume24h,
@@ -68,25 +57,6 @@ function tokenMarket(t: JupToken): Market {
 export async function listPerps(): Promise<Market[]> {
   const [list, prices] = await Promise.all([pacMarkets(), pacPrices(5_000).catch(() => new Map<string, PacPrice>())])
   return list.map(m => perpMarket(m, prices.get(m.symbol))).sort((a, b) => (b.volume24h ?? 0) - (a.volume24h ?? 0))
-}
-
-/** What's trending on Solana right now, deep enough to practise. */
-export async function trendingTokens(): Promise<Market[]> {
-  const list = await jupTrending().catch(() => [])
-  return list.filter(t => (t.liquidity ?? 0) >= MIN_LIQUIDITY).map(tokenMarket)
-}
-
-const looksLikeMint = (q: string) => /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(q)
-
-/** Perps whose symbol or name matches, then Solana tokens deep enough to practise. A pasted mint always shows. */
-export async function searchMarkets(q: string): Promise<Market[]> {
-  const query = q.trim()
-  if (!query) return []
-  const needle = query.toLowerCase()
-  const [perps, tokens] = await Promise.all([listPerps().catch(() => []), jupSearch(query).catch(() => [])])
-  const perpHits = perps.filter(m => m.symbol.toLowerCase().includes(needle) || m.name.toLowerCase().includes(needle))
-  const tokenHits = tokens.filter(t => (t.liquidity ?? 0) >= MIN_LIQUIDITY || (looksLikeMint(query) && t.mint === query)).slice(0, 30).map(tokenMarket)
-  return [...perpHits, ...tokenHits]
 }
 
 /** One market by id, with its current price. */
@@ -129,14 +99,12 @@ export async function pricesFor(ids: string[], maxAgeMs = 3_000): Promise<Map<st
   return out
 }
 
-/** One market's price right now (a fresh read, for filling an order). */
-export async function livePrice(id: string): Promise<number | null> {
-  return (await pricesFor([id], 1_000)).get(id)?.price ?? null
-}
+/** A market's candles as they stand, asking nobody; null when they have to be read first. */
+export const candlesNow = (id: string, tf: Tf, limit = 200): Candle[] | null => (id.startsWith('pac-') ? pacCandlesNow(id.slice(4), tf, limit) : null)
 
-/** A market's candles, oldest first; up to `maxAgeMs` old when the caller says older is fine (Pacifica's markets). */
-export async function candlesFor(id: string, tf: Tf, limit = 200, maxAgeMs?: number): Promise<Candle[]> {
-  if (id.startsWith('pac-')) return pacCandles(id.slice(4), tf, limit, maxAgeMs)
+/** A market's candles, oldest first. */
+export async function candlesFor(id: string, tf: Tf, limit = 200): Promise<Candle[]> {
+  if (id.startsWith('pac-')) return pacCandles(id.slice(4), tf, limit)
   if (id.startsWith('sol-')) return jupCandles(id.slice(4), tf, limit)
   return []
 }

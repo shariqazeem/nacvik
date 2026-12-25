@@ -103,6 +103,36 @@ test('a stop moved further away mid-trade is named', () => {
   assert.ok(l.mistakes.some(m => m.key === 'widened'))
 })
 
+test('a trade that was up by what it risked and ended at a loss is named, and moves the take profit to where it got to', () => {
+  const plan = { stopPct: 0.02, targetPct: 0.08 }
+  const wins = [1, 2, 3].map(() => trade({ pnl: 6, stop: 98, target: 108, exit: 102, hi: 102, ctx: ctx({ ...plan, ran: true }) }))
+  const gave = trade({ pnl: -6, stop: 98, target: 108, exit: 98, reason: 'stop', hi: 104.5, lo: 98, ctx: ctx({ ...plan, ran: true }) })
+  const l = learn([...wins, gave, trade({ pnl: 1 })])
+  const f = l.mistakes.find(m => m.key === 'gave-back')!
+  assert.equal(f.title, 'A trade that was up ended at a loss')
+  assert.equal(f.detail, '1 losing trade was up 4.5% first, then lost $6.00.')
+  assert.deepEqual(f.trades, [gave.id])
+  assert.equal(l.strategy!.targetPct, 0.045, 'no further than your trades got, where the plan said 8%')
+  assert.ok(l.strategy!.lines!.some(x => x.key === 'take' && x.text === 'Take the profit at 4.5%.' && x.why === '1 trade was up first, then lost $6.00.'))
+  assert.ok(noteFor(gave).bad.includes('It was up 4.5% at best, and it ended at a loss.'))
+  // A short, the other way round. Never closer than one and a half stops.
+  const short = (n: number) => trade({ side: 'short', pnl: -6, stop: 102, exit: 102, reason: 'stop', hi: 102, lo: n, ctx: ctx({ side: 'short', ...plan, ran: true }) })
+  const s = learn([...wins, short(97.6), short(97.8), trade({ pnl: 1 })])
+  assert.equal(s.mistakes.find(m => m.key === 'gave-back')!.detail, '2 losing trades were up about 2.3% first, then lost $12.00.')
+  assert.equal(s.strategy!.targetPct, 0.03)
+})
+
+test('a loss that was never really up, or whose candles nobody read, isn’t called one', () => {
+  const plan = { stopPct: 0.02, targetPct: 0.04 }
+  const lost = (over: Partial<Position>, c: object) => learn([trade({ pnl: -6, stop: 98, exit: 98, reason: 'stop', lo: 98, ...over, ctx: ctx({ ...plan, ...c }) })]).mistakes.some(m => m.key === 'gave-back')
+  assert.equal(lost({ hi: 101.9 }, { ran: true }), false, 'up less than it risked')
+  assert.equal(lost({ hi: 104 }, {}), false, 'its best price is a guess')
+  assert.equal(lost({ hi: 104 }, { ran: true, breakeven: true }), false, 'its stop had moved to the entry: that kept it')
+  assert.equal(lost({ hi: 104 }, { ran: true }), true)
+  assert.equal(lost({ hi: 100.9, stop: null }, { ran: true, stopPct: null }), false, 'no stop: it has to be up 1%')
+  assert.equal(lost({ hi: 101, stop: null }, { ran: true, stopPct: null }), true)
+})
+
 test('losing “pump” trades make the agent skip big moves', () => {
   const pumps = [1, 2].map(() => trade({ pnl: -15, ctx: ctx({ because: 'pump' }) }))
   const rest = [1, 2, 3].map(() => trade({ pnl: 8, ctx: ctx() }))
@@ -153,4 +183,19 @@ test('high leverage that made money overall is no mistake, and the leverage rule
   assert.equal(rule.text, '2× or less.')
   assert.equal(rule.why, '4 of your 7 winning trades ran at 2× or less.')
   assert.equal(rule.impact, undefined, 'no dollars from a sweet spot it is not in')
+})
+
+test('one way loses while the other pays: a finding with both numbers, and a rule of its own', () => {
+  const t = (i: number, side: 'long' | 'short', pnl: number) => trade({ id: i, side, pnl, opened_at: 1_700_000_000 + i * 86_400, closed_at: 1_700_000_000 + i * 86_400 + 3_600 })
+  const both = [t(1, 'long', -4), t(2, 'long', -3.5), t(3, 'long', 1), t(4, 'short', 5), t(5, 'short', 4)]
+  const l = learn(both)
+  const f = l.mistakes.find(x => x.key === 'side')!
+  assert.deepEqual([f.title, f.detail, f.trades, f.impact], ['Your longs lose', 'Your 3 longs lost $6.50. Your 2 shorts made $9.00.', [1, 2, 3], -6.5])
+  assert.deepEqual(l.strategy!.sides, ['short'])
+  const line = l.strategy!.lines!.find(x => x.key === 'sides')!
+  assert.deepEqual([line.text, line.why], ['Short only.', f.detail])
+  assert.match(l.strategy!.lines!.find(x => x.key === 'where')!.text, /^SOL first\. 6 trades a day at most\.$/, 'said once')
+  // Two losing trades one way say too little; and with neither way paying there's no better side to point at.
+  assert.equal(learn(both.slice(1)).mistakes.find(x => x.key === 'side'), undefined)
+  assert.equal(learn(both.map(x => ({ ...x, pnl: -1 }))).mistakes.find(x => x.key === 'side'), undefined)
 })

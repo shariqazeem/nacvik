@@ -1,7 +1,9 @@
-import { MarketsScreen } from '@/components/venue/Markets'
+import type { Metadata } from 'next'
+import { Markets } from '@/components/screens/markets/Markets'
 
-export const metadata = { title: 'Markets' }
+export const metadata: Metadata = { title: 'Markets' }
 
-export default function MarketsPage() {
-  return <MarketsScreen />
+/** Every market there is to trade. */
+export default function Page() {
+  return <Markets />
 }

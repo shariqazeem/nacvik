@@ -21,22 +21,22 @@ ready. Until 18 December 2026, most of them heard it.
   A candle that touches both the stop and the take profit counts as the stop. A practice trade still open on day 120
   doesn't count.
 - **Asked the way the app asks.** After every practice trade and every re-test, the harness calls the app's own ready
-  function (`before/readiness.ts`, exactly as it ran until 18 Dec; `lib/agent/readiness.ts` for the rule that
-  replaced it) and records the first time it says ready. The engine asks all day, so luck gets every chance it gets in
+  function (`before/readiness.ts`, exactly as it ran until 18 Dec; `lib/agent/readiness.ts` for the rule it runs now)
+  and records the first time it says ready. The engine asks all day, so luck gets every chance it gets in
   the app.
 
 2,000 agents a case without an edge, 1,000 with one, and 500 when it takes every change it offers (slower to run). Seeded, so a rerun gives the same numbers.
 
 ## What we found
 
-Today's rule until 18 Dec: ready when its last 10 practice trades are at $0 or better after fees, none liquidated, and
+The rule until 18 Dec: ready when its last 10 practice trades are at $0 or better after fees, none liquidated, and
 its rules made $0 or better on the last 30 days of prices.
 
 | Strategies with no edge | Told ready within 30 days | Within 120 days |
 | --- | --- | --- |
 | Coin flips, about 3 practice trades a day | 48.8% | 83.6% |
 | About 2.6 practice trades a day | 49.1% | 85.0% |
-| Trading one side only, as a strategy can | 52.3% | 90.2% |
+| Long only, short only or both, a third each | 52.3% | 90.2% |
 | Taking every change it offers when past prices disagree | 98.4% | 100% |
 | No fees and no slippage at all | 87.3% | 99.8% |
 
@@ -55,21 +55,37 @@ From 18 Dec, its practice has to beat luck (`luckOf` in `lib/agent/readiness.ts`
 2. On every practice trade it bets a share of the pot that the trade makes money. The result counts in units of what
    the trade risked when it went in: the loss if its stop had filled, fees in. A loss beyond twice that counts as
    twice, and a liquidation in its last 30 practice trades holds it back on its own.
-3. It bets five shares at once (2.5%, 5%, 10%, 20% and 40%) and averages the five pots.
-4. It is ready when the pot reaches 20.
+3. Trades open at the same time share one stake. When a trade goes in, twice its bet is set aside, and the next one
+   bets only from what's left. Until a trade closes, all of that counts as lost.
+4. It bets five shares at once (2.5%, 5%, 10%, 20% and 40%) and averages the five pots.
+5. It is ready when the pot reaches 20.
 
 With no edge after fees, the pot is expected never to grow. Ville's inequality then says luck alone takes it to 20 at
 most 1 time in 20, however long it practises and however often it's checked. Nothing slides, so an old loss stays in
 the bet. On screen the pot is the odds: "1 in 6" means luck alone gets this far at most 1 time in 6, and ready is
 1 in 20. The other checks stay: at least 10 practice trades, and past prices agree.
 
-| Strategies with no edge | Rule until 18 Dec, within 120 days | Bet against luck, within 120 days |
+| Strategies with no edge, told ready within 120 days | Rule until 18 Dec | Bet against luck |
 | --- | --- | --- |
-| Coin flips, about 3 practice trades a day | 83.6% | 0.35% |
-| About 2.6 practice trades a day | 85.0% | 0.45% |
-| Trading one side only | 90.2% | 1.3% |
-| Taking every change it offers | 100% | 0.6% |
-| No fees and no slippage at all | 99.8% | 3.1% |
+| Coin flips, about 3 practice trades a day | 83.6% | 0.40% |
+| About 2.6 practice trades a day | 85.0% | 0.40% |
+| Long only, short only or both, a third each | 90.2% | 0.60% |
+| Taking every change it offers | 100% | 0.40% |
+| No fees and no slippage at all | 99.8% | 1.9% |
+
+## Practice on any pair, and trades open together
+
+On 22 Dec practice opened to any pair: six trades a day, on several pairs at once. Until then the bet counted trades
+one after another, even when they were open together. That held up on one to three pairs. On six, all the same way, the
+trades win and lose together, one good day looks like six wins, and the bet as it was broke its own promise. Step 3
+above is the fix. Six pairs at once, about 5.5 practice trades a day:
+
+| Strategies with no edge, told ready within 120 days | Counted one after another | Sharing one stake |
+| --- | --- | --- |
+| Long and short | 0.20% | 0.05% |
+| Long and short, no fees and no slippage | 2.9% | 1.5% |
+| One side only | 8.6% | 0.65% |
+| One side only, no fees and no slippage | 24.5% | 3.7% |
 
 ## What it costs a real edge
 
@@ -80,15 +96,20 @@ take the side that wins (only a test can look ahead like that). In units of what
 
 | Edge per trade, after fees | Ready within 30 days | 60 days | 90 days | 120 days |
 | --- | --- | --- | --- | --- |
-| +0.21 of the risk | 23.0% | 43.6% | 62.1% | 74.0% |
-| +0.12 of the risk | 8.7% | 17.1% | 27.7% | 37.8% |
-| +0.03 of the risk | 2.2% | 3.7% | 5.4% | 7.4% |
+| +0.21 of the risk, one to three pairs | 16.3% | 39.1% | 58.0% | 72.3% |
+| +0.21 of the risk, six pairs | 15.7% | 49.7% | 75.2% | 87.5% |
+| +0.12 of the risk, one to three pairs | 5.9% | 14.0% | 22.2% | 31.2% |
+| +0.12 of the risk, six pairs | 4.8% | 14.3% | 27.7% | 42.0% |
+| +0.03 of the risk, one to three pairs | 1.7% | 2.9% | 3.8% | 5.2% |
+| +0.03 of the risk, six pairs | 1.0% | 2.1% | 3.4% | 5.7% |
 
-So "ready" now takes weeks to months of practice for a strong strategy and may never come for a weak one. That is
-what it takes to tell an edge from luck at 1 in 20. More practice trades a day get there sooner.
+So "ready" takes weeks to months of practice for a strong strategy and may never come for a weak one. That is what it
+takes to tell an edge from luck at 1 in 20. Practice on more pairs gets a real edge there sooner, from the second month
+on. Sharing one stake costs a little speed: counted one after another, the strongest of these on one to three pairs got
+there 74.5% of the time within 120 days, against 72.3%.
 
-We tried other sets of bet sizes. They let a strong edge through about 10% sooner, but with no fees they came to
-5.3–6.1% within 120 days, past the 1-in-20 line. The app keeps the set above.
+We tried other sets of bet sizes. They let the strongest edge through 78–79% of the time within 120 days, and with no
+fees they told 2.8–3.6% of coin flips they were ready, against 1.9%. The app keeps the most careful set, the one above.
 
 ## Limits
 
@@ -96,10 +117,10 @@ We tried other sets of bet sizes. They let a strong edge through about 10% soone
 - In the app, Claude says yes or no to each setup before it practises. Here that yes is a random 60%, so it adds
   nothing. In the app it's part of the strategy being tested.
 - The 1-in-20 promise is about luck. A market that moves one way for months pays any strategy that trades only that
-  way, and the bet can't tell that from skill (one-sided coin flips reached ready 1.3% of the time here). Ready says
-  its practice beat luck. It doesn't say the future will look like its practice.
+  way, and the bet can't tell that from skill (on six pairs all one way, coin flips reached ready 0.65% of the time
+  here). Ready says its practice beat luck. It doesn't say the future will look like its practice.
 - The smaller gates still use "at $0 or better" over 5 trades: a change joining its real trades, a pair earned for
-  real money, and its earned sizes. They act only after you unlock it, inside your limits. They get the same test next.
+  real money, and its earned sizes. They act only after you unlock it, inside your limits. They haven't had this test yet.
 
 ## Run it
 
@@ -116,7 +137,8 @@ node research/ready-rule/chart.mjs
 ```
 
 `run.ts` takes `--edge 0.35`, `--free` (no fees or slippage), `--adapt` (take every change it offers), `--sides written`
-(one side only), `--rate` and `--seed`. `python3 research/ready-rule/fetch-candles.py 365` fetches fresh prices from
-Pacifica's public API. The whole suite takes about 15 minutes on a laptop, and its results are in `results/`.
+(long only, short only or both), `--sides one` (never both), `--pairs 6 --perpair 2 --perday 6` (practice on any pair),
+`--rate` and `--seed`. The rules are `today` (until 18 Dec), `sequential` (18 to 22 Dec) and `app` (now). `python3 research/ready-rule/fetch-candles.py 365` fetches fresh prices from
+Pacifica's public API. The whole suite takes about half an hour on a laptop, three runs at a time, and its results are in `results/`.
 
 MIT, like the rest of the repo.

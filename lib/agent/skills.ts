@@ -1,5 +1,7 @@
 import type { Position } from '@/lib/practice/book'
+import { andList } from '@/lib/client/format'
 import type { Learned } from './learn'
+import { WAY_LINE } from './ways'
 
 /**
  * What your agent has learned from your trades, as six skills you can check. Each one is plain arithmetic
@@ -47,7 +49,6 @@ const money = (n: number) => `${n < 0 ? '−' : '+'}$${Math.abs(n).toFixed(2)}`
 const dollars = (n: number) => `$${Math.abs(n).toFixed(2)}`
 const pct = (f: number) => `${(f * 100).toFixed(f < 0.1 ? 1 : 0).replace(/\.0$/, '')}%`
 const trades = (n: number) => `${n} more ${n === 1 ? 'trade' : 'trades'}`
-const list = (xs: string[]) => (xs.length <= 1 ? (xs[0] ?? '') : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`)
 const median = (xs: number[]) => {
   if (!xs.length) return null
   const s = [...xs].sort((a, b) => a - b)
@@ -76,7 +77,7 @@ export function skillsFrom(closed: Position[], learned: Learned): Skill[] {
       state: need === 0 && s ? 'learned' : 'learning',
       line:
         need === 0 && s
-          ? `It trades ${list(picks)}.${leaves.length ? ` It leaves ${list(leaves.map(l => l.label))} alone: ${money(leaves.reduce((x, l) => x + l.pnl, 0))} there.` : ''}`
+          ? `It looks at ${andList(picks)} first, then at any pair.${leaves.length ? ` You’re ${money(leaves.reduce((x, l) => x + l.pnl, 0))} on ${andList(leaves.map(l => l.label))}.` : ''}`
           : `It reads every market you trade. ${trades(Math.max(need, 1))} to know yours.`,
       n: all.length,
       need,
@@ -94,7 +95,7 @@ export function skillsFrom(closed: Position[], learned: Learned): Skill[] {
     let line = `It's watching which side you win on. ${trades(Math.max(need, 1))}.`
     if (need === 0 && s) {
       const trend = s.withTrendOnly ? ' only with the 1-hour trend' : ''
-      if (s.sides.length === 2) line = `Long or short,${trend || ' either way of the trend'}.`
+      if (s.sides.length === 2) line = `Long or short,${trend || ' with or against the trend'}.`
       else {
         const other = s.sides[0] === 'long' ? shorts : longs
         line = `Only ${s.sides[0]}${s.withTrendOnly ? `, and only when the 1-hour trend is ${s.sides[0] === 'long' ? 'up' : 'down'}` : ''}.${other.length && sum(other) < 0 ? ` Your ${s.sides[0] === 'long' ? 'shorts' : 'longs'} lost ${dollars(sum(other))}.` : ''}`
@@ -121,7 +122,7 @@ export function skillsFrom(closed: Position[], learned: Learned): Skill[] {
     const need = Math.max(0, 4 - read.length)
     let line = `It reads the chart at every entry: at a level, chasing a run, or neither. ${trades(Math.max(need, 1))} with a read.`
     if (need === 0 && s) {
-      line = s.entry === 'level' ? 'It waits for price to come back to a level, like your winning entries.' : 'It joins the trend after a pause, never in the middle of a run.'
+      line = s.entry === 'level' ? 'It waits for price to come back to a level, like your winning entries.' : WAY_LINE[s.entry]
       if (chase.length && sum(chase) < 0) line += ` Your chases cost ${dollars(sum(chase))}.`
     }
     out.push({

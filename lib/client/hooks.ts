@@ -1,7 +1,9 @@
 'use client'
 
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import type { Change } from '@/lib/agent/adapt'
 import type { Learned } from '@/lib/agent/learn'
+import type { CountsFor } from '@/lib/agent/since'
 import type { Market } from '@/lib/markets/types'
 import type { PositionView } from '@/lib/views'
 import type { HistoryState } from '@/lib/live/learnreal'
@@ -9,6 +11,7 @@ import type { Readiness } from '@/lib/agent/readiness'
 import type { PublicSetting } from './agent'
 import type { PairRecord } from '@/lib/agent/pairrecord'
 import type { MarkStyle } from '@/lib/agent/style'
+import { limit } from './limit'
 
 /** One of its real trades, closed: what the handover shows as evidence. Times in ms. */
 export type RealYes = { key: string; symbol: string; side: 'long' | 'short'; pnl: number; reason: 'stop' | 'target' | 'manual' | 'liquidated'; stop: boolean; widened?: boolean; closedAt: number }
@@ -27,8 +30,8 @@ export type Me = {
   you: Book
   /** Its practice: trades with practice money on live prices, sized like its real ones, and what it learned from you. */
   agent: Book & {
-    /** Its real trades on your account: the ones you said yes to, then the ones it took on its own. `list` is the newest ten closed. */
-    real: { trades: number; wins: number; pnl: number; list?: RealYes[] }
+    /** Its real trades on your account: the ones you said yes to, then the ones it took on its own. `list` is the newest ten closed; `closed` up to a hundred, in the shape its practice has. */
+    real: { trades: number; wins: number; pnl: number; list?: RealYes[]; closed?: PositionView[] }
     status: AgentStatus
     learned: Learned | null
     startedAt: number | null
@@ -37,6 +40,8 @@ export type Me = {
     pairs?: PairRecord[]
     /** How you analyse, from your marks: its levels are drawn the same way. */
     style?: MarkStyle | null
+    /** The rules its practice counts for: what changing them does to it (lib/agent/edit.ts, countAfter). */
+    counts?: CountsFor<Change> | null
   }
   /** Whether your agent is ready to trade your balance, check by check (lib/agent/readiness.ts). Null for an old practice session. */
   readiness: Readiness | null
@@ -58,20 +63,25 @@ export type Prices = Record<string, { price: number; change24h: number | null; f
 /** What a request says when it never got an answer (offline, or the connection dropped): plain words, never the browser's own. */
 export const NO_ANSWER = 'Nacvik didn’t answer. Check your connection and try again.'
 
-/** fetch, with a dropped connection turned into NO_ANSWER. An abort you asked for stays an abort. */
-export async function reach(url: string, init?: RequestInit): Promise<Response> {
+/**
+ * fetch, with a dropped connection turned into NO_ANSWER, and one that says nothing for `ms`: by a minute the server in
+ * front has given up as well. With a signal of your own nothing else ends it, and an abort you asked for stays an abort.
+ */
+export async function reach(url: string, init?: RequestInit, ms = 65_000): Promise<Response> {
   try {
-    return await fetch(url, init)
+    return await fetch(url, { ...init, signal: init?.signal ?? limit(ms) })
   } catch (e) {
-    if (e instanceof DOMException && e.name === 'AbortError') throw e
+    if (init?.signal && e instanceof DOMException && e.name === 'AbortError') throw e
     throw new Error(NO_ANSWER)
   }
 }
 
 async function getJson<T>(url: string): Promise<T> {
-  const r = await reach(url, { cache: 'no-store' })
-  const body = await r.json().catch(() => ({}))
-  if (!r.ok) throw new Error((body as { error?: string }).error ?? `Request failed (${r.status})`)
+  const r = await reach(url, { cache: 'no-store' }, 20_000)
+  const body = await r.json().catch(() => null)
+  if (!r.ok) throw new Error((body as { error?: string } | null)?.error ?? `Request failed (${r.status})`)
+  // The connection went in the middle of it: that's no answer, and not one that says nothing.
+  if (body == null) throw new Error(NO_ANSWER)
   return body as T
 }
 
@@ -90,25 +100,24 @@ export function useSession() {
 /** You and your agent, refreshed every few seconds while signed in. */
 export function useMe() {
   const session = useSession()
+  const qc = useQueryClient()
+  const wallet = session.data?.wallet
   return useQuery({
-    queryKey: ['me', session.data?.wallet],
-    queryFn: () => getJson<Me>('/api/me'),
+    queryKey: ['me', wallet],
+    queryFn: async () => {
+      const me = await getJson<Me>('/api/me')
+      if (me.wallet === wallet) return me
+      // Signed in with another wallet, in another tab: what it says is about that one.
+      void qc.invalidateQueries({ queryKey: ['session'] })
+      throw new Error('Somebody else is signed in now.')
+    },
     enabled: Boolean(session.data?.wallet),
     refetchInterval: 4_000,
   })
 }
 
 export function useMarkets() {
-  return useQuery({ queryKey: ['markets'], queryFn: () => getJson<{ perps: Market[]; trending: Market[] }>('/api/markets'), staleTime: 30_000, refetchInterval: 30_000 })
-}
-
-export function useSearch(q: string) {
-  return useQuery({
-    queryKey: ['search', q],
-    queryFn: () => getJson<{ results: Market[] }>(`/api/markets?q=${encodeURIComponent(q)}`).then(r => r.results),
-    enabled: q.trim().length > 0,
-    staleTime: 60_000,
-  })
+  return useQuery({ queryKey: ['markets'], queryFn: () => getJson<{ perps: Market[] }>('/api/markets'), staleTime: 30_000, refetchInterval: 30_000 })
 }
 
 export function useMarket(id: string) {

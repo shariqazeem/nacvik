@@ -3,15 +3,17 @@
 import { useCallback, useEffect } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { post, useSession } from './hooks'
+import { stopHere, subscriptionOf } from './leave'
 
 /**
  * "Tell me when it asks": web push for your agent's asks, the trades it opens on its own, a stop or take
  * profit filling on one of its trades, and real trading stopping for the day. Notifications belong to this
- * browser and the wallet signed in on it (a sign-in with another wallet moves them).
+ * browser and the wallet signed in on it (a sign-in with another wallet moves them, and signing out stops them).
  *
  * - `state`: 'on' (this browser gets them), 'off', 'denied' (blocked in the browser's settings; only the
  *   person can undo that there), or 'unsupported' (this browser can't, or the server can't send). It reads
  *   'unsupported' until it knows, on the server and on the first render too.
+ * - `known`: it has found out. Until then a screen that has a switch for it keeps the switch's place.
  * - `needsHomeScreen`: on iPhone and iPad, Safari only gives notifications to Nacvik opened from the Home Screen.
  * - `enable()`: call it straight from a tap (browsers only ask for permission after one). Errors are plain
  *   sentences to show as they are.
@@ -74,11 +76,6 @@ async function tell(wallet: string, sub: PushSubscription) {
 const within = <T,>(ms: number, p: Promise<T>): Promise<T> =>
   Promise.race([p, new Promise<never>((_, no) => setTimeout(() => no(new Error('timed out')), ms))])
 
-const subscriptionOf = async (): Promise<PushSubscription | null> => {
-  const reg = await navigator.serviceWorker.getRegistration('/')
-  return reg ? reg.pushManager.getSubscription() : null
-}
-
 async function read(wallet: string | null): Promise<Read> {
   if (!supported()) return { state: 'unsupported', needsHomeScreen: iosTab() }
   const key = await serverKey()
@@ -94,7 +91,7 @@ async function read(wallet: string | null): Promise<Read> {
   return { state: 'on', needsHomeScreen: false }
 }
 
-export function usePush(): { state: PushState; needsHomeScreen: boolean; enable(): Promise<void>; disable(): Promise<void> } {
+export function usePush(): { state: PushState; known: boolean; needsHomeScreen: boolean; enable(): Promise<void>; disable(): Promise<void> } {
   const qc = useQueryClient()
   const wallet = useSession().data?.wallet ?? null
   // A browser that has push but won't run a service worker here (private windows, some settings) reads as unsupported.
@@ -144,13 +141,9 @@ export function usePush(): { state: PushState; needsHomeScreen: boolean; enable(
 
   const disable = useCallback(async () => {
     if (!supported()) return
-    const sub = await subscriptionOf().catch(() => null)
-    if (sub) {
-      await post('/api/push', { action: 'unsubscribe', endpoint: sub.endpoint }).catch(() => null)
-      await sub.unsubscribe().catch(() => false)
-    }
+    await stopHere()
     qc.setQueryData<Read>(['push', wallet], { state: Notification.permission === 'denied' ? 'denied' : 'off', needsHomeScreen: false })
   }, [qc, wallet])
 
-  return { state, needsHomeScreen: q.data?.needsHomeScreen ?? false, enable, disable }
+  return { state, known: !q.isPending, needsHomeScreen: q.data?.needsHomeScreen ?? false, enable, disable }
 }

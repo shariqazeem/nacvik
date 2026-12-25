@@ -1,0 +1,44 @@
+/* Sharing it. The climb and the ring are the stage's; the column is app/nacvik.css. What's only here: a title you type in. */
+
+.nv .naming { margin: calc(var(--xl) * -.1) 0 0 !important; letter-spacing: 0; line-height: 1 } /* its letters are where a title's are */
+.nv .naming span { display: block; font-size: var(--s); font-weight: 450; line-height: 20px; letter-spacing: 0; color: var(--grey) }
+.nv .naming input { display: block; width: 100%; height: calc(var(--xl) * 1.2); padding: 0 0 .06em; font-size: min(var(--xl), calc(var(--room) / var(--n) / .57)); font-weight: 600; letter-spacing: -.045em; border-bottom: 2.5px solid var(--faint); transition: border-color .2s }
+.nv .naming input:not([readonly]):is(:hover, :focus) { border-color: var(--ink) }
+.nv .naming input[readonly] { border-color: transparent }
+.nv .naming input:focus { outline: 0 }
+.nv .naming ::placeholder { color: var(--faint); opacity: 1 }
+.nv [data-page=share] .who > .toggle { margin-top: 18px }
+/* a link that opens is yours to change, like a rule's value */
+.nv [data-page=share] .links .row > :is(button, div:not(.fold)) { min-height: 44px }
+.nv [data-page=share] .links u { text-decoration: none; padding-bottom: 1px; border-bottom: 1.5px solid var(--faint); transition: border-color .2s }
+.nv [data-page=share] .links button:is(:hover, [aria-expanded=true]) u { border-color: var(--ink) }
+.nv [data-page=share] .links > .sub { margin-top: 18px }
+.nv [data-page=share] .links .acts { display: flex; gap: 10px; margin: 12px 0 14px }
+.nv [data-page=share] .the-link { margin-top: 18px; font-size: 18px; letter-spacing: -.01em; line-height: 1.5 }
+.nv [data-page=share] .the-link + .sub { margin-top: 14px }
+
+@media (min-width: 760px) {
+  .nv .naming { --room: var(--C) }
+  .nv .naming span { position: absolute; top: -26px }
+  .nv [data-page=share] .links { display: flex; flex-direction: column; min-height: 0 }
+  .nv [data-page=share] .links .rows { overflow-y: auto; scrollbar-width: none; min-height: 0 }
+}
+@media (max-width: 759px) {
+  .nv .naming { --room: calc(100vw - 40px); margin-top: 0 !important }
+  .nv .naming input { height: 58px }
+  .nv [data-page=share] .who > .toggle { margin-top: 10px }
+  /* the ring is small up there, its line comes up from under it, and the title is its name */
+  .nv [data-page=share] .name[data-at=ring] { display: none }
+  .nv [data-page=share] .who { padding-top: 14px }
+  /* your links are a list: the title stands beside the small ring, and the button stays where it is */
+  .nv [data-page=share][data-list]::before { display: none }
+  .nv [data-page=share][data-list] .who { padding-top: 32px }
+  .nv [data-page=share][data-list] .do { position: sticky; bottom: 0; margin: auto -20px calc(var(--foot) * -1); width: auto; padding: 54px 20px var(--foot); background: linear-gradient(transparent, var(--paper) 42px); pointer-events: none }
+  .nv [data-page=share][data-list] .do > * { pointer-events: auto }
+}
+/* a phone with its browser's bars in: the words give way to the climb */
+@media (max-width: 759px) and (max-height: 719px) {
+  .nv [data-page=share] .who { padding-top: 0 }
+  .nv .naming input { height: 48px }
+  .nv [data-page=share] .who > .toggle { margin-top: 6px; min-height: 0 }
+}

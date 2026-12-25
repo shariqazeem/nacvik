@@ -1,3 +1,4 @@
+import { chartPrices } from './charts'
 import type { PacPrice } from './pacifica'
 
 /**
@@ -14,7 +15,7 @@ import type { PacPrice } from './pacifica'
  */
 
 const URL = process.env.PACIFICA_WS ?? 'wss://ws.pacifica.fi/ws'
-const PING_MS = 25_000
+const PING_MS = 15_000
 const IDLE_MS = 180_000
 /** Prices older than this aren't live any more, and callers go back to asking. */
 const PRICES_FRESH_MS = 9_000
@@ -24,17 +25,23 @@ const PRICES_FRESH_MS = 9_000
  * spends the credits a chart needs.
  */
 const SILENT_MS = 30_000
+/** Pacifica answers every ping, so an account's connection that has said nothing at all for this long is dead, closed or not. */
+const ACCOUNT_SILENT_MS = 40_000
+/** And it's made anew this often: one that answers pings but stopped saying what changed shows old positions no longer than this. */
+const RENEW_MS = 10 * 60_000
+/** A position the API shows open for this long already is one the stream missed, not one it's about to say. */
+const MISSED_MS = 10_000
 
 const enabled = () => (process.env.PAC_STREAM === 'on' || (process.env.PAC_STREAM !== 'off' && !process.env.NODE_TEST_CONTEXT)) && typeof WebSocket === 'function'
 
-/** An open position, in the REST API's shape. `created_at`: when it opened (ms). */
+/** An open position, in the REST API's shape. `created_at`: when it opened (ms), or 0 while nobody has said. */
 export type StreamPosition = { symbol: string; side: 'bid' | 'ask'; amount: string; entry_price: string; margin: string; funding: string; isolated: boolean; liquidation_price: string | null; created_at: number }
 export type StreamInfo = { balance: string; account_equity: string; available_to_spend: string; available_to_withdraw: string; pending_balance: string; positions_count: number; at: number }
 /** A fill, in the shape of the API's trade history (history_id, order_id, side, amount, price, entry_price, fee, pnl net of the fee, cause, created_at). */
 export type StreamFill = { history_id: number; order_id: number | null; symbol: string; side: string; amount: string; price: string; entry_price: string; fee: string; pnl: string; cause: string; created_at: number }
 
-/** `since`: when the socket was made, then when it opened. */
-type Conn = { ws: WebSocket | null; open: boolean; since: number; retries: number; ping: ReturnType<typeof setInterval> | null; retry: ReturnType<typeof setTimeout> | null }
+/** `since`: when the socket was made, then when it opened. `heard`: its last message, an answer to a ping included. */
+type Conn = { ws: WebSocket | null; open: boolean; since: number; heard: number; retries: number; ping: ReturnType<typeof setInterval> | null; retry: ReturnType<typeof setTimeout> | null }
 type Account = Conn & {
   wallet: string
   wanted: number
@@ -43,8 +50,10 @@ type Account = Conn & {
   positions: StreamPosition[] | null
   /** Pacifica's sequence number for the position set: an older snapshot never replaces a newer one. */
   li: number
-  /** When each position opened, by symbol, side and Pacifica's position id. */
-  opened: Map<string, number>
+  /** When each position opened (ms, 0 while nobody has said), by symbol, side and Pacifica's position id. `sure`: a read said so, or it opened while we watched. */
+  opened: Map<string, { at: number; sure: boolean }>
+  /** When each one opened by the last read of the API, by symbol and side: for a first snapshot that comes after it. */
+  told: Map<string, number>
   /** Fills seen on this account: a count that screens use to know their open orders changed. */
   fills: number
   gone: boolean
@@ -57,7 +66,7 @@ type State = {
 }
 
 const g = globalThis as unknown as { __pacStream?: State }
-const st = (g.__pacStream ??= { prices: { ws: null, open: false, since: 0, retries: 0, ping: null, retry: null, map: null, at: 0 }, accounts: new Map(), listeners: new Set(), sweep: null })
+const st: State = (g.__pacStream ??= { prices: { ws: null, open: false, since: 0, heard: 0, retries: 0, ping: null, retry: null, map: null, at: 0 }, accounts: new Map(), listeners: new Set(), sweep: null })
 
 const unref = <T>(t: T): T => {
   ;(t as { unref?: () => void }).unref?.()
@@ -72,7 +81,7 @@ function send(ws: WebSocket, msg: unknown) {
   }
 }
 
-/** Opens a connection and keeps it open while `wanted()` says so: pings every 25 s, reconnects after 1, 2, 4… 30 s. */
+/** Opens a connection and keeps it open while `wanted()` says so: pings every 15 s, reconnects after 1, 2, 4… 30 s. */
 function connect(c: Conn, onOpen: (ws: WebSocket) => void, onMessage: (m: { channel?: string; data?: unknown; li?: number }) => void, wanted: () => boolean) {
   if (c.ws || c.retry || !enabled()) return
   const again = () => {
@@ -102,6 +111,7 @@ function connect(c: Conn, onOpen: (ws: WebSocket) => void, onMessage: (m: { chan
     c.ping = unref(setInterval(() => send(ws, { method: 'ping' }), PING_MS))
   }
   ws.onmessage = ev => {
+    c.heard = Date.now()
     if (typeof ev.data !== 'string') return
     let m: { channel?: string; data?: unknown; li?: number }
     try {
@@ -164,6 +174,7 @@ function onPrices(m: { channel?: string; data?: unknown }) {
   // Pacifica sends every market each time; a short list is a partial message, merged into the last.
   st.prices.map = map.size >= 20 || !st.prices.map ? map : new Map([...st.prices.map, ...map])
   st.prices.at = Date.now()
+  chartPrices(map)
 }
 
 /** Every market's live price from the stream, or null when it isn't flowing (the caller asks the API instead). */
@@ -182,14 +193,22 @@ function onAccount(a: Account, m: { channel?: string; data?: unknown; li?: numbe
     const li = Number(m.li ?? 0)
     if (a.positions && li && li < a.li) return
     if (li) a.li = li
-    const now = new Set<string>()
+    const rows = m.data as Record<string, unknown>[]
+    const keyOf = (r: Record<string, unknown>) => `${r.s}:${r.d}:${r.I ?? ''}`
+    const now = new Set(rows.map(keyOf))
+    for (const k of [...a.opened.keys()]) {
+      if (now.has(k)) continue
+      a.opened.delete(k)
+      // What was said of one that has gone says nothing of the next one on its side, which may be in this same message.
+      a.told.delete(k.split(':', 2).join(':'))
+    }
     const first = a.positions == null
-    a.positions = (m.data as Record<string, unknown>[]).map(r => {
-      const key = `${r.s}:${r.d}:${r.I ?? ''}`
-      now.add(key)
-      // A position in the first snapshot keeps the time a REST read gives it (noteOpened); one that
-      // appears later opened at its first message.
-      if (!a.opened.has(key)) a.opened.set(key, first ? -Number(r.t ?? Date.now()) : Number(r.t ?? Date.now()))
+    a.positions = rows.map(r => {
+      const key = keyOf(r)
+      // One that appears while we watch opened at its first message. The first snapshot doesn't say when what it found had
+      // opened, and the message's own time would make a trade of two days a new one, and your agent's nobody's: it has the
+      // time the last read gave, if any, until the next one says (noteOpened).
+      if (!a.opened.has(key)) a.opened.set(key, first ? { at: a.told.get(`${r.s}:${r.d === 'ask' ? 'ask' : 'bid'}`) ?? 0, sure: false } : { at: Number(r.t ?? Date.now()), sure: true })
       return {
         symbol: String(r.s),
         side: r.d === 'ask' ? 'ask' : 'bid',
@@ -199,10 +218,9 @@ function onAccount(a: Account, m: { channel?: string; data?: unknown; li?: numbe
         funding: String(r.f ?? '0'),
         isolated: Boolean(r.i),
         liquidation_price: r.l == null ? null : String(r.l),
-        created_at: Math.abs(a.opened.get(key)!),
+        created_at: a.opened.get(key)!.at,
       }
     })
-    for (const k of [...a.opened.keys()]) if (!now.has(k)) a.opened.delete(k)
     return
   }
   if (m.channel === 'account_info' && m.data && typeof m.data === 'object') {
@@ -262,6 +280,9 @@ function sweep() {
   }
 }
 
+/** Open or opening, and not a word for too long. */
+const silent = (a: Account) => a.ws != null && Date.now() - Math.max(a.since, a.heard) > ACCOUNT_SILENT_MS
+
 /**
  * Follows an account on the stream: its balance, positions and fills. Call it whenever someone looks at
  * the account (or the engine needs it); `pinMs` keeps it followed that long even with no one looking.
@@ -270,17 +291,20 @@ export function watchAccount(wallet: string, pinMs = 0) {
   if (!enabled() || !wallet || wallet.startsWith('guest')) return
   let a = st.accounts.get(wallet)
   if (!a) {
-    a = { ws: null, open: false, since: 0, retries: 0, ping: null, retry: null, wallet, wanted: 0, pinnedUntil: 0, info: null, positions: null, li: 0, opened: new Map(), fills: 0, gone: false }
+    a = { ws: null, open: false, since: 0, heard: 0, retries: 0, ping: null, retry: null, wallet, wanted: 0, pinnedUntil: 0, info: null, positions: null, li: 0, opened: new Map(), told: new Map(), fills: 0, gone: false }
     st.accounts.set(wallet, a)
   }
   const acc = a
   acc.wanted = Date.now()
   if (pinMs) acc.pinnedUntil = Math.max(acc.pinnedUntil, Date.now() + pinMs)
+  // Gone quiet, or due for a new one: let go, and until the next one's first snapshot callers ask the API.
+  if (silent(acc) || (acc.open && Date.now() - acc.since > RENEW_MS)) drop(acc)
   connect(
     acc,
     ws => {
       // A new connection starts from a new snapshot.
       acc.positions = null
+      acc.info = null
       acc.li = 0
       for (const source of ['account_info', 'account_positions', 'account_trades']) send(ws, { method: 'subscribe', params: { source, account: wallet } })
     },
@@ -291,25 +315,34 @@ export function watchAccount(wallet: string, pinMs = 0) {
 }
 
 /**
- * The account as the stream has it, or null until its first positions snapshot on an open connection.
+ * The account as the stream has it, or null until its first positions snapshot on an open connection, and once that
+ * connection has gone quiet.
  * `info` stays null for an account that has never deposited.
  */
 export function streamAccount(wallet: string): { info: StreamInfo | null; positions: StreamPosition[]; fills: number } | null {
   const a = st.accounts.get(wallet)
-  if (!a || !a.open || !a.positions) return null
+  if (!a || !a.open || !a.positions || silent(a)) return null
   return { info: a.info, positions: a.positions, fills: a.fills }
 }
 
-/** A REST read of the positions says when each one opened; the stream's first snapshot doesn't. */
+/**
+ * A REST read of the positions says when each one opened; the stream's first snapshot doesn't. It shows what the stream
+ * missed too: a connection can stop saying what changed and still answer every ping. That one is let go, and callers ask
+ * the API until the next one's first snapshot.
+ */
 export function noteOpened(wallet: string, positions: { symbol: string; side: string; created_at: number }[]) {
   const a = st.accounts.get(wallet)
-  if (!a?.positions) return
-  for (const [key, at] of a.opened) {
-    if (at >= 0) continue
+  if (!a) return
+  a.told = new Map(positions.map(p => [`${p.symbol}:${p.side}`, p.created_at]))
+  if (!a.positions) return
+  const has = a.positions
+  if (a.open && positions.some(p => p.created_at > 0 && Date.now() - p.created_at > MISSED_MS && !has.some(x => x.symbol === p.symbol && x.side === p.side))) return drop(a)
+  for (const [key, { sure }] of a.opened) {
+    if (sure) continue
     const [symbol, side] = key.split(':')
     const p = positions.find(x => x.symbol === symbol && x.side === side)
     if (p?.created_at) {
-      a.opened.set(key, p.created_at)
+      a.opened.set(key, { at: p.created_at, sure: true })
       for (const q of a.positions) if (q.symbol === symbol && q.side === side) q.created_at = p.created_at
     }
   }
@@ -318,7 +351,7 @@ export function noteOpened(wallet: string, positions: { symbol: string; side: st
 /** Whether a position in the stream's first snapshot still waits for its opening time from a REST read. */
 export function needsOpened(wallet: string): boolean {
   const a = st.accounts.get(wallet)
-  return Boolean(a && [...a.opened.values()].some(v => v < 0))
+  return Boolean(a && [...a.opened.values()].some(v => !v.sure))
 }
 
 /** Called with every fill the stream sees, for any account it follows. */

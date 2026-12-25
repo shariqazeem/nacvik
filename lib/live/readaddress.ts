@@ -1,6 +1,5 @@
 import crypto from 'node:crypto'
 import bs58 from 'bs58'
-import { claudeOn, writeRead } from '@/lib/agent/claude'
 import { learn, type Finding, type Rule } from '@/lib/agent/learn'
 import { BusyError, mayCall, refreshIn, waitTurn, withPriority } from '@/lib/markets/pacbudget'
 import { equityFrom, orderFromPacifica } from './history'
@@ -22,10 +21,9 @@ import { fillFromPacifica, type Fill } from './roundtrips'
  * with the key, and cheaper), so reads go one at a time, in a line, and each request waits for room in the
  * window at a screen's priority, above the reserve that what traders do needs (lib/markets/pacbudget.ts),
  * saying so while it waits. Where the orders read don't reach back as far as the fills, the older fills are
- * left out: a trade whose stop can't be seen would read as one without a stop. One
- * sentence comes from Claude, counted as a read (lib/agent/budget.ts); without Claude it is written from the
- * findings. Pacifica's API serves every account's history, but a trader can turn on privacy mode there: an
- * address with it on (from Pacifica's leaderboard, read once an hour) isn't read.
+ * left out: a trade whose stop can't be seen would read as one without a stop. Pacifica's API serves every
+ * account's history, but a trader can turn on privacy mode there: an address with it on (from Pacifica's
+ * leaderboard, read once an hour) isn't read.
  */
 
 const KEYED = Boolean(process.env.PACIFICA_API_KEY?.trim())
@@ -46,7 +44,6 @@ export type ReadStep =
   | { step: 'fills'; fills: number }
   | { step: 'orders' }
   | { step: 'trades'; trades: number }
-  | { step: 'writing' }
 
 export type AddressRead = {
   /** Fills read, newest first. */
@@ -61,8 +58,6 @@ export type AddressRead = {
   markets: number
   /** When the first of those trades opened, in milliseconds. */
   first: number | null
-  sentence: string | null
-  by: 'claude' | 'rules'
   /** What pays, most first. */
   best: Finding[]
   /** What costs, most first. */
@@ -102,7 +97,6 @@ const usd = (n: number) => {
   const a = Math.abs(n)
   return a >= 100 ? `$${Math.round(a).toLocaleString('en-US')}` : `$${a.toFixed(2)}`
 }
-const signed = (n: number) => `${n < 0 ? '−' : '+'}${usd(n)}`
 /** The learner writes dollars plainly ("$6957.78"); a read shows them the way the rest of it does ("$6,958"). */
 const plainDollars = (s: string) => s.replace(/\$(\d+(?:\.\d+)?)/g, (_, n: string) => usd(Number(n)))
 
@@ -112,17 +106,6 @@ const top = (fs: Finding[], sign: 1 | -1) =>
     .filter(f => f.impact * sign > 0.005)
     .sort((a, b) => b.impact * sign - a.impact * sign)
     .slice(0, 3)
-
-/** The sentence when Claude isn't there: what pays and what costs, in dollars. */
-export function plainSentence(best: Finding[], mistakes: Finding[], trades: number, net: number): string | null {
-  const b = best[0]
-  const m = mistakes[0]
-  if (b && m) return `${b.title}. ${m.title}: −${usd(m.impact)}.`
-  if (b) return `${b.title}: +${usd(b.impact)}.`
-  if (m) return `${m.title}: −${usd(m.impact)}.`
-  if (trades) return `${trades} closed ${trades === 1 ? 'trade' : 'trades'}, ${net < 0 ? '−' : '+'}${usd(net)} after fees.`
-  return null
-}
 
 /**
  * One history request when Pacifica's window has room for it, saying so while it waits. A read is someone
@@ -235,33 +218,6 @@ export async function readAddress(address: string, onStep: (s: ReadStep) => void
   const mistakes = top(learned.mistakes, -1)
   const rules = (learned.strategy?.lines ?? []).slice(0, 4).map(r => (r.why ? { ...r, why: plainDollars(r.why) } : r))
 
-  let sentence: string | null = null
-  let by: AddressRead['by'] = 'rules'
-  if (learned.trades > 0 && claudeOn()) {
-    onStep({ step: 'writing' })
-    try {
-      const said = await writeRead({
-        closedTrades: learned.trades,
-        wins: learned.wins,
-        netAfterFees: signed(learned.pnl),
-        markets: [...new Set(whole.map(t => t.symbol))],
-        liquidations: whole.filter(t => t.reason === 'liquidated').length,
-        withoutAStop: whole.filter(t => t.stop == null).length,
-        bestMoves: best.map(f => ({ title: f.title, detail: plainDollars(f.detail), result: signed(f.impact), trades: f.trades.length })),
-        costliestHabits: mistakes.map(f => ({ title: f.title, detail: plainDollars(f.detail), result: signed(f.impact), trades: f.trades.length })),
-        rules: rules.map(r => r.text),
-      })
-      // One line on a phone's read: a long one gives way to the plain sentence.
-      if (said.trim() && said.length <= 170) {
-        sentence = said.trim()
-        by = 'claude'
-      }
-    } catch {
-      sentence = null
-    }
-  }
-  sentence ??= plainSentence(best, mistakes, learned.trades, learned.pnl)
-
   return {
     fills: h.rows.length,
     complete: h.complete,
@@ -270,8 +226,6 @@ export async function readAddress(address: string, onStep: (s: ReadStep) => void
     net: round2(learned.pnl),
     markets: new Set(whole.map(t => t.symbol)).size,
     first: whole.length ? Math.min(...whole.map(t => t.openedAt)) : null,
-    sentence,
-    by,
     best,
     mistakes,
     rules,

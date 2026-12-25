@@ -19,7 +19,6 @@ process.env.PAC_READ_GAP_MS = '0'
 delete process.env.ANTHROPIC_API_KEY
 delete process.env.PACIFICA_API_KEY
 delete process.env.CLAUDE_DAILY_CALLS
-delete process.env.CLAUDE_READ_HOURLY
 
 // ---- the fake Claude --------------------------------------------------------------------------------
 const reached: string[] = []
@@ -126,7 +125,7 @@ const { NextRequest } = await import('next/server')
 const { db } = await import('../lib/db')
 const { budget } = await import('../lib/agent/budget')
 const { equityFrom, orderFromPacifica } = await import('../lib/live/history')
-const { forgetReads, isAddress, plainSentence, readAddress, readHeld, ReadError } = await import('../lib/live/readaddress')
+const { forgetReads, isAddress, readAddress, readHeld, ReadError } = await import('../lib/live/readaddress')
 const { POST } = await import('../app/api/read/route')
 const { resetBudget } = await import('../lib/markets/pacbudget')
 
@@ -179,9 +178,6 @@ test('an address with trades is read whole: its trades, its net after fees, what
   assert.ok(r.rules.length > 0 && r.rules.length <= 4)
   assert.ok(r.mistakes.length > 0 && r.mistakes.every(f => f.impact < 0))
   assert.ok(r.best.every(f => f.impact > 0))
-  // Without Claude, the sentence is written from the findings.
-  assert.equal(r.by, 'rules')
-  assert.ok(r.sentence && r.sentence.includes(r.mistakes[0].title))
   assert.deepEqual(steps, ['fills', 'orders', 'trades'])
   // The reveal's line: one result a closed trade, oldest first, ending on the net; the findings' trades are on it.
   assert.equal(r.results.length, r.trades)
@@ -217,7 +213,6 @@ test('a long history stops at the newest 300 fills, one request, without Pacific
   assert.equal((calls['/trades/history'] ?? 0) - before, 1)
   assert.equal(r.complete, false)
   assert.equal(r.trades, 0)
-  assert.equal(r.sentence, null)
   assert.deepEqual(r.rules, [])
 })
 
@@ -278,30 +273,19 @@ test('no history, an unknown account and a wrong address each say what happened'
   assert.equal(await codeOf(readHeld('nope')), 'address')
 })
 
-test('with Claude, the sentence is its own, counted as a read, and Claude never sees the address', async () => {
+test('it’s all arithmetic: with Claude on, nothing about the address goes there', async () => {
   process.env.ANTHROPIC_API_KEY = 'test-only-not-a-key'
   try {
     forgetReads()
     const steps: string[] = []
     const r = await readAddress(ADDR, s => steps.push(s.step))
-    assert.equal(r.by, 'claude')
-    assert.equal(r.sentence, 'SOL pays you; trading without a stop costs you most.')
-    assert.deepEqual(steps, ['fills', 'orders', 'trades', 'writing'])
-    assert.equal(reached.length, 1)
-    assert.equal(reached[0].includes(ADDR), false)
-    assert.equal(budget().byKind.read, 1)
+    assert.ok(r.mistakes.length > 0)
+    assert.deepEqual(steps, ['fills', 'orders', 'trades'])
+    assert.equal(reached.length, 0)
+    assert.equal(budget().used, 0)
   } finally {
     delete process.env.ANTHROPIC_API_KEY
   }
-})
-
-test('the plain sentence reads for every finding', () => {
-  const f = (title: string, impact: number) => ({ key: title, kind: impact > 0 ? ('best' as const) : ('mistake' as const), title, detail: '', trades: [1, 2], impact })
-  assert.equal(plainSentence([f('SOL is your market', 4.2)], [f('High leverage is costing you', -12.3)], 6, -2), 'SOL is your market. High leverage is costing you: −$12.30.')
-  assert.equal(plainSentence([], [f('Liquidated 2 times', -1234.4)], 6, -2), 'Liquidated 2 times: −$1,234.')
-  assert.equal(plainSentence([f('You win with the trend', 3)], [], 6, 2), 'You win with the trend: +$3.00.')
-  assert.equal(plainSentence([], [], 1, -0.5), '1 closed trade, −$0.50 after fees.')
-  assert.equal(plainSentence([], [], 0, 0), null)
 })
 
 const ask = (address: unknown, ip: string) => POST(new NextRequest('http://localhost/api/read', { method: 'POST', body: JSON.stringify({ address }), headers: { 'content-type': 'application/json', 'x-forwarded-for': ip } }))

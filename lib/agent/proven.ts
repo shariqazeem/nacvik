@@ -1,6 +1,9 @@
-import { db, now as nowSec } from '@/lib/db'
+import { db, keeps, now as nowSec } from '@/lib/db'
+import { andList } from '@/lib/client/format'
+import { PROVE_TRADES } from './readiness'
 import { step } from './steps'
 import type { Strategy } from './learn'
+import { wayIn, wayOwn } from './ways'
 
 /**
  * With real money your agent trades only rules its practice has proved. The rules it has when you unlock it are kept.
@@ -12,7 +15,7 @@ import type { Strategy } from './learn'
  * trades the rules as they are now: that is where a change earns its way in.
  */
 
-export const PROVE_TRADES = 5
+export { PROVE_TRADES }
 
 type Row = { unlocked_at: number; rules: string; at: number; pending: string | null; pending_at: number | null }
 
@@ -29,12 +32,11 @@ function table() {
       pending_at INTEGER
     );
   `)
-  ready = true
+  ready = keeps()
 }
 
 const pc = (x: number) => `${Number((x * 100).toFixed(2))}%`
 const way = (s: Strategy['sides']) => (s.length > 1 ? 'both ways' : s[0] === 'short' ? 'short only' : 'long only')
-const listed = (xs: string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`)
 const money = (x: number) => `${x < 0 ? '−' : '+'}$${Math.abs(x).toFixed(2)}`
 /** Far enough apart to be a change rather than drift: more than a quarter. */
 const apart = (a: number, b: number) => Math.abs(a - b) > Math.max(1e-9, 0.25 * Math.max(Math.abs(a), Math.abs(b)))
@@ -48,20 +50,21 @@ export function diffRules(a: Strategy, b: Strategy): Diff[] {
   const sa = new Set(a.sides)
   const sb = new Set(b.sides)
   if (sa.size !== sb.size || [...sb].some(x => !sa.has(x))) out.push({ key: 'sides', safer: [...sb].every(x => sa.has(x)), words: way(b.sides) })
-  if (a.entry !== b.entry) out.push({ key: 'entry', safer: false, words: b.entry === 'level' ? 'in at a level' : 'in with the trend' })
-  if (a.withTrendOnly !== b.withTrendOnly) out.push({ key: 'trend', safer: b.withTrendOnly, words: b.withTrendOnly ? 'only with the 1-hour trend' : 'either way of the 1-hour trend' })
+  if (a.entry !== b.entry) out.push({ key: 'entry', safer: false, words: wayIn(b.entry) })
+  else if (wayOwn(a) !== wayOwn(b)) out.push({ key: 'entry-own', safer: false, words: wayOwn(b) })
+  if (a.withTrendOnly !== b.withTrendOnly) out.push({ key: 'trend', safer: b.withTrendOnly, words: b.withTrendOnly ? 'only with the 1-hour trend' : 'with or against the 1-hour trend' })
   if (apart(a.stopPct, b.stopPct)) out.push({ key: 'stop', safer: b.stopPct < a.stopPct, words: `stop ${pc(b.stopPct)}` })
   if (apart(a.targetPct, b.targetPct)) out.push({ key: 'target', safer: false, words: `take profit ${pc(b.targetPct)}` })
   if (a.leverage !== b.leverage) out.push({ key: 'leverage', safer: b.leverage < a.leverage, words: `${b.leverage}×` })
   if (apart(a.marginPct, b.marginPct)) out.push({ key: 'size', safer: b.marginPct < a.marginPct, words: `${pc(b.marginPct)} of the account a trade` })
   if (a.maxPerDay !== b.maxPerDay) out.push({ key: 'perDay', safer: b.maxPerDay < a.maxPerDay, words: `${b.maxPerDay} trade${b.maxPerDay === 1 ? '' : 's'} a day` })
   if (apart(a.cooldownMin, b.cooldownMin)) out.push({ key: 'wait', safer: b.cooldownMin > a.cooldownMin, words: `a ${b.cooldownMin}-minute wait after a loss` })
-  if (apart(a.maxMove1h, b.maxMove1h)) out.push({ key: 'chase', safer: b.maxMove1h < a.maxMove1h, words: `no entry after a ${pc(b.maxMove1h)} hour` })
+  if (apart(a.maxMove1h, b.maxMove1h)) out.push({ key: 'chase', safer: b.maxMove1h < a.maxMove1h, words: `no entry after a move of ${pc(b.maxMove1h)} in an hour` })
   const ma = symbols(a)
   const added = [...symbols(b)].filter(x => !ma.has(x))
   const removed = [...ma].filter(x => !symbols(b).has(x))
-  if (added.length) out.push({ key: 'markets', safer: false, words: `${listed(added)} too` })
-  else if (removed.length) out.push({ key: 'markets', safer: true, words: `no ${listed(removed)}` })
+  if (added.length) out.push({ key: 'markets', safer: false, words: `${andList(added)} too` })
+  else if (removed.length) out.push({ key: 'markets', safer: true, words: `no ${andList(removed)}` })
   return out
 }
 
@@ -89,30 +92,20 @@ function keep(wallet: string, unlockedAt: number, rules: Strategy, at: number, p
 }
 
 /** What a waiting change's own words name, beside what its real trades keep meanwhile. */
-const keptWords = (kept: Strategy, diffs: Diff[]): string[] =>
-  diffs.map(d =>
-    d.key === 'sides'
-      ? way(kept.sides)
-      : d.key === 'entry'
-        ? kept.entry === 'level' ? 'in at a level' : 'in with the trend'
-        : d.key === 'trend'
-          ? kept.withTrendOnly ? 'only with the 1-hour trend' : 'either way of the 1-hour trend'
-          : d.key === 'stop'
-            ? `stop ${pc(kept.stopPct)}`
-            : d.key === 'target'
-              ? `take profit ${pc(kept.targetPct)}`
-              : d.key === 'leverage'
-                ? `${kept.leverage}×`
-                : d.key === 'size'
-                  ? `${pc(kept.marginPct)} of the account a trade`
-                  : d.key === 'perDay'
-                    ? `${kept.maxPerDay} trade${kept.maxPerDay === 1 ? '' : 's'} a day`
-                    : d.key === 'wait'
-                      ? `a ${kept.cooldownMin}-minute wait after a loss`
-                      : d.key === 'chase'
-                        ? `no entry after a ${pc(kept.maxMove1h)} hour`
-                        : listed([...symbols(kept)]),
-  )
+const KEPT: Record<string, (k: Strategy) => string> = {
+  sides: k => way(k.sides),
+  entry: k => wayIn(k.entry),
+  'entry-own': k => wayOwn(k),
+  trend: k => (k.withTrendOnly ? 'only with the 1-hour trend' : 'with or against the 1-hour trend'),
+  stop: k => `stop ${pc(k.stopPct)}`,
+  target: k => `take profit ${pc(k.targetPct)}`,
+  leverage: k => `${k.leverage}×`,
+  size: k => `${pc(k.marginPct)} of the account a trade`,
+  perDay: k => `${k.maxPerDay} trade${k.maxPerDay === 1 ? '' : 's'} a day`,
+  wait: k => `a ${k.cooldownMin}-minute wait after a loss`,
+  chase: k => `no entry after a move of ${pc(k.maxMove1h)} in an hour`,
+}
+const keptWords = (kept: Strategy, diffs: Diff[]): string[] => diffs.map(d => (KEPT[d.key] ?? (k => andList([...symbols(k)])))(kept))
 
 /**
  * The rules its real trades use on this look, from the rules as they are now (`current`, your rules laid over what it
@@ -134,7 +127,7 @@ export function provenRules(wallet: string, current: Strategy, unlockedAt: numbe
   }
   if (diffs.every(d => d.safer)) {
     keep(wallet, unlockedAt, current, t, null, null)
-    step(wallet, 'real', 'learn', `My rules changed only to be safer (${listed(diffs.map(d => d.words))}), so my real trades use them at once.`, { key: `safer:${unlockedAt}:${t}` })
+    step(wallet, 'real', 'learn', `My rules changed only to be safer (${andList(diffs.map(d => d.words))}), so my real trades use them at once.`, { key: `safer:${unlockedAt}:${t}` })
     return { strategy: current, waiting: null }
   }
   const pendingWas = r.pending ? (JSON.parse(r.pending) as Strategy) : null
@@ -150,7 +143,7 @@ export function provenRules(wallet: string, current: Strategy, unlockedAt: numbe
   }
   const held = diffs.filter(d => !d.safer)
   if (fresh) {
-    step(wallet, 'real', 'learn', `My rules changed (${listed(held.map(d => d.words))}). My real trades keep ${listed(keptWords(kept, held))} until the new rules hold up in ${PROVE_TRADES} practice trades at $0 or better.`, { key: `held:${unlockedAt}:${since}` })
+    step(wallet, 'real', 'learn', `My rules changed (${andList(held.map(d => d.words))}). My real trades keep ${andList(keptWords(kept, held))} until the new rules hold up in ${PROVE_TRADES} practice trades at $0 or better.`, { key: `held:${unlockedAt}:${since}` })
   }
   return { strategy: kept, waiting: { since, changes: held.map(d => d.words), kept: keptWords(kept, held), n: p.n, need: PROVE_TRADES, pnl: p.pnl, liquidated: p.liquidated } }
 }

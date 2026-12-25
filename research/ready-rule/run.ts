@@ -3,11 +3,12 @@
  *
  *   npx tsx research/ready-rule/run.ts [--agents 2000] [--days 120] [--rate 4] [--edge 0] [--sides both|written]
  *                                      [--adapt] [--seed 1] [--rules today,...] [--out results/name.json]
+ *                                      [--pairs 6 --perpair 2 --perday 6] [--sides one]
  */
 import { mkdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { maintenanceRate, type Side } from '../../lib/practice/math'
-import { adaptFor, APP, DAY, loadPrices, M15, playAgent, setCosts, TODAY, u01, type Agent, type Passage, type Prices, type Rule } from './sim'
+import { adaptFor, APP, DAY, loadPrices, M15, playAgent, SEQUENTIAL, setCosts, TODAY, u01, type Agent, type Passage, type Prices, type Rule } from './sim'
 import { CANDIDATES } from './rules'
 
 const HERE = path.dirname(new URL(import.meta.url).pathname)
@@ -23,9 +24,15 @@ const EDGE = Number(arg('edge', '0'))
 const SIDES = arg('sides', 'both')
 const ADAPT = arg('adapt', 'no') === 'yes'
 const SEED = Number(arg('seed', '1'))
+// Practice on any pair (22 Dec): this many pairs for every agent (0: one to three, as strategies had), at most
+// PER_PAIR practice trades a day on one pair and PER_DAY in all (0: the strategy's own limit). `--sides one` gives
+// every agent one side, the case where trades open together move together most.
+const PAIRS = Number(arg('pairs', '0'))
+const PER_PAIR = Number(arg('perpair', '0'))
+const PER_DAY = Number(arg('perday', '0'))
 const RULES: Rule[] = arg('rules', 'today')
   .split(',')
-  .map(n => (n === 'today' ? TODAY : n === 'app' ? APP : CANDIDATES.find(c => c.name === n)!))
+  .map(n => (n === 'today' ? TODAY : n === 'app' ? APP : n === 'sequential' ? SEQUENTIAL : CANDIDATES.find(c => c.name === n)!))
   .filter(Boolean)
 const OUT = arg('out', '')
 const FREE = arg('free', 'no') === 'yes'
@@ -49,7 +56,7 @@ function hourlyRange(P: Prices, m: number, g: number): number {
 /** An agent as lib/agent/learn.ts would write one, its numbers drawn from the ranges real strategies use. */
 function agentAt(i: number, g0: number): Agent {
   const r = (k: number) => u01(SEED, 9000 + k, i, 77)
-  const nm = 1 + Math.floor(r(1) * 3)
+  const nm = PAIRS || 1 + Math.floor(r(1) * 3)
   const pool = P.markets.map((_, m) => m).filter(m => !Number.isNaN(P.markets[m].o[g0 - 31 * 96]))
   const markets: number[] = []
   for (let k = 0; markets.length < Math.min(nm, pool.length); k++) {
@@ -57,7 +64,7 @@ function agentAt(i: number, g0: number): Agent {
     if (!markets.includes(m)) markets.push(m)
   }
   const written: Side[][] = [['long'], ['short'], ['long', 'short']]
-  const sides: Side[] = SIDES === 'written' ? written[Math.floor(r(2) * 3)] : ['long', 'short']
+  const sides: Side[] = SIDES === 'written' ? written[Math.floor(r(2) * 3)] : SIDES === 'one' ? written[Math.floor(r(2) * 2)] : ['long', 'short']
   const stopPct = Math.min(0.08, Math.max(0.005, 1.5 * hourlyRange(P, markets[0], g0) * (0.7 + 0.7 * r(3))))
   const rr = r(4) < 0.7 ? 1.5 : 2
   let leverage = 2 + Math.floor(r(5) * 4)
@@ -66,7 +73,7 @@ function agentAt(i: number, g0: number): Agent {
   const takeP = 0.6
   // Its rules fire often enough for about RATE practice trades a day across its markets (measured, and printed).
   const fireP = Math.min(0.5, RATE / (96 * takeP * markets.length * 0.32))
-  return { seed: SEED * 100_003 + i, markets, sides, stopPct, targetPct: rr * stopPct, leverage, cooldownMin: r(6) < 0.7 ? 15 : 60, maxPerDay: r(7) < 0.7 ? 6 : 3, fireP, takeP, edge: EDGE, margin: 10 }
+  return { seed: SEED * 100_003 + i, markets, sides, stopPct, targetPct: rr * stopPct, leverage, cooldownMin: r(6) < 0.7 ? 15 : 60, maxPerDay: PER_DAY || (r(7) < 0.7 ? 6 : 3), ...(PER_PAIR ? { perPair: PER_PAIR } : {}), fireP, takeP, edge: EDGE, margin: 10 }
 }
 
 const lo = 31 * 96 + 8
@@ -124,6 +131,7 @@ const meta = {
   meanR: Math.round((rSum / Math.max(1, rN)) * 1000) / 1000,
   edge: EDGE,
   sides: SIDES,
+  ...(PAIRS ? { pairs: PAIRS, perPair: PER_PAIR, perDay: PER_DAY } : {}),
   adapt: ADAPT,
   free: FREE,
   seed: SEED,

@@ -87,6 +87,8 @@ export type Agent = {
   leverage: number
   cooldownMin: number
   maxPerDay: number
+  /** At most this many trades a day on one pair, when it practises on many (22 Dec). */
+  perPair?: number
   /** Chance its rules fire on one market at one 15-minute look. */
   fireP: number
   /** Chance Claude says yes to a setup in practice (the rules alone decide on past prices). */
@@ -113,6 +115,7 @@ export function runRules(P: Prices, a: Agent, r: Rules, from: number, to: number
   type Open = { t: Trade; stop: number; target: number; liq: number; qty: number; fill: number; fee0: number; k: number }
   const open = new Map<number, Open>()
   const opened = new Map<number, number>()
+  const onPair = new Map<string, number>()
   let lastLoss = -Infinity
   for (let g = Math.max(from, 1); g < to; g++) {
     const T = P.t0 + g * M15
@@ -152,6 +155,7 @@ export function runRules(P: Prices, a: Agent, r: Rules, from: number, to: number
     if ((opened.get(day) ?? 0) >= a.maxPerDay || T - lastLoss < a.cooldownMin * 60_000) continue
     for (const m of a.markets) {
       if (open.has(m) || (opened.get(day) ?? 0) >= a.maxPerDay) continue
+      if (a.perPair != null && (onPair.get(`${day}:${m}`) ?? 0) >= a.perPair) continue
       const mk = P.markets[m]
       const price = mk.o[g]
       if (Number.isNaN(price)) continue
@@ -173,6 +177,7 @@ export function runRules(P: Prices, a: Agent, r: Rules, from: number, to: number
       const t: Trade = { m, side, at: T, exitAt: Infinity, pnl: 0, risk, reason: 'stop' }
       open.set(m, { t, stop, target, liq, qty, fill, fee0, k: g })
       opened.set(day, (opened.get(day) ?? 0) + 1)
+      if (a.perPair != null) onPair.set(`${day}:${m}`, (onPair.get(`${day}:${m}`) ?? 0) + 1)
     }
   }
   return out
@@ -218,7 +223,7 @@ export function pastAt(trades: Trade[], T: number, symbols: string[]): PastResul
 // ---- the rules being tested -----------------------------------------------------------------------------------------
 
 /** What a rule sees at one check: practice closed so far (newest first), how many are open, the past-prices result. */
-export type Seen = { practice: (PracticeTrade & { risk: number })[]; open: number; past: PastResult }
+export type Seen = { practice: (PracticeTrade & { risk: number; at: number; closed: number })[]; open: number; opens: number[]; past: PastResult }
 export type Rule = { name: string; ready: (s: Seen) => boolean }
 
 /** The rule until 18 Dec, called as the app called it. */
@@ -227,10 +232,16 @@ export const TODAY: Rule = {
   ready: s => readinessBefore({ strategy: true, yours: 5, need: 0, marks: 0, practice: s.practice, open: s.open, past: s.past }).ready,
 }
 
-/** The rule the app runs from 18 Dec: the bet against luck (lib/agent/readiness.ts), called as the app calls it. */
+/** The rule the app runs: the bet against luck (lib/agent/readiness.ts), called as the app calls it. */
 export const APP: Rule = {
   name: 'app',
-  ready: s => readinessOf({ strategy: true, yours: 5, need: 0, marks: 0, practice: s.practice, open: s.open, past: s.past }).ready,
+  ready: s => readinessOf({ strategy: true, yours: 5, need: 0, marks: 0, practice: s.practice, open: s.open, opens: s.opens, past: s.past }).ready,
+}
+
+/** The same bet as it ran from 18 to 22 Dec: trades counted one after another, even when they were open together. */
+export const SEQUENTIAL: Rule = {
+  name: 'sequential',
+  ready: s => readinessOf({ strategy: true, yours: 5, need: 0, marks: 0, practice: s.practice.map(({ pnl, reason, risk }) => ({ pnl, reason, risk })), open: s.open, past: s.past }).ready,
 }
 
 // ---- one agent, start to finish -------------------------------------------------------------------------------------
@@ -252,11 +263,11 @@ export function playAgent(P: Prices, a: Agent, g0: number, days: number, rules: 
   const checks = [...practice.map(t => t.exitAt), ...Array.from({ length: Math.floor((g1 - g0) / 24) }, (_, k) => P.t0 + (g0 + k * 24) * M15)].sort((x, y) => x - y)
   let k = 0
   let lastAdapt = -Infinity
-  const closed: (PracticeTrade & { risk: number })[] = []
+  const closed: Seen['practice'] = []
   for (const T of checks) {
     while (k < practice.length && practice[k].exitAt <= T) {
       const t = practice[k++]
-      closed.unshift({ pnl: t.pnl, reason: t.reason, risk: t.risk })
+      closed.unshift({ pnl: t.pnl, reason: t.reason, risk: t.risk, at: t.at, closed: t.exitAt })
     }
     let past = pastAt(rulesTrades, T, symbols)
     // It looks for a change when its rules lose on past prices, at most once a day here, and you take every one it offers.
@@ -269,8 +280,8 @@ export function playAgent(P: Prices, a: Agent, g0: number, days: number, rules: 
         past = pastAt(rulesTrades, T, symbols)
       }
     }
-    const open = practice.filter(t => t.at <= T && t.exitAt > T).length
-    const seen: Seen = { practice: closed.slice(0, 200), open, past }
+    const opens = practice.filter(t => t.at <= T && t.exitAt > T).map(t => t.at)
+    const seen: Seen = { practice: closed.slice(0, 5000), open: opens.length, opens, past }
     rules.forEach((r, i) => {
       if (first[i] == null && r.ready(seen)) first[i] = { day: (T - (P.t0 + g0 * M15)) / DAY, trade: closed.length }
     })

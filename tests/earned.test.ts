@@ -22,7 +22,7 @@ test('five real trades that close even or better, fees in, earn the next size; e
   assert.equal(up.perTradeUsd, 50)
   assert.equal(up.dayStopUsd, 20)
   assert.equal(up.run, 0)
-  assert.match(lastWords(up) ?? '', /^Earned \$50 a trade: its last 5 real trades closed \+\$0\.00, fees in\.$/)
+  assert.match(lastWords(up) ?? '', /^Up to \$50 a trade: its last 5 real trades closed \+\$0\.00, fees in\.$/)
 })
 
 test('the run in progress is counted in words, with its result so far', () => {

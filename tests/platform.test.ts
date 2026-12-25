@@ -29,7 +29,7 @@ const { newChallenge, verifyChallenge, COOKIE } = await import('../lib/session')
 const marks = await import('../lib/agent/marks')
 const { learn } = await import('../lib/agent/learn')
 const { agentOf } = await import('../lib/agent/trader')
-const { readinessFor } = await import('../lib/agent/gates')
+const { climbFor, readinessFor } = await import('../lib/agent/gates')
 const { JUDGED_FROM } = await import('../lib/agent/judge')
 const { publicOf } = await import('../lib/agent/public')
 const marksRoute = await import('../app/api/marks/route')
@@ -219,7 +219,7 @@ test('a parent passes their agent on: the skill passes, the wallet never shows, 
   // Only an agent with a strategy from its own trades passes on.
   const early = await passRoute.POST(req('/api/agent/pass', parent, { name: 'river-trader' }))
   assert.equal(early.status, 400)
-  assert.match((await early.json()).error, /strategy from your own trades/)
+  assert.match((await early.json()).error, /a strategy of yours: from your trades, or in your own words/)
 
   teach(parent.wallet)
   realLevelTrade(parent.wallet, now() - 7_200)
@@ -244,6 +244,12 @@ test('a parent passes their agent on: the skill passes, the wallet never shows, 
   oldCalls(child.wallet, 5)
   teach(child.wallet)
   assert.equal(readinessFor(child.wallet).practice.n, 5)
+  // The climb is made of the same five, and it stands where the gate says it stands.
+  const climb = climbFor(child.wallet)
+  assert.equal(climb.steps.length, 5)
+  assert.equal(climb.pot, readinessFor(child.wallet).luck.pot)
+  assert.equal(climb.steps.at(-1)!.pot, climb.pot)
+  assert.ok(climb.steps.every(x => typeof x.id === 'number'))
   ensureLive()
   db()
     .prepare("INSERT INTO live_accounts (wallet, agent_wallet, agent_sealed, bound_at, status, limits, unlocked_at, created_at, updated_at) VALUES (?, 'agentKey', 'sealed', ?, 'auto', '{}', ?, ?, ?)")
@@ -260,6 +266,7 @@ test('a parent passes their agent on: the skill passes, the wallet never shows, 
   const g = readinessFor(child.wallet)
   assert.equal(g.strategy, true, 'it trades by the inherited skill')
   assert.equal(g.practice.n, 0, 'practice before the skill passed on doesn’t count')
+  assert.deepEqual(climbFor(child.wallet), { steps: [], pot: 1, need: 20 })
   assert.equal(g.ready, false, 'no real money until it says it’s ready again')
   assert.deepEqual([g.checks[0].text, g.checks[0].v], ['Learned river-trader’s strategy', '6 trades'])
   const acct = db().prepare('SELECT status, unlocked_at FROM live_accounts WHERE wallet = ?').get(child.wallet) as { status: string; unlocked_at: number | null }
@@ -273,7 +280,7 @@ test('a parent passes their agent on: the skill passes, the wallet never shows, 
 
   // An inherited skill isn't the child's to pass on as their own.
   const relay = await passRoute.POST(req('/api/agent/pass', child, { name: 'child-agent' }))
-  assert.match((await relay.json()).error, /strategy from your own trades/)
+  assert.match((await relay.json()).error, /a strategy of yours: from your trades, or in your own words/)
 
   // The child can see where it came from and learn from it, and let it go.
   const mine = await (await inheritedRoute.GET(req('/api/agent/inherited', child))).json()
@@ -288,9 +295,28 @@ test('a parent passes their agent on: the skill passes, the wallet never shows, 
   assert.equal(lesson.because, 'level')
   assert.equal(lesson.entry, 70)
   assert.equal(lesson.exit, 71.4)
+  // It plays back: as it went, from nothing to where it closed (its stop is one down).
+  assert.ok(lesson.path.length >= 2 && lesson.path[0] === 0 && lesson.path.at(-1) > 0, JSON.stringify(lesson.path))
   assert.ok(!JSON.stringify(mine.lessons).includes(parent.wallet), 'the teacher’s wallet never shows')
   const dropped = await (await inheritedRoute.POST(req('/api/agent/inherited', child, { drop: true }))).json()
   assert.equal(dropped.inherited, null)
+})
+
+test('the message a wallet signs names this site, whatever address the request says it came to', async () => {
+  const { signInHost } = await import('../lib/session')
+  const nonce = await import('../app/api/auth/nonce/route')
+  const ask = async (host: string) => ((await (await nonce.GET(new NextRequest(`https://${host}/api/auth/nonce?wallet=${signIn().wallet}`, { headers: { host } }))).json()) as { message: string }).message.split(' ')[0]
+  const was = process.env.NEXT_PUBLIC_SITE_URL
+  try {
+    process.env.NEXT_PUBLIC_SITE_URL = 'https://nacvik.test/'
+    assert.equal(await ask('free-usdc.example'), 'nacvik.test')
+    process.env.NEXT_PUBLIC_SITE_URL = 'http://localhost:3193'
+    assert.equal(signInHost('free-usdc.example'), 'localhost:3193')
+    delete process.env.NEXT_PUBLIC_SITE_URL
+    assert.equal(signInHost('localhost:3192'), 'localhost:3192')
+  } finally {
+    if (was) process.env.NEXT_PUBLIC_SITE_URL = was
+  }
 })
 
 test('a teacher can share their later trades on a link, off unless they choose it, and stop any time', async () => {
@@ -321,6 +347,7 @@ test('a teacher can share their later trades on a link, off unless they choose i
   assert.equal(next.later.length, 1)
   assert.equal(next.later[0].because, 'level')
   assert.equal(next.later[0].leverage, 3)
+  assert.ok(next.later[0].path.length >= 2 && next.later[0].path[0] === 0)
   assert.equal(next.lessons.length, 1, 'the snapshot itself never changes')
   assert.ok(!JSON.stringify(next).includes(teacher.wallet), 'the teacher’s wallet never shows')
 
@@ -340,6 +367,9 @@ test('a link can be taken back until it is used; keeping your own strategy needs
   const made = await (await passRoute.POST(req('/api/agent/pass', parent, { name: 'quiet-hands' }))).json()
   const back = await (await passRoute.POST(req('/api/agent/pass', parent, { revoke: made.pass.code }))).json()
   assert.ok(back.passes[0].revokedAt)
+  // Whoever still has it learns whose it was, and nothing it carried.
+  const gone = await codeRoute.GET(req(`/api/pass/${made.pass.code}`), params(made.pass.code))
+  assert.deepEqual([gone.status, await gone.json()], [200, { pass: { status: 'revoked', name: 'quiet-hands' } }])
   const student = signIn()
   const late = await codeRoute.POST(req(`/api/pass/${made.pass.code}`, student, {}), params(made.pass.code))
   assert.match((await late.json()).error, /taken back/)

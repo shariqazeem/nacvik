@@ -13,7 +13,7 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nacvik-pairs-'))
 process.env.DB_FILE = path.join(dir, 'test.db')
 after(() => fs.rmSync(dir, { recursive: true, force: true }))
 
-const { inTurn, pairRecord, practicePairs, earnedPairs, pairRecords, pairNews, REST_DAYS } = await import('../lib/agent/pairs')
+const { inTurn, pairRecord, practicePairs, practiceDay, earnedPairs, pairRecords, pairNews, REST_DAYS } = await import('../lib/agent/pairs')
 const { db } = await import('../lib/db')
 const { ensureUser } = await import('../lib/practice/book')
 const { stepsOf } = await import('../lib/agent/steps')
@@ -86,10 +86,41 @@ test('read from its practice: the basics and your strategy apart, and a pair tha
   assert.equal(basics[0].trades, 3)
   assert.equal(basics[0].resting, true)
   assert.equal(pairRecords(w, { basics: false, from: 0 })[0].trades, 1)
+  // A stock has no price on CoinGecko to check a real order against, and the record says so.
+  add('TSLA', 1, t - 100, false)
+  const [tsla, eth] = pairRecords(w, { basics: false, from: 0 })
+  assert.deepEqual([tsla.symbol, tsla.unpriced, eth.symbol, eth.unpriced], ['TSLA', true, 'ETH', undefined])
   const last = db().prepare("SELECT symbol, context FROM positions WHERE wallet = ? AND pnl = -0.6").get(w) as { symbol: string; context: string }
   pairNews({ wallet: w, ...last })
   pairNews({ wallet: w, ...last })
   const rest = stepsOf(w).filter(s => s.text.startsWith('I’m leaving ETH until'))
   assert.equal(rest.length, 1)
   assert.match(rest[0].text, /my last 3 practice trades there made −\$0\.70 after fees\.$/)
+})
+
+test('its day is shared: six practice trades in all, two on one pair at most, so your pair can’t take the whole day', () => {
+  assert.deepEqual(practiceDay(2, false), { inAll: 6, onOne: 2 })
+  assert.deepEqual(practiceDay(6, false), { inAll: 6, onOne: 2 })
+  assert.deepEqual(practiceDay(1, false), { inAll: 6, onOne: 1 }, 'a strategy of one trade a day takes one a pair')
+  assert.deepEqual(practiceDay(3, true), { inAll: 3, onOne: 3 }, 'the basics keep their own day')
+})
+
+test('your own pair never says it is leaving, whatever its last trades lost there', () => {
+  const w = 'PairsWallet2222222222222222222222222222222222'
+  ensureUser(w)
+  const t = Math.floor(Date.now() / 1000)
+  db().prepare("INSERT OR IGNORE INTO agents (wallet, status, updated_at) VALUES (?, 'trading', ?)").run(w, t)
+  db().prepare("UPDATE agents SET learned = ?, started_at = ? WHERE wallet = ?").run(JSON.stringify({ strategy: { markets: [P('SOL')] } }), t - 9000, w)
+  for (const symbol of ['SOL', 'HYPE'])
+    for (const [i, pnl] of [-0.4, 0.1, -0.6].entries())
+      db()
+        .prepare(
+          "INSERT INTO positions (wallet, who, market_id, symbol, kind, side, leverage, max_leverage, margin, size, qty, entry, liq, fee_open, funded_at, status, opened_at, closed_at, pnl, hi, lo, context) VALUES (?, 'agent', ?, ?, 'perp', 'long', 3, 20, 25, 75, 1, 75, 50, 0.03, ?, 'closed', ?, ?, ?, 75, 75, '{}')",
+        )
+        .run(w, `pac-${symbol}`, symbol, t - 5000 + i * 900, t - 5000 + i * 900, t - 4500 + i * 900, pnl)
+  pairNews({ wallet: w, symbol: 'SOL', context: '{}' })
+  pairNews({ wallet: w, symbol: 'HYPE', context: '{}' })
+  const said = stepsOf(w).map(s => s.text).filter(x => x.startsWith('I’m leaving'))
+  assert.equal(said.length, 1)
+  assert.match(said[0], /^I’m leaving HYPE until/)
 })

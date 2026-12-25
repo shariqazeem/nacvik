@@ -20,7 +20,7 @@ export async function GET(req: NextRequest) {
 }
 
 /**
- * Two things change a rule:
+ * Two things change a rule, and each answers with what that did to its practice count (lib/agent/since.ts):
  * - `{ key, active }` switches one on or off (the stop stays on);
  * - `{ make: tradeId }` writes the lesson of that trade's debrief into the playbook, "from trade N".
  * - `{ make: tradeId, key, value }` writes the move you chose in that trade's What if instead.
@@ -41,8 +41,7 @@ export async function POST(req: NextRequest) {
       return json({ rule: makeRule(wallet, id, a?.learned?.strategy ?? null, a?.updated_at ?? 0, pick) })
     }
     if (typeof b.key !== 'string' || typeof b.active !== 'boolean') return fail('Say which rule, and on or off.')
-    setRule(wallet, b.key, b.active)
-    return json({ ok: true })
+    return json({ ok: true, count: setRule(wallet, b.key, b.active) })
   } catch (e) {
     return fail(e instanceof Error ? e.message : 'That rule didn’t change.')
   }

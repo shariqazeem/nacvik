@@ -1,9 +1,9 @@
 import type { Metadata } from 'next'
-import { LearnDesk } from '@/components/nacvik/desk/LearnDesk'
+import { Learn } from '@/components/screens/learn/Learn'
 
 export const metadata: Metadata = { title: 'Learn' }
 
-/** Learn: your last trade as the page (its replay, its lesson, what you and your agent learned), the five, and how a market moves. */
+/** Learn: one trade, thought through in six lessons on the live chart, beside the market's last thirty days. */
 export default function Page() {
-  return <LearnDesk />
+  return <Learn />
 }

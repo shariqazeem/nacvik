@@ -2,7 +2,6 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { exampleClose, EX_HELD_MS } from '../lib/client/example-close'
 import { runbackOf } from '../lib/client/runback'
-import { factsOf } from '../lib/client/facts'
 import type { Candle } from '../lib/markets/types'
 
 const FIVE = 300_000
@@ -78,13 +77,4 @@ test('the candle still forming is never read, and too little history gives no ex
   const ex = exampleClose({ ...base, m5: fives(closes), now: T0 + 59 * FIVE + 1000 })!
   assert.notEqual(ex.closed.exit, 200)
   assert.equal(exampleClose({ ...base, m5: fives(Array(25).fill(100)), now: T0 + 100 * FIVE }), null)
-})
-
-test('its lessons are read the way a real trade is: the size at the stop, how it ended, and no account share claimed', () => {
-  const ex = exampleClose({ ...base, m5: fives(Array(60).fill(100)), now: T0 + 60 * FIVE })!
-  const facts = factsOf(ex.lesson, [ex.lesson])
-  const size = facts.find(f => f.key === 'size')!
-  assert.equal(size.value, '$1.20 at the stop')
-  assert.ok(!size.line.includes('of your account'))
-  assert.equal(facts.find(f => f.key === 'exits')!.value, 'By hand')
 })

@@ -35,3 +35,9 @@ export function perHour(n: number): (key: string) => boolean {
     return true
   }
 }
+
+/**
+ * Whether this address may have an account's trading history read now. Each read takes a good part of the exchange's window,
+ * which everyone here shares. Past so many an hour, the engine's next round reads it instead (lib/live/learnreal.ts).
+ */
+export const mayReadNow = perHour(60)

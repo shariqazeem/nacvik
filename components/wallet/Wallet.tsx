@@ -1,118 +1,165 @@
 'use client'
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { ConnectionProvider, WalletProvider, useWallet } from '@solana/wallet-adapter-react'
-import { WalletReadyState, type WalletName } from '@solana/wallet-adapter-base'
-import { useQueryClient } from '@tanstack/react-query'
-import bs58 from 'bs58'
-import toast from 'react-hot-toast'
-import { IconExternal, IconWallet } from '../icons'
-import { Sheet } from '../kit'
-import { cx } from '../ui'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react'
+import type { WalletContextState } from '@solana/wallet-adapter-react'
+import type { Connection } from '@solana/web3.js'
+import { onlineManager } from '@tanstack/react-query'
 import { reach, useSession } from '@/lib/client/hooks'
-import { shortWallet } from '@/lib/client/format'
+import { bring } from '@/lib/client/late'
+import { forgetYou, stopHere } from '@/lib/client/leave'
+import { onSeen, seen } from './seen'
 
 /**
  * Sign in with a Solana wallet: connect, sign one message (no transaction, no fee), done. The session
  * lives in a cookie, so coming back doesn't need the wallet until you take your agent live.
+ *
+ * This is the light half, on every page. The wallet code itself (Core.tsx) is a third of everything a first
+ * visit used to download, so it's fetched when it's needed: you reach for Connect, or you're signed in and
+ * the page has gone quiet.
  */
 
-// The browser's RPC is this app's narrow /api/solana route, so deposits never hit a public rate limit.
-const RPC = typeof window !== 'undefined' ? `${window.location.origin}/api/solana` : 'https://api.mainnet-beta.solana.com'
+/** Your wallet as it is now, and the connection its transactions go through. */
+export type WalletBox = { wallet: WalletContextState; connection: Connection }
+/** A wallet this browser has. */
+export type Found = { name: string; icon: string }
+/** What's going on with the one you picked: it's being opened, it asks you to connect, then to sign; then you're being signed in. */
+export type Asks = null | 'open' | 'connect' | 'sign' | 'in'
+/** What the wallet code says as it goes: the wallets it found, the one you picked, and what that one is asking you for. */
+export type Saying = { found: Found[]; picked: string | null; asks: Asks; wrong: string | null }
+export type CoreHandle = {
+  box: () => WalletBox
+  /** The same, connected: the wallet you used last is connected again if it isn't. */
+  ready: () => Promise<WalletBox>
+  /** Connects one of `found`, then asks it to sign the sign-in message, unless you're signed in with it already. */
+  pick: (name: string) => void
+  /** You left the list: a wallet that answers later signs nothing. */
+  drop: () => void
+}
+export type CoreProps = {
+  arrive: (c: CoreHandle | null) => void
+  say: (s: Partial<Saying>) => void
+  /** The list of wallets is wanted. */
+  asking: boolean
+  /** Signed in, or closed. */
+  done: () => void
+}
+type SignIn = {
+  /** Opens the list of wallets, or signs in with the one that's connected. */
+  open: () => void
+  /** Ends in a page loaded afresh. When the session didn't end, nothing did, and it throws why. */
+  signOut: () => Promise<void>
+  busy: boolean
+  /** Fetches the wallet code ahead of time: on hover, or before a money sheet needs it. */
+  warm: () => void
+  /** The wallet, once its code is here. */
+  wallet: () => Promise<WalletBox>
+  /** The same, connected again if it's one you've used: call it from the press that needs a signature. */
+  ready: () => Promise<WalletBox>
 
-type SignIn = { open: () => void; signOut: () => Promise<void>; busy: boolean }
-const Ctx = createContext<SignIn>({ open: () => {}, signOut: async () => {}, busy: false })
+  /** The list of wallets is wanted. The column draws it (components/app/Connect.tsx). */
+  asking: boolean
+  /** Leaves it. */
+  shut: () => void
+  /** The wallets in this browser, the one you used last at the front. */
+  found: Found[]
+  picked: string | null
+  asks: Asks
+  /** Why it didn't go through, in a sentence. */
+  wrong: string | null
+  pick: (name: string) => void
+}
+const none: SignIn = { open: () => {}, signOut: async () => {}, busy: false, warm: () => {}, wallet: () => Promise.reject(new Error('No wallet here.')), ready: () => Promise.reject(new Error('No wallet here.')), asking: false, shut: () => {}, found: [], picked: null, asks: null, wrong: null, pick: () => {} }
+const Ctx = createContext<SignIn>(none)
 export const useSignIn = () => useContext(Ctx)
+const NOTHING: Saying = { found: [], picked: null, asks: null, wrong: null }
 
 export function WalletProviders({ children }: { children: ReactNode }) {
-  return (
-    <ConnectionProvider endpoint={RPC}>
-      <WalletProvider wallets={[]} autoConnect={false}>
-        <SignInProvider>{children}</SignInProvider>
-      </WalletProvider>
-    </ConnectionProvider>
-  )
-}
-
-const GET = [
-  { name: 'Phantom', url: 'https://phantom.com/download' },
-  { name: 'Solflare', url: 'https://solflare.com/download' },
-  { name: 'Backpack', url: 'https://backpack.app/download' },
-]
-
-// On a phone with no wallet in the browser, the site opens inside the wallet's own browser instead.
-const OPEN_IN = [
-  { name: 'Phantom', link: (url: string, ref: string) => `https://phantom.app/ul/browse/${encodeURIComponent(url)}?ref=${encodeURIComponent(ref)}` },
-  { name: 'Solflare', link: (url: string, ref: string) => `https://solflare.com/ul/v1/browse/${encodeURIComponent(url)}?ref=${encodeURIComponent(ref)}` },
-  { name: 'Backpack', link: (url: string, ref: string) => `https://backpack.app/ul/v1/browse/${encodeURIComponent(url)}?ref=${encodeURIComponent(ref)}` },
-]
-const isPhone = () => typeof navigator !== 'undefined' && (/iPhone|iPad|iPod|Android/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1))
-
-function SignInProvider({ children }: { children: ReactNode }) {
-  const { wallets, wallet, select, connect, connected, connecting, publicKey, signMessage, disconnect } = useWallet()
   const session = useSession()
-  const qc = useQueryClient()
-  const [sheet, setSheet] = useState(false)
-  const [want, setWant] = useState(false)
-  const [busy, setBusy] = useState(false)
-  const running = useRef(false)
+  const [Core, setCore] = useState<ComponentType<CoreProps> | null>(null)
+  const [here, setHere] = useState(false)
+  const [asking, setAsking] = useState(false)
+  const [said, setSaid] = useState(NOTHING)
+  // Until the wallet code has its own list: who answered in this browser.
+  const [early, setEarly] = useState<Found[]>([])
+  const picks = useRef(0)
+  const core = useRef<CoreHandle | null>(null)
+  const coming = useRef<Promise<void> | null>(null)
+  const waiting = useRef<((c: CoreHandle) => void)[]>([])
 
-  // After picking a wallet: connect it.
-  useEffect(() => {
-    if (want && wallet && !connected && !connecting) connect().catch(() => setWant(false))
-  }, [want, wallet, connected, connecting, connect])
+  const arrive = useCallback((c: CoreHandle | null) => {
+    core.current = c
+    setHere(c != null)
+    if (c) waiting.current.splice(0).forEach(f => f(c))
+  }, [])
+  const say = useCallback((s: Partial<Saying>) => setSaid(x => ((Object.keys(s) as (keyof Saying)[]).every(k => s[k] === x[k]) ? x : { ...x, ...s })), [])
+  const fetchCore = useCallback(() => {
+    coming.current ??= import('./Core').then(
+      m => setCore(() => m.default),
+      e => {
+        coming.current = null
+        throw e
+      },
+    )
+    return coming.current
+  }, [])
+  const get = useCallback(async () => {
+    if (core.current) return core.current
+    await bring(fetchCore).catch(() => {
+      throw new Error('The wallet code didn’t load. Check your connection and try again.')
+    })
+    return core.current ?? new Promise<CoreHandle>(r => waiting.current.push(r))
+  }, [fetchCore])
 
-  // Once connected: sign the one-time message and start the session.
-  useEffect(() => {
-    if (!want || !connected || !publicKey || running.current) return
-    const address = publicKey.toBase58()
-    if (session.data?.wallet === address) {
-      setWant(false)
-      setSheet(false)
-      return
-    }
-    if (!signMessage) {
-      toast.error('This wallet can’t sign messages. Try Phantom, Solflare or Backpack.')
-      setWant(false)
-      return
-    }
-    running.current = true
-    setBusy(true)
-    ;(async () => {
-      try {
-        const r = await reach(`/api/auth/nonce?wallet=${address}`)
-        const c = (await r.json().catch(() => ({}))) as { nonce?: string; message?: string; error?: string }
-        if (!r.ok || !c.nonce || !c.message) throw new Error(c.error ?? 'Couldn’t start sign-in. Try again.')
-        const sig = await signMessage(new TextEncoder().encode(c.message))
-        const v = await reach('/api/auth/verify', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ wallet: address, nonce: c.nonce, signature: bs58.encode(sig) }) })
-        const out = (await v.json().catch(() => ({}))) as { error?: string; adopted?: boolean }
-        if (!v.ok) throw new Error(out.error ?? 'Couldn’t sign in. Try again.')
-        await qc.invalidateQueries({ queryKey: ['session'] })
-        await qc.invalidateQueries({ queryKey: ['me'] })
-        setSheet(false)
-        toast.success('Wallet connected. Your agent is reading your trading history.')
-      } catch (e) {
-        const m = e instanceof Error ? e.message : String(e)
-        toast.error(/reject|cancel|denied|declined/i.test(m) ? 'Sign-in cancelled in the wallet.' : m.slice(0, 140))
-      } finally {
-        running.current = false
-        setBusy(false)
-        setWant(false)
-      }
-    })()
-  }, [want, connected, publicKey, signMessage, session.data?.wallet, qc])
-
+  const warm = useCallback(() => void fetchCore().catch(() => {}), [fetchCore])
+  const wallet = useCallback(async () => (await get()).box(), [get])
+  const ready = useCallback(async () => (await get()).ready(), [get])
+  // The list is wanted from the first press; its wallets follow as soon as the code is here.
   const open = useCallback(() => {
-    if (connected && publicKey) setWant(true)
-    else setSheet(true)
-  }, [connected, publicKey])
-
+    setSaid(x => ({ ...x, wrong: null }))
+    setEarly(seen())
+    setAsking(true)
+    get().catch((e: Error) => say({ wrong: e.message }))
+  }, [get, say])
+  useEffect(() => (asking ? onSeen(() => setEarly(seen())) : undefined), [asking])
+  const done = useCallback(() => setAsking(false), [])
+  const shut = useCallback(() => {
+    picks.current++
+    core.current?.drop()
+    say({ picked: null, asks: null, wrong: null })
+    setAsking(false)
+  }, [say])
+  // Said at once; the wallet itself is asked as soon as its code is here, unless you've left by then.
+  const pick = useCallback(
+    (name: string) => {
+      const mine = ++picks.current
+      say({ picked: name, asks: core.current ? 'connect' : 'open', wrong: null })
+      get().then(
+        c => mine === picks.current && c.pick(name),
+        (e: Error) => mine === picks.current && say({ picked: null, asks: null, wrong: e.message }),
+      )
+    },
+    [get, say],
+  )
+  // Your session first: while that stands, everything does. Then this browser lets go of what's yours, and the page is
+  // loaded afresh, so nothing of you is left in it either.
   const signOut = useCallback(async () => {
-    await fetch('/api/auth/logout', { method: 'POST' }).catch(() => {})
-    await disconnect().catch(() => {})
-    await qc.invalidateQueries({ queryKey: ['session'] })
-    qc.removeQueries({ queryKey: ['me'] })
-  }, [disconnect, qc])
+    const r = await reach('/api/auth/logout', { method: 'POST' }, 15_000).catch(() => null)
+    if (!r?.ok) throw new Error('You’re still signed in: Nacvik didn’t answer. Try again in a moment.')
+    onlineManager.setOnline(false) // this page is going: it asks for nothing any more
+    const all = Promise.allSettled([stopHere(), core.current?.box().wallet.disconnect()])
+    await Promise.race([all, new Promise(r => setTimeout(r, 2_000))])
+    forgetYou()
+    window.location.reload()
+    await new Promise(() => {}) // and the button waits until it's gone
+  }, [])
+
+  // Signed in: money is a tap away, so the code comes once the page has settled.
+  const mine = !!session.data?.wallet && !session.data.guest
+  useEffect(() => {
+    if (!mine) return
+    const id = setTimeout(warm, 4_000)
+    return () => clearTimeout(id)
+  }, [mine, warm])
 
   // An old link into a wallet's browser may still carry ?carry= from the practice days: drop it from the
   // address, and open the wallet sheet, since you came here to sign in.
@@ -121,122 +168,17 @@ function SignInProvider({ children }: { children: ReactNode }) {
     if (!u.searchParams.has('carry')) return
     u.searchParams.delete('carry')
     window.history.replaceState(window.history.state, '', u.pathname + u.search + u.hash)
-    setSheet(true)
-  }, [])
-  const [phone, setPhone] = useState(false)
-  useEffect(() => setPhone(isPhone()), [])
-  const [going, setGoing] = useState<string | null>(null)
-  const openIn = async (w: (typeof OPEN_IN)[number]) => {
-    if (going) return
-    setGoing(w.name)
-    const u = new URL(window.location.href)
-    u.searchParams.delete('carry')
-    window.location.href = w.link(u.toString(), window.location.origin)
-    setTimeout(() => setGoing(null), 2500)
-  }
-  const installed = wallets.filter(w => w.readyState === WalletReadyState.Installed || w.readyState === WalletReadyState.Loadable)
-  const value = useMemo(() => ({ open, signOut, busy: busy || connecting }), [open, signOut, busy, connecting])
+    open()
+  }, [open])
 
+  const value = useMemo<SignIn>(
+    () => ({ open, signOut, busy: said.asks != null, warm, wallet, ready, asking, shut, found: here ? said.found : early, picked: said.picked, asks: said.asks, wrong: said.wrong, pick }),
+    [open, signOut, warm, wallet, ready, asking, shut, here, early, said, pick],
+  )
   return (
     <Ctx.Provider value={value}>
       {children}
-      <Sheet open={sheet} onClose={() => setSheet(false)} title="Connect a wallet">
-        <p className="text-[14px] text-ink-2 leading-snug -mt-1">You sign one message: no transaction, no fee. Then your agent reads your trading history, by your address.</p>
-        {installed.length ? (
-          <div className="mt-4 grid gap-2">
-            {installed.map(w => (
-              <button
-                key={w.adapter.name}
-                onClick={() => {
-                  select(w.adapter.name as WalletName)
-                  setWant(true)
-                }}
-                disabled={busy}
-                className="flex items-center gap-3 rounded-[16px] border border-line px-4 py-3.5 text-left hover:border-ink press disabled:opacity-50"
-              >
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={w.adapter.icon} alt="" className="w-8 h-8 rounded-[8px]" />
-                <span className="font-semibold text-[15px] flex-1">{w.adapter.name}</span>
-                <span className="text-[12.5px] text-ink-3">{busy && wallet?.adapter.name === w.adapter.name ? 'Check your wallet…' : 'Detected'}</span>
-              </button>
-            ))}
-          </div>
-        ) : phone ? (
-          <div className="mt-4 grid gap-2" data-open-in>
-            <p className="text-[13.5px] text-ink-2 leading-snug">This browser has no wallet. Open Nacvik inside your wallet app and sign in there.</p>
-            {OPEN_IN.map(w => (
-              <button key={w.name} type="button" onClick={() => openIn(w)} disabled={going != null} data-open-in-wallet={w.name} className="flex items-center justify-between rounded-[16px] border border-line px-4 py-3.5 text-left hover:border-ink press disabled:opacity-50">
-                <span className="font-semibold text-[15px]">Open in {w.name}</span>
-                <span className="text-[12.5px] text-ink-3">{going === w.name ? 'Opening…' : <IconExternal size={14} />}</span>
-              </button>
-            ))}
-            <p className="text-[13.5px] text-ink-3 mt-3">Get a wallet</p>
-            <div className="flex flex-wrap gap-2">
-              {GET.map(g => (
-                <a key={g.name} href={g.url} target="_blank" rel="noreferrer" className="h-10 px-4 rounded-full border border-line text-[14px] font-semibold flex items-center gap-2 hover:border-ink press">
-                  {g.name} <IconExternal size={13} />
-                </a>
-              ))}
-            </div>
-          </div>
-        ) : (
-          <div className="mt-4 grid gap-2">
-            <p className="text-[13.5px] text-ink-3">No Solana wallet found in this browser. Get one, then come back:</p>
-            {GET.map(g => (
-              <a key={g.name} href={g.url} target="_blank" rel="noreferrer" className="flex items-center justify-between rounded-[16px] border border-line px-4 py-3.5 hover:border-ink press">
-                <span className="font-semibold text-[15px]">{g.name}</span>
-                <IconExternal size={14} />
-              </a>
-            ))}
-          </div>
-        )}
-      </Sheet>
+      {Core && <Core arrive={arrive} say={say} asking={asking} done={done} />}
     </Ctx.Provider>
-  )
-}
-
-/** "Connect wallet" when signed out; the wallet with a small menu when signed in. */
-export function AccountButton({ className = '' }: { className?: string }) {
-  const session = useSession()
-  const { open, signOut, busy } = useSignIn()
-  const [menu, setMenu] = useState(false)
-  const wallet = session.data?.guest ? null : session.data?.wallet
-  if (session.isLoading) return <div className={cx('h-10 w-36 rounded-[12px] bg-paper-2 animate-pulse', className)} aria-hidden />
-  if (!wallet)
-    return (
-      <button onClick={open} disabled={busy} className={cx('h-10 px-4 rounded-full border border-line bg-white text-ink text-[14px] font-semibold flex items-center gap-2 press hover:border-ink disabled:opacity-60', className)}>
-        <IconWallet size={15} />
-        {busy ? 'Check your wallet…' : 'Connect wallet'}
-      </button>
-    )
-  return (
-    <div className={cx('relative', className)}>
-      <button onClick={() => setMenu(m => !m)} className="h-10 px-3.5 rounded-[12px] border border-line bg-white text-[14px] font-semibold flex items-center gap-2 hover:border-ink press">
-        <span className="w-2 h-2 rounded-full bg-ink" />
-        <span className="num">{shortWallet(wallet)}</span>
-      </button>
-      {menu && (
-        <div className="absolute right-0 mt-2 w-56 bg-white border border-line rounded-[14px] shadow-xl p-1.5 z-50" onMouseLeave={() => setMenu(false)}>
-          <button
-            onClick={() => {
-              navigator.clipboard?.writeText(wallet).then(() => toast.success('Address copied'))
-              setMenu(false)
-            }}
-            className="w-full text-left px-3 py-2.5 rounded-[10px] text-[14px] hover:bg-paper-2"
-          >
-            Copy address
-          </button>
-          <button
-            onClick={async () => {
-              setMenu(false)
-              await signOut()
-            }}
-            className="w-full text-left px-3 py-2.5 rounded-[10px] text-[14px] text-down hover:bg-paper-2"
-          >
-            Sign out
-          </button>
-        </div>
-      )}
-    </div>
   )
 }

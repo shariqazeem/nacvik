@@ -14,8 +14,8 @@ export const FRAME_MS: Record<Frame, number> = { '1m': 60_000, ...TF_MS }
 export type Category = 'crypto' | 'meme' | 'stock' | 'commodity' | 'fx' | 'index'
 
 /**
- * Something you can trade. `perp` markets are Pacifica's perpetuals: the agent can take them live.
- * `token` markets are any Solana token, priced from Jupiter: practice only.
+ * A market. `perp` ones are Pacifica's perpetuals: everything you can trade here. A `token` is a Solana token somebody
+ * practised on before the perps were all there was, priced from Jupiter: such a trade can still be looked at.
  */
 export type Market = {
   /** `pac-SOL` for a Pacifica perp, `sol-<mint>` for a Solana token. */
@@ -23,13 +23,8 @@ export type Market = {
   kind: 'perp' | 'token'
   symbol: string
   name: string
-  icon: string | null
   category: Category
   maxLeverage: number
-  /** Pacifica's symbol, for perps. */
-  pacSymbol?: string
-  /** The token's mint, for Solana tokens (and perps whose token lives on Solana, when known). */
-  mint?: string
   price: number | null
   /** Over the last 24 hours, as a fraction (0.05 = +5%). */
   change24h: number | null

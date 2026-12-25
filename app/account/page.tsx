@@ -1,9 +1,9 @@
 import type { Metadata } from 'next'
-import { AccountDesk } from '@/components/nacvik/desk/AccountDesk'
+import { Account } from '@/components/screens/account/Account'
 
 export const metadata: Metadata = { title: 'Your account' }
 
-/** Your account: add, withdraw, your limits, your orders. */
+/** Your account: what's in it, where it went, and what your agent may do with it. */
 export default function Page() {
-  return <AccountDesk />
+  return <Account />
 }

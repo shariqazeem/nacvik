@@ -10,9 +10,9 @@ import nacl from 'tweetnacl'
 
 /**
  * Claude's daily budget, which keeps the founder's credits safe: every call to Claude (Ask, a verdict, a
- * strategy, a summary) is counted in the DB before it's made, and none goes out once the day is spent.
+ * strategy) is counted in the DB before it's made, and none goes out once the day is spent.
  * Past it, verdicts are no trade, practice and real alike (and say so once a day); strategies stay as they
- * are; the summary is the plain sentence; Ask answers from the record and says so. Ask has its own caps per
+ * are; Ask answers from the record and says so. Ask has its own caps per
  * address and per hour, and a share of the day, so questions alone never stop the agents. Claude here is a
  * fake API on this machine that counts what reaches it; every other request is blocked.
  */
@@ -26,7 +26,7 @@ delete process.env.CLAUDE_ASK_HOURLY
 
 /** What reached the fake Claude: one entry per request, with the last thing asked. */
 const reached: { stream: boolean; asked: string }[] = []
-const STRATEGY = { headline: 'You make money on SOL with the trend.', rules: [{ text: 'Trade with the 1-hour trend.', why: 'Against it you lost $3.10.', trades: [1] }], markets: ['pac-SOL'], sides: ['long'], entry: 'trend', withTrendOnly: true, leverage: 3, marginPct: 0.08, stopPct: 0.02, targetPct: 0.04, cooldownMin: 30, maxPerDay: 3 }
+const STRATEGY = { headline: 'You make money on SOL with the trend.', rules: [{ text: 'Trade with the 1-hour trend.', why: 'Against it you lost $3.10.', trades: [1] }], markets: ['pac-SOL'], sides: ['long'], entry: 'trend', withTrendOnly: true, rsi: 30, rangeH: 12, leverage: 3, marginPct: 0.08, stopPct: 0.02, targetPct: 0.04, cooldownMin: 30, maxPerDay: 3 }
 const sse = (events: Record<string, unknown>[]) => events.map(e => `event: ${String(e.type)}\ndata: ${JSON.stringify(e)}\n\n`).join('')
 const server = http.createServer(async (req, res) => {
   let raw = ''
@@ -76,7 +76,6 @@ const budgetLib = await import('../lib/agent/budget')
 const { spend, budget, budgetLeft, claudeBackAt, budgetNotice, dailyCalls, capFor, DEFAULT_DAILY_CALLS, ASK_SHARE, PRACTICE_SHARE } = budgetLib
 const claude = await import('../lib/agent/claude')
 const { verdictFor, verdictDeps } = await import('../lib/agent/verdict')
-const { summaryFor, plainSentence } = await import('../lib/agent/summary')
 const { refreshMind, mindOf } = await import('../lib/agent/mind')
 const { stepsOf } = await import('../lib/agent/steps')
 const { recordAnswer, NO_CLAUDE } = await import('../lib/agent/answer')
@@ -89,7 +88,7 @@ type MarketRead = import('../lib/agent/read').MarketRead
 const DAY = 86_400
 const reset = () => {
   budget()
-  db().exec('DELETE FROM claude_calls; DELETE FROM claude_budget_days')
+  db().exec('DELETE FROM claude_calls; DELETE FROM claude_budget_days; DELETE FROM claude_practice')
 }
 /** Today's budget, set so that exactly `n` more calls fit. */
 const leave = (n: number) => {
@@ -117,15 +116,6 @@ function someone(): { id: string; cookie: string } {
 }
 const asking = (who: { cookie: string }, question: string, ip: string) =>
   ask.POST(new NextRequest('http://localhost/api/agent/ask', { method: 'POST', headers: { cookie: who.cookie, 'x-forwarded-for': ip, 'content-type': 'application/json' }, body: JSON.stringify({ question }) }))
-
-function closedTrade(wallet: string, o: { pnl: number; stop: number | null; at: number; who?: 'you' | 'agent' }) {
-  db()
-    .prepare(
-      `INSERT INTO positions (wallet, who, market_id, symbol, kind, side, leverage, max_leverage, margin, size, qty, entry, liq, stop, target, fee_open, funding, funded_at, status, opened_at, closed_at, exit, fee_close, pnl, reason, hi, lo, context)
-       VALUES (?, ?, 'pac-SOL', 'SOL', 'perp', 'long', 3, 20, 50, 150, 2, 70, 49, ?, NULL, 0.06, 0, ?, 'closed', ?, ?, 69, 0.06, ?, 'manual', 71, 68, NULL)`,
-    )
-    .run(wallet, o.who ?? 'you', o.stop, o.at - 600, o.at - 600, o.at, o.pnl)
-}
 
 /** A closed real trade of yours, as Pacifica's fills (and its stop, when it had one) would put it in the history. */
 let fillId = 1_000
@@ -155,8 +145,8 @@ test('the count: every kind in one daily total in the DB; Ask has an hourly cap 
     assert.equal(dailyCalls(), DEFAULT_DAILY_CALLS)
   }
   delete process.env.CLAUDE_DAILY_CALLS
-  assert.deepEqual([spend('verdict'), spend('strategy'), spend('summary'), spend('ask')], ['ok', 'ok', 'ok', 'ok'])
-  assert.deepEqual(budget().byKind, { ask: 1, verdict: 1, strategy: 1, summary: 1, read: 0 })
+  assert.deepEqual([spend('verdict'), spend('strategy'), spend('words'), spend('ask')], ['ok', 'ok', 'ok', 'ok'])
+  assert.deepEqual(budget().byKind, { ask: 1, verdict: 1, strategy: 1, words: 1 })
   assert.equal(budget().used, 4)
 
   // Ask's hour: full for Ask, the agents carry on.
@@ -165,22 +155,26 @@ test('the count: every kind in one daily total in the DB; Ask has an hourly cap 
   assert.equal(spend('verdict'), 'ok')
   assert.equal(budget().used, 6)
 
-  // Ask stops at 80% of the day and practice at 85%; a verdict for real money may use the whole day.
+  // Ask stops at 80% of the day, practice at 85% and a live test at 92%; an unlocked agent's verdict may use the whole day.
   reset()
   process.env.CLAUDE_DAILY_CALLS = '20'
   assert.deepEqual([ASK_SHARE, PRACTICE_SHARE], [0.8, 0.85])
-  assert.deepEqual([capFor('ask', 20), capFor('verdict', 20), capFor('strategy', 20), capFor('summary', 20), capFor('verdict', 20, true)], [16, 17, 17, 17, 20])
+  assert.deepEqual([capFor('ask', 20), capFor('verdict', 20), capFor('strategy', 20), capFor('verdict', 20, 'test'), capFor('verdict', 20, 'real')], [16, 17, 17, 18, 20])
+  // Words someone types stop first: anyone can send those.
+  assert.deepEqual([capFor('words', 20), capFor('strategy', 20, 'real')], [14, 17])
   for (let i = 0; i < 16; i++) assert.equal(spend(i % 2 ? 'ask' : 'verdict'), 'ok')
   assert.equal(spend('ask'), 'day')
   assert.deepEqual([budgetLeft(), budgetLeft('real'), claudeBackAt(), claudeBackAt('real')], [true, true, null, null])
-  assert.equal(spend('summary'), 'ok')
-  // Practice has had its share: its verdicts, strategies and sentences stop; real money carries on.
-  assert.deepEqual([spend('verdict'), spend('strategy'), spend('summary')], ['day', 'day', 'day'])
+  assert.equal(spend('strategy'), 'ok')
+  // Practice has had its share: its verdicts and strategies stop; real money carries on.
+  assert.deepEqual([spend('verdict'), spend('strategy')], ['day', 'day'])
   assert.deepEqual([budgetLeft(), budgetLeft('real')], [false, true])
   assert.deepEqual([claudeBackAt(), claudeBackAt('real')], [(Math.floor(now() / DAY) + 1) * DAY, null])
-  assert.deepEqual([spend('verdict', { real: true }), spend('verdict', { real: true }), spend('verdict', { real: true })], ['ok', 'ok', 'ok'])
+  // A live test goes on a little longer, and leaves the last of the day to agents someone unlocked.
+  assert.deepEqual([budgetLeft('test'), spend('verdict', { purse: 'test' }), spend('verdict', { purse: 'test' }), budgetLeft('test'), budgetLeft('real')], [true, 'ok', 'day', false, true])
+  assert.deepEqual([spend('verdict', { purse: 'real' }), spend('verdict', { purse: 'real' })], ['ok', 'ok'])
   // The day is spent: nothing more, any kind, and the moment it ran out is kept.
-  assert.deepEqual([spend('verdict', { real: true }), spend('verdict'), spend('strategy'), spend('summary'), spend('ask')], ['day', 'day', 'day', 'day', 'day'])
+  assert.deepEqual([spend('verdict', { purse: 'real' }), spend('verdict'), spend('strategy'), spend('ask')], ['day', 'day', 'day', 'day'])
   const b = budget()
   assert.deepEqual([b.used, b.left, b.limit], [20, 0, 20])
   assert.ok(b.spentAt != null && b.spentAt <= now())
@@ -202,17 +196,17 @@ test('the engine says it once each: the day the calls reach their share, and the
   assert.equal(budgetNotice(), null)
   process.env.CLAUDE_DAILY_CALLS = '20'
   spend('ask')
-  spend('summary')
+  spend('strategy')
   for (let i = 0; i < 15; i++) spend('verdict')
   assert.equal(
     budgetNotice(),
-    "Agents' practice has used its share of Claude for today: 17 of 20 requests (Ask 1, verdicts 15, strategies 0, summaries 1). Until 00:00 UTC agents don't practise; the last 3 requests are kept for agents trading real money.",
+    "Agents' practice has used its share of Claude for today: 17 of 20 requests (Ask 1, verdicts 15, strategies 1). Until 00:00 UTC agents don't practise; the last 3 requests are kept for agents trading real money.",
   )
   assert.equal(budgetNotice(), null)
-  for (let i = 0; i < 3; i++) assert.equal(spend('verdict', { real: true }), 'ok')
+  for (let i = 0; i < 3; i++) assert.equal(spend('verdict', { purse: 'real' }), 'ok')
   assert.equal(
     budgetNotice(),
-    "Claude's budget for today is spent: 20 of 20 requests (Ask 1, verdicts 18, strategies 0, summaries 1). Until 00:00 UTC no agent practises, trades or proposes; Ask, strategies and summaries use their plain versions.",
+    "Claude's budget for today is spent: 20 of 20 requests (Ask 1, verdicts 18, strategies 1). Until 00:00 UTC no agent practises, trades or proposes; Ask and strategies use their plain versions.",
   )
   assert.equal(budgetNotice(), null)
   delete process.env.CLAUDE_DAILY_CALLS
@@ -226,21 +220,19 @@ test('every call to Claude is counted before it goes out, and none goes out once
   const draft = await claude.writeStrategy({ trades: [] })
   assert.equal(draft.headline, STRATEGY.headline)
   assert.deepEqual(await claude.callTrade({ setup: 'SOL long' }), { take: false, why: 'Funding is rich; not one your record takes.' })
-  assert.equal(await claude.writeSummary({ trades: 1 }), 'I closed my SOL long for +$1.20.')
   let words = ''
   for await (const ev of claude.askStream({ trades: [] }, [], 'What works for me?')) if (ev.type === 'content_block_delta' && ev.delta.type === 'text_delta') words += ev.delta.text
   assert.equal(words, '**From** your record: you win with the trend.')
-  assert.equal(reached.length, 4)
-  assert.deepEqual(budget().byKind, { ask: 1, verdict: 1, strategy: 1, summary: 1, read: 0 })
+  assert.equal(reached.length, 3)
+  assert.deepEqual(budget().byKind, { ask: 1, verdict: 1, strategy: 1, words: 0 })
 
   spendAll()
   const spent = (e: unknown) => e instanceof claude.ClaudeBudgetError && e.why === 'day'
   await assert.rejects(claude.writeStrategy({}), spent)
   await assert.rejects(claude.callTrade({}), spent)
-  await assert.rejects(claude.writeSummary({}), spent)
   assert.throws(() => claude.askStream({}, [], 'Anything?'), spent)
-  assert.equal(reached.length, 4)
-  assert.equal(budget().used, 4)
+  assert.equal(reached.length, 3)
+  assert.equal(budget().used, 3)
 
   // Ask's hourly cap, before anything is sent.
   delete process.env.CLAUDE_DAILY_CALLS
@@ -249,9 +241,66 @@ test('every call to Claude is counted before it goes out, and none goes out once
     () => claude.askStream({}, [], 'Anything?'),
     (e: unknown) => e instanceof claude.ClaudeBudgetError && e.why === 'hour',
   )
-  assert.equal(reached.length, 4)
+  assert.equal(reached.length, 3)
   delete process.env.CLAUDE_ASK_HOURLY
   reset()
+})
+
+test('a yes it remembers is for the rules it was given on: an edit, a rule of yours or another strategy asks again', async () => {
+  reset()
+  delete process.env.CLAUDE_DAILY_CALLS
+  const wallet = guest().id
+  const callTrade = verdictDeps.callTrade
+  let asked = 0
+  verdictDeps.callTrade = async () => (asked++, { take: true, why: 'The pullback held.' })
+  try {
+    const s = setup(wallet, 'practice')
+    await verdictFor(s)
+    assert.equal((await verdictFor(s))?.fresh, false, 'the same setup on the same rules')
+    assert.equal(asked, 1)
+    for (const other of [
+      { strategy: { ...strategy, stopPct: strategy.stopPct + 0.004 } },
+      { strategy: { ...strategy, withTrendOnly: !strategy.withTrendOnly } },
+      { rules: ['2× at most.'] },
+      {},
+    ])
+      assert.equal((await verdictFor({ ...s, ...other }))?.fresh, true, JSON.stringify(other))
+    assert.equal(asked, 5)
+  } finally {
+    verdictDeps.callTrade = callTrade
+  }
+})
+
+test('practice is shared out: one busy agent never uses up the others’ day, and real money never waits for it', async () => {
+  const { practiceShare, countPractice, LEAST_PRACTICE } = budgetLib
+  reset()
+  process.env.CLAUDE_DAILY_CALLS = '200' // practice may use 170 of it
+  const [busy, calm] = [guest().id, guest().id]
+  assert.deepEqual(practiceShare(busy), { used: 0, cap: 170 }, 'alone, it has all of practice’s part')
+  for (let i = 0; i < 85; i++) countPractice(busy)
+  assert.equal(budgetLeft('practice', busy), true)
+  countPractice(calm)
+  assert.deepEqual(practiceShare(busy), { used: 85, cap: 85 })
+  assert.deepEqual([budgetLeft('practice', busy), budgetLeft('practice', calm)], [false, true])
+  assert.deepEqual([claudeBackAt('practice', calm), claudeBackAt('practice', busy)], [null, budget().resetsAt])
+  assert.deepEqual([budgetLeft('test', busy), budgetLeft('real', busy)], [true, true], 'only its practice pauses')
+  // It says so once, and asks nothing.
+  const callTrade = verdictDeps.callTrade
+  let asked = 0
+  verdictDeps.callTrade = async () => (asked++, { take: true, why: 'Yes.' })
+  assert.equal(await verdictFor(setup(busy, 'practice')), null)
+  assert.equal(asked, 0)
+  assert.ok(stepsOf(busy).some(x => /share of Claude for my practice/.test(x.text)))
+  assert.equal((await verdictFor(setup(calm, 'practice')))?.take, true)
+  assert.deepEqual([asked, practiceShare(calm).used], [1, 2], 'and a call it makes counts')
+  verdictDeps.callTrade = callTrade
+  // Many agents: each keeps at least a couple of dozen. Yesterday's still count as practising; the day before's are gone.
+  for (let i = 0; i < 30; i++) countPractice(guest().id)
+  assert.equal(practiceShare(calm).cap, LEAST_PRACTICE)
+  reset()
+  db().prepare('INSERT INTO claude_practice (day, wallet, calls) VALUES (?, ?, 5), (?, ?, 5)').run(budget().day - 1, 'a', budget().day - 2, 'b')
+  assert.deepEqual(practiceShare('c'), { used: 0, cap: 85 })
+  delete process.env.CLAUDE_DAILY_CALLS
 })
 
 test('no Claude, no trade: past the budget a setup gets no yes, practice and real, even one Claude said yes to', async () => {
@@ -302,9 +351,9 @@ test('practice never pauses real money: past practice’s share a practice setup
   reset()
   const wallet = guest().id
   const callTrade = verdictDeps.callTrade
-  const asked: (boolean | undefined)[] = []
+  const asked: (string | undefined)[] = []
   verdictDeps.callTrade = async (_setup, o) => {
-    asked.push(o?.real)
+    asked.push(o?.purse)
     return { take: true, why: 'The trend is up and the pullback held: one your record takes.' }
   }
   after(() => {
@@ -314,7 +363,7 @@ test('practice never pauses real money: past practice’s share a practice setup
   for (let i = 0; i < 17; i++) spend('verdict')
   assert.equal(await verdictFor(setup(wallet, 'practice')), null)
   const real = await verdictFor(setup(wallet, 'real'))
-  assert.deepEqual([real?.take, real?.fresh, asked], [true, true, [true]])
+  assert.deepEqual([real?.take, real?.fresh, asked], [true, true, ['real']])
   assert.deepEqual(
     stepsOf(wallet).filter(s => s.job === 'manage').map(s => [s.account, s.text]),
     [['practice', 'I’ve reached today’s share of Claude for my practice. I don’t trade without Claude, so I’m paused until 00:00 UTC.']],
@@ -323,28 +372,20 @@ test('practice never pauses real money: past practice’s share a practice setup
   reset()
 })
 
-test('past the budget: the summary is the plain sentence and the strategy stays as it is, then Claude is back', async () => {
+test('past the budget the strategy stays as it is, then Claude is back', async () => {
   reset()
   const wallet = guest().id
-  const t = now()
-  closedTrade(wallet, { who: 'agent', pnl: 1.2, stop: 68.6, at: t - 60 })
   reached.length = 0
 
   spendAll()
-  const plain = await summaryFor(wallet, t - 3_600)
-  assert.equal(plain.sentence, plainSentence({ closed: [{ account: 'practice', symbol: 'SOL', side: 'long', how: 'manual', pnl: 1.2, at: t - 60 }], open: [], pnl: 1.2, waiting: [], unanswered: 0, passes: 0, stopped: false, looked: false }))
-  assert.equal((db().prepare('SELECT COUNT(*) AS n FROM agent_summaries WHERE wallet = ?').get(wallet) as { n: number }).n, 0)
-
   const learned = { trades: 6, wins: 4, pnl: 3, best: [], mistakes: [], strategy, needed: 0 }
   refreshMind(wallet, learned, () => assert.fail('no strategy is written past the budget'))
   await new Promise(r => setTimeout(r, 50))
   assert.equal(mindOf(wallet), null)
   assert.equal(reached.length, 0)
 
-  // Tomorrow, or a bigger budget: Claude writes both again, each counted.
-  leavePractice(2)
-  const written = await summaryFor(wallet, t - 3_600)
-  assert.equal(written.sentence, 'I closed my SOL long for +$1.20.')
+  // Tomorrow, or a bigger budget: Claude writes it, and it counts.
+  leavePractice(1)
   await new Promise<void>((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error('the strategy was never written')), 5_000)
     refreshMind(wallet, learned, () => {
@@ -353,8 +394,8 @@ test('past the budget: the summary is the plain sentence and the strategy stays 
     })
   })
   assert.equal(mindOf(wallet)?.strategy.headline, STRATEGY.headline)
-  assert.equal(reached.length, 2)
-  assert.deepEqual([budget().byKind.summary, budget().byKind.strategy, budgetLeft()], [1, 1, false])
+  assert.equal(reached.length, 1)
+  assert.deepEqual([budget().byKind.strategy, budgetLeft()], [1, false])
   delete process.env.CLAUDE_DAILY_CALLS
   reset()
 })
@@ -388,7 +429,7 @@ test('Ask past its share answers from your record, and says so in one plain sent
   // The same answers without the route, on what it can say from the record.
   assert.equal(recordAnswer(you.id, 'How am I doing?').split('\n\n')[1].split('. ')[0], 'You’ve closed 3 trades, 1 up, −$7.50 in all')
   assert.equal(recordAnswer(you.id, 'What is my strategy?').split('\n\n')[1], 'I don’t have a strategy yet: I need 2 more closed trades of yours.')
-  assert.equal(recordAnswer(you.id, 'How did you do?').split('\n\n')[1], 'I haven’t closed a call yet.')
+  assert.equal(recordAnswer(you.id, 'How did you do?').split('\n\n')[1], 'I haven’t closed a practice trade yet.')
   assert.match(recordAnswer(someone().id, 'Anything?'), /You haven’t closed a trade yet/)
   delete process.env.CLAUDE_DAILY_CALLS
   reset()

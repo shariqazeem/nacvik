@@ -2,6 +2,7 @@ import crypto from 'node:crypto'
 import { BusyError, costOf, countCall, mayCall, noteRate, priorityNow, refreshIn, waitTurn } from '@/lib/markets/pacbudget'
 import { backoffMs } from '@/lib/markets/pacifica'
 import { noteOpened, streamAccount } from '@/lib/markets/pacstream'
+import { justLooking, LOOKING } from '@/lib/open'
 import { signedRequest } from './sign'
 
 /**
@@ -25,9 +26,16 @@ export class PacificaError extends Error {
   }
 }
 
-async function call<T>(path: string, init?: RequestInit): Promise<T> {
-  const body = await envelope<T>(path, init)
+async function call<T>(path: string, init?: RequestInit, still?: Still): Promise<T> {
+  const body = await envelope<T>(path, init, still)
   return (body?.data ?? (body as unknown)) as T
+}
+
+/** A list the exchange answered with. An answer with none in it is a read that failed, never "nothing is open". */
+async function list<T>(path: string): Promise<T[]> {
+  const rows = await call<T[]>(path)
+  if (!Array.isArray(rows)) throw new PacificaError('an answer with no list in it', 502)
+  return rows
 }
 
 /** One page of a history list, newest first, with Pacifica's cursor for the next, older page. */
@@ -52,13 +60,17 @@ function validUntil(init?: RequestInit): number {
 // larger limit instead of this server's IP. Only on reads; a signed request carries its own signature.
 const CONFIG_KEY = process.env.PACIFICA_API_KEY?.trim() || null
 
-async function envelope<T>(path: string, init?: RequestInit): Promise<Envelope<T> | null> {
+/** Whether a signed request turned away by a rate limit may go once more: asked right before it does, or never (false). */
+type Still = false | (() => boolean)
+
+async function envelope<T>(path: string, init?: RequestInit, still?: Still): Promise<Envelope<T> | null> {
   const read = (init?.method ?? 'GET').toUpperCase() === 'GET'
+  if (!read && justLooking()) throw new PacificaError(LOOKING, 403)
   // Reads take their turn in Pacifica's window: your history waits for room, a screen skips when it's nearly
   // spent (and shows its last good answer). What you do, and every signed request, always goes.
   const kind = read ? (priorityNow() ?? 'view') : 'user'
   if (kind === 'background' && !(await waitTurn('background', 25_000, costOf(path)))) throw new BusyError()
-  if (kind === 'view' && !mayCall('view')) throw new BusyError()
+  if (kind === 'view' && !mayCall('view', costOf(path))) throw new BusyError()
   let r: Response
   for (let attempt = 0; ; attempt++) {
     r = await fetch(`${API}${path}`, { ...init, signal: AbortSignal.timeout(12_000), cache: 'no-store', headers: { 'content-type': 'application/json', accept: 'application/json', ...(read && CONFIG_KEY ? { 'PF-API-KEY': CONFIG_KEY } : {}), ...(init?.headers ?? {}) } })
@@ -69,8 +81,9 @@ async function envelope<T>(path: string, init?: RequestInit): Promise<Envelope<T
       // looked at it, so the same signed body goes once more, but only while its signature is still valid:
       // approving trading (30 s) gets its retry; an order (5 s) only when the window clears in time.
       const wait = read ? backoffMs(r.headers.get('retry-after'), attempt) : Math.max(400, Math.min(refreshIn(), 8_000))
-      if (!read && (attempt > 0 || Date.now() + wait > validUntil(init) - 1_500)) break
+      if (!read && (attempt > 0 || still === false || Date.now() + wait > validUntil(init) - 1_500)) break
       await new Promise(res => setTimeout(res, wait))
+      if (still && !still()) break
       continue
     }
     break
@@ -125,13 +138,13 @@ export type PacPosition = { symbol: string; side: 'bid' | 'ask'; amount: string;
 /**
  * The account's open positions: the live stream's latest snapshot when it follows the account, else a read.
  * `fresh` asks the API (falling back to the stream if the API doesn't answer); `strict` asks the API and never
- * falls back, for the read just before your agent's order.
+ * falls back, for the read just before an order.
  */
 export async function pacPositions(account: string, o: { fresh?: boolean; strict?: boolean } = {}): Promise<PacPosition[]> {
   const live = streamAccount(account)
   if (live && !o.fresh && !o.strict) return live.positions
   try {
-    const rows = (await call<PacPosition[]>(`/positions?account=${encodeURIComponent(account)}`)) ?? []
+    const rows = await list<PacPosition>(`/positions?account=${encodeURIComponent(account)}`)
     noteOpened(account, rows)
     return rows
   } catch (e) {
@@ -151,10 +164,18 @@ export type PacOrder = {
   order_type: string
   reduce_only: boolean
   created_at: number
+  stop_parent_order_id?: number | null
 }
 
+/**
+ * The account's open orders. A stop attached to an order that is still waiting to fill is listed from the start (3 of
+ * 97 open stops, 22 Dec), though it does nothing until then. It's left out, so nothing takes it for the stop of an
+ * open position, or for one left behind by a position that's gone.
+ */
 export async function pacOpenOrders(account: string): Promise<PacOrder[]> {
-  return (await call<PacOrder[]>(`/orders?account=${encodeURIComponent(account)}`)) ?? []
+  const rows = await list<PacOrder>(`/orders?account=${encodeURIComponent(account)}`)
+  const open = new Set(rows.map(o => o.order_id))
+  return rows.filter(o => o.stop_parent_order_id == null || !open.has(o.stop_parent_order_id))
 }
 
 /** Per-market leverage and margin mode, for markets whose settings were ever changed. */
@@ -187,18 +208,23 @@ export async function pacBalanceHistory(account: string, limit = 20): Promise<Pa
  * One fill on the account, oldest first. `price` is the fill's price and `entry` the position's entry. `pnl`
  * is net of this fill's fee: minus the fee on an opening fill, the move less the fee on a closing one, so a
  * round trip's PnL with fees is the sum over its fills (checked against Pacifica's own numbers, 3 Dec).
- * `cause`: normal, market_liquidation, backstop_liquidation or settlement (auto-deleveraging).
+ * `cause`: normal, market_liquidation, backstop_liquidation or settlement (auto-deleveraging). `clientId`: the id its
+ * order was sent with, on every fill of it (checked against our own orders, 22 Dec).
  */
-export type PacTrade = { orderId: number; symbol: string; side: 'open_long' | 'open_short' | 'close_long' | 'close_short'; amount: number; price: number; entry: number; fee: number; pnl: number; cause: string; at: number }
+export type PacTrade = { /** Its number in the exchange's history. */ id?: number; orderId: number; clientId?: string | null; symbol: string; side: 'open_long' | 'open_short' | 'close_long' | 'close_short'; amount: number; price: number; entry: number; fee: number; pnl: number; cause: string; at: number }
 
-export async function pacTrades(account: string, o: { symbol?: string; startMs?: number; limit?: number } = {}): Promise<PacTrade[]> {
+/** Its fills between two moments, the newest `limit` of them (1,000 at most). The end itself is left out. */
+export async function pacTrades(account: string, o: { symbol?: string; startMs?: number; endMs?: number; limit?: number } = {}): Promise<PacTrade[]> {
   const q = new URLSearchParams({ account, limit: String(o.limit ?? 100) })
   if (o.symbol) q.set('symbol', o.symbol)
   if (o.startMs != null) q.set('start_time', String(Math.floor(o.startMs)))
-  const rows = await call<{ order_id: number; symbol: string; side: string; amount: string; price: string; entry_price: string; fee: string; pnl: string; cause: string; created_at: number }[]>(`/trades/history?${q}`)
-  return (rows ?? [])
+  if (o.endMs != null) q.set('end_time', String(Math.floor(o.endMs)))
+  const rows = await list<{ history_id?: number; order_id: number; client_order_id?: string | null; symbol: string; side: string; amount: string; price: string; entry_price: string; fee: string; pnl: string; cause: string; created_at: number }>(`/trades/history?${q}`)
+  return rows
     .map(r => ({
+      id: r.history_id == null ? undefined : Number(r.history_id),
       orderId: Number(r.order_id),
+      clientId: r.client_order_id ?? null,
       symbol: String(r.symbol),
       side: r.side as PacTrade['side'],
       amount: Number(r.amount),
@@ -276,7 +302,7 @@ export async function updateLeverage(s: Signer, symbol: string, leverage: number
   return call<unknown>('/account/leverage', { method: 'POST', body: JSON.stringify(body) })
 }
 
-export type MarketOrder = { symbol: string; side: 'bid' | 'ask'; amount: string; slippagePct: string; reduceOnly?: boolean; stopLoss?: string | null; takeProfit?: string | null; builderCode?: string | null }
+export type MarketOrder = { symbol: string; side: 'bid' | 'ask'; amount: string; slippagePct: string; clientId?: string; reduceOnly?: boolean; stopLoss?: string | null; takeProfit?: string | null; builderCode?: string | null }
 
 /** The fields of a market order, as signed. Stops and take profits trigger on the mark price. */
 export function marketOrderData(o: MarketOrder, id: () => string = crypto.randomUUID): Record<string, unknown> {
@@ -286,7 +312,7 @@ export function marketOrderData(o: MarketOrder, id: () => string = crypto.random
     side: o.side,
     slippage_percent: o.slippagePct,
     reduce_only: Boolean(o.reduceOnly),
-    client_order_id: id(),
+    client_order_id: o.clientId ?? id(),
   }
   if (o.stopLoss) data.stop_loss = { stop_price: o.stopLoss, client_order_id: id(), trigger_price_type: 'mark_price' }
   if (o.takeProfit) data.take_profit = { stop_price: o.takeProfit, client_order_id: id(), trigger_price_type: 'mark_price' }
@@ -295,19 +321,48 @@ export function marketOrderData(o: MarketOrder, id: () => string = crypto.random
   return data
 }
 
-/** A market order with its stop loss and take profit attached. `amount` is in the market's base units. */
-export async function marketOrder(s: Signer, o: MarketOrder) {
+/**
+ * A market order with its stop loss and take profit attached. `amount` is in the market's base units. `still`: whether
+ * it's still wanted, asked again before the one retry a rate limit gets; false gives it none.
+ */
+export async function marketOrder(s: Signer, o: MarketOrder, still?: Still) {
   const body = signedRequest({ type: 'create_market_order', data: marketOrderData(o), account: s.account, agentWallet: s.agentWallet, secretKey: s.secretKey })
-  return call<{ order_id: number }>('/orders/create_market', { method: 'POST', body: JSON.stringify(body) })
+  return call<{ order_id: number }>('/orders/create_market', { method: 'POST', body: JSON.stringify(body) }, still)
 }
 
 /**
- * Cancels one stop order (a stop loss or a take profit) by its order id. Used only on a market with no
- * position, for one left behind by a position that's gone, before a new position opens there.
+ * Cancels one stop order (a stop loss or a take profit) by its order id. Used on a market with no position, for one
+ * left behind by a position that's gone, before a new position opens there; and on an open position only for one that
+ * a new one, already standing, has replaced.
  */
 export async function cancelStopOrder(s: Signer, symbol: string, orderId: number) {
   const body = signedRequest({ type: 'cancel_stop_order', data: { symbol, order_id: orderId }, account: s.account, agentWallet: s.agentWallet, secretKey: s.secretKey })
   return call<unknown>('/orders/stop/cancel', { method: 'POST', body: JSON.stringify(body) })
+}
+
+export type PositionLines = { symbol: string; side: 'bid' | 'ask'; stopLoss?: string | null; takeProfit?: string | null; builderCode?: string | null }
+
+/**
+ * The fields of a position's new stop loss and take profit, as signed: each for the whole position, whatever its size
+ * becomes, and triggered by the mark price like the ones an order carries. `side` is the side that closes it: in the
+ * exchange's own example a long's is an ask (its docs show the other one, see ./real.ts, moveLine).
+ */
+export function positionLinesData(o: PositionLines, id: () => string = crypto.randomUUID): Record<string, unknown> {
+  const data: Record<string, unknown> = { symbol: o.symbol, side: o.side }
+  if (o.stopLoss) data.stop_loss = { stop_price: o.stopLoss, client_order_id: id(), trigger_price_type: 'mark_price' }
+  if (o.takeProfit) data.take_profit = { stop_price: o.takeProfit, client_order_id: id(), trigger_price_type: 'mark_price' }
+  if (o.builderCode) data.builder_code = o.builderCode
+  return data
+}
+
+/**
+ * Sets the stop loss and take profit of an open position. On public accounts (23 Dec) the new one takes the old one's
+ * place in the same instant, and one that isn't given stays; two can also stand side by side for a moment. Nothing here
+ * counts on either: who calls it reads the open orders afterwards.
+ */
+export async function setPositionLines(s: Signer, o: PositionLines, still?: Still) {
+  const body = signedRequest({ type: 'set_position_tpsl', data: positionLinesData(o), account: s.account, agentWallet: s.agentWallet, secretKey: s.secretKey })
+  return call<unknown>('/positions/tpsl', { method: 'POST', body: JSON.stringify(body) }, still)
 }
 
 export { toStep } from './limits'

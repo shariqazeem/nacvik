@@ -1,0 +1,172 @@
+/* Its rules. The frame, the column, the button and the type are app/nacvik.css; the strands are ../past/past.css. What's
+   here is only what no other page has: a rule as a sentence that opens in place, its other values side by side, and what
+   they all did on the last 30 days. */
+
+.nv .rules { --wide: calc(100vw - var(--edge) * 2 - var(--C) - 48px); padding-top: calc(var(--bar) + 4px) }
+.nv .rules > :is(section, .one-screen) { width: var(--wide); pointer-events: auto }
+.nv .rules h2 { font-size: 24px; letter-spacing: -.025em; line-height: 1.2; margin: 36px 0 6px }
+
+/* ---- a rule ---- */
+.nv .rules .told { margin: 0 }
+.nv .rules .told .row { scroll-margin: calc(var(--bar) + 12px) 0 40px }
+.nv .rules .told .row > :is(button, a, div:not(.fold)) { display: grid; grid-template-columns: minmax(0, 720px) 300px; align-items: center; gap: 28px; max-width: none; min-height: 54px; padding: 5px 0; font-size: clamp(28px, 2.36vw, 34px); font-weight: 600; letter-spacing: -.036em; line-height: 1.14 }
+.nv .rules .told .row > * > span:first-child { white-space: normal; text-wrap: balance }
+.nv .rules .told .row > * > span + span { margin: 0; font-size: var(--s); line-height: 1.32; white-space: normal; text-wrap: balance; color: var(--grey) }
+.nv .rules .told .row > a svg { display: none }
+/* the value: where there are others to pick from, it's marked like the amount in an order */
+.nv .rules .told u { text-decoration: none; border-bottom: 2.5px solid var(--faint); transition: border-color .2s }
+.nv .rules .told :is(button:hover, button:focus-visible, .open-now) u, .nv .rules .told button[aria-expanded=true] u, .nv .rules .new u { border-color: var(--ink) }
+.nv .rules .told:has([aria-expanded=true]) button[aria-expanded=false] > span:first-child { color: color-mix(in srgb, var(--grey) 78%, var(--paper)) }
+.nv .rules .told:has([aria-expanded=true]) button[aria-expanded=false] > span + span { opacity: 0; transition: opacity .2s }
+.nv .rules .not-yours > * > span:first-child, .nv .rules .filled > * > span:first-child { color: var(--grey) }
+.nv .rules .off > button > span:first-child { color: var(--grey); text-decoration: line-through; text-decoration-thickness: 1.5px }
+.nv .rules .notice { margin-bottom: 14px; padding-bottom: 14px; border-bottom: 1.5px solid var(--line) }
+.nv .rules .lead { max-width: 640px; margin: 14px 0 22px }
+
+/* on its way: as many lines as there will be, as high as they'll be */
+.nv .blank-rows { list-style: none; margin: 0; padding: 0 }
+.nv .blank-rows li { height: 54px; display: grid; align-items: center }
+.nv .blank-rows li::before { content: ''; width: var(--w, 62%); height: 20px; border-radius: 4px; background: color-mix(in srgb, var(--line) 58%, var(--paper)) }
+.nv .blank-rows li:nth-child(3n+1) { --w: 41% }
+.nv .blank-rows li:nth-child(3n) { --w: 34% }
+.nv [aria-busy] > .lead + .blank-rows { visibility: hidden }
+
+/* what opens under it */
+.nv .rules .fold { margin: 0 }
+.nv .rules .fold > .more { max-width: none; padding: 0 }
+.nv .rules .inside { padding: 4px 0 26px }
+.nv .rules .inside > * { margin-bottom: 0 }
+.nv .rules .inside .why { color: var(--ink); max-width: 620px; font-size: 17px; line-height: 1.42; letter-spacing: -.005em; text-wrap: pretty; margin: 18px 0 0 }
+.nv .rules .on-past { color: var(--grey); margin: 0 0 10px }
+.nv .rules :is(.values, .why) ~ .on-past { margin: 26px 0 0 }
+.nv .rules .wrongly { color: var(--down); margin: 10px 0 0 }
+.nv .rules .inside > .link { display: inline-block; margin-top: 14px }
+.nv .rules .inside .toggle { margin-top: 18px; font-size: 18px }
+.nv .rules .acts { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-top: 16px }
+
+/* ---- its other values: lines on one scale ---- */
+.nv .values { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(112px, 172px); overflow-x: auto; scrollbar-width: none }
+.nv .values button { display: block; text-align: left }
+.nv .values b { display: flex; align-items: baseline; gap: 8px; font-size: 18px; font-weight: 550; letter-spacing: -.015em; line-height: 24px; color: var(--grey); transition: color .2s }
+.nv .values b > span { border-bottom: 2.5px solid transparent; white-space: nowrap; transition: border-color .2s }
+.nv .values em { font-size: 14.5px; font-weight: 450; letter-spacing: 0; color: var(--grey) }
+.nv .values strong { display: block; margin-top: 6px; font-size: 18px; font-weight: 600; letter-spacing: -.02em; line-height: 22px }
+.nv .values small { display: block; font-size: 15px; line-height: 20px; color: var(--grey) }
+.nv .values [aria-checked=true] b { color: var(--ink); font-weight: 650 }
+.nv .values [aria-checked=true] b > span { border-color: var(--ink) }
+/* the kit gives every svg in a row the size of its arrow: these are drawings */
+.nv .rules .told .inside :is(.wire, .strand) { display: block; width: 100%; height: 104px; margin: 8px 0 0; align-self: auto; opacity: 1; transform: none; transition: none; overflow: visible }
+.nv .rules .told .inside .strand { height: 84px; margin: 0 0 0 calc(6px - 7%) }
+.nv :is(.wire, .thirty) path { fill: none; stroke: var(--agent); stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke }
+.nv :is(.wire, .thirty) .zero { stroke: var(--line); stroke-width: 1.5; stroke-linecap: butt }
+.nv :is(.wire, .thirty) .hole { stroke: var(--paper) }
+.nv .wire .did { stroke-width: 2; opacity: .42; transition: opacity .2s, stroke-width .2s }
+.nv .wire .mark { stroke-width: 11 }
+.nv .wire .hole { stroke-width: 5 }
+.nv .values [aria-checked=false] .mark { stroke: color-mix(in srgb, var(--agent) 48%, var(--paper)) }
+.nv .values [aria-checked=true] .did { opacity: 1; stroke-width: 2.75 }
+
+/* ---- the last 30 days ---- */
+.nv .its-days { margin-top: 26px }
+.nv .thirty { display: block; width: 100%; overflow: visible; animation: nv-drawn .7s var(--out) backwards }
+.nv .thirty .was { stroke: var(--faint); stroke-width: 2 }
+.nv .thirty .did { stroke-width: 1.75 }
+.nv .thirty .mark { stroke-width: 9 }
+.nv .thirty .hole { stroke-width: 5 }
+.nv .thirty .start.mark { stroke-width: 13 }
+.nv .thirty .start.hole { stroke-width: 6.5 }
+.nv .thirty .end.mark { stroke-width: 15 }
+.nv .thirty .end.hole { stroke-width: 8 }
+.nv .thirty.many :is(.mark, .hole):not(.start, .end) { display: none }
+.nv .thirty.many .did { stroke-width: 2.25 }
+.nv .from-to { display: flex; justify-content: space-between; margin-top: 12px; font-size: 13.5px; line-height: 16px; color: var(--grey) }
+.nv .rules .order.waits h1 { opacity: .3 }
+.nv .rules .order h1 { transition: opacity .2s }
+
+/* its trades there */
+.nv .tested { padding-top: 22px }
+.nv .tested h2 > span { font-size: var(--s); font-weight: 450; letter-spacing: 0; color: var(--grey); margin-left: 12px }
+.nv .tested .strands { padding-bottom: 0 }
+.nv .tested .sub { max-width: 640px; margin: 14px 0 0 }
+
+/* ---- in the column: whose they are ---- */
+.nv .rules .its :is(b a, .from) { position: relative }
+.nv .rules .its .from { transition: color .2s }
+.nv .rules .its .from::after { content: ''; position: absolute; inset: -4px -8px -12px }
+.nv .rules .whose { font-size: 17px; line-height: 1.42; letter-spacing: -.005em; text-wrap: pretty }
+.nv .rules .whose p + p { margin-top: 10px }
+.nv .rules .whose .acts .btn { padding: 0 18px }
+.nv .rules .whose .link::after { inset: -13px -9px }
+
+@media (hover: hover) {
+  .nv .rules .its .from:hover { color: var(--ink) }
+  .nv .values button:hover b { color: var(--ink) }
+  .nv .values button:hover .did { opacity: 1 }
+  .nv .rules .rows:hover .row:not(:hover) > * > span:first-child:not(.grey) { color: inherit }
+}
+
+@media (min-width: 760px) {
+  /* what the sentences leave of the first screen is the line's, down to the foot of the button */
+  .nv .rules { padding-bottom: var(--foot) }
+  .nv .rules > .one-screen { display: flex; flex-direction: column; min-height: calc(var(--H) - var(--bar) - 4px - var(--foot)) }
+  .nv .rules .its-days { flex: 1 0 auto; display: flex; flex-direction: column; justify-content: flex-end }
+  .nv .rules .thirty { flex: 1 1 150px; height: auto; min-height: 150px; max-height: 420px }
+  .nv .rules .its { position: fixed }
+  .nv .rules .its b a::before { content: ''; position: absolute; left: 0; bottom: 100%; width: 132px; height: 148px }
+  .nv .rules .whose { position: fixed; left: calc(100vw - var(--edge) - var(--C)); width: var(--C); top: 330px; max-height: calc(100vh - 330px - var(--foot) - var(--xl) - 180px); overflow: auto; scrollbar-width: none; pointer-events: auto }
+  .nv .rules .order .which-days { font-size: min(var(--s), calc(var(--C) / 21.8)) } /* one line in the narrowest column too; a long name takes two */
+}
+@media (min-width: 760px) and (max-height: 839px) {
+  .nv .rules .told .row > :is(button, a, div:not(.fold)) { min-height: 48px; padding: 3px 0; font-size: clamp(27px, 2.2vw, 32px) }
+  .nv .blank-rows li { height: 48px }
+  .nv .its-days { margin-top: 18px }
+}
+@media (min-width: 760px) and (max-height: 699px) {
+  .nv .rules .told .row > :is(button, a, div:not(.fold)) { min-height: 43px; padding: 2px 0; font-size: 27px }
+  .nv .blank-rows li { height: 43px }
+  .nv .rules .whose { top: 284px; max-height: calc(100vh - 284px - var(--foot) - var(--xl) - 170px) }
+  .nv .its-days { margin-top: 12px }
+}
+/* a tablet, or half a screen: no room beside a sentence, so its reason stands under it */
+@media (min-width: 760px) and (max-width: 1179px) {
+  .nv .rules .told .row > :is(button, a, div:not(.fold)) { display: block; min-height: 0; padding: 8px 0 }
+  .nv .rules .told .row > * > span:first-child { display: block }
+  .nv .rules .told .row > * > span + span { display: block; margin-top: 3px }
+  .nv .blank-rows li { height: 66px }
+  .nv .rules .thirty { min-height: 108px }
+}
+@media (min-width: 760px) and (max-width: 999px) { .nv .rules .told .row > :is(button, a, div:not(.fold)) { font-size: 26px } }
+
+@media (max-width: 759px) {
+  .nv .rules { --wide: 100%; padding-top: 0 }
+  .nv .rules .its { position: absolute }
+  /* the name and what stands under it: room for a finger, up to the bar and down to the first rule */
+  .nv .rules .its b a::before { content: ''; position: absolute; inset: -24px -72px -34px -10px }
+  .nv .rules .its .from::after { inset: -4px -8px -22px }
+  .nv .said-so { padding-top: 174px }
+  .nv .rules .told .row { scroll-margin: calc(var(--bar) + 12px) 0 250px }
+  .nv .rules .told .row > :is(button, a, div:not(.fold)) { display: block; min-height: 45px; padding: 9px 0; font-size: min(24px, 6.15vw); letter-spacing: -.034em; text-wrap: balance }
+  .nv .rules .told .row > * > span + span { display: none }
+  .nv .blank-rows li { height: 45px }
+  .nv .blank-rows li::before { width: calc(var(--w, 62%) * 1.4); height: 16px }
+  .nv .rules .told .new > button > span + span, .nv .rules .told:has([aria-expanded=true]) .new > button > span + span { display: block; opacity: 1; margin-top: 3px }
+  .nv .rules .inside { padding: 2px 0 20px }
+  .nv .rules .fold { margin: 0 -20px }
+  .nv .rules .fold > .more { padding: 0 20px }
+  .nv .values { grid-auto-columns: 112px; margin: 0 -20px; padding: 0 20px }
+  .nv .rules .told .inside .wire { height: 84px }
+  /* it fills what the sentences leave of the screen. Which days they are is under the number */
+  .nv .its-days { flex: 1 0 auto; display: flex; flex-direction: column; justify-content: flex-end; margin-top: 12px }
+  .nv .thirty { flex: 1 1 64px; width: calc(100% - 12px); height: auto; min-height: 64px; max-height: 180px; margin: 0 6px }
+  .nv .its-days .from-to { display: none }
+  .nv .thirty :is(.mark, .hole):not(.start, .end) { display: none }
+  .nv .thirty .did { stroke-width: 2.25 }
+  /* the rules come first there, and then whose they are */
+  .nv .rules > .one-screen { display: contents }
+  .nv .rules > .whose { order: 1; margin-top: 26px }
+  .nv .rules .its-days { order: 2 }
+  .nv .rules > .tested { order: 3 }
+  .nv .rules > .do { order: 4 }
+  .nv .rules .do { padding-top: 40px; background: linear-gradient(transparent, var(--paper) 34px) }
+}
+@media (prefers-reduced-motion: reduce) { .nv .thirty { animation: none } }

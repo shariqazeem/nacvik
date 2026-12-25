@@ -1,8 +1,7 @@
 import type { NextRequest } from 'next/server'
 import { clientIp, fail, perHour, signedIn } from '@/lib/api'
-import { recordAnswer } from '@/lib/agent/answer'
+import { askRecord, CLAUDE_OFF, recordAnswer } from '@/lib/agent/answer'
 import { askStream, ClaudeBudgetError, claudeOn } from '@/lib/agent/claude'
-import { recordOf } from '@/lib/agent/mind'
 import { plainStream } from '@/lib/agent/plain'
 import { isGuest } from '@/lib/session'
 
@@ -17,26 +16,26 @@ const TEXT = { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no
 
 /**
  * Ask your agent about your own trading: it answers from your record in plain sentences, streamed as it
- * writes. Once today's Claude limit for questions is reached, the answer comes from the record without
- * Claude, and says so.
+ * writes. Once today's Claude limit for questions is reached, or with no Claude at all, the answer comes from
+ * the record without it, and says so.
  */
 export async function POST(req: NextRequest) {
   const wallet = signedIn(req)
   // An old practice session (a guest) has no record to answer from now: it asks with a wallet.
   if (!wallet || isGuest(wallet)) return fail('Connect your Solana wallet, then ask your agent about your trades.', 401)
-  if (!claudeOn()) return fail('Your agent’s AI isn’t switched on yet.', 503)
   if (!perWallet(wallet)) return fail('That’s a lot of questions for one hour. Ask again in a while.', 429)
   if (!perAddress(clientIp(req))) return fail('That’s a lot of questions from here for one hour. Ask again in a while.', 429)
   const b = (await req.json().catch(() => ({}))) as { question?: unknown; history?: unknown }
   const question = String(b.question ?? '').trim().slice(0, 600)
   if (!question) return fail('Ask your agent a question.')
+  if (!claudeOn()) return new Response(recordAnswer(wallet, question, CLAUDE_OFF), { headers: TEXT })
   const history = (Array.isArray(b.history) ? b.history : [])
     .filter((h): h is { role: 'user' | 'assistant'; text: string } => Boolean(h) && (h.role === 'user' || h.role === 'assistant') && typeof h.text === 'string')
     .slice(-8)
     .map(h => ({ role: h.role, text: h.text.slice(0, 2000) }))
   let stream: ReturnType<typeof askStream>
   try {
-    stream = askStream(recordOf(wallet), history, question)
+    stream = askStream(askRecord(wallet), history, question)
   } catch (e) {
     if (!(e instanceof ClaudeBudgetError)) throw e
     if (e.why === 'hour') return fail('Your agent is answering a lot of questions right now. Ask again in a few minutes.', 429)

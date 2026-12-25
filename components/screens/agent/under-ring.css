@@ -1,0 +1,5 @@
+/* A page of words lies over the ring, so its name takes the tap on it. */
+.nv .flow > a.its::before { content: ''; position: absolute; left: 0; bottom: 100%; width: 132px; height: 148px }
+@media (max-width: 759px) {
+  .nv .flow > a.its::before { inset: -10px -72px -14px -10px; width: auto; height: auto }
+}

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { klineReply, uptrend } from './uptrend'
 
 /**
  * Asking you first, in practice: the agent proposes instead of trading, you coach it (smaller, less leverage,
@@ -19,24 +20,15 @@ after(() => fs.rmSync(dir, { recursive: true, force: true }))
 
 const now = Date.now()
 let MARK = 70.84
-// SOL in a 1-hour uptrend, its last closed 15-minute candle dipping to the average and holding: the trend entry fires.
-const h1 = Array.from({ length: 160 }, (_, i) => {
-  const c = 70.84 - (159 - i) * 0.07
-  return { t: now - (160 - i) * 3_600_000, o: c - 0.03, h: c + 0.05, l: c - 0.08, c, v: 1 }
-})
-const m15 = Array.from({ length: 120 }, (_, i) => {
-  const line = 70.84 - (119 - i) * 0.002
-  return { t: now - (120 - i) * 900_000, o: line, h: line + 0.2, l: line - 0.2, c: line + (i % 2 ? 0.15 : -0.15), v: 1 }
-})
-Object.assign(m15[118], { o: 70.84 - 0.052, l: 70.84 - 0.302, c: 70.84 + 0.048, h: 70.84 + 0.098 })
-const kline = (rows: typeof h1) => rows.map(k => ({ t: k.t, o: String(k.o), h: String(k.h), l: String(k.l), c: String(k.c), v: String(k.v) }))
+// In a 1-hour uptrend, its last closed 15-minute candle dipping to the average and holding: the trend entry fires.
+const candles = uptrend(70.84, now)
 const reply = (data: unknown) => new Response(JSON.stringify({ success: true, data, error: null, code: null }), { headers: { 'content-type': 'application/json' } })
 globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
   const url = String(input instanceof Request ? input.url : input)
   if ((init?.method ?? 'GET').toUpperCase() !== 'GET') throw new Error(`blocked write ${url}`)
   if (url.includes('/info/prices')) return reply([{ symbol: 'SOL', mark: String(MARK), mid: String(MARK), oracle: String(MARK), funding: '0.0000125', open_interest: '1', volume_24h: '1', yesterday_price: '70', timestamp: now }])
   if (/\/info(\?|$)/.test(url)) return reply([{ symbol: 'SOL', instrument_type: 'perpetual', max_leverage: 20, min_order_size: '10', tick_size: '0.01', lot_size: '0.01', funding_rate: '0' }])
-  if (/\/kline(\/mark)?\?/.test(url)) return reply(kline(url.includes('interval=1h') ? h1 : m15))
+  if (/\/kline(\/mark)?\?/.test(url)) return reply(klineReply(candles, url))
   // Each wallet's Pacifica account: $1,000, so a call is its full $25 at 3× (lib/live/callsize.ts).
   if (url.includes('/account?')) return reply({ balance: '1000', account_equity: '1000', available_to_spend: '1000', available_to_withdraw: '1000', taker_fee: '0.0004', positions_count: 0 })
   throw new Error(`blocked GET ${url}`)
@@ -83,7 +75,7 @@ test('ask first: your agent proposes a practice trade with Claude’s reason, me
   ])
   assert.equal(await trader.agentTick(w), 0, 'one proposal waiting per market')
   const step = stepsOf(w).find(s => s.job === 'propose')!
-  assert.deepEqual([step.text, step.by, step.ref?.proposalId], ['I asked you first about my SOL long: $25 at 3×, at most −$1.56.', 'claude', p.id])
+  assert.deepEqual([step.text, step.by, step.ref?.proposalId], ['I asked you first about my SOL long: $25 at 3×, −$1.56 at its stop.', 'claude', p.id])
 })
 
 test('coaching: smaller and less leverage resize it, keep it waiting, and write rules; place opens the corrected trade', async () => {
@@ -205,7 +197,7 @@ test('changing the mode ends what was waiting; the mode reads back as off, ask o
   assert.equal(inbox.proposalsFor(w).length, 0)
   assert.equal(proposalRows(w)[0].status, 'expired')
   assert.equal(await trader.agentTick(w), 0, 'paused: no look')
-  await assert.rejects(inbox.answer(w, 'practice', proposalRows(w)[0].id, 'place'), /expired/)
+  await assert.rejects(inbox.answer(w, 'practice', proposalRows(w)[0].id, 'place'), /ran out/)
   await assert.rejects(inbox.answer(w, 'practice', 99_999, 'place'), /isn’t here/)
   await assert.rejects(inbox.answer(w, 'practice', proposalRows(w)[0].id, 'maybe' as never), /Place it, skip it/)
 })

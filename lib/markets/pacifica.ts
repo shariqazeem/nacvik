@@ -1,6 +1,7 @@
+import { chartCandles, chartNow, chartPrices } from './charts'
 import { costOf, countCall, mayCall, noteRate, priorityNow, waitTurn, type Priority } from './pacbudget'
 import { streamPrices } from './pacstream'
-import { FRAME_MS, type Candle, type Category, type Frame, type Tf } from './types'
+import { FRAME_MS, TF_MS, type Candle, type Category, type Frame, type Tf } from './types'
 
 /**
  * Pacifica, a perps exchange on Solana: its markets, live prices and candles from the public API.
@@ -53,7 +54,7 @@ const CONFIG_KEY = process.env.PACIFICA_API_KEY?.trim() || null
 async function get<T>(path: string, kind: Priority = priorityNow() ?? 'view'): Promise<T> {
   // Background reads wait for room in Pacifica's window; a screen's read goes unless the window is nearly spent.
   if (kind === 'background' && !(await waitTurn('background', 20_000, costOf(path)))) throw new MarketDataError('Pacifica is busy; read later')
-  if (kind === 'view' && !mayCall('view')) throw new MarketDataError('Pacifica is busy for a moment')
+  if (kind === 'view' && !mayCall('view', costOf(path))) throw new MarketDataError('Pacifica is busy for a moment')
   for (let attempt = 0; ; attempt++) {
     const r = await fetch(`${PACIFICA_API}${path}`, { signal: AbortSignal.timeout(10_000), cache: 'no-store', headers: CONFIG_KEY ? { 'PF-API-KEY': CONFIG_KEY } : undefined })
     noteRate(r.headers, r.status)
@@ -135,6 +136,7 @@ export async function pacPrices(maxAgeMs = 2_000): Promise<Map<string, PacPrice>
         })
       }
       pricesCache = { at: Date.now(), map }
+      chartPrices(map)
       return map
     })
     .finally(() => {
@@ -150,9 +152,7 @@ export async function pacPrices(maxAgeMs = 2_000): Promise<Map<string, PacPrice>
   }
 }
 
-const candleCache = new Map<string, { at: number; candles: Candle[] }>()
 const TF_PAC: Record<Tf, string> = { '5m': '5m', '15m': '15m', '1h': '1h', '4h': '4h', '1d': '1d' }
-const TF_SEC: Record<Tf, number> = { '5m': 300, '15m': 900, '1h': 3600, '4h': 14_400, '1d': 86_400 }
 
 type KRow = { t: number; o: string; h: string; l: string; c: string; v: string }
 
@@ -172,26 +172,38 @@ async function klines(symbol: string, interval: string, start: number, end: numb
   return get<KRow[]>(`/kline?${q}`, kind)
 }
 
-/**
- * The last `limit` candles of a market, oldest first: cached for 20 seconds (a minute for hourly and longer
- * frames), or up to `maxAgeMs` when the caller says older is fine.
- */
-export async function pacCandles(symbol: string, tf: Tf, limit = 200, maxAgeMs?: number): Promise<Candle[]> {
-  const key = `${symbol}:${tf}:${limit}`
-  const hit = candleCache.get(key)
-  // Short frames refresh faster; hourly and daily candles barely change within a minute.
-  if (hit && Date.now() - hit.at < (maxAgeMs ?? (tf === '5m' || tf === '15m' ? 20_000 : 60_000))) return hit.candles
-  const start = Date.now() - (limit + 1) * TF_SEC[tf] * 1000
-  const rows = await klines(symbol, TF_PAC[tf], start, null)
-  const candles = rows.map(k => ({ ts: k.t, o: Number(k.o), h: Number(k.h), l: Number(k.l), c: Number(k.c), v: Number(k.v) })).sort((a, b) => a.ts - b.ts)
-  candleCache.set(key, { at: Date.now(), candles })
-  return candles
-}
+const candlesOf = (rows: KRow[]): Candle[] => rows.map(k => ({ ts: k.t, o: Number(k.o), h: Number(k.h), l: Number(k.l), c: Number(k.c), v: Number(k.v) })).sort((a, b) => a.ts - b.ts)
 
-/** A market's candles between two times, oldest first: the chart as it stood when an old trade opened. */
+/** The last `n` candles, from Pacifica. */
+const readCandles = async (symbol: string, tf: Tf, n: number) => candlesOf(await klines(symbol, TF_PAC[tf], Date.now() - (n + 1) * TF_MS[tf], null))
+
+/** The last `limit` candles of a market, oldest first: read once, and kept running by the live prices (lib/markets/charts.ts). */
+export const pacCandles = (symbol: string, tf: Tf, limit = 200): Promise<Candle[]> => chartCandles(symbol, tf, limit, readCandles)
+
+/** The same without waiting for anyone; null when they have to be read first. */
+export const pacCandlesNow = (symbol: string, tf: Tf, limit = 200): Candle[] | null => chartNow(symbol, tf, limit, readCandles)
+
 // ---- a replay's candles: a past window never changes, so it's asked for once and kept ----------------
 const windows = new Map<string, { at: number; keep: number; candles: Candle[] }>()
 const windowsLoading = new Map<string, Promise<Candle[]>>()
+
+/** What a replay leaves in Pacifica's window beside its own read: a chart just opened, and the account next to it, come before an old trade. */
+const REPLAY_LEAVES = 24
+
+/** A window from one candle's start to another's: everyone who looks at about the same stretch shares one read of it. */
+function windowOf(symbol: string, tf: Frame, startMs: number, endMs: number) {
+  const f = FRAME_MS[tf]
+  const [from, to] = [Math.floor(startMs / f) * f, Math.ceil(endMs / f) * f]
+  const key = `${symbol}:${tf}:${from}:${to}`
+  const hit = windows.get(key)
+  return { from, to, key, here: hit && Date.now() - hit.at < hit.keep ? hit.candles : null }
+}
+
+/** Whether a replay's candles are here already, or on their way: then asking for them reads nothing. */
+export function replayKept(symbol: string, tf: Frame, startMs: number, endMs: number): boolean {
+  const w = windowOf(symbol, tf, startMs, endMs)
+  return w.here != null || windowsLoading.has(w.key)
+}
 
 /**
  * The candles between two moments, for a replay. A window wholly in the past is kept for 12 hours (its candles
@@ -199,20 +211,22 @@ const windowsLoading = new Map<string, Promise<Candle[]>>()
  * Pacifica's window is nearly spent a replay waits up to 8 s for its turn instead of failing at once.
  */
 export async function replayCandles(symbol: string, tf: Frame, startMs: number, endMs: number): Promise<Candle[]> {
-  const key = `${symbol}:${tf}:${startMs}:${endMs}`
-  const hit = windows.get(key)
-  if (hit && Date.now() - hit.at < hit.keep) return hit.candles
-  const loading = windowsLoading.get(key)
-  if (loading) return loading
+  const w = windowOf(symbol, tf, startMs, endMs)
+  const all = w.here ?? (await (windowsLoading.get(w.key) ?? readWindow(symbol, tf, w)))
+  return all.filter(c => c.ts >= startMs && c.ts <= endMs)
+}
+
+function readWindow(symbol: string, tf: Frame, { from, to, key }: { from: number; to: number; key: string }): Promise<Candle[]> {
+  const until = Date.now() + 8_000
+  const turn = () => waitTurn('view', Math.max(0, until - Date.now()), costOf('/kline/') + REPLAY_LEAVES)
+  const read = () => pacCandlesBetween(symbol, tf, from, Math.min(to, Date.now()), 'view')
   const p = (async () => {
-    let candles: Candle[]
-    try {
-      candles = await pacCandlesBetween(symbol, tf, startMs, endMs, 'view')
-    } catch (e) {
-      if (!(e instanceof MarketDataError) || !(await waitTurn('view', 8_000))) throw e
-      candles = await pacCandlesBetween(symbol, tf, startMs, endMs, 'view')
-    }
-    const past = endMs < Date.now() - FRAME_MS[tf]
+    if (!(await turn())) throw new MarketDataError('Pacifica is busy for a moment')
+    const candles = await read().catch(async e => {
+      if (!(e instanceof MarketDataError) || !(await turn())) throw e
+      return read()
+    })
+    const past = to < Date.now() - FRAME_MS[tf]
     windows.set(key, { at: Date.now(), keep: past ? 12 * 3_600_000 : 30_000, candles })
     if (windows.size > 400) for (const [k, v] of windows) if (Date.now() - v.at > v.keep) windows.delete(k)
     if (windows.size > 400) windows.delete(windows.keys().next().value as string)
@@ -222,9 +236,10 @@ export async function replayCandles(symbol: string, tf: Frame, startMs: number, 
   return p
 }
 
+/** A market's candles between two times, oldest first: the chart as it stood when an old trade opened. */
 export async function pacCandlesBetween(symbol: string, tf: Frame, startMs: number, endMs: number, kind: Priority = priorityNow() ?? 'view'): Promise<Candle[]> {
   const rows = await klines(symbol, tf === '1m' ? '1m' : TF_PAC[tf], startMs, endMs, kind)
-  return (rows ?? []).map(k => ({ ts: k.t, o: Number(k.o), h: Number(k.h), l: Number(k.l), c: Number(k.c), v: Number(k.v) })).sort((a, b) => a.ts - b.ts)
+  return candlesOf(rows ?? [])
 }
 
 // What each market is, where it isn't obvious from the symbol. Anything not listed reads as crypto.
@@ -247,6 +262,33 @@ const NAMES: Record<string, [string, Category]> = {
   HYPE: ['Hyperliquid', 'crypto'],
   XRP: ['XRP', 'crypto'],
   BNB: ['BNB', 'crypto'],
+  ZEC: ['Zcash', 'crypto'],
+  XMR: ['Monero', 'crypto'],
+  LIT: ['Lighter', 'crypto'],
+  VVV: ['Venice', 'crypto'],
+  NEAR: ['NEAR Protocol', 'crypto'],
+  ENA: ['Ethena', 'crypto'],
+  LINK: ['Chainlink', 'crypto'],
+  STRK: ['Starknet', 'crypto'],
+  WLD: ['Worldcoin', 'crypto'],
+  TAO: ['Bittensor', 'crypto'],
+  BCH: ['Bitcoin Cash', 'crypto'],
+  UNI: ['Uniswap', 'crypto'],
+  CRV: ['Curve', 'crypto'],
+  ZRO: ['LayerZero', 'crypto'],
+  AVAX: ['Avalanche', 'crypto'],
+  MON: ['Monad', 'crypto'],
+  WLFI: ['World Liberty Financial', 'crypto'],
+  ARB: ['Arbitrum', 'crypto'],
+  LTC: ['Litecoin', 'crypto'],
+  ADA: ['Cardano', 'crypto'],
+  XPL: ['Plasma', 'crypto'],
+  VIRTUAL: ['Virtuals Protocol', 'crypto'],
+  ICP: ['Internet Computer', 'crypto'],
+  MEGA: ['MegaETH', 'crypto'],
+  LDO: ['Lido', 'crypto'],
+  ZK: ['ZKsync', 'crypto'],
+  '2Z': ['DoubleZero', 'crypto'],
   NVDA: ['Nvidia', 'stock'],
   TSLA: ['Tesla', 'stock'],
   GOOGL: ['Alphabet', 'stock'],

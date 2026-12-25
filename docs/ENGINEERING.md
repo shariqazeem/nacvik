@@ -1,0 +1,222 @@
+# How Nacvik works, in detail
+
+The long version of the [README](../README.md): what your agent learns and from what, the rule it has to pass, how real money is handled, and where each piece is in the code.
+
+1. [One picture](#one-picture)
+2. [The way through it](#the-way-through-it)
+3. [How your agent learns](#how-your-agent-learns)
+4. [Learning, Ready, Trading](#learning-ready-trading)
+5. [Practice](#practice)
+6. [With real money](#with-real-money)
+7. [The live test](#the-live-test)
+8. [Passing it on](#passing-it-on)
+9. [How CoinGecko API is used](#how-coingecko-api-is-used)
+10. [How Solana is used](#how-solana-is-used)
+11. [How it is built](#how-it-is-built)
+12. [What is real](#what-is-real)
+13. [What was built, and when](#what-was-built-and-when)
+
+## One picture
+
+You are a dot at the end of the live price. Beside you is your agent: a ring wound from trades, one loop for every trade that has closed, bent the way that trade went. Your loops are ink, its own are magenta. The ring is slack while it learns and pulls tight as its practice gets closer to Ready. Nothing in it is drawn for effect: two people with different trades have different rings, and yours changes each time a trade closes.
+
+Its whole life is one line from left to right, the climb: you, your trades, then a step for each of its practice trades, up on a win and down on a loss, from where luck does just as well to a line called Ready.
+
+There is one chart, one dot and one ring behind every page (`components/stage`). A page says what it wants to see, and the stage takes everything there from where it is. So the trade that has just closed on the chart is the same line that winds into the ring, stands on the climb on your agent's page, and lies back on its own candles when you play it again.
+
+Every page has the same frame. The thing itself fills the left two thirds. The column on the right says one thing about it and ends in one button, always in the same place. On a phone the thing is on top, its words under it, and the button at the bottom. What you do once (connect a wallet, add USDC, let Nacvik place your orders, change a limit) happens in that column, over the page you're on, and Back closes it.
+
+## The way through it
+
+1. **The front page.** Your dot runs along SOL's real prices, and an example trader's 14 trades happen again, each where it was on the chart, and wind an agent. The example is labelled as one everywhere it stands. Its trades were made up, on Pacifica's prices from November 2026. What the agent took from them, its 51 practice trades, its odds against luck and its 30 days on past prices were worked out by the same code that does it for you ([`research/example`](../research/example)).
+2. **Trade.** Press Long or Short, or pull your dot away from the price, down for a long and up for a short. The stop stands just past the nearest level behind the trade, and the target at a level ahead that's worth the risk; both are lines you drag, by hand or with the arrow keys. The column says what the order loses at its stop and makes at its target, its size and fees, where the leverage closes you out, and at most two more things worth knowing about this one: that a normal day goes past this stop, that a touch of a level would end it, what holding it costs a day.
+3. **Your agent, beside you.** While you set up an order it says one thing, from your own trades first ("Right after a loss. Your 4 trades like that lost $9.60", with one of them to watch), then from a rule you made, then whether its rules would take this trade or wait, and for what. Nothing is blocked by it. Only your limits and the price check refuse an order.
+4. **After.** When a trade closes it leaves the chart and winds into the ring. The page says what it made, how it ended, what the fees were, and what your agent took from it, with the values: "Stop 1.5% away, target 3.0%", "3×, just past 56.20, a level", "You moved the stop further away. It won't copy that." One tap makes a rule of it.
+5. **Your agent's page.** Where it stands in one word and one sentence, the climb and the ring, what each of you made, and what it may do with your money. Everything behind a number is one tap away: its rules, every trade it practised or made, a live test, the words you give it, its public page, and a place to ask it anything about its record.
+6. **One trade** (`components/screens/past`). Any trade, yours or its own, laid back on the candles it came from. It plays once, and then you can pull its stop, its target or the price it went in at, or change its leverage, and the number says what that would have made, fees in. Your agent has a pick of its own, made from what could be seen at the entry and never from how the trade turned out. A change can become a rule, and beside it stands what the same change did on the last 30 days.
+7. **Learn.** Six lessons on the live chart: long or short, the stop, leverage, size, the level, the exit. Each one decides something about a trade, with a market's last 30 days counted for it (how many of them would have hit your stop, how many got to your target first), and together they are a whole order you can take to Trade. Your answers write the strategy your agent practises until your trades write one.
+8. **Read any trader.** Paste an address that trades on Pacifica, and its trades are read one by one into a ring, with what pays and what costs beside it. It needs no wallet and saves nothing.
+
+Come back after a while and the first thing beside the ring is what changed since you left: a trade that ended at its stop or its target, and how far it has practised.
+
+## How your agent learns
+
+**From your trades.** It needs five closed trades to write a strategy, and your Pacifica history counts from the moment you connect. The learner (`lib/agent/learn.ts`) is plain arithmetic: which side made money and which cost it, entries at a level or with the trend, trades right after a loss, leverage above your usual, how wide your stops were and how far your winners went. Each finding has its dollars and the trades it came from, and so does every rule. When Claude writes the strategy it cites your trades by number and our code works out the words from those trades, so a source can't be made up.
+
+**From what you do in the middle of a trade.** A stop moved to your entry or past it, moved closer, or moved further away; a trade closed by hand before its stop or target; a take profit that filled; a trade that was up first and gave it back. Each is read from Pacifica's order history and from the candles in between, and becomes a finding with its dollars.
+
+**From what you draw** (`lib/agent/marks.ts`, `lib/agent/style.ts`). Mark a level, a zone between two prices, a line that runs on past the live candle, or a note. Your agent says how often price came to it and whether it turned or went through, and then trades at your marks before its own levels, in practice and with real money. It reads which tool you use most and how wide you draw your zones, and draws its own levels the same way on every pair. Moving a mark ends the old one and starts a new one, so what stood when a trade opened can always be read back.
+
+**From your answers.** Its newest practice trade stands at its entry with the rest of the chart not drawn, until you say whether you'd have taken it. When it asks before a real trade, each of three quick corrections (too big, too much leverage, wait for the trend) becomes a rule it keeps from then on.
+
+**From your words** (`lib/agent/taught.ts`, `lib/agent/teach.ts`). "Buy breakouts of the day's high on any coin, short breaks of the low, stop 1.5%, take profit 4%, 5×." Claude reads the words into fields and is told to fill in nothing. Our own code writes every rule you then see from the final numbers, so what's on screen is what it trades, with what you said in ink and what it added in grey. A limit is said as one ("You said 5×. 3× is the most it uses."), what it can't do is listed, and when your words don't say when to go in, it asks for that one thing. The last 30 days run beside the rules while you read them, losses and all.
+
+What you said last wins: your newest words, your newest edit or your own rule are laid over what it learned, and what it learned goes on underneath. Its sentences are then worked out again from what it trades (`lib/agent/lines.ts`), so its pages, its answers, the question Claude gets and a strategy you pass on never say a rule it no longer goes by.
+
+**Four ways in** (`lib/agent/ways.ts`, read in `market-read.ts`, decided in `decide.ts`): at a level price has held or turned down from; with the 1-hour trend, on a dip or a bounce; on a breakout, when a 15-minute candle closes past its 4, 12 or 24-hour high or low; and when RSI turns back from an extreme. Each is a moment on the last closed 15-minute candle, the same one in practice, with real money and on past prices.
+
+**Its rules, on one page** (`components/screens/rules`). They read as a few sentences, each a setting it really has. Tap one and its other values stand beside it, each with the line of what it would have made on the last 30 days on one scale, and the trades of yours it came from. Pick a value and the sentence, the line and the number change before anything is kept. Those numbers are what the last 30 days did, and the page calls none of them better.
+
+## Learning, Ready, Trading
+
+Your agent is always in one of three states, the same three on every page.
+
+| State | What it does | What moves it on |
+| --- | --- | --- |
+| **Learning** | Writes its rules from 5 of your closed trades (your history counts), or takes them from your words, and practises them with practice money on live prices, on any pair | Its four checks, all holding |
+| **Ready** | Shows its practice and offers to be unlocked. It keeps practising | You hold the button |
+| **Trading** | Trades your balance on the rules its practice proved, on its own or asking you before each trade, and keeps learning and practising | One tap takes it back |
+
+**The readiness rule** (`lib/agent/readiness.ts`, pure: the same arithmetic in the server's unlock gate, on every screen and in the tests). It is ready only when every check holds:
+
+1. **It has your strategy:** from at least 5 of your closed trades, from your words, or passed on to you.
+2. **It has practised it 10 times:** 10 practice trades closed on that strategy.
+3. **Its practice beats luck:** a running bet against luck has reached 1 in 20, and none of its last 30 practice trades was liquidated. A pot starts at 1. On every practice trade it bets a share of the pot (2.5% to 40%, five at once, averaged) that the trade makes money, counted in units of what the trade risked at entry. Practice trades that are open at the same time share one stake, since they can all lose together, and what's still open counts as lost until it closes. With no edge after fees, luck alone takes the pot to 20 at most 1 time in 20, however long it practises and however often it's checked. The climb is that pot, step by step.
+4. **Past prices agree:** its rules on the last 30 days of its markets, at $0 or better after fees. Fewer than 5 trades there is too few to judge, and doesn't hold it back.
+
+**Its practice counts for the rules it was made on** (`lib/agent/since.ts`; `countAfter` in `lib/agent/edit.ts` says it for the server and for the button). Give it another way in, a side it didn't trade, trades against the 1-hour trend, or a stop or target more than a quarter away, and the second and third checks start again from zero on the new rules. The button says so before you press it. A change that only leaves some of its trades out, one side fewer or only with the trend, keeps the count, and so does going back from there to what the count was made on. One you put back before it has practised by it costs nothing either. When its own learning gives it another way in, it starts again too.
+
+Our first version of the third check was "its last 10 practice trades at $0 or better". We tested it on strategies with no edge at all, and it called 84% of them ready within 120 days. The bet against luck calls 0.40% of them ready, and 0.65% of those that practise on six pairs at once, all the same way. The test, its code and a year of Pacifica prices are in [`research/ready-rule`](../research/ready-rule).
+
+The server refuses to unlock it until the checks hold (`setAgentMode` in `lib/live/real.ts`, which records `unlocked_at`), and a mode stored without an unlock acts as off. The first time its practice beats luck it tells you, on its page and on your phone (`announceReady` in `lib/agent/gates.ts`), at most once a day. If a run of losses takes it back under the line before you unlock it, it says that too.
+
+**Past prices** (`lib/agent/backtest.ts`, pure; `lib/agent/past.ts` keeps the result). The strategy it trades now, with your rules laid over it, runs over the last 30 days of each of its markets the way it trades live: one look per 15-minute candle with the same read (`readCandles`) and the same decision (`decide`), the hour still forming built from its 15-minute candles so far, entry at the candle's open with the practice book's slippage, the stop counted first in a candle that reaches both, the taker fee both ways, one trade per market, its trades-a-day limit and its wait after a loss. Your marks count from the moment you drew them, never before. Claude's yes or no and funding aren't in it, and the page says so. The engine runs it again whenever the strategy, your rules or your marks change, and every 6 hours as the window moves. A test proves it never looks ahead: cutting the candles at any moment leaves every earlier decision the same.
+
+**When its rules don't hold up there, it looks for one change that does** (`lib/agent/adapt.ts`). It tries the nearby changes (which sides, how it goes in, the 1-hour trend, five stop and take-profit pairs: about 50, or up to 90 when yours goes in on a breakout or an RSI turn), picks the best on the first 20 days only, then checks that one pick on the last 10, days the pick never saw. Trying the next one after a failed check would let those days choose, so it doesn't. A change is offered only when it made money where it was picked, made $0 or better where it was checked, and beat your rules over the whole window. Taking it is up to you, and either way its practice is what makes it ready.
+
+**Your edits never stop it learning** (`lib/agent/edit.ts`; `editDrift` and `driftAll` in `lib/agent/past.ts`). Every trade you close still rewrites the strategy under your edit. Once three trades have closed since you made it, it compares how you traded them with your edit. Where most of them went against it, and what it learned from all your trades leans the same way, it tells you once: "Since your edit, your 3 trades used a 0.8% stop. Your edit: stop 2%." You keep your edit or go back to what it learned.
+
+## Practice
+
+It practises from the moment you connect, on live prices, with practice money, on any pair (`lib/agent/basics.ts`, `lib/agent/pairs.ts`).
+
+- **Before it has your strategy** it practises the basics on the busiest pairs: a level the price has held, the 1-hour trend, a stop on every trade with a take profit twice as far, $25 at 3×. If you've done the lessons, it practises your answers instead. Neither counts toward Ready.
+- **With your strategy** it practises on your pairs first, then on the busiest ones in turn, four a minute, out of up to 16 that traded over $100,000 in the last day and that CoinGecko prices too, since every real order of its needs that second price. Six practice trades a day at most, and two on any one pair. A strategy you kept to pairs you named stays on them.
+- **Each practice trade is the size its real one would be** on your account, held to the same limits, with the same fees and slippage. With no USDC there yet, it's the size of its first real trade.
+- **Its record is kept by pair.** A pair where a loss takes its last trades below $0 is left for a week. On a pair that isn't one of yours it needs 5 practice trades or more at $0 or better after fees before it may trade real money there.
+- **Claude says yes or no to every setup** once it has your strategy, with its reason, from the setup, the strategy, your rules, your recent answers and the market around it. The basics are the rules alone. When Claude can't be reached or the day's budget is spent, it doesn't trade. The budget is shared fairly, so one busy agent can't use up everyone's practice (`lib/agent/budget.ts`).
+- **What didn't happen is listed too:** the setups it turned down, and why.
+
+**A day to practise yourself** (`lib/course/firstrun.ts`; off unless a server sets `STRANGERS_TRY`, and nacvik.xyz doesn't: there every trade you make is real). Where it's on: with no wallet yet, or no USDC in your account, the chart winds back exactly one day and stands still until you open a trade; then the day runs on, on the prices that really came, faster while nothing is near and slowly as price comes to a line of yours. It always starts one day before now, so nobody picked the moment. Afterwards the same way of trading runs on the last 30 days, and the result is shown as it is. What you did there goes to your agent when you connect, and none of it counts toward Ready.
+
+## With real money
+
+Unlocked, or in a live test you start, your agent trades the way it practises, and checks each real order against Pacifica before and after it is sent (`lib/live/real.ts`, `lib/live/closes.ts`, `lib/agent/proven.ts`).
+
+- **It starts small.** $25 a trade and 3× at most, less on a small account: unless you change it, a trade may lose 2% of your balance at its stop. After every 5 of its real trades that together close at $0 or better, fees in, it may go up a size, never past your limits; after 5 that close down it steps back one, and after a liquidation at once (`lib/live/earned.ts`).
+- **Only the rules its practice proved.** The rules it had when you unlocked it are kept in the same step that unlocks it. When its rules change, practice trades the new ones at once, and its real trades keep the old ones until 5 practice trades since the change close at $0 or better after fees, none liquidated. A change that only makes it safer joins at once: fewer sides, a closer stop, lower leverage, a smaller size, a longer wait. A new strategy in your own words locks it again, and it starts from zero.
+- **Every limit is checked on fresh numbers.** Before every order, yours too, the balance, the positions and today's result are read from Pacifica itself, never from the stream. A new order is refused when today's result, what open trades and orders on their way could lose at their stops, and its own worst case would pass the day's stop. Without today's result nothing goes. Lower a limit, switch your agent off or take the key back while an order is on its way, and it isn't sent.
+- **The same worst case everywhere.** What a trade can lose at its stop counts the fees both ways and the most a fill may slip (0.5%). The order, the open trade, the server and the tests use one function for it (`lib/live/limits.ts`).
+- **A second price.** Before every real order Pacifica's mark is compared with CoinGecko's price, at most a minute old, and refused when they are more than 1% apart.
+- **An order with no answer isn't lost.** A timeout or a server error leaves it unknown, and the page says that nobody knows yet and never offers a second try, which could buy twice. Every order and every close goes out with an id of ours that Pacifica puts on each of its fills, and each look (`reconcileOrders`) searches your fills for it. Found, in full or in part, it becomes the trade at its fill price; with no fill after five minutes and no position that says otherwise, it didn't go through. A restart in the middle of an order is caught the same way.
+- **A close isn't assumed.** The app says a trade has closed once the position has gone: in a fast market an exchange can take a close and fill part of it, or none.
+- **Every trade keeps its stop.** Each look checks that every open agent trade still has its stop on Pacifica (`keepStop`). Missing on two looks 45 seconds apart, it closes the trade, says why and notifies you. It closes only what its own order opened: what you added to it on Pacifica stays yours.
+- **Moving a stop or a target** (`lib/live/move.ts`). Drag the line of an open trade and let go. The line is dotted until the exchange shows it there, and goes back, with the reason, if it's refused. A stop further away has to fit your limits and the day's stop like a new order. Pacifica replaces both lines of a trade together, so both are sent, and Nacvik never cancels the old stop before the new one stands.
+- **Whose trade it is.** Your trades and its own can be open on one account. The one that opened a position is worked out from our own orders and Pacifica's opening time, and while the exchange hasn't said when it opened, nothing on the page guesses.
+- **Its losses teach it at once.** After a losing real trade it waits as long as its rules say. A trade whose position is gone but whose close isn't read yet holds its next look, so a loss is always counted before it trades again.
+- **You hear about it.** With notifications on, its question, a fill, a close, a day that stopped and a test that ended each reach your phone, and a tap opens what it's about: a closed trade opens that trade on its candles.
+
+**What the app says is what it knows.** A balance nobody has read yet is never shown as $0.00. When Pacifica isn't answering, the page says so and shows the last it said. "Unlocked" and "Taken back" are said once the server has done it.
+
+## The live test
+
+Before it's ready you can let it trade a few dollars for real (`lib/live/livetest.ts`, pure; `lib/live/livetestof.ts`). You hold a button to start it: up to 10 trades, one at a time, each the smallest order its market takes, on the pairs it practises on that minute. The page shows the first order's worst case in dollars before anything is held down. It opens nothing more once another trade could take the test past −$2, after 7 days, or when you stop it, and what's open keeps its stop and target.
+
+It unlocks nothing. The agent stays in Learning, its practice goes on beside it, its test trades never count toward its size, and it still has to pass its four checks to trade your balance. Every other limit holds. The server can open live tests to a few wallets first (`LIVE_TEST_WALLETS`).
+
+## Passing it on
+
+**To one person** (`lib/agent/pass.ts`, `lib/agent/inherit.ts`). A link, good once, gives one person a dated copy: its rules as it trades them, its record with the losses, and your closed real trades with their size, leverage and why you went in. Your wallet, your balance and your unlock never go with it. Their agent starts from your rules, practises on their account and has to get ready there, and an agent that was unlocked is locked again when it takes someone else's rules. Your trades become lessons they can play back on real candles. You can also share the trades you close from then on, which is off unless you choose it.
+
+**To everyone** (`lib/agent/public.ts`). Switch on its public page and give it a name: `/r/<name>` shows its climb and its ring, its rules with where each came from, its practice and its real trades, losses included. No wallet, deposit or transaction shows unless you choose it, and nothing on it says what's in your account: a line of its work that does is marked when it's written, and any sentence that puts a number on the account is left out. `/agents` lists the public ones, newest first and never by what they made.
+
+## How CoinGecko API is used
+
+Three places, all through the CoinGecko Pro API (`lib/coingecko.ts`), with the key on the server only. Wherever its data shows, it is labelled.
+
+- **How far a market moves.** `GET /coins/{id}/market_chart?vs_currency=usd&days=365&interval=daily`, read at most every 12 hours per coin, with today's partial close dropped (`app/api/moves`). The arithmetic (`lib/markets/moves.ts`) is pure: a normal day is the median of the daily moves, a rough day the 95th percentile, the worst day the largest fall for a long or the largest rise for a short. The order says when a normal day goes past your stop, and `/learn/moves` puts those numbers beside a market's own last days, with a stop you can drag across them. With fewer than 20 daily moves it says nothing.
+- **The price check** before every real order (`lib/live/pricecheck.ts`), [above](#with-real-money).
+- **The market around a setup:** rank, market cap, 24-hour volume, 24-hour and 7-day change and distance from the all-time high go to Claude with every setup it judges, and stand under About on that market in Trade.
+
+## How Solana is used
+
+- **Sign in.** Your wallet (Phantom, Solflare, Backpack or any Wallet Standard wallet) signs a one-time message, checked with ed25519 on the server (`lib/session.ts`). No transaction is sent.
+- **Deposit.** Your wallet signs a USDC transfer into Pacifica's vault program on Solana mainnet, from 10 USDC, confirmed in seconds for a fraction of a cent (`lib/live/deposit.ts`). Its Solana calls go through the server to an RPC (`app/api/solana/route.ts`), which allows only the calls a deposit needs, so no RPC key reaches the browser. The server follows a deposit from the moment it's sent, so a closed tab loses nothing.
+- **Trading.** Real perps on Pacifica. Your wallet signs Pacifica's bind request for a trading key that Nacvik holds encrypted. That key opens and closes trades and can't take money out.
+- **Withdraw.** Your wallet signs the withdrawal, and withdrawals go to your own wallet and nowhere else.
+
+## How it is built
+
+**Stack.** Next.js 15 (App Router), React 19, react-query and SQLite (better-sqlite3, WAL). The web app and the engine share the database. The first page is drawn on the server with your session and its market's candles in it, and the browser draws the same page, so nothing jumps. The wallet code loads when you need a wallet.
+
+**The stage** (`components/stage`), our own, with no drawing library:
+
+| Part | What it does |
+| --- | --- |
+| `chart/` | The candles, both scales, levels, marks and the lines of a trade; pan, zoom, crosshair and older candles; every line by mouse, finger or arrow keys |
+| `ring/` | How a trade becomes a loop (`wind.ts`), what winds on and off (`ring.ts`), and the drawing itself, a lit tube for each trade on WebGL2 (`coil.ts`) |
+| `climb.ts`, `strands.ts` | The line from your trades to Ready, and which trade each step is |
+| `places.ts` | Where the chart, the dot and the ring stand on each page, at every window size |
+| `stage.ts` | One loop that moves them, and rests when nothing moves |
+
+When your device asks for less movement, everything is where it's going at once.
+
+**The screens** are in `components/screens`, one folder a page. Their sums live beside them in files without React (`order.ts`, `fate.ts`, `line.ts`, `play.ts`), so the tests can hold them to the server's own rules: a button you can press is an order that can go.
+
+**The engine** (`engine/main.ts`), always on:
+
+- every 3 seconds it marks every open practice trade to the live price (stops, take profits, liquidations, funding) and sends the notifications that are due;
+- every minute real money goes first: it finds any order Pacifica didn't confirm, checks that every open real trade still has its stop, and takes a real look for the agents their traders unlocked or put in a live test;
+- then each agent takes a practice look, and says when it's ready;
+- up to two agents a minute test their rules on past prices when those have changed;
+- it keeps your own history current: a trade made while you're here arrives over Pacifica's live stream and is learned from within a second, one of its own trades that has just closed is read at once, and every account's history is read again as the record, every ten minutes while its owner is here, every hour for the rest of that day, then once a day.
+
+Each of these runs beside the marking and beside the others, so Claude thinking about a practice trade never holds up a real one or a stop.
+
+**A busy process keeps its connections.** Node drops a connection it has just asked for after 250 milliseconds, by a clock that goes on while the process is busy, so a busy engine could lose a question to Claude with nothing sent. Both processes give it 2.5 seconds (`lib/patient.ts`).
+
+**Prices and candles** (`lib/markets`). Pacifica allows an address 100 credits a minute, and a page of candles takes 12 of them however long it is. One live stream brings every market's price every 3 seconds (`pacstream.ts`). A chart's candles are read when somebody opens it and then kept running by those prices, for everyone; once a candle has closed it is read again behind what's shown, as Pacifica wrote it (`charts.ts`). Closed 15-minute candles are kept for 38 days, one copy for every agent and every test on past prices (`history.ts`). What you do goes first, screens next, background reads last (`pacbudget.ts`), and one visitor can't use up what everybody shares: past 150 charts an hour nobody has here yet, an address gets more only while there's plenty of room (`app/api/candles`), and a replay always leaves room for the screens.
+
+**Claude** (`claude-opus-5-5` through the Anthropic SDK with structured outputs, `lib/agent/claude.ts`) writes your strategy from your own trades as plain rules, gives a yes or a no with its reason on every setup, reads the words you type, and answers what you ask. It never sets a number the code doesn't check, and with no Claude there is no trade.
+
+**`lib/live`**, real money on Pacifica: the trading key is an ed25519 key for your account, bound by your wallet's signature and encrypted at rest with AES-256-GCM (`keys.ts`); taking it back deletes our only copy. It signs set-leverage, market orders, and a trade's stop and target. Every order carries its stop loss, triggered on the mark price and held on Pacifica, so it stands even when this app doesn't (`pacifica.ts`).
+
+**How Nacvik makes money:** Pacifica's builder program (`builder.ts`). Your wallet approves 0.03% of an order's size once; from then on the fee counts in every worst case, and declining it still lets you trade.
+
+**A new version while your page is open.** A deploy keeps the files of the build before it, so a page that's open goes on working, and one that's older than that loads itself again and says why (`scripts/keep-static.sh`, `lib/client/late.ts`).
+
+**A copy to look around in.** With `NACVIK_COPY=1` a server reads accounts as always and never sends the exchange, or Solana, anything that could move money (`lib/open.ts`). It's how we try a new version with a real account before it goes live.
+
+**Tests.** `npm test` runs all of them with `tsx --test`. They cover:
+
+- the arithmetic: fees, funding, liquidation, what an order loses at its stop, the bet against luck (1,500 coin flips checked after every trade reach Ready at most 1 time in 20), the four ways in, and past prices that never read the future;
+- what your agent learns: findings and their sources, your words and what was filled in, your edits, your marks, a strategy passed on, and what may count toward Ready;
+- what the screens say: the order against the server's own limits, an order with no answer, a trade played back with a change, and the ring and climb against the trades behind them;
+- the money: Pacifica's signing byte for byte, limits changed while an order is on its way, the minutes after midnight, deposits and withdrawals that must never read as a loss, a missing stop, a moved one, and a wallet or a transaction that must never leak from a public page;
+- all of its real trades against an exchange that fails at random (`tests/faults.test.ts`): answers lost, late, empty or refused, orders and closes filled in part or never, a stream that goes quiet, days that turn at midnight, and you trading, moving stops and money, and changing your limits beside it. Every order it sends is checked as the exchange gets it, and every trade it kept against what really happened.
+
+`scripts/check-vm.sh` runs the types, the tests and a build on a server instead of a laptop.
+
+## What is real
+
+| What | Where to check it |
+| --- | --- |
+| The live app, Solana mainnet | [nacvik.xyz](https://nacvik.xyz) |
+| The first deposit: 10 USDC into Pacifica's vault program `PCFA5iYgmqK6MqPhWNKg7Yv7auX7VZ4Cx7T1eJyrAMH`, 6 Dec 2026 22:56 UTC | [Solscan](https://solscan.io/tx/HpdVEbYPkxjakqmh43QiBw3QqCeacR1ZrCadcgXveJba2j3MMhRwoKqrW96Q7SL35ffnzzqY9uiaVh1WtMrGxd2) |
+| The first real orders: long SOL, $10.30 at 3× with its stop at $59.97 (22:58 UTC), closed by hand (22:59 UTC) | Pacifica order ids `15498096382` and `15498116340` |
+| Nacvik's builder code `NACVIK` at 0.03%, registered by Pacifica on 7 Dec 2026 | `fee_rate` 0.0003 in Pacifica's `GET /api/v1/builder/overview` |
+| How fast leverage liquidates: a 20× SOL long opened at 00:00 UTC each day of the past year was liquidated the same day on 150 of 364 days, by the app's own liquidation maths on Pacifica's mark prices | [`research/liquidation`](../research/liquidation) |
+| The ready rule, tested on strategies with no edge | [`research/ready-rule`](../research/ready-rule) |
+
+## What was built, and when
+
+The repository's first commit is from 30 November 2026. It held a practice book and its math, the first market clients, Sign in with Solana, a first learner and a first trade screen. `lib/ta` (support, resistance and indicators) was carried over from our earlier ParallaxPay build. Everything else is newer:
+
+- **1–4 December.** Real money on Pacifica: the deposit from your wallet, the trading key, orders with their stops, closing, withdrawing, the day's stop, and reconciling with the exchange. The agent on Claude, the CoinGecko price check, your limits, and your Pacifica history read when you connect.
+- **5–8 December.** Every closed trade played back; any amount your balance and limits allow; its size, growing on its real record; Nacvik's fee through Pacifica's builder program; what your own trades say about the order you're setting up; rules you make from a trade; your judgement on its practice. Its demo from 8 December: [youtu.be/yfPlIlHK3dg](https://youtu.be/yfPlIlHK3dg).
+- **12–14 December.** Learning, Ready, Trading in place of four modes. Past prices, and the one change that holds up on them. A year of CoinGecko's daily closes against your leverage. One trade with one move changed. Your marks, how you analyse, and whether your marks hold. Lessons before any money. Editing its rules. Passing it on. Only proven rules with real money, orders found in their fills, and a trade closed when its stop goes missing.
+- **18 December.** Ready means its practice beat luck: we tested our own rule on strategies with no edge, replaced it, and published the test.
+- **22 December.** Practice on any pair, a strategy in your own words, two more ways in, the live test, and a made-up exchange that fails at random to check the real-money code against.
+- **From 23 December.** The design described on this page: one chart, one dot and one ring behind every page, drawn by our own code. With it, a stop you can move by hand on an open trade, a day to practise yourself, what changed since you left, and public agents and links that show the whole climb.
+
+Risks and data in plain words: [`/risks`](https://nacvik.xyz/risks) and [`/privacy`](https://nacvik.xyz/privacy). MIT licensed.

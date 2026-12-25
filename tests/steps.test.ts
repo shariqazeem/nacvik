@@ -57,6 +57,7 @@ const insertProposal = (status: string, at: number, answered: number | null) =>
   )
 const skipped = insertProposal('skipped', t0 + 2_000, t0 + 2_100)
 const expired = insertProposal('expired', t0 + 3_000, null)
+const saidYes = insertProposal('expired', t0 + 4_000, t0 + 4_100)
 
 const keyed = () => db().prepare('SELECT key, job, text, money, skipped, by FROM agent_steps WHERE wallet = ? ORDER BY id').all(wallet) as { key: string | null; job: string; text: string; money: number | null; skipped: number; by: string | null }[]
 
@@ -75,9 +76,10 @@ test('the records fill in the log once: its calls, debriefs, passes, strategies,
   assert.deepEqual([byKey.get(`e:${passId}`)?.job, byKey.get(`e:${passId}`)?.skipped, byKey.get(`e:${passId}`)?.text], ['propose', 1, 'I passed on SOL: The 1-hour trend turned; this is a dip in a downtrend.'])
   assert.equal(byKey.get(`e:${mindId}`)?.text, 'I rewrote your strategy from your 9 trades.')
   assert.equal(byKey.get(`o:${order}`)?.text, 'I placed my SOL long: $19.83 at 3×, stop $69.42. With the trend.')
-  assert.equal(byKey.get(`lp:${skipped}`)?.text, 'I asked you first about my SOL long with real money: $20 at 3×, at most −$1.25.')
+  assert.equal(byKey.get(`lp:${skipped}`)?.text, 'I asked you first about my SOL long with real money: $20 at 3×, −$1.25 at its stop.')
   assert.deepEqual([byKey.get(`lp-skip:${skipped}`)?.skipped, byKey.get(`lp-skip:${skipped}`)?.text], [1, 'You skipped my SOL long.'])
   assert.equal(byKey.get(`lp-exp:${expired}`)?.text, 'No answer on my SOL long, so I let it go.')
+  assert.equal(byKey.get(`lp-exp:${saidYes}`)?.text, 'You said yes to my SOL long, but it didn’t go through, so I let it go.')
   const n = rows.length
   steps.fillSteps(wallet, true)
   assert.equal(keyed().length, n, 'filling again adds nothing')
@@ -104,8 +106,8 @@ test('the screens read it newest first, with since, limit and account', () => {
   assert.equal(steps.stepsOf(wallet, { limit: 2 }).length, 2)
   assert.ok(steps.stepsOf(wallet, { since: t0 + 1_500, limit: 500 }).every(s => s.at >= t0 + 1_500))
   assert.ok(steps.stepsOf(wallet, { account: 'real', limit: 500 }).every(s => s.account === 'real'))
-  // The order, two proposals, the skip and the expiry.
-  assert.equal(steps.stepsOf(wallet, { account: 'real', limit: 500 }).length, 5)
+  // The order, three proposals, the skip and the two that came to nothing.
+  assert.equal(steps.stepsOf(wallet, { account: 'real', limit: 500 }).length, 7)
 })
 
 test('a close in the engine writes the close and the debrief as it happens, and the fill adds nothing after', () => {

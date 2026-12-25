@@ -29,6 +29,20 @@ export const isWallet = (s: string) => {
   }
 }
 
+/**
+ * The name a wallet is shown when it signs in: this site's own, from its settings. Never the one a request says it came
+ * to: another site could ask for a message in its own name, have it signed there, and sign in here with it. Where no name
+ * is set, as on a laptop, it's the address that was asked.
+ */
+export function signInHost(asked: string | null): string {
+  try {
+    if (process.env.NEXT_PUBLIC_SITE_URL) return new URL(process.env.NEXT_PUBLIC_SITE_URL).host
+  } catch {
+    // Set to something that isn't an address: as if it weren't set.
+  }
+  return asked ?? 'nacvik.xyz'
+}
+
 /** A one-time message for this wallet to sign. */
 export function newChallenge(wallet: string, host: string): { nonce: string; message: string } {
   const nonce = crypto.randomBytes(16).toString('hex')

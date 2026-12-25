@@ -91,6 +91,8 @@ export function useStart() {
     /** Keeps an answer, and moves on when `next` says so. */
     answer: (a: StartAnswers, next = false) => write({ ...s, answers: { ...s.answers, ...a }, step: next ? Math.min(START_N, s.step + 1) : s.step, skipped: false }),
     go: (step: number) => write({ ...s, step: Math.max(0, Math.min(START_N, step)), skipped: false }),
+    /** All of it is done, with the last answer when there's one. */
+    finish: (a: StartAnswers = {}) => write({ ...s, answers: { ...s.answers, ...a }, step: START_N, skipped: false }),
     skip: () => write({ ...s, skipped: true }),
     restart: () => write({ ...EMPTY }),
   }

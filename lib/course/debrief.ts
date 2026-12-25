@@ -328,10 +328,10 @@ export function debriefOf(
       stateLine = `You kept your rule: ${lowerFirst(existing.text)} Kept ${count.kept} of ${count.of}.`
     } else if (existing.tradeId != null && existing.tradeId === t.id) {
       state = 'made'
-      stateLine = `Written into the playbook. I’ll hold us both to it.`
+      stateLine = 'Written into your rules.'
     } else {
       state = 'standing'
-      stateLine = `Already in the playbook${existing.fromTrade ? `, from trade ${existing.fromTrade}` : ''}: ${lowerFirst(existing.text)}`
+      stateLine = `Already one of your rules${existing.fromTrade ? `, from trade ${existing.fromTrade}` : ''}: ${lowerFirst(existing.text)}`
     }
   }
   return { label, what, ...lines, state, stateLine, ...(tally ? { count: tally } : {}), existing, pending: !hasRead(c) }

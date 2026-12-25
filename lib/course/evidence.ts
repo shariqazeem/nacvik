@@ -1,4 +1,4 @@
-import { db, now } from '@/lib/db'
+import { db, keeps, now } from '@/lib/db'
 
 /**
  * The record behind every rule: one append-only row for each decision that teaches either of you. A rule
@@ -29,7 +29,7 @@ CREATE TABLE IF NOT EXISTS evidence (
 CREATE INDEX IF NOT EXISTS evidence_by_wallet ON evidence (wallet, kind, at);
 CREATE UNIQUE INDEX IF NOT EXISTS evidence_once ON evidence (wallet, kind, skill, ref) WHERE kind IN ('rule_kept', 'rule_broken');
 `)
-  ready = true
+  ready = keeps()
 }
 
 /**

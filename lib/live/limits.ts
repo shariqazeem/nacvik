@@ -84,16 +84,41 @@ export const dayStopUsd = (dayStartEquity: number, mine: MyLimits) => Math.floor
  * counted against it.
  */
 export const MIN_DAY_START = 1
-/** How near a deposit or withdrawal can be to the day's first reading before it's unclear which side it fell on. */
+/** How near a deposit or withdrawal can be to the day's first reading before its time alone can't say which side it fell on. */
 export const FLOW_SKEW_MS = 30_000
 
+/** Money in or out, as the exchange's balance history lists it: withdrawals are negative, and `balance` is what the account held with it in. */
+export type Flow = { amount: number; at: number; balance?: number }
+/** A reading of the account: what it was worth, and when. */
+export type Reading = { equity: number; ms: number }
+
+const total = (flows: Flow[]) => flows.reduce((s, f) => s + f.amount, 0)
+
 /**
- * What Pacifica credited after the day's first reading, deposits less withdrawals (its own balance history;
- * withdrawals are negative). One too close to the reading to tell which side it fell on counts the way that
- * can't stop trading: a deposit as if the reading already had it, a withdrawal as if it came after.
+ * What Pacifica credited after a reading of the account, deposits less withdrawals. For one too close to it for its time
+ * to say, the balances do: the reading had as many of them as bring the balance nearest to what it read. Where that isn't
+ * clear either (open trades move the account's worth away from its balance), each counts the way that can't stop trading:
+ * a deposit as if the reading already had it, a withdrawal as if it came after.
  */
-export function flowsAfter(startMs: number, flows: { amount: number; at: number }[]): number {
-  return flows.filter(f => ok(f.amount) && ok(f.at) && (f.amount > 0 ? f.at > startMs + FLOW_SKEW_MS : f.at > startMs - FLOW_SKEW_MS)).reduce((s, f) => s + f.amount, 0)
+export function flowsAfter(start: Reading, flows: Flow[]): number {
+  const known = flows.filter(f => ok(f.amount) && ok(f.at)).sort((a, b) => a.at - b.at)
+  const later = total(known.filter(f => f.at > start.ms + FLOW_SKEW_MS))
+  const near = known.filter(f => Math.abs(f.at - start.ms) <= FLOW_SKEW_MS)
+  if (!near.length) return later
+  if (near.every(f => ok(f.balance))) {
+    const off = [near[0].balance! - near[0].amount, ...near.map(f => f.balance!)].map((balance, had) => ({ had, by: Math.abs(balance - start.equity) })).sort((a, b) => a.by - b.by)
+    if (off[0].by <= off[1].by / 4) return later + total(near.slice(off[0].had))
+  }
+  return later + total(near.filter(f => f.amount < 0))
+}
+
+/**
+ * The money the day has to trade, which its day stop is a share of: its first reading, plus what came in or went out since.
+ * More taken out than that (a good day's profit with it) leaves what is there now.
+ */
+export function dayMoney(start: Reading, flows: Flow[], equityNow: number): number {
+  const money = start.equity + flowsAfter(start, flows)
+  return money >= MIN_DAY_START ? money : equityNow
 }
 
 /** What one order is allowed: whose limits, the leverage, the most it can lose at its stop, the most margin. */
@@ -121,8 +146,6 @@ export function marginForRisk(o: { riskUsd: number; stopPct: number; leverage: n
 
 /** Round amounts a preset can be. */
 export const NICE_AMOUNTS = [10, 25, 50, 100, 250, 500, 1_000, 2_500, 5_000, 10_000, 25_000, 50_000, 100_000]
-/** The most an amount can be typed as: past this it's a typo. */
-export const TYPED_MAX = 1_000_000
 
 /**
  * The amounts offered before you type one: a spread across your free USDC (about a tenth, a quarter and a
@@ -161,6 +184,21 @@ export function lossAtStop(notional: number, stopDist: number, fee: number = TAK
   if (!(notional > 0) || !(stopDist >= 0)) return 0
   return Math.ceil(notional * (stopDist + OPEN_SLIP + 2 * fee) * 100 - 1e-6) / 100
 }
+
+/**
+ * Where an open trade ends if its stop fills: the move from its entry to the stop, both fees, and the slippage the
+ * ticket allowed for, so the number you agreed to is the number you keep seeing. Its margin without a stop, and never
+ * more than that. Above zero once the stop has moved past the entry far enough.
+ */
+export function endAtStop(p: { side: 'long' | 'short'; entry: number; margin: number; lev: number; stop: number | null }, fee: number = TAKER_FEE): number {
+  if (p.stop == null || !(p.entry > 0)) return -p.margin
+  const size = p.margin * p.lev
+  const move = ((p.side === 'long' ? 1 : -1) * (p.stop - p.entry)) / p.entry
+  return Math.max(-p.margin, size * (move - OPEN_SLIP - 2 * fee))
+}
+
+/** Pacifica's smallest deposit, in USDC. */
+export const MIN_DEPOSIT = 10
 /** Pacifica's withdrawal fee, taken from the amount. */
 export const WITHDRAW_FEE_USD = 1
 
@@ -286,11 +324,20 @@ export function buildOrder(m: MarketSpec, mark: number, o: OrderAsk, takerFee = 
 /** One tick as a share of the price: the most rounding can move a stop away from where it was asked. */
 export const tickPct = (m: Pick<MarketSpec, 'tick'>, mark: number) => (m.tick > 0 && mark > 0 ? m.tick / mark : 0)
 
-/** The smallest margin whose amount, rounded down to the lot, still meets Pacifica's minimum at this leverage. */
+/** The price may dip while the smallest order is on its way: this much over the minimum, so it isn't refused for it. */
+const TO_SPARE = 1.003
+
+/** The smallest margin whose amount, rounded down to the lot, still meets Pacifica's minimum at this leverage, with a little to spare. */
 export function leastMargin(m: MarketSpec, mark: number, leverage: number): number {
-  const lots = Math.ceil(Math.max(MIN_NOTIONAL_USD, ok(m.minOrder) ? m.minOrder : 0) / (mark * m.lot) - 1e-9)
+  const lots = Math.ceil((Math.max(MIN_NOTIONAL_USD, ok(m.minOrder) ? m.minOrder : 0) * TO_SPARE) / (mark * m.lot) - 1e-9)
   return Math.ceil(((lots * m.lot * mark * 1.002) / Math.max(1, leverage)) * 100) / 100
 }
+
+/**
+ * The most margin its real order uses on a pair beyond yours, which you never chose: its size stays small beside what
+ * trades there in a day, $1,000 or 0.1% of that day when it's more, at this leverage.
+ */
+export const beyondMargin = (volume24h: number | null | undefined, leverage: number) => Math.max(1_000, (ok(volume24h) ? volume24h : 0) * 0.001) / Math.max(1, leverage)
 
 /** Its own most per trade: earned (a number), only your limits (null), or $25 when not given. */
 const ownSize = (perTradeUsd: number | null | undefined) => (perTradeUsd === undefined ? REAL_LIMITS.perTradeUsd : perTradeUsd ?? Infinity)
@@ -299,15 +346,15 @@ const ownSize = (perTradeUsd: number | null | undefined) => (perTradeUsd === und
  * Your agent's size for a real trade: its strategy's share of the account, at its leverage, inside its
  * limits (its earned size, `perTradeUsd`, $25 to start; 3×), your size rule if you set one, and your limits (`mine`: your leverage, and what one
  * trade can lose at a stop `stopPct` away). A small account (or a small rule) still gets Pacifica's $10
- * minimum when there's room for it; null when there isn't.
+ * minimum when there's room for it; null when there isn't. `smallest` is a live test: always that minimum.
  */
-export function agentSize(o: { equity: number; available: number; marginPct: number; leverage: number; market: MarketSpec; mark: number; maxMarginUsd?: number | null; mine?: MyLimits; stopPct?: number | null; fee?: number; perTradeUsd?: number | null }): { marginUsd: number; leverage: number } | null {
+export function agentSize(o: { equity: number; available: number; marginPct: number; leverage: number; market: MarketSpec; mark: number; maxMarginUsd?: number | null; mine?: MyLimits; stopPct?: number | null; fee?: number; perTradeUsd?: number | null; smallest?: boolean }): { marginUsd: number; leverage: number } | null {
   const m = o.market
   const own = ownSize(o.perTradeUsd)
   if (!(o.mark > 0) || !(m.lot > 0)) return null
   const leverage = Math.max(1, Math.min(Math.floor(o.leverage) || 1, REAL_LIMITS.maxLeverage, o.mine ? o.mine.maxLeverage : Infinity, Math.floor(m.maxLeverage) || 1))
   const least = leastMargin(m, o.mark, leverage)
-  const want = ok(o.equity) && ok(o.marginPct) ? Math.floor(o.equity * o.marginPct * 100) / 100 : 0
+  const want = !o.smallest && ok(o.equity) && ok(o.marginPct) ? Math.floor(o.equity * o.marginPct * 100) / 100 : 0
   // Your risk per trade, at the stop it will use.
   const byRisk = o.mine && ok(o.stopPct) && o.stopPct > 0 ? marginForRisk({ riskUsd: riskCapUsd(o.equity, o.mine), stopPct: o.stopPct + tickPct(m, o.mark), leverage, fee: o.fee }) : Infinity
   // Its limit and yours are hard; a size rule below Pacifica's minimum still gets the minimum.
@@ -430,18 +477,26 @@ export function pastDayStop(o: { pnl: number | null; open: OpenRisk; worstUsd: n
 /**
  * Today's profit or loss on Pacifica, from its own equity history (points every 15 minutes, each with the
  * PnL since the account opened): the equity now, less what was deposited (taken from the latest point,
- * plus any deposit or withdrawal since), less the PnL at 00:00 UTC. Deposits and withdrawals never count.
+ * plus any deposit or withdrawal since), less the PnL at 00:00 UTC. Deposits and withdrawals never count. A point taken
+ * at about the moment money moved may have it or not, so the latest one clear of any is used.
+ * `first`: the day's own first reading. Until the point at midnight is there, it's nearer to midnight than the one a
+ * quarter of an hour before, which would count a loss made last night as today's.
  */
-export function pnlToday(o: { equityNow: number; points: { equity: number; pnl: number; at: number }[]; flows: { amount: number; at: number }[]; dayStartMs: number }): number | null {
+export function pnlToday(o: { equityNow: number; points: { equity: number; pnl: number; at: number }[]; flows: Flow[]; dayStartMs: number; first?: Reading | null }): number | null {
   const pts = o.points.filter(p => ok(p.equity) && ok(p.pnl) && ok(p.at)).sort((a, b) => a.at - b.at)
   if (!pts.length || !ok(o.equityNow)) return null
   const before = pts.filter(p => p.at <= o.dayStartMs).pop()
   // No point before midnight: the account opened today, or its history is sparse; start from the first one.
-  const pnlStart = before ? before.pnl : pts[0].pnl
-  const latest = pts[pts.length - 1]
-  const deposited = latest.equity - latest.pnl + o.flows.filter(f => ok(f.amount) && f.at > latest.at).reduce((s, f) => s + f.amount, 0)
-  return o.equityNow - deposited - pnlStart
+  const start = before ?? pts[0]
+  if (o.first && Math.abs(o.first.ms - o.dayStartMs) < Math.abs(start.at - o.dayStartMs)) return o.equityNow - o.first.equity - flowsAfter(o.first, o.flows)
+  const moved = o.flows.filter(f => ok(f.amount) && ok(f.at))
+  const latest = pts.filter(p => !moved.some(f => Math.abs(f.at - p.at) <= POINT_SKEW_MS)).pop() ?? pts[pts.length - 1]
+  const deposited = latest.equity - latest.pnl + total(moved.filter(f => f.at > latest.at))
+  return o.equityNow - deposited - start.pnl
 }
+
+/** How near money can move to an equity point before it's unclear whether the point has it. */
+export const POINT_SKEW_MS = 120_000
 
 /** Balance-history events that move money in or out rather than win or lose it. */
 export const FLOW_EVENTS = new Set(['deposit', 'withdraw', 'subaccount_transfer', 'payout'])

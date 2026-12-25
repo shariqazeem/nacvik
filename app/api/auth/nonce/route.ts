@@ -1,6 +1,6 @@
 import type { NextRequest } from 'next/server'
 import { fail, json } from '@/lib/api'
-import { isWallet, newChallenge } from '@/lib/session'
+import { isWallet, newChallenge, signInHost } from '@/lib/session'
 
 export const dynamic = 'force-dynamic'
 
@@ -8,5 +8,5 @@ export const dynamic = 'force-dynamic'
 export async function GET(req: NextRequest) {
   const wallet = req.nextUrl.searchParams.get('wallet') ?? ''
   if (!isWallet(wallet)) return fail('That isn’t a Solana wallet address.')
-  return json(newChallenge(wallet, req.headers.get('host') ?? 'nacvik.xyz'))
+  return json(newChallenge(wallet, signInHost(req.headers.get('host'))))
 }

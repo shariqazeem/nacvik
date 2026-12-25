@@ -1,5 +1,6 @@
 import { atr, ema } from '@/lib/ta/indicators'
 import type { YourLevel } from './marks'
+import { RANGES } from './ways'
 import { levels } from '@/lib/ta/structure'
 import { levelWas, type LevelWas } from '@/lib/levels'
 import type { Candle } from '@/lib/markets/types'
@@ -47,7 +48,14 @@ export type MarketRead = {
   /** or it pulled back to the 15-minute EMA 20 in the trend's direction and held. */
   heldPullbackUp?: boolean
   heldPullbackDown?: boolean
+  /** That candle: its close, whether it closed up, and RSI at it and at the one before (an RSI turn). */
+  last?: { c: number; up: boolean; rsi: number | null; rsiWas: number | null }
+  /** The highest and lowest price of the 4, 12 and 24 hours before that candle (a breakout). */
+  range?: { h: number; hi: number; lo: number }[]
 }
+
+/** A read whose candles are behind keeps its trend and levels, and has no moment to act on. */
+export const NO_MOMENT = { bouncedSupport: false, rejectedResistance: false, heldPullbackUp: false, heldPullbackDown: false, last: undefined, range: undefined } satisfies Partial<MarketRead>
 
 /** Wilder's RSI on closes. */
 export function rsi(candles: Candle[], period = 14): number | null {
@@ -105,6 +113,12 @@ export function readCandles(m15: Candle[], h1: Candle[], price: number, fineMin 
         rejectedResistance: resistance != null && cameUp && k.h >= resistance * (1 - tol) && k.c < resistance,
         heldPullbackUp: trend === 'up' && ema15 != null && k.l <= ema15 && k.c > ema15 && k.c >= k.o,
         heldPullbackDown: trend === 'down' && ema15 != null && k.h >= ema15 && k.c < ema15 && k.c <= k.o,
+        last: { c: k.c, up: k.c > k.o, rsi: rsi(m15.slice(-101, -1)), rsiWas: rsi(m15.slice(-102, -2)) },
+        range: RANGES.flatMap(h => {
+          const n = Math.round((h * 60) / fineMin)
+          const over = m15.length >= n + 2 ? m15.slice(-n - 2, -2) : []
+          return over.length ? [{ h, hi: Math.max(...over.map(c => c.h)), lo: Math.min(...over.map(c => c.l)) }] : []
+        }),
       }
     : {}
   return {

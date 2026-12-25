@@ -88,6 +88,9 @@ export function lessonsWords(a: StartAnswers): string {
   return `${way}, ${s.leverage}×, a stop about ${pct(s.stopPct)} away${a.risk != null ? `, at most ${pct(a.risk)} of the account at the stop` : ''}`
 }
 
+/** The keys our own lines have (lib/agent/lines.ts), so a page that says a setting doesn't say the same thing twice. */
+const KEYS: Partial<Record<StepKey, string>> = { side: 'sides', lev: 'leverage', stop: 'stop', size: 'risk', chart: 'marks' }
+
 /**
  * The strategy your lessons wrote, on the pairs it looks at: the basics with your answers laid over them. Its take
  * profit is twice the stop; its margin share is what puts your risk at the stop (its starting size caps it).
@@ -96,7 +99,7 @@ export function lessonsStrategy(a: StartAnswers, markets: Strategy['markets']): 
   const leverage = a.lev ?? BASICS.leverage
   const stopPct = a.stopPct ?? BASICS.stopPct
   const marginPct = a.risk != null ? Math.round(clamp(a.risk / (leverage * stopPct), [0.02, 0.2]) * 1000) / 1000 : BASICS.marginPct
-  const lines = learnedLines(a).map(l => ({ key: `start-${l.key}`, text: l.text, from: 'from your lessons' }))
+  const lines = learnedLines(a).map(l => ({ key: KEYS[l.key] ?? l.key, text: l.text, from: 'from your lessons' }))
   return {
     ...BASICS,
     markets,

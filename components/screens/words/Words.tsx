@@ -1,0 +1,275 @@
+'use client'
+
+import { useRouter, useSearchParams } from 'next/navigation'
+import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
+import { useHx } from '@/components/app/state'
+import { useRing, useStage } from '@/components/stage'
+import { Btn, cash, cx, Do, Its, Main, Page, Row, Rows, tell, tone, useTo, vars, Wrong, X } from '@/components/ui/kit'
+import { andList, usd } from '@/lib/client/format'
+import { usePast, type WordsRun } from '@/lib/client/agent'
+import { useEarly } from '@/lib/client/early'
+import { useHere } from '@/lib/client/here'
+import { UnderRing } from '../agent/UnderRing'
+import { useMine } from '../agent/mine'
+import { count, wholeWords } from '../past/words'
+import { Month } from '../rules/Line'
+import { runOf, scaleOf, type Run } from '../rules/run'
+import { Tested } from '../rules/Tested'
+import { MOST, STARTS, useWords, type Read } from './useWords'
+import '../past/past.css'
+import '../rules/rules.css'
+import './words.css'
+
+/**
+ * Telling it how you trade. You write it as you'd say it; it reads it back as the rules it would trade by, what you said
+ * in black and what it added in grey, and under them is every trade they'd have made on the last 30 days. Only then is
+ * there something to give it.
+ *
+ * What it read is a step of its own, so going back from it lands in your words.
+ */
+
+const AT = '/agent/words'
+
+export function Words() {
+  const h = useHx()
+  const { v } = h
+  const mine = useMine()
+  const to = useTo()
+  const router = useRouter()
+  const w = useWords()
+  const { read, run } = w
+  // Your agent as it is now, until you give it this: only then does its practice start again.
+  useStage({ place: 'corner', ring: useRing().ring })
+  const back = useSearchParams().get('read') == null
+  const shown = back ? null : read
+
+  // ---- from your words to what it read, and back ----
+  /** You may have gone to another page before an answer comes: that one's address isn't this page's to change. */
+  const here = useHere()
+  const step = (on: boolean) => window.history[on ? 'pushState' : 'replaceState'](null, '', to(on ? `${AT}?read=1` : AT))
+  const stepped = useRef(false)
+  const send = async () => {
+    if (!(await w.send()) || !here()) return
+    stepped.current = true
+    step(true)
+    window.scrollTo({ top: 0 })
+  }
+  const change = () => {
+    if (stepped.current) return window.history.back()
+    step(false)
+  }
+  // It opened on a step that's gone: your words are still here.
+  useEffect(() => {
+    if (!back && !read && !w.coming) step(false)
+  }, [back, read, w.coming]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!shown) return
+    const key = (e: globalThis.KeyboardEvent) => e.key === 'Escape' && !e.defaultPrevented && !document.querySelector('.nv[data-menu]') && change()
+    document.addEventListener('keydown', key)
+    return () => document.removeEventListener('keydown', key)
+  }, [shown]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ---- beside the rules it has now ----
+  const past = usePast().data
+  const its = !mine.example && w.yours && past?.state === 'ok' && past.run.trades > 0 ? past.run : null
+  const now = useMemo(() => (its ? runOf(its) : null), [its])
+  const tried = useMemo(() => (run ? runOf(run) : null), [run])
+  const scale = useMemo(() => scaleOf([tried, now].filter((x): x is Run => x != null)), [tried, now])
+
+  // ---- giving it ----
+  const testing = v.real.test != null && v.real.test.endedAt == null
+  const counts = (mine.me?.agent.stats.trades ?? 0) > 0
+  const ends = !w.yours ? null : mine.its === 'Trading' ? 'It stops trading your money until it’s ready on this' : testing ? 'Its live test ends, and it practises this' : counts ? 'Its practice starts again on this' : 'It practises this, on live prices'
+  const give = async () => {
+    if (!(await w.give())) return
+    tell('It has your strategy. It’s practising it now.')
+    if (here()) router.push(to('/agent'))
+  }
+
+  const main = !shown ? (
+    w.closed ? (
+      v.signedIn && !v.guest ? (
+        <Btn onPress={() => router.push(AT)} disabled={w.text.trim().length < 6}>
+          Give it to your agent
+        </Btn>
+      ) : (
+        <Btn onPress={v.connect} under="Your words stay here">
+          Connect wallet
+        </Btn>
+      )
+    ) : (
+      <Btn onPress={send} busy={w.reading} doing="Reading your words" disabled={w.text.trim().length < 6}>
+        Try it
+      </Btn>
+    )
+  ) : (
+    <>
+      {w.yours ? (
+        <Btn once onPress={give} busy={w.coming} doing="Giving it this" under={ends}>
+          Give it this
+        </Btn>
+      ) : v.signedIn && !v.guest ? (
+        // Looking at an example with a wallet connected: it goes to your own agent, on your own page.
+        <Btn onPress={() => router.push(AT)}>Give it to your agent</Btn>
+      ) : (
+        <Btn onPress={v.connect} under="Nothing is saved until you do">
+          Connect wallet
+        </Btn>
+      )}
+      <X label="Change your words" onPress={change} />
+    </>
+  )
+
+  return (
+    <Page flow className="rules tell">
+      <UnderRing name={mine.name}>{mine.its}</UnderRing>
+
+      {!shown ? (
+        <Say w={w} onSend={send} />
+      ) : (
+        <>
+          <div className="one-screen">
+            <section className="heard" aria-label="What it read">
+              <p className="sentence">
+                {shown.rules.map((r, i) => (
+                  <span key={r.key} className={cx(r.from === 'basics' && 'add')} style={vars({ '--i': i })}>
+                    {r.from === 'basics' && <span className="sr">You didn’t say: </span>}
+                    {wholeWords(r.text.replace(/, inside your limits/, ''))}{' '}
+                  </span>
+                ))}
+              </p>
+              {shown.rules.some(r => r.from === 'basics') && (
+                <p className="grey-is" aria-hidden>
+                  In grey, what you didn’t say.
+                </p>
+              )}
+              <Notes read={shown} />
+            </section>
+            {tried && tried.trades > 0 && (
+              <section className="its-days" aria-label="What they did on the last 30 days">
+                <Month run={tried} was={now} scale={scale} />
+                <div className="from-to">
+                  <time>{dateOf(run!.from)}</time>
+                  <time>{dateOf(run!.to)}</time>
+                </div>
+              </section>
+            )}
+          </div>
+          {run && run.trades > 0 && <Tested run={run} />}
+        </>
+      )}
+
+      <Do>
+        <div className="order" aria-live="polite">
+          {shown && <Result run={run} failed={w.failed} now={its ? its.pnl : null} />}
+        </div>
+        <Wrong>{w.wrong}</Wrong>
+        <Main>{main}</Main>
+      </Do>
+    </Page>
+  )
+}
+
+const dateOf = (sec: number) => new Date(sec * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
+
+/** Your words, as large as they fit, and what you could begin from while there are none. */
+function Say({ w, onSend }: { w: ReturnType<typeof useWords>; onSend: () => void }) {
+  const { text, setText, reading, ask } = w
+  const box = useRef<HTMLTextAreaElement>(null)
+  useEarly(box, text, setText)
+  // Where there's a keyboard you can start typing at once. On a phone it would cover the page.
+  useEffect(() => {
+    const el = box.current
+    if (!el || !matchMedia('(hover: hover) and (min-width: 760px)').matches) return
+    el.focus({ preventScroll: true })
+    el.setSelectionRange(el.value.length, el.value.length)
+  }, [])
+  // It asked for one more thing: it goes where your words end.
+  useEffect(() => {
+    const el = box.current
+    if (!ask || !el) return
+    el.focus()
+    el.setSelectionRange(el.value.length, el.value.length)
+  }, [ask])
+  const submit = (e: FormEvent) => (e.preventDefault(), onSend())
+  const key = (e: KeyboardEvent) => {
+    if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return
+    e.preventDefault()
+    if (!reading && text.trim().length > 5) onSend()
+  }
+  const left = MOST - text.length
+  const own = text.trim() !== '' && !STARTS.some(s => s.words === text)
+  return (
+    <section className="say-so">
+      <h1 className="sr">Tell it how you trade</h1>
+      <form onSubmit={submit}>
+        <label className="sentence" data-words={text || PLACE} data-long={text.length > 250 ? 'very' : text.length > 100 ? 'long' : undefined}>
+          <textarea ref={box} value={text} rows={1} maxLength={MOST} placeholder={PLACE} aria-label="How you trade" aria-describedby="words-how" readOnly={reading} onChange={e => setText(e.target.value)} onKeyDown={key} enterKeyHint="go" spellCheck={false} autoCapitalize="sentences" />
+        </label>
+        {ask ? (
+          <p className="lead asks" role="status">
+            <Its /> {ask}
+          </p>
+        ) : (
+          <p id="words-how">{left < 80 ? `${count(left, 'character')} left.` : 'It reads this back as rules, then tries them on the last 30 days of prices. Nothing changes until you give it this.'}</p>
+        )}
+      </form>
+      <div className={cx('starts', (own || reading) && 'gone')} inert={own || reading}>
+        <h2>Start from</h2>
+        <Rows>
+          {STARTS.map(s => (
+            <Row key={s.name} className={cx(s.words === text && 'on')} words={s.name} right={s.words} onPress={() => (setText(s.words), box.current?.focus({ preventScroll: true }))} />
+          ))}
+        </Rows>
+      </div>
+    </section>
+  )
+}
+const PLACE = 'Say how you trade.'
+
+/** Where it couldn't do just what you said, and what it left out. */
+function Notes({ read }: { read: Read }) {
+  const noted = read.rules.filter(r => r.note)
+  if (!noted.length && !read.leftOut.length) return null
+  return (
+    <ul className="notes whose">
+      {noted.map(r => (
+        <li key={r.key}>
+          <b>{r.text.replace(/[.]$/, '')}</b> <span>{r.note}</span>
+        </li>
+      ))}
+      {read.leftOut.map(x => (
+        <li key={x.what} className="out">
+          <b>{x.what}</b> <span>Not in it. {x.why}</span>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+/** What it would have made. `now`: what its own rules made there. */
+function Result({ run, failed, now }: { run: WordsRun | null | undefined; failed: boolean; now: number | null }) {
+  if (failed || run === null) return <p>It couldn’t try them on past prices just now. It tries again once you give it.</p>
+  if (!run) return <p className="lead">Trying them on the last 30 days of prices.</p>
+  return (
+    <>
+      <h1 className={cx('num', run.pnl < 0 ? 'lost' : run.trades > 0 && tone(run.pnl))}>{run.trades ? usd(run.pnl, { sign: true }) : usd(0)}</h1>
+      <p>
+        <b>Past prices</b>, the last {run.days} days, after fees
+      </p>
+      <p className="sub whole">
+        {run.trades ? (
+          <>
+            <span>
+              {count(run.trades, 'trade')} of {cash(run.marginUsd)} at {run.leverage}×, {run.wins} won.
+            </span>{' '}
+            {run.worstDay != null && run.worstDay < 0 && <span>Worst day {usd(run.worstDay, { sign: true })}.</span>}
+          </>
+        ) : (
+          `It found no trade like these on ${andList(run.markets)}.`
+        )}
+        {now != null && <span className="now"> Its rules now made {usd(now, { sign: true })} there.</span>}
+      </p>
+    </>
+  )
+}

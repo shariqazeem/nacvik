@@ -102,12 +102,15 @@ test('a rule in words keeps proper nouns and numbers as they are', () => {
   assert.equal(ruleWords({ text: 'Trade with the 1-hour trend.', source: 'trades', fromTrade: null }), 'Your rule, from your trades: trade with the 1-hour trend.')
 })
 
+/** A strategy as it's kept, with every setting it trades by. */
+const LEARNED = { headline: 'Buy dips to a level.', markets: [], sides: ['long'], withTrendOnly: false, entry: 'level', maxMove1h: 0.03, leverage: 3, marginPct: 0.1, stopPct: 0.02, targetPct: 0.04, cooldownMin: 15, maxPerDay: 6, rules: ['Buy at a level it has held.'] }
+
 test('your answers on its practice trades are kept as evidence; readiness counts its practice, answered or not', () => {
   const wallet = 'JudgeTestWallet1111111111111111111111111111'
   ensureUser(wallet)
   db()
     .prepare("INSERT INTO agents (wallet, status, learned, started_at, updated_at) VALUES (?, 'trading', ?, ?, ?) ON CONFLICT(wallet) DO UPDATE SET status = excluded.status, learned = excluded.learned, started_at = excluded.started_at")
-    .run(wallet, JSON.stringify({ trades: 6, needed: 0, strategy: { markets: [], sides: ['long'] } }), before - 3600, since)
+    .run(wallet, JSON.stringify({ trades: 6, needed: 0, strategy: LEARNED }), before - 3600, since)
   const insert = (status: 'open' | 'closed', closedAt: number | null, pnl: number | null) =>
     Number(
       db()
@@ -154,8 +157,9 @@ test('it tells you itself: once when its practice beats luck, quietly when it st
         "INSERT INTO positions (wallet, who, market_id, symbol, kind, side, leverage, max_leverage, margin, size, qty, entry, liq, stop, target, fee_open, funded_at, status, opened_at, closed_at, pnl, reason, hi, lo) VALUES (?, 'agent', 'pac-SOL', 'SOL', 'perp', 'long', 3, 20, 20, 60, 0.6, 100, 67, 98, 104, 0.024, ?, 'closed', ?, ?, ?, ?, 100, 100)",
       )
       .run(wallet, at - 600, at - 600, at, pnl, pnl > 0 ? 'target' : 'stop')
-  // Each risked about $1.25 (its stop 2% away, fees in); a win at its take profit makes about +$2.30.
-  for (let i = 0; i < 10; i++) close(2.3, since + 1_000 + i * 60)
+  // Each risked about $1.25 (its stop 2% away, fees in); a win at its take profit makes about +$2.30. One after
+  // another: trades open at the same time share one bet (lib/agent/readiness.ts, luckOf).
+  for (let i = 0; i < 10; i++) close(2.3, since + 2_000 + i * 700)
   // Its practice beats luck, but its rules haven't been tested on past prices yet: it says nothing until they have.
   assert.equal(readinessFor(wallet).ready, false)
   assert.equal(announceReady(wallet), null, 'it never said ready, so there is nothing to take back')
@@ -167,11 +171,11 @@ test('it tells you itself: once when its practice beats luck, quietly when it st
   const said = db().prepare("SELECT text FROM events WHERE wallet = ? AND kind = 'agent_says_ready'").all(wallet) as { text: string }[]
   assert.equal(said.length, 1)
   assert.match(said[0].text, /^I’m ready\. I practised your strategy 15 times, and luck alone takes practice this far at most 1 time in \d+\. On the last 30 days of prices my rules made \+\$2\.40\./)
-  close(-3, since + 2_000)
+  close(-3, since + 10_000)
   assert.equal(announceReady(wallet), 'not')
   assert.equal(announceReady(wallet), null)
   // Ready again, but you unlocked it: it trades, so there's nothing to tell.
-  for (let i = 0; i < 3; i++) close(2.3, since + 3_000 + i * 60)
+  for (let i = 0; i < 3; i++) close(2.3, since + 11_000 + i * 700)
   const { ensure } = await import('../lib/live/store')
   ensure()
   db()

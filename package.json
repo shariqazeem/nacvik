@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Trade perps on Solana with an agent that learns from you: practice on any Solana token, see your best moves and your mistakes, go live on Pacifica when your agent is ready.",
+  "description": "Trade perps on Solana and an AI agent learns how you trade. It practises on live prices with practice money, and it can’t use your USDC until its practice beats luck and you unlock it.",
   "engines": {
     "node": ">=22"
   },
@@ -21,17 +21,12 @@
     "@solana/wallet-adapter-base": "^0.9.27",
     "@solana/wallet-adapter-react": "^0.15.39",
     "@solana/web3.js": "^1.98.4",
-    "@tailwindcss/postcss": "^4.1.17",
     "@tanstack/react-query": "^5.90.7",
     "better-sqlite3": "^12.11.1",
     "bs58": "^6.0.0",
-    "framer-motion": "^12.23.24",
-    "lightweight-charts": "^5.4.0",
     "next": "15.5.27",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
-    "react-hot-toast": "^2.6.0",
-    "tailwindcss": "^4.1.17",
     "tweetnacl": "^1.0.3",
     "web-push": "^4.0.0",
     "zod": "^4.6.7"

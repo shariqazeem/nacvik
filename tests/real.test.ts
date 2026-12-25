@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import bs58 from 'bs58'
 import nacl from 'tweetnacl'
-import { agentSize, agentSizeWhy, buildOrder, dayStops, flowsAfter, FLOW_SKEW_MS, leastMargin, lossAtStop, marginForRisk, MAX_NOTIONAL_USD, modeOf, OPEN_SLIP, openRisk, pastDayStop, pnlToday, REAL_LIMITS, stoppedToday, tickPct, toStep, toStepUp, type MarketSpec } from '../lib/live/limits'
+import { agentSize, agentSizeWhy, beyondMargin, buildOrder, dayMoney, dayStops, endAtStop, FLOW_SKEW_MS, flowsAfter, leastMargin, lossAtStop, marginForRisk, type MarketSpec, MAX_NOTIONAL_USD, modeOf, OPEN_SLIP, openRisk, pastDayStop, pnlToday, REAL_LIMITS, stoppedToday, tickPct, toStep, toStepUp } from '../lib/live/limits'
 import { marketOrderData, withdrawBody } from '../lib/live/pacifica'
 import { messageFor, signedRequest } from '../lib/live/sign'
 
@@ -132,6 +132,21 @@ test('today’s PnL leaves deposits and withdrawals out', () => {
   assert.equal(pnlToday({ equityNow: 25, points: [], flows: [], dayStartMs: day }), null)
 })
 
+test('a loss made just before midnight is last night’s, also while the exchange’s point at midnight isn’t there yet', () => {
+  const day = Date.UTC(2026, 11, 3)
+  const evening = { at: day - 900_000, equity: 100, pnl: 0 }
+  const first = { equity: 94, ms: day + 30_000 }
+  // Down $6 at ten to twelve. Half a minute into the new day the last point is still the one before that.
+  assert.equal(pnlToday({ equityNow: 94, points: [evening], flows: [], dayStartMs: day }), -6)
+  assert.equal(pnlToday({ equityNow: 94, points: [evening], flows: [], dayStartMs: day, first }), 0)
+  assert.equal(pnlToday({ equityNow: 111, points: [evening], flows: [{ amount: 20, at: day + 120_000 }], dayStartMs: day, first }), -3)
+  // The point at midnight is the one to go by as soon as it's there; without it, whichever is nearer to midnight.
+  assert.equal(pnlToday({ equityNow: 92, points: [evening, { at: day, equity: 95, pnl: -5 }], flows: [], dayStartMs: day, first }), -3)
+  assert.equal(pnlToday({ equityNow: 92, points: [evening], flows: [], dayStartMs: day, first: { equity: 94, ms: day + 9 * 3_600_000 } }), -8)
+  // An account opened today: its first reading, not a later point that already counts a loss.
+  assert.equal(pnlToday({ equityNow: 45, points: [{ at: day + 10 * 3_600_000 + 900_000, equity: 47, pnl: -3 }], flows: [], dayStartMs: day, first: { equity: 50, ms: day + 10 * 3_600_000 } }), -5)
+})
+
 test('a real market order carries its stop loss and take profit, signed by the trading key for your account', () => {
   const o = buildOrder(SOL, MARK, { side: 'long', marginUsd: 20, leverage: 3, stopPct: 0.02, targetPct: 0.04 })
   let n = 0
@@ -181,8 +196,8 @@ test('the day stop: a share of what the day has to trade; under a cent it is no 
 })
 
 test('what came in or went out after the day’s first reading; too close to tell counts the way that can’t stop trading', () => {
-  const start = 1_000_000
-  const at = (s: number) => start + s * 1000
+  const start = { equity: 40, ms: 1_000_000 }
+  const at = (s: number) => start.ms + s * 1000
   // Clearly after: both count.
   assert.equal(flowsAfter(start, [{ amount: 25, at: at(600) }, { amount: -12, at: at(900) }]), 13)
   // Clearly before: inside the first reading already.
@@ -193,6 +208,58 @@ test('what came in or went out after the day’s first reading; too close to tel
   assert.equal(flowsAfter(start, [{ amount: -20, at: at(-10) }]), -20)
   // Nonsense is ignored.
   assert.equal(flowsAfter(start, [{ amount: Number.NaN, at: at(600) }]), 0)
+})
+
+test('the balance says which side of the day’s first reading money moved on, whatever its time says', () => {
+  const at = (s: number) => 1_000_000 + s * 1000
+  const read = (equity: number) => ({ equity, ms: 1_000_000 })
+  // $60 of $100 taken out ten seconds before the reading, and the reading has it: it isn't taken off again.
+  const out = [{ amount: -60, balance: 40, at: at(-10) }]
+  assert.equal(flowsAfter(read(40), out), 0)
+  assert.equal(flowsAfter(read(100), out), -60, 'or it hadn’t left yet')
+  // $80 arrives fifteen seconds after a reading of $20: money that came in, never a profit.
+  const into = [{ amount: 80, balance: 100, at: at(15) }]
+  assert.equal(flowsAfter(read(20), into), 80)
+  assert.equal(flowsAfter(read(100), into), 0)
+  // Two on either side of it: the reading had the first one only.
+  assert.equal(flowsAfter(read(25), [{ amount: 5, balance: 25, at: at(-3) }, { amount: 30, balance: 55, at: at(4) }]), 30)
+  // An open trade moves the account's worth away from its balance: when that hides the answer, no false loss.
+  assert.equal(flowsAfter(read(97), [{ amount: -5, balance: 95, at: at(8) }]), -5)
+  assert.equal(flowsAfter(read(97), [{ amount: 5, balance: 100, at: at(8) }]), 0)
+
+  // The day's money, which its stop is a share of. More taken out than it started with leaves what's there now.
+  assert.equal(dayMoney(read(40), out, 38), 40)
+  assert.equal(dayMoney(read(20), into, 97), 100)
+  assert.equal(dayMoney(read(100), [{ amount: -120, balance: 30, at: at(3_600) }], 30), 30)
+  assert.deepEqual(dayStops(dayMoney(read(100), [{ amount: -120, balance: 30, at: at(3_600) }], 30), { riskPct: 0.02, maxLeverage: 5, dailyPct: 0.05 }), { you: 1.5, agent: 1.5 })
+})
+
+test('money that moves at about the moment of an equity point is counted once', () => {
+  const day = Date.UTC(2026, 11, 3)
+  const midnight = { at: day, equity: 30, pnl: 0 }
+  const noon = day + 12 * 3_600_000
+  // $50 lands a second after the point's own time, and the point already has it.
+  const has = [midnight, { at: noon - 900_000, equity: 29, pnl: -1 }, { at: noon, equity: 79, pnl: -1 }]
+  assert.equal(pnlToday({ equityNow: 78.5, points: has, flows: [{ amount: 50, at: noon + 1_000 }], dayStartMs: day }), -1.5)
+  // $50 lands a second before it, and the point doesn't have it yet.
+  const hasnt = [midnight, { at: noon - 900_000, equity: 29, pnl: -1 }, { at: noon, equity: 29, pnl: -1 }]
+  assert.equal(pnlToday({ equityNow: 78.5, points: hasnt, flows: [{ amount: 50, at: noon - 1_000 }], dayStartMs: day }), -1.5)
+  // A quarter of an hour on, the next point is clear of it.
+  assert.equal(pnlToday({ equityNow: 78.5, points: [...hasnt, { at: noon + 900_000, equity: 79, pnl: -1 }], flows: [{ amount: 50, at: noon - 1_000 }], dayStartMs: day }), -1.5)
+})
+
+test('the smallest order still meets the minimum if the price dips on its way', () => {
+  // ETH where 68 lots come to $10.0001: a dip of a hundredth of a percent would have it refused.
+  const ETH: MarketSpec = { symbol: 'ETH', maxLeverage: 50, minOrder: 10, tick: 0.1, lot: 0.0001 }
+  const PUMP: MarketSpec = { symbol: 'PUMP', maxLeverage: 10, minOrder: 10, tick: 0.000001, lot: 1 }
+  const cases: [MarketSpec, number][] = [[ETH, 1470.6], [ETH, 1466.6], [PUMP, 0.00254], [SOL, MARK], [BTC, 45_127.9]]
+  for (const [m, mark] of cases)
+    for (const leverage of [1, 2, 3]) {
+      const o = buildOrder(m, mark, { side: 'long', marginUsd: leastMargin(m, mark, leverage), leverage, stopPct: 0.015 })
+      const dipped = Number(o.amount) * mark * 0.9975
+      assert.ok(dipped >= 10, `${m.symbol} at ${mark}, ${leverage}×: $${dipped}`)
+      assert.ok(o.notional < 10.1 + mark * m.lot, `no bigger than it has to be: ${o.notional}`)
+    }
 })
 
 test('the most a trade can be at your limit always passes the order checks: the stop on its tick, the loss up to the cent', () => {
@@ -253,4 +320,21 @@ test('no trade takes the day past its stop: today so far, the open positions at 
   // An unknown P&L counts as a flat day; no stop (dust) decides nothing.
   assert.equal(pastDayStop({ pnl: null, open: none, worstUsd: 1.6, stopUsd: 1.5 }), -1.6)
   assert.equal(pastDayStop({ pnl: -5, open: none, worstUsd: 1, stopUsd: null }), null)
+})
+
+test('on a pair you never chose its order stays small beside what trades there in a day', () => {
+  assert.equal(beyondMargin(100_000, 1), 1_000, '$1,000 is always room')
+  assert.equal(beyondMargin(50_000_000, 2), 25_000, '0.1% of a $50M day, at 2×')
+  assert.equal(beyondMargin(3_000_000, 3), 1_000, 'the margin behind $3,000')
+  for (const unknown of [NaN, undefined, null, 0]) assert.equal(beyondMargin(unknown, 1), 1_000)
+})
+
+test('an open trade’s worst case is the one its ticket showed', () => {
+  const p = { side: 'long' as const, entry: 60, margin: 3.5, lev: 3, stop: 58.8 }
+  const ticket = lossAtStop(10.5, 0.02)
+  assert.ok(Math.abs(-endAtStop(p) - ticket) < 0.01, `${endAtStop(p)} against ${ticket}`)
+  assert.ok(Math.abs(endAtStop({ ...p, side: 'short', stop: 61.2 }) - endAtStop(p)) < 1e-9, 'a short is the same, the other way round')
+  assert.equal(endAtStop({ ...p, stop: null }), -3.5, 'no stop: the margin')
+  assert.equal(endAtStop({ ...p, lev: 50, stop: 50 }), -3.5, 'and never more than the margin')
+  assert.ok(endAtStop({ ...p, stop: 61.2 }) > 0, 'a stop moved well past the entry keeps a gain')
 })

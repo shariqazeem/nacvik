@@ -1,5 +1,5 @@
 import type { NextRequest } from 'next/server'
-import { fail, json } from '@/lib/api'
+import { clientIp, fail, json, mayReadNow } from '@/lib/api'
 import { ensureUser } from '@/lib/practice/book'
 import { relearn } from '@/lib/agent/trader'
 import { importHistory } from '@/lib/live/learnreal'
@@ -20,7 +20,7 @@ export async function POST(req: NextRequest) {
     ensureUser(body.wallet)
     relearn(body.wallet)
     // Runs on after this answers; the agent page shows it reading.
-    void importHistory(body.wallet)
+    if (mayReadNow(clientIp(req))) void importHistory(body.wallet)
     const res = json({ wallet: body.wallet })
     res.cookies.set(COOKIE, token, cookieOptions)
     return res

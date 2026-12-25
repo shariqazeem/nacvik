@@ -106,6 +106,12 @@ export function db(): Database.Database {
 
 export const now = () => Math.floor(Date.now() / 1000)
 
+/**
+ * Whether what was just made here stays. A module makes its tables the first time it needs them, which can be inside a
+ * write that fails: they go with it then, so they only count as made (its `ready`) outside of one.
+ */
+export const keeps = () => !db().inTransaction
+
 /** Records something that happened to this wallet; returns the event's id. */
 export function event(wallet: string, kind: string, text: string, data?: unknown): number {
   return Number(db().prepare('INSERT INTO events (wallet, at, kind, text, data) VALUES (?, ?, ?, ?, ?)').run(wallet, now(), kind, text, data == null ? null : JSON.stringify(data)).lastInsertRowid)

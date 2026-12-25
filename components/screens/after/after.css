@@ -1,0 +1,32 @@
+/* What only After needs, on top of app/nacvik.css. */
+
+/* The result takes the focus when the button you pressed is gone. */
+.nv [data-page=after] [data-land] { outline: none }
+
+.nv [data-page=after] .name b { font-weight: 600 }
+.nv [data-page=after] .name .line { display: block }
+.nv [data-page=after] .more-links { flex-wrap: wrap; row-gap: 2px }
+/* A rule it could leave behind, in its own words, over the two answers to it. */
+.nv [data-page=after] .ruled { font-size: 24px; line-height: 1.25; letter-spacing: -.025em; font-weight: 550; margin: 0 0 8px; text-wrap: balance }
+
+@media (max-width: 759.98px) {
+  .nv [data-page=after] .ruled { font-size: 21px; margin-bottom: 4px }
+  /* That it learned from this one has a line of its own, however little it took from it. */
+  .nv [data-page=after] .learned b { display: block }
+  /* Their way on 30 days ends anywhere under the ring: its name stands beside it then, where its words are on Trade. */
+  .nv [data-page=after]:has(.answer.on) .name { left: -58px; top: -44px; animation: nv-beside 1.3s }
+}
+@keyframes nv-beside {
+  0% { left: 0; top: 0 }
+  20% { opacity: 0; left: 0; top: 0 }
+  21%, 60% { opacity: 0; left: -58px; top: -44px }
+}
+/* With the browser's bars in, those 30 days need the height: what it took from a practice trade is under Play it back. */
+@media (max-width: 759.98px) and (max-height: 719.98px) {
+  .nv [data-page=after]:has(.answer) .learned > span { display: none }
+}
+
+/* In a short window a step in the column reaches up to the ring: what it learned makes room, as its words on Trade do. */
+@media (min-width: 760px) and (max-height: 839px) {
+  .nv .stepping [data-page=after] .name { visibility: hidden !important } /* the stage writes its own on it */
+}

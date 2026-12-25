@@ -1,0 +1,211 @@
+/* Trades, and one trade played back. The frame, the column, the button and the type are app/nacvik.css; what's here is only
+   what no other page has: a trade as its strand, and the ring unwound. */
+
+/* ---- a strand: one trade as a line ---- */
+.nv .strand { width: 100%; height: 84px; overflow: visible }
+.nv .strand path { fill: none; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke }
+.nv .strand .run { stroke-width: 2.25; stroke: var(--agent) }
+.nv .strand .mark { stroke-width: 12; stroke: var(--agent) }
+.nv .strand .hole { stroke-width: 5.5; stroke: var(--paper) }
+.nv .strand .now { stroke-width: 7; stroke: var(--agent) }
+.nv .strand[data-by=you] path { stroke: var(--ink) }
+.nv .strand[data-by=you] .mark { stroke-width: 10 }
+/* somebody else's, a person's too: ink, a little lighter than yours */
+.nv .strand[data-by=giver] path { stroke: color-mix(in srgb, var(--ink) 76%, var(--paper)) }
+.nv .strand[data-by=giver] .mark { stroke-width: 10 }
+.nv .strand[data-by=real] .mark { stroke-width: 15 }
+.nv .strand[data-by=real] .hole { stroke-width: 9.5 }
+.nv .strand[data-by=real] .mine { stroke-width: 5.5; stroke: var(--ink) }
+
+/* ---- whose trades: as large as a market's name, and where Trade has it. They stay while the trades go by. ---- */
+.nv .trades { --wide: calc(100vw - var(--edge) * 2 - var(--C) - 48px); --tail: 132px; padding-top: 0 }
+.nv .trades:has(.order .sub) { --tail: 190px } /* the total has two more lines under it */
+.nv .which { position: sticky; top: calc(var(--bar) - 18px); z-index: 2; display: flex; align-items: baseline; gap: 28px; width: var(--wide); padding: 30px 0 20px; margin-top: calc(var(--bar) - 18px); font-size: var(--l); font-weight: 600; letter-spacing: -.04em; line-height: 1; background: linear-gradient(var(--paper) 84%, transparent) }
+.nv .which a { position: relative; color: color-mix(in srgb, var(--grey) 72%, var(--paper)); white-space: nowrap; transition: color .2s }
+.nv .which a[aria-current] { color: var(--ink) }
+/* whose they are, by their name: as much of it as there's room for */
+.nv .which [data-of=theirs] { flex: 0 1 auto; min-width: 0 }
+.nv .which [data-of=theirs] > span { display: block; margin: -8px 0; padding: 8px 0; overflow: hidden; text-overflow: ellipsis }
+.nv .which .no { margin-left: auto; font-size: var(--s); font-weight: 500; letter-spacing: 0; color: var(--grey) }
+.nv .which .no[aria-current] { font-weight: 650 }
+.nv .which a::after { content: ''; position: absolute; inset: -15px -8px } /* room for a finger */
+
+/* ---- the ring unwound ---- */
+.nv .wall-top { scroll-margin-top: 132px }
+.nv .wall { width: var(--wide); padding-top: 18px; pointer-events: auto }
+.nv .strands { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); row-gap: 24px }
+.nv .strands li { position: relative; height: 132px }
+.nv .strands li::before { content: ''; position: absolute; left: 0; right: 0; top: 53.25px; height: 1.5px; background: var(--line) }
+.nv .strands :is(a, li > div) { position: relative; display: block; height: 100% }
+.nv .strands .strand { margin-left: calc(6px - 7%) }
+.nv .strands time { position: absolute; left: 0; top: 0; font-size: 13.5px; line-height: 16px; color: var(--grey) }
+.nv .strands :is(a, li > div) > :is(b, span) { position: absolute; left: 0; white-space: nowrap }
+.nv .strands :is(a, li > div) > b { top: 86px; font-size: 18px; letter-spacing: -.02em; line-height: 22px }
+.nv .strands .asks { white-space: normal; font-size: 15.5px; line-height: 20px; letter-spacing: -.01em }
+.nv .strands :is(a, li > div) > span { top: 109px; font-size: 15px; line-height: 20px; letter-spacing: -.005em }
+.nv .strands .not { color: var(--grey) }
+.nv .strands .not b { font-size: 15.5px; font-weight: 550 }
+.nv .strands .not::before { background: linear-gradient(90deg, var(--faint) 50%, transparent 0) 0 0 / 8px 1.5px }
+.nv .strands.old .run { opacity: .5 }
+/* a few of them on one line, without their days */
+.nv .strands.strip { display: flex; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain }
+.nv .strands.strip li { flex: 0 0 136px; margin-top: 0 }
+.nv .strands li:nth-child(-n+28) .run { animation: nv-drawn .55s var(--out) calc(var(--i) * 14ms) backwards }
+@keyframes nv-drawn { from { clip-path: inset(-20px 100% -20px 0) } to { clip-path: inset(-20px -5% -20px -5%) } }
+.nv .wall h2 { font-size: 24px; letter-spacing: -.025em; line-height: 1.2; margin: 44px 0 20px }
+.nv .wall h2 > span { font-size: var(--s); font-weight: 450; letter-spacing: 0; color: var(--grey); margin-left: 12px }
+.nv .wall h2 + .sub { margin: -12px 0 22px; max-width: none }
+.nv .wall > .lead { margin: 0 0 34px; max-width: 560px }
+.nv .strands + .lead { margin-top: 30px }
+.nv .wall > .lead + .sub { margin: -26px 0 34px }
+.nv .wall[aria-busy=true] { opacity: .7 }
+
+/* ---- their totals, in the column. Each is also a way to see only those. ---- */
+.nv .trades .its { position: fixed }
+.nv .sums button { display: grid; grid-template-columns: 1fr auto; align-items: baseline; width: 100%; padding: 4px 0; font-size: 17px; line-height: 23px; letter-spacing: -.01em; transition: color .2s }
+.nv .sums em { color: var(--grey); margin-left: 3px }
+.nv .sums i { font-weight: 550; transition: color .2s }
+.nv .sums small { grid-column: 1 / -1; font-size: 14px; line-height: 18px; color: var(--grey); letter-spacing: 0 }
+.nv .sums [aria-pressed=true] { font-weight: 650 }
+.nv .sums:has(ul + ul [aria-pressed=true], li + li [aria-pressed=true]) [aria-pressed=false], .nv .sums:has(ul + ul [aria-pressed=true], li + li [aria-pressed=true]) [aria-pressed=false] i { color: var(--grey) }
+.nv .trades .order p:not(.sub) { white-space: nowrap }
+.nv .strands + .sub { max-width: 620px; margin-top: 34px }
+.nv :is(.trades, .rules, .tell) .order h1.lost { font-size: calc(var(--xl) * .72); font-weight: 550; letter-spacing: -.04em }
+
+/* ---- what didn't happen ---- */
+.nv .log .ways { margin-bottom: 30px }
+.nv .log .day + .day { margin-top: 34px }
+.nv .log .day h2 { margin: 0 0 8px }
+.nv .log .day li { display: grid; grid-template-columns: 68px 1fr; padding: 8px 0; font-size: 18px; line-height: 1.42; letter-spacing: -.01em; max-width: 780px }
+.nv .log .day time { color: var(--grey); font-size: var(--s); line-height: 25.5px; letter-spacing: 0 }
+.nv .log .day p { text-wrap: pretty }
+.nv .log .day p > b:first-child { margin-right: .22em }
+.nv .log .day .again { padding-top: 2px; color: var(--grey) }
+.nv .log .day .more-of { position: relative; color: var(--grey); font-size: var(--s); letter-spacing: 0; white-space: nowrap; border-bottom: 1.5px solid var(--faint) }
+.nv .log .day .more-of::after { content: ''; position: absolute; inset: -11px -8px }
+.nv .log .sub { margin-top: 34px }
+
+@media (hover: hover) {
+  .nv .which a:hover { color: var(--ink) }
+  .nv .strands a:hover .run { stroke-width: 3.25 }
+  .nv .strands .not a:hover { color: var(--ink) }
+  .nv .sums button:hover span { text-decoration: underline; text-decoration-color: var(--faint); text-decoration-thickness: 1.5px; text-underline-offset: 4px }
+  .nv .log .day .more-of:hover { color: var(--ink) }
+  .nv .log .day a:hover { text-decoration: underline; text-decoration-color: var(--faint); text-underline-offset: 4px }
+}
+.nv .strands a:active { opacity: .5 }
+
+@media (min-width: 760px) {
+  .nv .sums { position: fixed; left: calc(100vw - var(--edge) - var(--C)); width: var(--C); top: 326px; bottom: calc(var(--foot) + var(--xl) + var(--tail)); overflow: auto; overscroll-behavior: contain; scrollbar-width: none; mask-image: linear-gradient(#000 calc(100% - 24px), transparent); padding-bottom: 24px }
+  .nv .sums ul + ul { margin-top: 10px; padding-top: 10px; border-top: 1.5px solid var(--line) }
+}
+@media (min-width: 760px) and (max-width: 1599px) { .nv .which[data-names='4'] { gap: 14px 24px; font-size: 28px } }
+/* a tablet, or half a screen: the ring is close beside them, so what doesn't fit goes on a second line */
+@media (min-width: 760px) and (max-width: 1179px) {
+  .nv .which { flex-wrap: wrap; row-gap: 14px }
+  .nv .which .no { margin-left: 0 }
+  .nv .wall-top { scroll-margin-top: 164px }
+}
+@media (min-width: 760px) and (max-width: 999px) { .nv .which, .nv .which[data-names='4'] { gap: 14px 20px; font-size: 26px } }
+@media (min-width: 760px) and (max-height: 699px) {
+  /* The ring is smaller there, and its name higher. */
+  .nv .sums { top: 280px }
+  .nv .sums button { padding: 2px 0 }
+  .nv .sums ul + ul { margin-top: 7px; padding-top: 7px }
+}
+
+@media (max-width: 759px) {
+  .nv .trades { --wide: 100% }
+  .nv .trades::before { display: none }
+  .nv .which { position: static; flex-wrap: wrap; align-content: start; gap: 15px 16px; min-height: 148px; margin: 0; padding: 74px 0 0; /* as low as the ring beside it */ font-size: clamp(18px, 5.6vw, 24px); letter-spacing: -.035em; background: none }
+  .nv .which .no { width: 100%; margin: 0; font-size: var(--s) }
+  .nv .which .no::after { inset: -12px -8px -16px }
+  /* on a row of its own, up to the ring's name */
+  .nv .which [data-of=theirs] { flex: 0 0 100%; pointer-events: none }
+  .nv .which [data-of=theirs] > span { width: fit-content; max-width: calc(100% - 172px); margin: -11px 0; padding: 11px 0; pointer-events: auto }
+  .nv .trades .its { position: absolute }
+  .nv .trades .do { padding-top: 54px; background: linear-gradient(transparent, var(--paper) 44px) }
+  .nv .sums { position: sticky; top: calc(var(--bar) - 12px); z-index: 2; display: flex; gap: 20px; margin: 20px -20px 0; /* clear of the ring's shadow */ padding: 14px 20px 12px; overflow-x: auto; scrollbar-width: none; background: linear-gradient(var(--paper) 78%, transparent) }
+  .nv .sums ul { display: flex; gap: 20px }
+  .nv .sums button { display: block; width: auto; min-height: 44px; padding: 10px 0; font-size: var(--s); font-weight: 500; letter-spacing: 0; color: var(--grey); white-space: nowrap }
+  .nv .sums :is(i, small) { display: none }
+  .nv .sums [aria-pressed=true] { color: var(--ink) }
+  .nv .strands { grid-template-columns: repeat(3, 1fr); row-gap: 20px }
+  .nv .strands .asks { right: 10px; font-size: 14.5px; line-height: 19px } /* clear of the sum beside it */
+  .nv .wall { padding-top: 2px }
+  .nv .wall:not(.sums ~ .wall) { padding-top: 40px }
+  .nv .wall-top { scroll-margin-top: 112px }
+  .nv .log .day li { grid-template-columns: 54px 1fr; font-size: 16.5px }
+  .nv .log .day time { font-size: 14.5px; line-height: 23.5px }
+}
+@media (prefers-reduced-motion: reduce) { .nv .strands li:nth-child(n) .run { animation: none } }
+
+/* ---- one trade, played back ---- */
+.nv .past .its b a { position: relative }
+.nv .past .its b { overflow-wrap: anywhere }
+.nv .past .its b a::after { content: ''; position: absolute; inset: -12px -10px -6px }
+.nv .past .steps { font-size: 17px; letter-spacing: -.005em; margin: 2px 0 0 -8px }
+.nv .past .steps button:disabled { opacity: .25 }
+.nv .past .steps .link::after { inset: -13px -8px }
+.nv .past .why p { max-width: 340px; text-wrap: pretty }
+.nv .past .why p + p { margin-top: 8px }
+.nv .past .its .why { margin-top: 12px }
+.nv .past .order h1 { font-size: var(--xl); font-weight: 600; letter-spacing: -.05em; transform-origin: 0 86%; transition: transform .4s var(--out), color .2s; white-space: nowrap }
+.nv .past .order h1.lost { transform: scale(.72) } /* a loss is never the loudest thing here */
+.nv .past .order h2 { white-space: normal; text-wrap: balance; margin-bottom: 16px }
+.nv .past .order .sub { margin-top: 10px }
+.nv .past .order .try { color: var(--ink) } /* until something has been changed: it's what you can do here */
+.nv .past .slide { width: 100%; margin-top: 16px }
+.nv .past .x svg { width: 16px; height: 16px }
+.nv .past .scrub input { height: 44px; margin: -9px 0 } /* as thin as it looks, as tall as a finger */
+.nv .past .none { pointer-events: auto }
+.nv .past .blank, .nv .past[data-bare] :is(.order > .sub:not(.instead), .slide) { visibility: hidden } /* nothing to pull until its candles are here */
+/* Why there are none, in the room of what you'd pull: when they come, nothing moves. */
+.nv .past .order > .instead { height: 1.45em; text-wrap: pretty }
+/* A line alone on the chart: a hand on it reads no candles out. */
+.nv .past .unread { position: absolute; left: 0; right: calc(var(--edge) + var(--C) + 40px); top: 140px; bottom: 100px; pointer-events: auto }
+
+@media (min-width: 760px) {
+  /* The line lies under the trade itself: half a knob longer at both ends, so that its knob stands right under where the trade is. */
+  .nv .past .foot { right: calc(var(--edge) + var(--C) + 40px); height: 26px }
+  .nv .past .scrub { position: absolute; bottom: 0; display: flex; align-items: center; height: 40px; left: calc(var(--a, 0px) - var(--edge) - 10px); width: calc(var(--b, 0px) - var(--a, 0px) + 20px); max-width: none; opacity: 0; transition: opacity .2s }
+  .nv .past .scrub[data-on] { opacity: 1 }
+  .nv .past .scrub > span { position: absolute; left: calc(100% + 14px); top: 50%; transform: translateY(-50%); white-space: nowrap; font-size: var(--s); letter-spacing: 0; color: var(--grey) }
+  .nv .past .scrub[data-far] > span { display: none }
+  .nv .past .scrub input { background: linear-gradient(var(--ink), var(--ink)) 10px 50% / calc(var(--p) * (100% - 20px)) 2px no-repeat, linear-gradient(var(--faint), var(--faint)) 10px 50% / calc(100% - 20px) 2px no-repeat }
+}
+@media (min-width: 760px) and (max-height: 699px) {
+  /* The name and the arrows share a row, and the words under the number stand closer. */
+  .nv .past .its { display: flex; flex-wrap: wrap; align-items: center; column-gap: 10px; line-height: 1.38 }
+  .nv .past .steps { margin: 0 }
+  .nv .past .its .why { flex: 0 0 100%; margin-top: 5px }
+  .nv .past .why p + p { margin-top: 4px }
+  .nv .past .order p, .nv .past .order .sub { margin-top: 5px }
+  .nv .past .slide { margin-top: 9px; height: 52px }
+}
+@media (max-width: 759px) {
+  /* a long name ends before the day it was, and what's under it still ends at the ring */
+  .nv .past .its b { max-width: 176px; margin: -24px 0 0 auto; padding-top: 24px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+  .nv .past .its b a::after { inset: -24px -10px 0 }
+  .nv .past .steps span { justify-content: flex-end }
+  .nv .past .steps { margin: 1px -8px 0 0; font-size: 15.5px } /* the last arrow ends where its name does */
+  .nv .past .order .why { font-size: 15.5px; line-height: 1.38; color: var(--grey) }
+  .nv .past .order > .why:first-child { margin-bottom: 14px }
+  .nv .past .order p + .why { margin-top: 10px }
+  .nv .past .order .why p { margin-top: 0; max-width: none }
+  .nv .past .order .why p + p { margin-top: 6px }
+  .nv .past .foot { margin-top: 9px }
+  /* However small the phone, the chart keeps its height: then the page is longer than the screen, and its button stays. */
+  .nv .past::before { flex: 1 0 330px }
+  .nv .past .main { position: sticky; bottom: 0; z-index: 1; margin: 0 -20px calc(var(--foot) * -1); padding: 12px 20px var(--foot); background: linear-gradient(transparent, var(--paper) 12px) }
+}
+@media (max-width: 759px) {
+  .nv .past .unread { right: 0; top: 176px; bottom: 0 }
+  .nv .past .unread ~ :is(.foot, .do) { position: relative; inset: auto } /* over it */
+  .nv .past[data-asks] .none .lead { max-width: 172px } /* clear of its lines */
+}
+@media (max-width: 759px) and (max-height: 819px) {
+  .nv .past .try { display: none } /* the dots on its lines say it too */
+  .nv .past .order > .instead { height: 0; overflow: visible }
+}
+@media (max-width: 759px) and (min-height: 730px) { .nv .past::before { flex-basis: 290px } } /* from here on it all fits, once something is changed */

@@ -26,15 +26,15 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
   }
   if (url.includes('/info/prices')) return ok([{ symbol: 'SOL', mark: '70', mid: '70', oracle: '70', funding: '0', open_interest: '1', volume_24h: '1', yesterday_price: '69', timestamp: Date.now() }])
   if (url.includes('/account?')) return ok({ balance: '25', account_equity: '25', available_to_spend: '25', available_to_withdraw: '25', taker_fee: '0.0004', positions_count: 0 })
-  if (url.includes('/kline/mark')) return ok(Array.from({ length: 160 }, (_, i) => ({ t: 1_700_000_000_000 + i * 3_600_000, o: '70', h: '71', l: '69', c: '70', v: '1' })))
+  if (/\/kline[/?]/.test(url)) return ok(Array.from({ length: 160 }, (_, i) => ({ t: 1_700_000_000_000 + i * 3_600_000, o: '70', h: '71', l: '69', c: '70', v: '1' })))
   if (url.includes('/account/leverage')) return ok({})
   if (url.includes('/agent/bind')) return ok({})
   if (url.includes('/trades/history')) return ok([])
   throw new Error(`blocked ${url}`)
 }) as typeof fetch
 
-const { backoffMs, pacPrices } = await import('../lib/markets/pacifica')
-const { pacAccount, updateLeverage, bindAgent } = await import('../lib/live/pacifica')
+const { backoffMs, pacCandlesBetween, pacPrices } = await import('../lib/markets/pacifica')
+const { bindAgent, marketOrder, pacAccount, updateLeverage } = await import('../lib/live/pacifica')
 const { budgetNow, mayCall, noteRate, resetBudget, waitTurn, withPriority } = await import('../lib/markets/pacbudget')
 
 const fresh = () => {
@@ -120,6 +120,20 @@ test('real money: a read waits out a 429; a screen’s read skips when the windo
   assert.equal((await withPriority('user', () => pacAccount(account)))?.balance, '25', 'the checks before your trade go')
 })
 
+test('a chart’s candles need room for all they cost: with 20 credits left a screen still reads a price, and no candles', async () => {
+  fresh()
+  noteRate(new Headers({ ratelimit: '"credits";r=200;t=30' }), 200)
+  assert.ok((await pacPrices(0)).has('SOL'))
+  const n = asked.length
+  const end = Date.now()
+  const candles = () => pacCandlesBetween('SOL', '1h', end - 10 * 3_600_000, end, 'view')
+  await assert.rejects(candles(), /busy for a moment/)
+  assert.equal(asked.length, n, 'nothing was asked')
+  noteRate(new Headers({ ratelimit: '"credits";r=240;t=30' }), 200)
+  await candles()
+  assert.equal(asked.length, n + 1)
+})
+
 test('a signed request goes once more only while its signature is valid: approving trading gets its retry, a stale order doesn’t', async () => {
   const owner = nacl.sign.keyPair()
   const agent = nacl.sign.keyPair()
@@ -149,23 +163,32 @@ test('a signed request goes once more only while its signature is valid: approvi
   header = '"credits";r=0;t=1'
   await assert.rejects(bindAgent({ account, agentWallet: bs58.encode(agent.publicKey), signature: 'sig', timestamp: Date.now(), expiryWindow: 30_000 }), /rate limited/)
   assert.equal(asked.length, 2)
+
+  // An order waiting for its second try when you press Stop isn't sent again.
+  fresh()
+  limited = 1
+  header = '"credits";r=0;t=1'
+  await assert.rejects(marketOrder(s, { symbol: 'SOL', side: 'bid', amount: '0.2', slippagePct: '0.5' }, () => false), /rate limited/)
+  assert.deepEqual(asked, [{ method: 'POST', path: '/api/v1/orders/create_market' }])
   fresh()
 })
 
-test('the agent reads hourly candles up to five minutes old; a chart on screen keeps its minute', async () => {
+test('with no live prices a chart’s candles are good for a minute, whoever asks and however many', async () => {
   const { pacCandles } = await import('../lib/markets/pacifica')
   fresh()
   const kline = () => asked.filter(a => a.path.endsWith('/kline/mark')).length
   const n = kline()
-  await pacCandles('SOL', '1h', 160, 5 * 60_000)
+  await pacCandles('SOL', '1h', 160)
+  await pacCandles('SOL', '1h', 500)
   assert.equal(kline(), n + 1)
   const real = Date.now
   try {
-    Date.now = () => real() + 3 * 60_000
-    await pacCandles('SOL', '1h', 160, 5 * 60_000)
-    assert.equal(kline(), n + 1, 'three minutes on, the agent uses what it has')
+    Date.now = () => real() + 50_000
     await pacCandles('SOL', '1h', 160)
-    assert.equal(kline(), n + 2, 'a chart asks again after a minute')
+    assert.equal(kline(), n + 1, 'fifty seconds on, it uses what it has')
+    Date.now = () => real() + 61_000
+    await pacCandles('SOL', '1h', 160)
+    assert.equal(kline(), n + 2, 'after a minute it asks again')
   } finally {
     Date.now = real
   }
@@ -214,7 +237,7 @@ test('the agents’ practice candles read in the background lane; a chart’s re
   fresh()
   noteRate(new Headers({ ratelimit: '"credits";r=450;t=1' }), 200)
   const t0 = Date.now()
-  await withPriority('background', () => pacCandles('SOL', '15m', 122))
+  await withPriority('background', () => pacCandles('BTC', '15m', 121))
   assert.ok(Date.now() - t0 >= 900, `it waited for room (${Date.now() - t0} ms)`)
   assert.equal(kline(), 1)
   fresh()

@@ -14,7 +14,6 @@ export const RULE_KEYS: readonly RuleKey[] = ['size', 'leverage', 'trend', 'wait
 
 /** The rules one tap on a debrief can make. */
 export type LessonKey = Exclude<RuleKey, 'size' | 'stop'>
-export const LESSON_KEYS: readonly LessonKey[] = ['leverage', 'trend', 'wait-after-loss', 'chase', 'level', 'stop-max', 'stop-hold', 'target', 'fees']
 
 export type RuleSource = 'trades' | 'correction' | 'lesson'
 

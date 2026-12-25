@@ -1,0 +1,77 @@
+import { priceWords } from '@/components/stage/chart'
+import { heldOf, levelBand, lineBand, times, zoneBand, type Bar, type Held } from '@/lib/agent/held'
+import type { YourLevel } from '@/lib/agent/marks'
+import { lineAt, type MarkKind } from '@/lib/client/marks'
+import type { Line } from './line'
+
+/** What you drew: for the lines of an order, for what your agent reads, and what's said about it. Pure. */
+
+export type Drawn = { kind: MarkKind; price: number; price2?: number | null; t1?: number | null; t2?: number | null; text?: string | null }
+
+/** The prices of your marks right now (`sec`): a level, both edges of a zone, where a line is by now. A note holds nothing. */
+export const markPrices = (marks: Drawn[], sec: number): number[] =>
+  marks.flatMap(m => (m.kind === 'level' ? [m.price] : m.kind === 'zone' ? [m.price, m.price2 ?? m.price] : m.kind === 'trend' ? [lineAt(m, sec)] : [])).filter(p => p != null)
+
+/**
+ * Your marks as the places it trades (`yourLevels` in lib/agent/marks.ts, which a page can't load: it reads the
+ * database). A test holds the two together. Price inside a zone is neither above nor below it.
+ */
+export const yoursNow = (marks: Drawn[], price: number, sec: number): YourLevel[] =>
+  marks.flatMap((m): YourLevel[] => {
+    if (m.kind === 'level') return [{ price: m.price, kind: 'level', to: '' }]
+    if (m.kind === 'zone' && m.price2 != null) return price > m.price2 ? [{ price: m.price2, kind: 'zone', to: '' }] : price < m.price ? [{ price: m.price, kind: 'zone', to: '' }] : []
+    const at = m.kind === 'trend' && m.price2 != null ? lineAt(m, sec) : null
+    return at == null ? [] : [{ price: at, kind: 'trend', to: '' }]
+  })
+
+/** The four things you can draw: its name in the foot, what it's for, and how. */
+export const TOOLS: Record<MarkKind, { name: string; title: string; why: string; how: string }> = {
+  level: { name: 'Level', title: 'A level', why: 'It trades at the levels you draw', how: 'Tap the chart' },
+  zone: { name: 'Zone', title: 'A zone', why: 'It trades inside the zones you draw', how: 'Drag across the prices' },
+  trend: { name: 'Line', title: 'A line', why: 'It trades where price meets your line', how: 'Tap two points on the chart' },
+  note: { name: 'Note', title: 'A note', why: 'It stays on its candle, for you', how: 'Tap a candle' },
+}
+export const KINDS: readonly (readonly [MarkKind, string])[] = [
+  ['level', 'Level'],
+  ['zone', 'Zone'],
+  ['trend', 'Line'],
+  ['note', 'Note'],
+]
+
+/** "came to it 3 times in 5 days, turned twice and went through once". */
+export function cameWords(h: Held, when: string): string {
+  if (!h.came) return `Price hasn’t come to it ${when}`
+  const each = (n: number) => (n < h.came ? ` ${times(n)}` : n === 1 ? '' : n === 2 ? ' both times' : ' every time')
+  const did = [h.turned ? `turned${each(h.turned)}` : '', h.through ? `went through${each(h.through)}` : '', h.now ? 'is there now' : ''].filter(Boolean)
+  const last = did.pop()
+  return `Price came to it ${times(h.came)} ${when}${did.length ? `, ${did.join(', ')} and ${last}` : ` and ${last}`}`
+}
+
+/**
+ * What it says about a mark of yours: whether it had the same price, or what price did there in the hours it can see.
+ * `now` in seconds. `its`: the prices it found by itself.
+ */
+export function aboutMark(m: Drawn, o: { its: number[]; hourly: readonly Bar[]; tol: number; now: number }): Line {
+  const { its, tol } = o
+  if (m.kind === 'note') return { title: 'Your note', why: m.text ? `“${m.text}”` : undefined }
+  const cs = o.hourly.slice(-120)
+  const days = Math.max(1, Math.round(cs.length / 24))
+  const when = `in ${days === 1 ? 'a day' : `${days} days`}`
+  const same = (p: number): string | null => {
+    const near = its.find(l => Math.abs(l - p) / p <= tol)
+    return near == null ? null : priceWords(near) === priceWords(p) ? 'It has this one too' : `It has ${priceWords(near)}, the same level`
+  }
+  if (m.kind === 'zone' && m.price2 != null) {
+    const [lo, hi] = [Math.min(m.price, m.price2), Math.max(m.price, m.price2)]
+    const inside = its.find(l => l >= lo * (1 - tol / 2) && l <= hi * (1 + tol / 2))
+    return { title: `Your zone, ${priceWords(lo)} to ${priceWords(hi)}`, why: inside != null ? `Its level at ${priceWords(inside)} is in it` : cs.length ? cameWords(heldOf(cs, zoneBand(lo, hi), { away: tol }), when) : undefined }
+  }
+  if (m.kind === 'trend') {
+    if (m.price2 == null || m.t1 == null || m.t2 == null) return { title: 'Your line' }
+    const at = lineAt(m, o.now)
+    const from = Math.min(m.t1, m.t2)
+    const all = cs.length > 0 && from * 1000 >= cs[0].ts
+    return { title: `Your line${at != null ? `, at ${priceWords(at)} now` : ''}`, why: cs.length ? cameWords(heldOf(cs, lineBand(sec => lineAt(m, sec), from, tol), { away: tol }), all ? 'since its first point' : when) : undefined }
+  }
+  return { title: `Your level at ${priceWords(m.price)}`, why: same(m.price) ?? (cs.length ? cameWords(heldOf(cs, levelBand(m.price, tol), { away: tol }), when) : undefined) }
+}

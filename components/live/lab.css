@@ -1,0 +1,6 @@
+/* The private lab (docs/phoenix-test.md): a page to read, with a button to a step. Its type is components/screens/legal/legal.css. */
+
+.nv .lab .btn { margin-top: 18px }
+.nv .lab .amount { font-size: 40px }
+.nv .lab pre { margin-top: 12px; padding: 12px 16px; border-radius: 14px; background: var(--fill); color: var(--grey); font-size: 12.5px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere }
+.nv .lab section .sub { font-size: var(--s) }

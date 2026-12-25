@@ -7,10 +7,14 @@ import { post, reach, useSession } from './hooks'
 import type { PastState } from '@/lib/agent/past'
 import type { Taken } from '@/lib/agent/change'
 import type { Drift } from '@/lib/agent/edit'
+import type { Strategy } from '@/lib/agent/learn'
+import type { Inherited } from '@/lib/agent/inherit'
+import type { LeftOut, TaughtRule } from '@/lib/agent/taught'
+import type { Count } from '@/lib/agent/since'
 
 /**
  * Your agent, for the screens: what it did (the step log), what it asks (proposals, practice and real, one
- * card for both), your coaching (corrections and the Playbook's rules), the practice mode, the daily summary
+ * card for both), your coaching (corrections and the Playbook's rules), the practice mode
  * and "Would you have taken it?". Times are Unix seconds. Every query is safe signed out and before its
  * endpoint exists: it returns empty data and never throws. Every action refreshes the agent's queries,
  * useMe and useReal, and its errors are Errors whose message is a plain sentence to show as it is.
@@ -102,21 +106,8 @@ export type CoachRule = {
   tradeId?: number | null
   /** The trades it applied to since it was made, and how many kept it (waiting at the ticket counts). */
   kept?: { kept: number; of: number } | null
-}
-
-export type Summary = {
-  since: number
-  trades: number
-  pnl: number
-  /** "Your agent made 3 trades while you were away. +$1.84" */
-  headline: string
-  /** Claude's one sentence (cached daily), or a plain fallback. */
-  sentence: string | null
-  /** The worst trade against the daily limit. */
-  worst: { usd: number; limitUsd: number } | null
-  steps: Step[]
-  /** Its latest trade (any time), for "Would you have taken it?": `would` is your answer so far, null before you answer. */
-  latest?: { account: Account; positionId?: number; orderId?: number; symbol: string; side: 'long' | 'short'; pnl: number | null; open: boolean; would: boolean | null } | null
+  /** Right after it was made: its practice counts from here ('again'), or goes on from where it stood ('back'). */
+  count?: Exclude<Count, null>
 }
 
 
@@ -145,27 +136,45 @@ export type PublicOrder = {
   /** How it ended: 'stop' | 'target' | 'liquidated' | 'you' | 'settled' | …; null while open. */
   how: string | null
   why: string | null
+  /** Placed in its live test. */
+  test?: boolean
   at: number
   closedAt: number | null
 }
 
+/** A closed trade as a strand of the ring: what it was, what it made, and how it went, in units of its risk (lib/agent/path.ts). `at` is when it closed, Unix seconds. */
+export type Strand = { symbol: string; side: 'long' | 'short'; at: number; pnl: number; path: number[] }
+export type Strands = { you: Strand[]; agent: Strand[]; real: Strand[] }
+
+/** The numbers someone else's agent trades by, with its lines: what its Rules page says its sentences from. No headline: that one can carry words its trader typed. No share of the account: with the size of a trade, that says what's in it. */
+export type PublicStrategy = Omit<Strategy, 'headline' | 'rules' | 'v' | 'at' | 'marginPct'>
+
 /**
  * A public agent's page (GET /api/r/<name>): its calls beside its trader's real trades, both real records,
- * its Playbook (each rule with where it came from), its steps with their times, its real orders, and the
- * deposits behind them. `wallet` and each deposit's `tx` (a Solscan link names the wallet) are there only
- * when the owner chose to show the wallet. Any other address in its words is taken out.
+ * its Playbook (each rule with where it came from), its steps with their times and its real orders. `wallet` and
+ * `deposits` are there only when the owner chose to show the wallet: a deposit's link on Solscan names it. Any other
+ * address in its words is taken out, and so is what's in its trader's account.
  */
 export type PublicAgent = {
   name: string
   url: string
   wallet: string | null
   publicSince: number
-  /** `mode` is what it may do with real USDC: nothing yet (it makes calls), ask its trader first, or trade on its own. */
-  agent: { status: 'learning' | 'ready' | 'asking' | 'trading' | string; mode: 'off' | 'ask' | 'auto'; startedAt: number | null; headline: string | null; by: 'claude' | 'rules' | null }
+  /** `mode` is what it may do with real USDC: nothing yet (it makes calls), ask its trader first, or trade on its own. `ready`: it says it's ready (lib/agent/readiness.ts); `status` can't say that. */
+  agent: { status: 'learning' | 'ready' | 'asking' | 'trading' | string; mode: 'off' | 'ask' | 'auto'; ready: boolean; startedAt: number | null; headline: string | null; by: 'claude' | 'rules' | 'you' | null }
+  /** Its live test (lib/live/livetest.ts): real USDC in the smallest orders, before it's ready. The one running, or the last. */
+  test: { running: boolean; startedAt: number; trades: number; open: number; closed: number; wins: number; pnl: number } | null
   /** Its calls: trades with no money on live prices, sized like its real trades (its earned size, 3× at most), closed like real ones. */
   calls: PublicSide
   /** Real USDC on Pacifica, placed through Nacvik: its trades and its trader's. */
   real: { agent: PublicSide; you: PublicSide }
+  /** What its ring is wound from, oldest first: its trader's real trades on this page, its practice, and its own real trades. */
+  ring: Strands
+  /** Its odds against luck after each practice trade that counts, oldest first, and the odds it's ready at. */
+  climb: { steps: number[]; pot: number; need: number }
+  /** Its practice, one for one with `ring.agent`: a stranger can open any of them on the candles it came from. */
+  practice: PublicOrder[]
+  strategy: PublicStrategy | null
   playbook: CoachRule[]
   steps: Step[]
   orders: PublicOrder[]
@@ -180,6 +189,11 @@ export type PublicAgentCard = {
   headline: string | null
   calls: Pick<PublicSide, 'trades' | 'wins' | 'pnl'>
   real: { agent: Pick<PublicSide, 'trades' | 'wins' | 'pnl'>; you: Pick<PublicSide, 'trades' | 'wins' | 'pnl'> }
+  ready: boolean
+  mode: 'off' | 'ask' | 'auto'
+  climb: { pot: number; need: number }
+  /** The newest forty of what its ring is wound from, with shorter paths: enough to draw it small. */
+  ring: Strands
 }
 
 // ---- plumbing ----
@@ -197,8 +211,9 @@ async function soft<T>(url: string, empty: T): Promise<T> {
   return (body ?? empty) as T
 }
 
+/** Its climb too: on other rules its practice starts again, though no trade has closed (lib/client/paths.ts). */
 function refreshAll(qc: QueryClient) {
-  return Promise.all([qc.invalidateQueries({ queryKey: ['agent'] }), qc.invalidateQueries({ queryKey: ['real'] }), qc.invalidateQueries({ queryKey: ['me'] })])
+  return Promise.all(['agent', 'agent-paths', 'real', 'me'].map(k => qc.invalidateQueries({ queryKey: [k] })))
 }
 
 function useWallet(): string | null {
@@ -274,11 +289,11 @@ export function usePast(): UseQueryResult<PastView | null> {
 }
 
 /** Your answer to the change it found on past prices: take it, keep yours, or go back to yours. */
-export function useAnswerChange(): UseMutationResult<{ ok: true; said: string }, Error, { answer: 'take' | 'keep' | 'back' }> {
+export function useAnswerChange(): UseMutationResult<{ ok: true; said: string; count: Count }, Error, { answer: 'take' | 'keep' | 'back' }> {
   const qc = useQueryClient()
   const wallet = useWallet()
   return useMutation({
-    mutationFn: (b: { answer: 'take' | 'keep' | 'back' }) => post<{ ok: true; said: string }>('/api/agent/past', b),
+    mutationFn: (b: { answer: 'take' | 'keep' | 'back' }) => post<{ ok: true; said: string; count: Count }>('/api/agent/past', b),
     // Back to yours shows at once; the test that follows lands with the refresh.
     onSuccess: (_r, b) => {
       if (b.answer === 'back') qc.setQueryData<(PastState & { taken?: Taken | null }) | null>(['agent', 'past', wallet], d => (d ? { ...d, taken: null } : d))
@@ -287,22 +302,22 @@ export function useAnswerChange(): UseMutationResult<{ ok: true; said: string },
   })
 }
 
-export type EditRun = Pick<PastRun, 'trades' | 'wins' | 'pnl' | 'days' | 'markets' | 'from' | 'to' | 'worstDay' | 'curve'>
+/** What an edit or a strategy did on past prices: its totals, its curve, and its trades, newest first, each as it went. */
+export type EditRun = Pick<PastRun, 'trades' | 'wins' | 'pnl' | 'days' | 'markets' | 'from' | 'to' | 'worstDay' | 'curve' | 'list'>
 
-/** Your edit to its rules tested on past prices as you make it: asked again on every change, the last answer kept on screen meanwhile. */
-export function useTryEdit(c: Change | null): UseQueryResult<{ run: EditRun | null; words?: string }> {
+/** Up to eight edits tested at once on the same 30 days, answered in their order: a rule's other values, side by side. */
+export function useTryEdits(cs: Change[] | null): UseQueryResult<{ run: EditRun | null; words?: string }[]> {
   const wallet = useWallet()
   return useQuery({
-    queryKey: ['agent', 'edit', wallet, c],
-    queryFn: () => post<{ run: EditRun | null; words?: string }>('/api/agent/edit', { change: c }),
-    enabled: Boolean(wallet && c),
+    queryKey: ['agent', 'edits', wallet, cs],
+    queryFn: async () => (await post<{ runs: { run: EditRun | null; words?: string }[] }>('/api/agent/edit', { action: 'try', changes: cs })).runs,
+    enabled: Boolean(wallet && cs?.length),
     staleTime: 10 * 60_000,
     placeholderData: keepPreviousData,
     retry: false,
   })
 }
 
-/** Keeps your edit: it practises it, and tests it again. */
 /** Keep my edit, after it told you what your trades changed under it: the notice goes at once. */
 export function useStayEdit(): UseMutationResult<{ ok: true; said: string; taken: Taken | null }, Error, void> {
   const qc = useQueryClient()
@@ -314,22 +329,80 @@ export function useStayEdit(): UseMutationResult<{ ok: true; said: string; taken
   })
 }
 
-export function useKeepEdit(): UseMutationResult<{ ok: true; said: string; taken: Taken | null }, Error, Change> {
+export function useKeepEdit(): UseMutationResult<{ ok: true; said: string; count: Count; taken: Taken | null }, Error, Change> {
   const qc = useQueryClient()
   const wallet = useWallet()
   return useMutation({
-    mutationFn: (c: Change) => post<{ ok: true; said: string; taken: Taken | null }>('/api/agent/edit', { change: c, keep: true }),
+    mutationFn: (c: Change) => post<{ ok: true; said: string; count: Count; taken: Taken | null }>('/api/agent/edit', { change: c, keep: true }),
     // Your edit shows at once, on top of its result; the test on it lands with the refresh.
     onSuccess: r => qc.setQueryData<(PastState & { taken?: Taken | null }) | null>(['agent', 'past', wallet], d => (d ? { ...d, taken: r.taken } : d)),
     onSettled: () => refreshAll(qc),
   })
 }
 
+// ---- a strategy you give it in your own words (lib/agent/teach.ts) ----
+
+/** One it has read: your words, every rule it would trade by and where each came from, and what it can't do. */
+export type Given = { id: number; words: string; headline: string; rules: TaughtRule[]; leftOut: LeftOut[]; at: number | null; keep: 'given' | 'trades' }
+
+/** The strategy you last gave it in words, or null. */
+export function useTaught(): UseQueryResult<Given | null> {
+  const wallet = useWallet()
+  return useQuery({
+    queryKey: ['agent', 'teach', wallet],
+    queryFn: () => soft<{ taught: Given | null }>('/api/agent/teach', { taught: null }).then(r => r.taught),
+    enabled: Boolean(wallet),
+    staleTime: 60_000,
+  })
+}
+
+/** Reads your words: every rule it would trade by, or the one thing to add. */
+export function useReadWords(): UseMutationResult<{ draft: Given } | { ask: string }, Error, string> {
+  return useMutation({ mutationFn: (words: string) => post<{ draft: Given } | { ask: string }>('/api/agent/teach', { words }) })
+}
+
+/** What the one it just read did on the last 30 days, after fees. Null when there are no prices to test on. */
+export type WordsRun = EditRun & Pick<PastRun, 'marginUsd' | 'leverage'>
+export function useTestWords(id: number | null): UseQueryResult<WordsRun | null> {
+  const wallet = useWallet()
+  return useQuery({
+    queryKey: ['agent', 'teach-test', wallet, id],
+    queryFn: () => post<{ run: WordsRun | null }>('/api/agent/teach', { test: id }).then(r => r.run),
+    enabled: Boolean(wallet && id != null),
+    staleTime: Infinity,
+    refetchOnWindowFocus: false,
+    retry: false,
+  })
+}
+
+/** You give it: it trades by your words from now, practice first. */
+export function useGiveWords(): UseMutationResult<{ taught: Given }, Error, number> {
+  const qc = useQueryClient()
+  const wallet = useWallet()
+  return useMutation({
+    mutationFn: (id: number) => post<{ taught: Given }>('/api/agent/teach', { give: id }),
+    onSuccess: r => qc.setQueryData(['agent', 'teach', wallet], r.taught),
+    onSettled: () => refreshAll(qc),
+  })
+}
+
+/** Your words, or the strategy from your trades. */
+export function useKeepTaught(): UseMutationResult<{ ok: true; said: string }, Error, 'given' | 'trades'> {
+  const qc = useQueryClient()
+  return useMutation({ mutationFn: (keep: 'given' | 'trades') => post<{ ok: true; said: string }>('/api/agent/teach', { keep }), onSettled: () => refreshAll(qc) })
+}
+
+/** Whose strategy it trades by, once somebody passed theirs on to you: theirs or yours. Or let theirs go for good. */
+export function useKeepInherited(): UseMutationResult<{ inherited: Inherited | null }, Error, { keep: 'theirs' | 'mine' } | { drop: true }> {
+  const qc = useQueryClient()
+  return useMutation({ mutationFn: (b: { keep: 'theirs' | 'mine' } | { drop: true }) => post<{ inherited: Inherited | null }>('/api/agent/inherited', b), onSettled: () => refreshAll(qc) })
+}
+
 /** Switches one of the Playbook's rules on or off. */
-export function useSetRule(): UseMutationResult<{ ok: true }, Error, { key: string; active: boolean }> {
+export function useSetRule(): UseMutationResult<{ ok: true; count: Count }, Error, { key: string; active: boolean }> {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (b: { key: string; active: boolean }) => post<{ ok: true }>('/api/agent/coach', b),
+    mutationFn: (b: { key: string; active: boolean }) => post<{ ok: true; count: Count }>('/api/agent/coach', b),
     onSettled: () => refreshAll(qc),
   })
 }
@@ -349,17 +422,6 @@ export function useWaited(): UseMutationResult<{ ok: true; counted: boolean }, E
   return useMutation({
     mutationFn: (b: { key: string; context?: unknown }) => post<{ ok: true; counted: boolean }>('/api/course/wait', b),
     onSettled: () => qc.invalidateQueries({ queryKey: ['agent', 'coach'] }),
-  })
-}
-
-/** Since you left: what your agent did after `since` (Unix seconds), with its one sentence. Null until there's a `since`. */
-export function useSummary(since: number | null): UseQueryResult<Summary | null> {
-  const wallet = useWallet()
-  return useQuery({
-    queryKey: ['agent', 'summary', wallet, since],
-    queryFn: () => soft<Summary | null>(`/api/agent/summary?since=${Math.floor(since ?? 0)}`, null),
-    enabled: Boolean(wallet) && since != null,
-    staleTime: 60_000,
   })
 }
 

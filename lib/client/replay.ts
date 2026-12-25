@@ -234,7 +234,7 @@ export type Lesson = { you: string; agent: string; agentSub: string | null; pric
 type StrategyLine = { key: string; text: string }
 
 /** The two lines of the lesson and its price. The agent's line is its note on the trade, and its rule when it has one. */
-export function lessonOf(t: ReplayTrade, moves: Move[], held: ReturnType<typeof heldWithoutStop>, strategy: StrategyLine[] | null, progress: string | null): Lesson {
+export function lessonOf(t: ReplayTrade, moves: Move[], held: ReturnType<typeof heldWithoutStop>, strategy: StrategyLine[] | null, progress: string | null, from = 'from your trades'): Lesson {
   // To the cent, the way the result is shown: one that rounds to $0.00 is even.
   const cents = Math.round(t.pnl * 100)
   const lost = cents < 0
@@ -294,7 +294,7 @@ export function lessonOf(t: ReplayTrade, moves: Move[], held: ReturnType<typeof 
             ? 'Set a stop with every trade.'
             : 'Set the stop with the trade, and leave it.'
   const agent = rule ? cap(rule.text) : noted ? noted : taught
-  const agentSub = rule ? (t.example ? 'Already a rule in its strategy, from your trades.' : 'A rule in its strategy, from your trades.') : t.example ? 'From your own trades, it writes rules like this into your strategy.' : progress
+  const agentSub = rule ? `${t.example ? 'Already a rule' : 'A rule'} in its strategy, ${from}.` : t.example ? 'From your own trades, it writes rules like this into your strategy.' : progress
   const worst = worstAtStop(t)
   // A call or an example had no money on it: its price is its discipline, never what it "would have made".
   const price = t.example && !t.call

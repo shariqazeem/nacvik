@@ -18,8 +18,6 @@ import { ruleWords, runInto, sourceWords, stopPctOf, type PlayRule, type RuleCtx
  */
 
 export type CheckKind = 'after-loss' | 'chase' | 'trend' | 'leverage' | 'stop' | 'target' | 'fees' | 'level'
-/** The rule each check counts toward: waiting at the ticket keeps it. */
-export const CHECK_RULE: Record<CheckKind, RuleKey> = { 'after-loss': 'wait-after-loss', chase: 'chase', trend: 'trend', leverage: 'leverage', stop: 'stop-max', target: 'target', fees: 'fees', level: 'level' }
 
 /** The order you're writing, as the ticket has it now. */
 export type CheckDraft = {

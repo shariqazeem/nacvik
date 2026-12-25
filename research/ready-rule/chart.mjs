@@ -50,7 +50,7 @@ chart({
     { curve: curveOf('null-rate4', 'today'), color: INK, label: 'the rule until 18 Dec', dy: -4 },
     { curve: curveOf('null-rate4', 'app'), color: AGENT, label: 'the bet against luck', width: 3.5, dy: -8 },
   ],
-  note: 'About 3 practice trades a day. With no fees at all, the old rule told 99.8% and the new one 3.1%.',
+  note: 'About 3 practice trades a day. With no fees at all, the old rule told 99.8% and the new one 1.9%.',
 })
 
 chart({

@@ -1,14 +1,21 @@
 import crypto from 'node:crypto'
+import type { PublicStrategy, Strand, Strands } from '@/lib/client/agent'
 import { db, event, now } from '@/lib/db'
 import { lessonsOf } from '@/lib/live/realtrades'
+import { lockAgent } from '@/lib/live/livetestof'
 import { ensure as ensureLive } from '@/lib/live/store'
 import { BECAUSE, type Because } from '@/lib/practice/draft'
 import { isGuest } from '@/lib/session'
+import { dropChange } from './change'
 import { coached } from './coach'
-import { ensureInherit, inheritRow, inheritedOf, snapshotById, type Inherited, type PassTrade, type Snapshot } from './inherit'
-import type { Learned } from './learn'
-import { publicOf, setPublic } from './public'
+import { dropInherited, ensureInherit, inheritRow, inheritedOf, setKeep, snapshotById, tradesBy, type Inherited, type Keep, type PassTrade, type Snapshot } from './inherit'
+import { learn, type Learned } from './learn'
+import { climbFor } from './gates'
+import { lineTo } from './path'
+import { strandsOf, yourPaths } from './paths'
+import { onAccount, publicOf, publicStrategy, setPublic } from './public'
 import { step } from './steps'
+import { forgetVerdicts } from './verdict'
 
 /**
  * Passing your agent on: a link for one person you choose (a child, a student), made from a dated snapshot of
@@ -82,8 +89,10 @@ function takeSnapshot(wallet: string, name: string): Snapshot {
   ensureInherit()
   const learned = learnedOf(wallet)
   // Only your own skill passes on: an agent that was itself passed on keeps its teacher's name, not yours.
-  if (!learned?.strategy || learned.inherited?.keep === 'theirs') throw new Error('Your agent passes on once it has a strategy from your own trades.')
-  const strategy = coached(wallet, learned.strategy, 'real').strategy
+  if (!learned?.strategy || learned.inherited?.keep === 'theirs') throw new Error('Your agent passes on once it has a strategy of yours: from your trades, or in your own words.')
+  const own = coached(wallet, learned.strategy, 'real').strategy
+  // One you gave it in words passes on as its rules, never as what you typed: its first rule is its one line.
+  const strategy = own.by === 'you' ? { ...own, headline: own.rules[0] } : own
   const lessons = lessonsOf(wallet)
   const trades: PassTrade[] = closedOf(lessons).slice(0, 60).map(passTradeOf)
   const since = lessons.length ? Math.min(...lessons.map(p => p.opened_at)) : null
@@ -94,6 +103,9 @@ function takeSnapshot(wallet: string, name: string): Snapshot {
     mistakes: learned.mistakes.map(f => ({ title: f.title, detail: f.detail, impact: f.impact })),
     trades,
   }
+  body.ring = strandsOf(wallet)
+  const climb = climbFor(wallet)
+  body.climb = { ...climb, steps: climb.steps.map(s => s.pot) }
   const at = now()
   const id = Number(db().prepare('INSERT INTO agent_snapshots (wallet, name, at, body) VALUES (?, ?, ?, ?)').run(wallet, name, at, JSON.stringify(body)).lastInsertRowid)
   return { ...body, id, name, at }
@@ -109,7 +121,7 @@ export function makePass(wallet: string, name?: string, follow = false): PassOut
   if (open >= OPEN_PASSES) throw new Error(`${OPEN_PASSES} links are waiting to be used. Take one back first.`)
   const pub = publicOf(wallet)
   const named = pub?.name ?? (name ? setPublic(wallet, { on: false, name: name.trim().toLowerCase() }).name : null)
-  if (!named) throw new Error('Give your agent a name first. It shows as where the skill came from.')
+  if (!named) throw new Error('Give your agent a name first. It shows as whose agent this came from.')
   const snap = takeSnapshot(wallet, named)
   const code = crypto.randomBytes(9).toString('base64url')
   const t = now()
@@ -145,11 +157,18 @@ export function laterTradesOf(wallet: string): PassTrade[] {
   const p = db().prepare('SELECT * FROM agent_passes WHERE code = ?').get(r.code) as PassRow | undefined
   const s = snapshotById(r.snapshot)
   if (!p || !s || p.follow !== 1 || p.revoked_at || p.used_by !== wallet) return []
+  const paths = yourPaths(p.wallet)
   return closedOf(lessonsOf(p.wallet))
     .filter(t => t.opened_at > s.at)
     .sort((a, b) => b.closed_at! - a.closed_at!)
     .slice(0, 60)
-    .map(passTradeOf)
+    .map(t => ({ ...passTradeOf(t), path: paths.get(t.id) }))
+}
+/** The trades the link itself carried, newest first, each as it went. */
+export function carriedBy(s: Snapshot): PassTrade[] {
+  const key = (symbol: string, side: string, closed: number) => `${symbol} ${side} ${closed}`
+  const paths = new Map((s.ring?.you ?? []).map(q => [key(q.symbol, q.side, q.at), q.path]))
+  return s.trades.map(t => ({ ...t, path: paths.get(key(t.symbol, t.side, t.closed_at)) }))
 }
 /** Whether the teacher shares their later trades with you, on the link your agent's skill came from. */
 export function followsOf(wallet: string): boolean {
@@ -164,39 +183,51 @@ export function revokePass(wallet: string, code: string): boolean {
   return db().prepare('UPDATE agent_passes SET revoked_at = ? WHERE code = ? AND wallet = ? AND used_at IS NULL AND revoked_at IS NULL').run(now(), code, wallet).changes > 0
 }
 
+/** A link its maker took back: whose it was, and nothing of what it carried. */
+export type PassGone = { status: 'revoked'; name: string }
 /** What a link shows before it is accepted: the skill and its record, never the wallet. */
 export type PassInfo = {
-  status: 'open' | 'used' | 'revoked'
+  status: 'open' | 'used'
   name: string
   at: number
   record: Snapshot['record']
   headline: string | null
   rules: { text: string; impact: number | null }[]
+  /** The numbers it carries, with its lines. */
+  strategy: PublicStrategy
   best: Snapshot['best']
   mistakes: Snapshot['mistakes']
   lessons: number
   /** Its maker shares the trades they close after it, as more lessons. */
   follow: boolean
+  /** Its ring and its climb, as they were the day it was passed on. A link made before 23 Dec has its trades alone. */
+  ring: Strands
+  climb: Snapshot['climb'] | null
 }
 
-export function passInfo(code: string): PassInfo | null {
+export function passInfo(code: string): PassInfo | PassGone | null {
   if (!isCode(code)) return null
   ensureInherit()
   const r = db().prepare('SELECT * FROM agent_passes WHERE code = ?').get(code) as PassRow | undefined
   const s = r ? snapshotById(r.snapshot) : null
   if (!r || !s) return null
-  const rules = s.strategy.lines?.length ? s.strategy.lines.map(l => ({ text: l.text, impact: l.impact ?? null })) : s.strategy.rules.map(text => ({ text, impact: null }))
+  if (r.revoked_at) return { status: 'revoked', name: s.name }
+  const rules = (s.strategy.lines?.length ? s.strategy.lines.map(l => ({ text: l.text, impact: l.impact ?? null })) : s.strategy.rules.map(text => ({ text, impact: null }))).filter(x => !onAccount(x.text))
   return {
-    status: r.revoked_at ? 'revoked' : r.used_at ? 'used' : 'open',
+    status: r.used_at ? 'used' : 'open',
     name: s.name,
     at: s.at,
     record: s.record,
-    headline: s.strategy.headline ?? null,
+    // A strategy given in words passes on as its rules, never as what was typed.
+    headline: s.strategy.by === 'you' ? `${s.name} gave it this strategy in their own words.` : (s.strategy.headline ?? null),
     rules,
+    strategy: publicStrategy(s.strategy),
     best: s.best,
     mistakes: s.mistakes,
     lessons: s.trades.length,
-    follow: r.follow === 1 && !r.revoked_at,
+    follow: r.follow === 1,
+    ring: s.ring ?? { you: s.trades.map((t): Strand => ({ symbol: t.symbol, side: t.side, at: t.closed_at, pnl: Math.round(t.pnl * 100) / 100, path: lineTo(t) })).reverse(), agent: [], real: [] },
+    climb: s.climb ?? null,
   }
 }
 
@@ -207,7 +238,7 @@ export function passInfo(code: string): PassInfo | null {
  * (lib/agent/trader.ts relearn) so the strategy is in force.
  */
 export function acceptPass(wallet: string, code: string): Inherited {
-  if (isGuest(wallet)) throw new Error('Connect your Solana wallet to take this agent’s skill.')
+  if (isGuest(wallet)) throw new Error('Connect your Solana wallet to take this agent’s strategy.')
   if (!isCode(code)) throw new Error('That link isn’t right. Ask for a new one.')
   ensureInherit()
   const d = db()
@@ -215,19 +246,52 @@ export function acceptPass(wallet: string, code: string): Inherited {
   if (!r) throw new Error('That link isn’t right. Ask for a new one.')
   if (r.wallet === wallet) throw new Error('That’s your own agent. Send the link to the person you made it for.')
   if (r.revoked_at) throw new Error('This link was taken back.')
-  if (r.used_at) throw new Error(r.used_by === wallet ? 'You already took this skill.' : 'This link was already used. Ask for a new one.')
+  if (r.used_at) throw new Error(r.used_by === wallet ? 'You already took this one.' : 'This link was already used. Ask for a new one.')
   const s = snapshotById(r.snapshot)
   if (!s) throw new Error('That link isn’t right. Ask for a new one.')
   ensureLive()
-  const wasUnlocked = Boolean((d.prepare('SELECT unlocked_at FROM live_accounts WHERE wallet = ?').get(wallet) as { unlocked_at: number | null } | undefined)?.unlocked_at)
+  let wasUnlocked = false
   d.transaction(() => {
     const used = d.prepare('UPDATE agent_passes SET used_by = ?, used_at = ? WHERE code = ? AND used_at IS NULL AND revoked_at IS NULL').run(wallet, now(), code)
     if (used.changes !== 1) throw new Error('This link was already used. Ask for a new one.')
     inheritRow(wallet, s.id, code)
-    d.prepare("UPDATE live_accounts SET status = 'off', unlocked_at = NULL, updated_at = ? WHERE wallet = ?").run(now(), wallet)
+    // An edit of yours was made to your last strategy, never to this one.
+    dropChange(wallet)
+    wasUnlocked = lockAgent(wallet, now())
   })()
-  const text = `I start from ${s.name}’s skill: ${plural(s.record.trades, 'trade')} as of ${dayOf(s.at)}. I practise it with practice money on live prices, and I tell you when I’m ready on your account.${wasUnlocked ? ' Until then I trade none of your money.' : ''}`
+  forgetVerdicts(wallet)
+  const text = `I start from ${s.name}’s strategy, from ${plural(s.record.trades, 'trade')} as of ${dayOf(s.at)}. I practise it with practice money on live prices, and I tell you when I’m ready on your account.${wasUnlocked ? ' Until then I trade none of your money.' : ''}`
   event(wallet, 'agent_inherit', text)
   step(wallet, 'practice', 'learn', text, { key: `inherit:${code}` })
   return inheritedOf(wallet)!
+}
+
+/**
+ * Whose strategy it trades by from now: the one passed on to you, the one from your own trades, or the passed-on one
+ * let go for good. When that puts another strategy in use, its practice counts from here (lib/agent/inherit.ts), an edit
+ * made to the last one goes, and your money waits until it's ready on this one. Relearn afterwards (lib/agent/trader.ts).
+ */
+export function chooseInherited(wallet: string, to: Keep | 'drop'): { moved: boolean; locked: boolean } {
+  ensureInherit()
+  ensureLive()
+  const name = inheritedOf(wallet)?.name
+  const t = now()
+  // Letting a passed-on one go before your trades write your own leaves it learning; choosing yours waits for them.
+  const own = learn(lessonsOf(wallet))
+  if (to === 'mine' && !own.strategy) throw new Error(`Your agent writes your own strategy after ${own.needed} more of your trades. Until then it trades by the strategy passed on to you.`)
+  const r = db()
+    .transaction(() => {
+      const was = tradesBy(wallet)
+      if (to === 'drop') dropInherited(wallet)
+      else setKeep(wallet, to)
+      if (tradesBy(wallet) === was) return { moved: false, locked: false }
+      dropChange(wallet)
+      return { moved: true, locked: lockAgent(wallet, t) }
+    })
+    .immediate()
+  if (!r.moved) return r
+  forgetVerdicts(wallet)
+  const next = to === 'theirs' ? `Back to ${name}’s strategy. I practise it again.` : own.strategy ? 'Back to the strategy from your trades. I practise it again.' : `I learn your strategy from your trades. Until I have five of them, I practise the basics.`
+  step(wallet, 'practice', 'learn', `${next}${r.locked ? ' Until I’m ready on it I trade none of your money.' : ''}`, { key: `keep:${to}:${t}` })
+  return r
 }

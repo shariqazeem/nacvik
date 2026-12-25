@@ -80,9 +80,25 @@ export function balanceOf(wallet: string, who: Who): number {
   return row?.balance ?? 0
 }
 
+/**
+ * Sees to it that your agent's practice account covers this much. Its practice trades are the size of its real ones, so the
+ * practice money they're made with is never what decides whether there's one: it's topped up, and no page counts it.
+ */
+export function coverPractice(wallet: string, usd: number) {
+  db().prepare('UPDATE accounts SET balance = ? WHERE id = ? AND balance < ?').run(Math.max(START_BALANCE, usd), accountId(wallet, 'agent'), usd)
+}
+
+/** What opening a position takes from an account: its margin and the fee on its whole size. */
+export const takesToOpen = (margin: number, leverage: number) => margin * (1 + leverage * TAKER_FEE)
+
 export function positionsOf(wallet: string, who: Who, status: 'open' | 'closed', limit = 200): Position[] {
   const order = status === 'open' ? 'opened_at DESC' : 'closed_at DESC'
   return db().prepare(`SELECT * FROM positions WHERE wallet = ? AND who = ? AND status = ? ORDER BY ${order} LIMIT ?`).all(wallet, who, status, limit) as Position[]
+}
+
+/** How many have closed in all and what they came to: a list of them is cut. */
+export function closedStats(wallet: string, who: Who): { trades: number; wins: number; pnl: number } {
+  return db().prepare("SELECT COUNT(*) AS trades, COALESCE(SUM(pnl > 0), 0) AS wins, COALESCE(SUM(pnl), 0) AS pnl FROM positions WHERE wallet = ? AND who = ? AND status = 'closed'").get(wallet, who) as { trades: number; wins: number; pnl: number }
 }
 
 export function allOpen(): Position[] {
@@ -202,20 +218,6 @@ export function mergeContext(id: number, patch: Record<string, unknown>) {
     ctx = row.context ? (JSON.parse(row.context) as Record<string, unknown>) : {}
   } catch {}
   db().prepare('UPDATE positions SET context = ? WHERE id = ?').run(JSON.stringify({ ...ctx, ...patch }), id)
-}
-
-export function setStops(p: Position, stop: number | null, target: number | null): Position {
-  if (p.status !== 'open') throw new TradeError('That position is already closed.')
-  const problem = stopProblem(p.side, p.entry, p.liq, stop, target)
-  if (problem) throw new TradeError(problem)
-  // Moving the stop further away, or taking it off, is something the agent learns from.
-  const widened = p.stop != null && (stop == null || (p.side === 'long' ? stop < p.stop : stop > p.stop))
-  // Moving it closer is one too: each becomes a finding with its dollars.
-  const tightened = p.stop != null && stop != null && (p.side === 'long' ? stop > p.stop : stop < p.stop)
-  db().prepare('UPDATE positions SET stop = ?, target = ? WHERE id = ?').run(stop, target, p.id)
-  if (widened) mergeContext(p.id, { widened: true })
-  if (tightened) mergeContext(p.id, { tightened: true })
-  return positionById(p.id)!
 }
 
 /**

@@ -120,5 +120,5 @@ export function sizeOut(e: Earned = earnedOf([])): SizeView {
 export function lastWords(e: Earned): string | null {
   if (!e.last) return null
   if (e.last.why === 'liquidated') return `Back to ${sizeWords(e)}: a trade was liquidated.`
-  return e.last.dir === 'up' ? `Earned ${sizeWords(e)}: its last ${TRADES_PER_SIZE} real trades closed ${signedUsd(e.last.pnl)}, fees in.` : `Back to ${sizeWords(e)}: its last ${TRADES_PER_SIZE} real trades closed ${signedUsd(e.last.pnl)}.`
+  return e.last.dir === 'up' ? `Up to ${sizeWords(e)}: its last ${TRADES_PER_SIZE} real trades closed ${signedUsd(e.last.pnl)}, fees in.` : `Back to ${sizeWords(e)}: its last ${TRADES_PER_SIZE} real trades closed ${signedUsd(e.last.pnl)}.`
 }

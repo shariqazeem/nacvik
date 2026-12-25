@@ -43,6 +43,8 @@ export type PastTrade = {
   how: 'stop' | 'target' | null
   pnl: number | null
   why: string
+  /** As it went, in units of what it risked (./path.ts): only in a run someone looks at. */
+  path?: number[]
 }
 
 export type PastRun = PastResult & {
@@ -63,6 +65,8 @@ export type PastIn = {
   /** The end of the window, in milliseconds. */
   to: number
   days?: number
+  /** Where the window starts instead of `days` before its end: a visitor's agent goes on from their trade (lib/course/first.ts). */
+  from?: number
   marginUsd: number
   leverage: number
   fee?: number
@@ -79,15 +83,18 @@ const round2 = (n: number) => Math.round(n * 100) / 100
 
 export function pastRun(o: PastIn): PastRun {
   const { s } = o
-  const days = o.days ?? PAST_DAYS
+  const asked = o.from != null ? Math.max(1, Math.round((o.to - o.from) / DAY)) : (o.days ?? PAST_DAYS)
   const fee = o.fee ?? TAKER_FEE
   const slip = o.slip ?? PERP_SLIPPAGE
   const to = Math.floor(o.to / M15) * M15
-  const from = to - days * DAY
+  const from = o.from != null ? Math.ceil(o.from / M15) * M15 : to - asked * DAY
   const notional = o.marginUsd * o.leverage
   const markets = o.markets
     .filter(m => m.m15.length && m.h1.length)
     .map(m => ({ ...m, at: new Map(m.m15.map((c, i) => [c.ts, i])), hours: 0 }))
+  // The days it really covers: a pair listed two weeks ago has only those, less the two days a first look reads.
+  const first = Math.min(...markets.map(m => Math.max(m.m15[0].ts + 40 * M15, m.h1[0].ts + 50 * H1)))
+  const days = markets.length && first > from ? Math.max(1, Math.min(asked, Math.round((to - first) / DAY))) : asked
   const open = new Map<string, Open>()
   const list: PastTrade[] = []
   const opened = new Map<number, number>()
@@ -97,7 +104,8 @@ export function pastRun(o: PastIn): PastRun {
     const side = p.t.side
     const price = how === 'stop' ? p.t.stop : p.t.target
     const exit = fillPrice(price, side, slip, false)
-    const pnl = grossPnl(side, p.qty, p.fill, exit) - p.fee0 - p.qty * exit * fee
+    // To the cent, as it's shown: what the run made is what its listed trades add up to.
+    const pnl = round2(grossPnl(side, p.qty, p.fill, exit) - p.fee0 - p.qty * exit * fee)
     const ms = c.ts + M15 / 2
     p.t.exitAt = Math.floor(ms / 1000)
     p.t.exit = exit
@@ -162,7 +170,7 @@ export function pastRun(o: PastIn): PastRun {
     pnl: round2(run),
     worstDay: byDay.size ? round2(Math.min(...byDay.values())) : null,
     markets: markets.map(m => m.symbol),
-    from: Math.floor(from / 1000),
+    from: Math.floor((to - days * DAY) / 1000),
     to: Math.floor(to / 1000),
     list: list.reverse(),
     open: open.size,

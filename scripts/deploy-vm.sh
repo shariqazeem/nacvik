@@ -23,15 +23,19 @@ echo "== secrets (made on the VM once, never copied)"
 S "cd $R && test -f .env.local || { umask 077; printf 'SESSION_SECRET=%s\nNEXT_PUBLIC_SITE_URL=%s\n' \"\$(openssl rand -hex 32)\" '$SITE' > .env.local; echo made .env.local; }"
 S "cd $R && grep -q '^LIVE_KEY_SECRET=' .env.local || { umask 077; printf 'LIVE_KEY_SECRET=%s\n' \"\$(openssl rand -hex 32)\" >> .env.local; echo added LIVE_KEY_SECRET; }"
 
-echo "== install"
-S "cd $R && export PATH=$NODE:\$PATH && npm ci --no-audit --no-fund 2>&1 | tail -1"
+echo "== install (beside what's there, then swapped: the live site keeps its packages)"
+S "cd $R && export PATH=$NODE:\$PATH && bash scripts/install-deps.sh" || { echo "INSTALL FAILED, live site untouched"; exit 5; }
 
 echo "== push keys (made on the VM once, never copied)"
 S "cd $R && export PATH=$NODE:\$PATH && node scripts/vapid-keys.cjs"
 
 echo "== build into .next-new (the live site keeps .next)"
-S "cd $R && export PATH=$NODE:\$PATH && rm -rf .next-new .next/types && NEXT_DIST_DIR=.next-new npx next build 2>&1 | tail -2 && test -f .next-new/BUILD_ID" \
+# While it's busy, Node would drop a connection after a quarter of a second, and with it the font: here it gets five.
+S "cd $R && export PATH=$NODE:\$PATH NODE_OPTIONS=--network-family-autoselection-attempt-timeout=5000 && rm -rf .next-new .next/types && NEXT_DIST_DIR=.next-new npx next build 2>&1 | tail -2 && test -f .next-new/BUILD_ID" \
   || { echo "BUILD FAILED, live site untouched"; exit 6; }
+
+echo "== keep the last build's files for the pages still open"
+S "cd $R && bash scripts/keep-static.sh .next .next-new"
 
 echo "== swap and restart"
 APPS=pp-solana-web,pp-solana-engine

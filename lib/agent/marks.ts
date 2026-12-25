@@ -1,4 +1,4 @@
-import { db } from '@/lib/db'
+import { db, keeps } from '@/lib/db'
 import { pacCandles } from '@/lib/markets/pacifica'
 import { heldOf, levelBand, lineBand, touchTol, zoneBand, type Bar, type Held } from './held'
 import { styleOf, zoneWidthWords, type MarkStyle } from './style'
@@ -66,7 +66,7 @@ function table() {
   add('t1', 'INTEGER')
   add('t2', 'INTEGER')
   add('text', 'TEXT')
-  ready = true
+  ready = keeps()
 }
 
 const COLS = 'id, symbol, kind, price, price2, t1, t2, text, at'

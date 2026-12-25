@@ -1,9 +1,9 @@
 import type { Metadata } from 'next'
-import { AgentPage } from '@/components/nacvik/AgentPage'
+import { Agent } from '@/components/screens/agent/Agent'
 
 export const metadata: Metadata = { title: 'Your agent' }
 
-/** Your agent: its steps, the six skills, its strategy, today, and Ask. */
+/** Your agent: how far it is, what it does by which rules, and the button that hands it your money or takes it back. */
 export default function Page() {
-  return <AgentPage />
+  return <Agent />
 }

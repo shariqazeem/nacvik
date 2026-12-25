@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { klineReply, uptrend } from './uptrend'
 
 /**
  * A call is the size its real trade would be on your Pacifica account now: your equity and free USDC, your
@@ -19,17 +20,10 @@ after(() => fs.rmSync(dir, { recursive: true, force: true }))
 
 const now = Date.now()
 const MARK = 70.84
-// SOL in a 1-hour uptrend, its last closed 15-minute candle dipping to the average and holding: the trend entry fires.
-const h1 = Array.from({ length: 160 }, (_, i) => {
-  const c = MARK - (159 - i) * 0.07
-  return { t: now - (160 - i) * 3_600_000, o: c - 0.03, h: c + 0.05, l: c - 0.08, c, v: 1 }
-})
-const m15 = Array.from({ length: 120 }, (_, i) => {
-  const line = MARK - (119 - i) * 0.002
-  return { t: now - (120 - i) * 900_000, o: line, h: line + 0.2, l: line - 0.2, c: line + (i % 2 ? 0.15 : -0.15), v: 1 }
-})
-Object.assign(m15[118], { o: MARK - 0.052, l: MARK - 0.302, c: MARK + 0.048, h: MARK + 0.098 })
-const kline = (rows: typeof h1) => rows.map(k => ({ t: k.t, o: String(k.o), h: String(k.h), l: String(k.l), c: String(k.c), v: String(k.v) }))
+// In a 1-hour uptrend, its last closed 15-minute candle dipping to the average and holding: the trend entry fires.
+const candles = uptrend(MARK, now)
+/** The price the exchange gives now. */
+let price = MARK
 const reply = (data: unknown, status = 200) => new Response(JSON.stringify(status === 200 ? { success: true, data, error: null, code: null } : { success: false, data: null, error: data, code: status }), { status, headers: { 'content-type': 'application/json' } })
 
 /** Pacifica accounts by wallet: an amount of USDC, none ('none'), or Pacifica not answering ('down'). */
@@ -38,9 +32,9 @@ let accountReads = 0
 globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
   const url = String(input instanceof Request ? input.url : input)
   if ((init?.method ?? 'GET').toUpperCase() !== 'GET') throw new Error(`blocked write ${url}`)
-  if (url.includes('/info/prices')) return reply([{ symbol: 'SOL', mark: String(MARK), mid: String(MARK), oracle: String(MARK), funding: '0.0000125', open_interest: '1', volume_24h: '5000000', yesterday_price: '70', timestamp: now }])
+  if (url.includes('/info/prices')) return reply([{ symbol: 'SOL', mark: String(price), mid: String(price), oracle: String(price), funding: '0.0000125', open_interest: '1', volume_24h: '5000000', yesterday_price: '70', timestamp: now }])
   if (/\/info(\?|$)/.test(url)) return reply([{ symbol: 'SOL', instrument_type: 'perpetual', max_leverage: 20, min_order_size: '10', tick_size: '0.01', lot_size: '0.01', funding_rate: '0' }])
-  if (/\/kline(\/mark)?\?/.test(url)) return reply(kline(url.includes('interval=1h') ? h1 : m15))
+  if (/\/kline(\/mark)?\?/.test(url)) return reply(klineReply(candles, url))
   if (url.includes('/account?')) {
     accountReads++
     const a = accounts.get(new URL(url).searchParams.get('account') ?? '')
@@ -87,6 +81,81 @@ test('on $150 a call is 10% of the account, the way its real trade would be: $15
   assert.equal(await trader.agentTick(w), 1)
   const [p] = positionsOf(w, 'agent', 'open')
   assert.deepEqual([p.margin, p.leverage], [15, 3])
+})
+
+test('it goes in at the price there is once Claude has said yes, with its stop and target from there, not at the one it asked about', async () => {
+  const w = 'CallsLate11111111111111111111111111111111111'
+  agent(w, 1000)
+  const says = verdictDeps.callTrade
+  verdictDeps.callTrade = async (...a) => {
+    price = MARK * 1.004
+    await new Promise(r => setTimeout(r, 1_050))
+    return says(...a)
+  }
+  try {
+    assert.equal(await trader.agentTick(w), 1)
+  } finally {
+    verdictDeps.callTrade = says
+  }
+  const [p] = positionsOf(w, 'agent', 'open')
+  // Its fill slips by a few hundredths of a percent.
+  const off = (a: number, b: number) => Math.abs(a / b - 1)
+  assert.ok(off(p.entry, price) < 0.0005 && off(p.entry, MARK) > 0.003, `${p.entry} against ${price}`)
+  assert.ok(off(p.stop!, price * 0.98) < 1e-9 && off(p.target!, price * 1.04) < 1e-9)
+  price = MARK
+  await new Promise(r => setTimeout(r, 1_050))
+})
+
+test('its practice money is never what holds it back: once it’s spent, or its trades outgrow it, there’s enough for the next one', async () => {
+  const { balanceOf, coverPractice, takesToOpen } = await import('../lib/practice/book')
+  const w = 'CallsSpent1111111111111111111111111111111111'
+  agent(w, 1000)
+  const has = (n: number) => db().prepare("UPDATE accounts SET balance = ? WHERE wallet = ? AND who = 'agent'").run(n, w)
+  has(12)
+  assert.equal(await trader.agentTick(w), 1)
+  const [p] = positionsOf(w, 'agent', 'open')
+  assert.deepEqual([p.margin, p.leverage], [25, 3], 'the size of its real trade')
+  assert.ok(Math.abs(balanceOf(w, 'agent') - (1000 - takesToOpen(25, 3))) < 1e-6)
+  coverPractice(w, takesToOpen(2400, 3))
+  assert.ok(Math.abs(balanceOf(w, 'agent') - 2402.88) < 1e-6)
+  coverPractice(w, 500)
+  assert.ok(Math.abs(balanceOf(w, 'agent') - 2402.88) < 1e-6, 'what it has stays')
+  has(-3)
+  coverPractice(w, 20)
+  assert.equal(balanceOf(w, 'agent'), 1000)
+})
+
+test('a practice trade on a pair the exchange has dropped ends at its last price after a day; one that’s listed waits for a price', async () => {
+  const { endIfDelisted } = await import('../lib/practice/delisted')
+  const { keptCandles } = await import('../lib/markets/history')
+  const { positionById } = await import('../lib/practice/book')
+  const w = 'CallsGone11111111111111111111111111111111111'
+  agent(w, 1000)
+  const t = nowSec()
+  const open = (symbol: string, hours: number) =>
+    positionById(
+      Number(
+        db()
+          .prepare(
+            `INSERT INTO positions (wallet, who, market_id, symbol, kind, side, leverage, max_leverage, margin, size, qty, entry, liq, stop, target, fee_open, funding, funded_at, liquidity, status, opened_at, hi, lo, context)
+             VALUES (?, 'agent', ?, ?, 'perp', 'long', 3, 20, 25, 75, 7.5, 10, 6.8, 9, 12, 0.03, 0, ?, NULL, 'open', ?, 10, 10, '{"why":"A level."}')`,
+          )
+          .run(w, `pac-${symbol}`, symbol, t - hours * 3600, t - 40 * 3600).lastInsertRowid,
+      ),
+    )!
+  keptCandles('GONE')
+  const at = Math.floor((Date.now() - 30 * 3_600_000) / 900_000) * 900_000
+  for (const [i, c] of [10.1, 10.4].entries()) db().prepare('INSERT INTO pac_m15 (symbol, ts, o, h, l, c, v) VALUES (?, ?, 10, 11, 9.5, ?, 1)').run('GONE', at + i * 900_000, c)
+  assert.equal(await endIfDelisted(open('SOL', 30)), null, 'listed: the prices may be out for a while')
+  assert.equal(await endIfDelisted(open('GONE', 20)), null, 'not a day yet')
+  const p = open('GONE', 26)
+  const closed = (await endIfDelisted(p))!
+  assert.equal(closed.status, 'closed')
+  assert.ok(Math.abs(closed.exit! / 10.4 - 1) < 0.0005, String(closed.exit))
+  assert.ok(closed.pnl! > 2.8 && closed.pnl! < 3)
+  trader.afterClose(closed)
+  assert.ok(stepsOf(w).some(s => /^Pacifica doesn’t list GONE any more, so my GONE long practice trade ended at its last price: \+\$2\.9\d\.$/.test(s.text)), stepsOf(w).map(s => s.text).join(' | '))
+  assert.equal(await endIfDelisted(closed), null)
 })
 
 test('on $30 a call is Pacifica’s smallest SOL order, as its real trade would be', async () => {

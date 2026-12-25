@@ -1,36 +1,25 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { ImageResponse } from 'next/og'
 import { publicAgent } from '@/lib/agent/public'
-import SiteCard from '@/app/opengraph-image'
-import { INK, INK_2, INK_3, LINE, LOSS, OG_SIZE, OgDot, OgLogo, OgRing, PANEL, PAPER, PROFIT, ogFonts } from '@/lib/og/card'
+import { agentCard, cardOf } from '@/lib/og/agent'
+import { OG_SIZE, ogFonts } from '@/lib/og/card'
 
 /**
- * The card an agent's public link shows: its name, its practice beside its trader's real trades, how many real
- * orders it has, and the logo. Every number is the server's. When there's no such agent, it is the site card.
+ * The card an agent's public link shows: how far its practice has got, its ring, its name, and what its trades made,
+ * losses too. Every number is the server's. When there's no such agent, it's the site's own card.
  */
-export const alt = 'A trading agent on Nacvik: its practice beside its trader’s real trades, and its real orders.'
+export const alt = 'An AI trading agent on Nacvik: how close its practice is to Ready, and what its trades made.'
 export const size = OG_SIZE
 export const contentType = 'image/png'
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
-const WIDE = { fontFamily: 'Archivo Wide', fontWeight: 900, letterSpacing: -1.8 } as const
-const signed = (n: number) => `${n > 0 ? '+' : n < 0 ? '−' : ''}$${Math.abs(n).toFixed(2)}`
-const tone = (n: number) => (n > 0 ? PROFIT : n < 0 ? LOSS : INK)
+/** The last cards drawn: one takes a second, and says the same until a trade closes. */
+const drawn = new Map<string, { said: string; png: ArrayBuffer }>()
+const MOST = 40
 
-type Side = { trades: number; wins: number; pnl: number }
-
-function Col({ label, s, agent = false, unit = 'trade' }: { label: string; s: Side; agent?: boolean; unit?: string }) {
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', flex: 1, padding: '28px 32px', background: PANEL, borderRadius: 28, border: `1px solid ${LINE}` }}>
-      <div style={{ display: 'flex', alignItems: 'center' }}>
-        {agent ? <OgRing size={24} /> : <OgDot size={22} />}
-        <div style={{ display: 'flex', flexShrink: 0, marginLeft: 14, fontSize: 26, fontWeight: 800, letterSpacing: -0.5 }}>{label}</div>
-      </div>
-      <div style={{ display: 'flex', flexShrink: 0, marginTop: 20, fontSize: 76, lineHeight: 1, color: s.trades ? tone(s.pnl) : INK_3, ...WIDE }}>{s.trades ? signed(s.pnl) : '$0.00'}</div>
-      <div style={{ display: 'flex', flexShrink: 0, marginTop: 14, fontSize: 24, fontWeight: 500, color: INK_2 }}>{s.trades ? `${s.trades} ${s.trades === 1 ? unit : `${unit}s`}, ${s.wins} won${agent ? ', practice money' : ''}` : `No closed ${unit}s yet`}</div>
-    </div>
-  )
-}
+const png = (body: BodyInit) => new Response(body, { headers: { 'content-type': contentType, 'cache-control': 'public, max-age=300' } })
 
 export default async function Image({ params }: { params: Promise<{ name: string }> }) {
   const { name } = await params
@@ -38,28 +27,14 @@ export default async function Image({ params }: { params: Promise<{ name: string
   try {
     a = publicAgent(decodeURIComponent(name))
   } catch {}
-  if (!a) return SiteCard()
-  const n = a.orders.length
-  return new ImageResponse(
-    (
-      <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', background: PAPER, padding: '50px 64px 44px', fontFamily: 'Archivo', color: INK }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <OgLogo size={32} />
-          <div style={{ display: 'flex', flexShrink: 0, fontSize: 20, fontWeight: 500, color: INK_3 }}>An agent in public</div>
-        </div>
-        <div style={{ display: 'flex', flexShrink: 0, marginTop: 40, fontSize: 60, lineHeight: 1.05, ...WIDE }}>{`${a.name}’s agent`}</div>
-        <div style={{ display: 'flex', flexShrink: 0, marginTop: 12, fontSize: 25, fontWeight: 500, color: INK_2 }}>Its practice beside its trader’s real trades. Practice money, live prices.</div>
-        <div style={{ display: 'flex', flex: 1, marginTop: 30 }}>
-          <Col label="Its practice" s={a.calls} agent unit="practice trade" />
-          <div style={{ display: 'flex', width: 24 }} />
-          <Col label="Its trader, real USDC" s={a.real.you} />
-        </div>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 28, paddingTop: 20, borderTop: `1px solid ${LINE}` }}>
-          <div style={{ display: 'flex', flexShrink: 0, fontSize: 22, fontWeight: 800, letterSpacing: -0.4 }}>{n ? `${n} real ${n === 1 ? 'order' : 'orders'} on Solana, each with its stop` : 'No real orders yet'}</div>
-          <div style={{ display: 'flex', flexShrink: 0, fontSize: 19, fontWeight: 500, color: INK_3 }}>{`nacvik.xyz/r/${a.name}`}</div>
-        </div>
-      </div>
-    ),
-    { ...size, fonts: ogFonts() },
-  )
+  if (!a) return png(new Uint8Array(readFileSync(join(process.cwd(), 'app/opengraph-image.png'))))
+  const card = cardOf(a)
+  const said = JSON.stringify([card.state, card.facts, card.ring.loops.length, card.climb.steps.length, card.ring.pot])
+  const had = drawn.get(a.name)
+  if (had?.said === said) return png(had.png)
+  const made = await new ImageResponse(agentCard(card), { ...size, fonts: ogFonts() }).arrayBuffer()
+  drawn.delete(a.name)
+  drawn.set(a.name, { said, png: made })
+  if (drawn.size > MOST) drawn.delete(drawn.keys().next().value!)
+  return png(made)
 }

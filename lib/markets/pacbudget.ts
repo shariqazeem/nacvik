@@ -32,7 +32,7 @@ const RESERVE: Record<Priority, number> = { user: 0, view: 12, background: 40 }
  * waits for room for all of it plus the reserve, so a round of pages never spends what the screens need.
  */
 export function costOf(path: string): number {
-  return /\/(kline\/|trades\/history|orders\/history|positions\/history|funding\/history|portfolio|account\/settings|account\/balance\/history)/.test(path) ? 12 : 1
+  return /\/(kline[/?]|trades\/history|orders\/history|positions\/history|funding\/history|portfolio|account\/settings|account\/balance\/history)/.test(path) ? 12 : 1
 }
 
 type State = { left: number | null; until: number; limited: number }

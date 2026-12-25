@@ -51,17 +51,29 @@ test('past prices: its rules take trades on the candles, each closed at its stop
     assert.ok(open, 'it goes in at a candle’s open')
     const mark = open.o
     assert.ok(Math.abs(t.entry - (t.side === 'long' ? mark * (1 + PERP_SLIPPAGE) : mark * (1 - PERP_SLIPPAGE))) < 1e-9)
-    // What the trade makes: the move from its fill to its exit's fill on $75, less the taker fee both ways.
+    // What the trade makes, to the cent: the move from its fill to its exit's fill on $75, less the taker fee both ways.
     const qty = 75 / t.entry
     const exitMark = t.how === 'stop' ? t.stop : t.target
     const exit = t.side === 'long' ? exitMark * (1 - PERP_SLIPPAGE) : exitMark * (1 + PERP_SLIPPAGE)
     const want = (t.side === 'long' ? 1 : -1) * qty * (exit - t.entry) - 75 * TAKER_FEE - qty * exit * TAKER_FEE
-    assert.ok(Math.abs((t.pnl ?? 0) - want) < 1e-9)
+    assert.ok(Math.abs((t.pnl ?? 0) - want) <= 0.005 + 1e-9)
+    assert.equal(t.pnl, Math.round((t.pnl ?? 0) * 100) / 100)
     assert.ok(t.how === 'stop' ? (t.pnl ?? 0) < 0 : (t.pnl ?? 0) > 0)
   }
   assert.equal(r.pnl, Math.round(r.list.reduce((a, t) => a + (t.pnl ?? 0), 0) * 100) / 100)
   assert.equal(r.curve[r.curve.length - 1], r.pnl)
   assert.equal(r.wins, r.list.filter(t => (t.pnl ?? 0) > 0).length)
+})
+
+test('a pair listed two weeks ago is tested on the days it has, and says how many', () => {
+  const m = market()
+  const from = END - 14 * 86_400_000
+  const young: PastMarket = { ...m, m15: m.m15.filter(c => c.ts >= from), h1: m.h1.filter(c => c.ts >= from) }
+  const r = run({ markets: [young] })
+  // Its first look reads 50 hours, so 14 days of prices are 12 it could trade.
+  assert.deepEqual([r.days, r.to - r.from], [12, 12 * 86_400])
+  assert.ok(r.list.length > 0 && r.list.every(t => t.at >= r.from))
+  assert.equal(run({ markets: [young, { ...market(9), id: 'pac-BTC', symbol: 'BTC' }] }).days, 30, 'with one that has them all, it’s all of them')
 })
 
 test('past prices never look ahead: cutting the candles at any moment leaves every earlier decision the same', () => {
@@ -180,7 +192,7 @@ test('you take its change: it trades by it, practice and real; back to yours, it
   const st = pastStateOf(wallet)
   assert.equal(st.state === 'ok' && st.adapt?.found?.words, found.words)
   let retested = 0
-  answerChange(wallet, 'take', () => retested++)
+  assert.deepEqual(answerChange(wallet, 'take', () => retested++), { said: 'It practises the change now.', count: 'again' })
   assert.equal(retested, 1)
   assert.equal(takenOf(wallet)?.words, found.words)
   for (const account of ['practice', 'real'] as const) {

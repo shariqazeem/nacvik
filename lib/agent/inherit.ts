@@ -1,8 +1,11 @@
-import { db, now } from '@/lib/db'
+import { db, keeps, now } from '@/lib/db'
 import type { Side } from '@/lib/practice/math'
 import type { Because } from '@/lib/practice/draft'
+import type { Strands } from '@/lib/client/agent'
 import type { Learned, Strategy } from './learn'
 import { theirSource } from './learn'
+import { countFromNow } from './since'
+import { givenOf, setTaughtKeep } from './taught'
 
 /**
  * An agent passed on: a parent's or a teacher's skill, received by someone they chose. What passes is the
@@ -34,6 +37,8 @@ export type PassTrade = {
   atLevel?: boolean | null
   withTrend?: boolean | null
   chased?: boolean | null
+  /** How it went (./path.ts), as it is on its maker's own ring; older links don't have it. */
+  path?: number[]
 }
 
 export type Snapshot = {
@@ -48,12 +53,15 @@ export type Snapshot = {
   mistakes: { title: string; detail: string; impact: number }[]
   /** Newest first, at most 60. */
   trades: PassTrade[]
+  /** What its ring was wound from, and its odds against luck after each practice trade (from 23 Dec on). */
+  ring?: Strands
+  climb?: { steps: number[]; pot: number; need: number }
 }
 
 export type Keep = 'theirs' | 'mine'
 
 /** What the new owner sees about where their agent's skill came from. */
-export type Inherited = { name: string; at: number; trades: number; wins: number; pnl: number; keep: Keep; since: number }
+export type Inherited = { name: string; at: number; trades: number; wins: number; pnl: number; keep: Keep; since: number; words?: boolean }
 
 let ready = false
 export function ensureInherit() {
@@ -92,7 +100,7 @@ export function ensureInherit() {
     } catch (e) {
       if (!(e instanceof Error && /duplicate column/i.test(e.message))) throw e
     }
-  ready = true
+  ready = keeps()
 }
 
 export function snapshotById(id: number): Snapshot | null {
@@ -113,12 +121,15 @@ function rowOf(wallet: string): InheritRow | null {
   return (db().prepare('SELECT * FROM agent_inherits WHERE wallet = ?').get(wallet) as InheritRow | undefined) ?? null
 }
 
+/** `words`: the strategy was given to it in its teacher's own words, not written from their trades. */
+const infoOf = (s: Snapshot, r: InheritRow): Inherited => ({ name: s.name, at: s.at, trades: s.record.trades, wins: s.record.wins, pnl: s.record.pnl, keep: r.keep, since: r.at, ...(s.strategy.by === 'you' ? { words: true } : {}) })
+
 /** Where your agent's skill came from, if it was passed on to you; null if it is all yours. */
 export function inheritedOf(wallet: string): Inherited | null {
   const r = rowOf(wallet)
   const s = r ? snapshotById(r.snapshot) : null
   if (!r || !s) return null
-  return { name: s.name, at: s.at, trades: s.record.trades, wins: s.record.wins, pnl: s.record.pnl, keep: r.keep, since: r.at }
+  return infoOf(s, r)
 }
 
 /** The inherited snapshot itself, for its lessons and its rules. */
@@ -135,22 +146,43 @@ export function withInherited(learned: Learned, wallet: string): Learned {
   const r = rowOf(wallet)
   const s = r ? snapshotById(r.snapshot) : null
   if (!r || !s) return learned
-  const inherited: Inherited = { name: s.name, at: s.at, trades: s.record.trades, wins: s.record.wins, pnl: s.record.pnl, keep: r.keep, since: r.at }
+  const inherited = infoOf(s, r)
   if (r.keep === 'mine') return { ...learned, inherited }
-  const lines = s.strategy.lines?.map(l => (l.from ? { ...l, from: theirSource(l.from, s.name) } : l))
-  return { ...learned, strategy: { ...s.strategy, ...(lines ? { lines } : {}) }, needed: 0, inherited }
+  // One its teacher gave it in words was theirs to say, never yours: its notes read in their name.
+  const words = s.strategy.by === 'you'
+  // The trades behind a rule stay with whoever made them.
+  const lines = s.strategy.lines?.map(({ trades: _, ...l }) => ({ ...l, ...(l.from ? { from: theirSource(l.from, s.name) } : {}), ...(words && l.why ? { why: l.why.replace(/\byou\b/gi, s.name).replace(/\byour\b/gi, 'the') } : {}) }))
+  return { ...learned, strategy: { ...s.strategy, ...(lines ? { lines } : {}), ...(words ? { by: 'rules' as const } : {}) }, needed: 0, inherited }
 }
 
-/** Trade by the inherited strategy, or by the one written from your own trades (it needs five of them). */
+/** Whose strategy it trades by now: one you gave it in words, one passed on to you, or the one from your trades. */
+export function tradesBy(wallet: string): 'given' | 'theirs' | 'trades' {
+  return givenOf(wallet) ? 'given' : inheritedOf(wallet)?.keep === 'theirs' ? 'theirs' : 'trades'
+}
+
+/**
+ * Trade by the inherited strategy, or by the one written from your own trades (it needs five of them). Its practice
+ * counts from the switch: what it practised on the other one says nothing about this one.
+ */
 export function setKeep(wallet: string, keep: Keep) {
-  if (!rowOf(wallet)) throw new Error('Your agent’s skill is all yours: nothing was passed on to it.')
-  db().prepare('UPDATE agent_inherits SET keep = ? WHERE wallet = ?').run(keep, wallet)
+  const r = rowOf(wallet)
+  if (!r) throw new Error('Your agent’s strategy is all yours: nothing was passed on to it.')
+  if (r.keep !== keep) {
+    db().prepare('UPDATE agent_inherits SET keep = ? WHERE wallet = ?').run(keep, wallet)
+    countFromNow(wallet)
+  }
+  // Theirs again: a strategy you gave it in words steps aside, or it would still be the one in force.
+  if (keep === 'theirs') setTaughtKeep(wallet, 'trades')
 }
 
 /** Lets an inherited skill go. Its lessons go with it; your own trades and record stay. */
 export function dropInherited(wallet: string): boolean {
-  ensureInherit()
-  return db().prepare('DELETE FROM agent_inherits WHERE wallet = ?').run(wallet).changes > 0
+  const r = rowOf(wallet)
+  if (!r) return false
+  db().prepare('DELETE FROM agent_inherits WHERE wallet = ?').run(wallet)
+  // It traded by theirs until now, so its practice on your own strategy starts here.
+  if (r.keep === 'theirs') countFromNow(wallet)
+  return true
 }
 
 export function inheritRow(wallet: string, snapshot: number, code: string | null) {
@@ -158,4 +190,6 @@ export function inheritRow(wallet: string, snapshot: number, code: string | null
   db()
     .prepare("INSERT INTO agent_inherits (wallet, snapshot, code, at, keep) VALUES (?, ?, ?, ?, 'theirs') ON CONFLICT(wallet) DO UPDATE SET snapshot = excluded.snapshot, code = excluded.code, at = excluded.at, keep = 'theirs'")
     .run(wallet, snapshot, code, now())
+  countFromNow(wallet)
+  setTaughtKeep(wallet, 'trades')
 }

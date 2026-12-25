@@ -3,6 +3,7 @@ import { pastRun, type PastIn, type PastRun } from './backtest'
 import type { Strategy } from './learn'
 import { AGENT_LIMITS } from './limits'
 import { PAST_TO_JUDGE } from './readiness'
+import { wayWords, type WayOf } from './ways'
 
 /**
  * When its rules don't hold up on past prices, it looks for one change that does, and asks you. It tries a small
@@ -49,7 +50,7 @@ export function changesOf(s: Strategy): Change[] {
   const pairs: [number, number][] = [[s.stopPct, s.targetPct], ...PAIRS]
   const out = new Map<string, Change>()
   for (const sd of sides)
-    for (const entry of ['level', 'trend'] as const)
+    for (const entry of new Set<Strategy['entry']>(['level', 'trend', s.entry]))
       for (const withTrendOnly of [true, false])
         for (const [st, tg] of pairs) {
           const c: Change = { sides: sd, entry, withTrendOnly, stopPct: clamp(st, AGENT_LIMITS.stopPct), targetPct: clamp(tg, AGENT_LIMITS.targetPct) }
@@ -78,18 +79,10 @@ function split(run: PastRun, at: number): { before: Part; after: Part } {
 const pctWords = (x: number) => `${Number((x * 100).toFixed(2))}%`
 
 /** A strategy's way in, in words: "Short SOL on a bounce in a downtrend, stop 1%, take profit 2%". */
-export function changeWords(c: Change, symbols: string[]): string {
+export function changeWords(c: Change, symbols: string[], s: Pick<WayOf, 'rsi' | 'rangeH'> = {}): string {
   const m = symbols.length === 1 ? symbols[0] : symbols.length === 2 ? `${symbols[0]} and ${symbols[1]}` : 'its markets'
-  const one = (side: Side) =>
-    c.entry === 'level'
-      ? side === 'long'
-        ? `buy ${m} at a level it has held`
-        : `short ${m} at a level it has turned down from`
-      : side === 'long'
-        ? `buy ${m} on a dip in an uptrend`
-        : `short ${m} on a bounce in a downtrend`
-  const ways = c.sides.map(one).join(', and ')
-  const trend = c.entry === 'level' && c.withTrendOnly ? ', only with the 1-hour trend' : ''
+  const ways = c.sides.map(side => wayWords({ ...s, entry: c.entry }, side, m)).join(', and ')
+  const trend = c.entry !== 'trend' && c.withTrendOnly ? ', only with the 1-hour trend' : ''
   const text = `${ways}${trend}, stop ${pctWords(c.stopPct)}, take profit ${pctWords(c.targetPct)}`
   return text.charAt(0).toUpperCase() + text.slice(1)
 }
@@ -116,7 +109,7 @@ export async function adaptOf(i: Omit<PastIn, 's'> & { s: Strategy }, base: Past
   const { before, after } = pick.parts
   res.best = {
     change: pick.c,
-    words: changeWords(pick.c, base.markets),
+    words: changeWords(pick.c, base.markets, i.s),
     picked: { ...before, from: base.from, to: cut },
     checked: { ...after, from: cut, to },
     all: part(pick.run),

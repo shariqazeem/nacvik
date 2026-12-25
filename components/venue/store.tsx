@@ -1,18 +1,19 @@
 'use client'
 
-import { motion } from 'framer-motion'
-import { usePathname, useRouter } from 'next/navigation'
+import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { useConnection, useWallet } from '@solana/wallet-adapter-react'
 import type { Market } from '@/lib/markets/types'
 import type { Side } from '@/lib/practice/math'
 import type { PositionView } from '@/lib/views'
 import { readFillsNow, useMarket, useMarkets, useMe, usePrices, useSession, type Me, type Prices } from '@/lib/client/hooks'
 import * as realApi from '@/lib/client/real'
-import { MY_DEFAULTS, REAL_LIMITS, feeRate, sizeOut, useReal, type MyLimits, type RealPosition, type RealView } from '@/lib/client/real'
+import { MY_DEFAULTS, REAL_LIMITS, feeRate, serverNow, sizeOut, useReal, type MyLimits, type RealPosition, type RealView } from '@/lib/client/real'
+import { TEST_DAYS, type TestPlan } from '@/lib/live/livetest'
+import { step } from '@/components/app/back'
 import { useSignIn } from '@/components/wallet/Wallet'
-import { habitsOf, isDeclared, notedCount, type Habit, type Tab } from './lib'
+import { fillOf, goneOf } from './gone'
+import { isDeclared } from './lib'
 import { EXAMPLE_TX, EXAMPLE_WALLET_USDC, exampleReal, readPreview, type Preview } from './preview'
 
 /**
@@ -28,7 +29,6 @@ export type Pos = {
   by: 'you' | 'agent'
   marketId: string
   symbol: string
-  icon: string | null
   side: Side
   lev: number
   margin: number
@@ -40,7 +40,7 @@ export type Pos = {
   /** Pacifica's own numbers. */
   real: RealPosition
 }
-/** One of your trades that just closed: what the desk debriefs until you write the next one. */
+/** One of your trades that just closed: what Trade shows until you begin the next one. */
 export type Closed = {
   symbol: string
   marketId: string
@@ -58,13 +58,13 @@ export type Closed = {
   exit: number | null
   /** When it opened (Unix seconds), when known. */
   openedAt: number | null
+  /** When it was last seen open (Unix seconds, by the server's clock). */
+  seen?: number
   stop: number | null
   target: number | null
 }
-export type Noticed = { id: number; text: string }
-export type SheetName = null | 'onboard' | 'deposit' | 'withdraw' | 'approve' | 'key' | 'limits' | 'market' | 'everything'
-export type Back = { since: number }
-type Flight = { id: number; x: number; y: number; tx: number; ty: number; text: string }
+/** What stands in the page's column (components/app/column.tsx). */
+export type SheetName = null | 'onboard' | 'deposit' | 'withdraw' | 'approve' | 'key' | 'limits'
 
 export type Money = {
   /** True when these actions run on EXAMPLE data (a development preview): nothing is signed or sent. */
@@ -77,9 +77,15 @@ export type Money = {
   approve: () => Promise<void>
   /** Nacvik's fee: one more signature, for exactly the rate shown (when Nacvik charges one). */
   approveFee: () => Promise<void>
-  place: (o: { market: string; side: Side; marginUsd: number; leverage: number; stopPct: number; targetPct: number | null; log?: unknown; price: number }) => Promise<{ orderId: number | null; fill: number | null; check?: { pacifica: number; coingecko: number | null } }>
+  /** `price` is the one on your screen when you tapped. */
+  place: (o: realApi.RealOrderAsk & { price: number }) => Promise<{ orderId: number | null; fill: number | null; check?: { pacifica: number; coingecko: number | null } }>
   close: (symbol: string) => Promise<void>
+  /** Moves the stop or the take profit of an open trade of yours, or sets one it hasn't got. Resolves with where both stand; a stop can't be taken away. */
+  move: (o: { symbol: string; stop?: number | null; target?: number | null }) => Promise<realApi.Lines>
   setAgentMode: (m: 'off' | 'ask' | 'auto') => Promise<void>
+  /** Your agent's live test (lib/live/livetest.ts): what its first order would be, and starting or stopping it. */
+  testPlan: () => Promise<TestPlan>
+  liveTest: (go: 'start' | 'stop') => Promise<void>
   answer: (id: number, a: 'place' | 'skip') => Promise<void>
   takeKeyBack: () => Promise<void>
   /** Your limits, changed at once. */
@@ -87,17 +93,13 @@ export type Money = {
 }
 
 type V = {
-  tab: Tab
-  go: (t: Tab) => void
   marketId: string
   pick: (id: string) => void
   market: Market | undefined
   price: number | null
   change: number | null
   perps: Market[]
-  trending: Market[]
   prices: Prices | undefined
-  iconOf: (id: string) => string | null
   /** A session: your wallet (or an old guest session, which trades nothing). */
   signedIn: boolean
   known: boolean
@@ -113,16 +115,8 @@ type V = {
   approved: boolean
   preview: Preview | null
   money: Money
-  habits: Habit[]
-  noted: number
   /** Every open position on your Pacifica account, yours and your agent's. */
   positions: () => Pos[]
-  /** What the agent noticed while you built this trade, newest first. */
-  noticed: Noticed[]
-  note: (text: string, from?: Element | null) => void
-  clearNoticed: () => void
-  pulse: number
-  anchor: (el: HTMLElement | null) => void
   sheet: SheetName
   open: (s: Exclude<SheetName, null>) => void
   close: () => void
@@ -133,10 +127,6 @@ type V = {
   setClosed: (c: Closed | null) => void
   /** Its lesson once the fill is read: your closed trade with your agent's note on it. */
   lessonOf: (c: Closed) => PositionView | null
-  back: Back | null
-  dismissBack: () => void
-  /** Scrolls the ticket into view. */
-  toTicket: () => void
 }
 
 const Ctx = createContext<V | null>(null)
@@ -148,53 +138,87 @@ export const useVenue = () => {
 
 const nowS = () => Math.floor(Date.now() / 1000)
 const wait = (ms: number) => new Promise(r => setTimeout(r, ms))
-const TAB_OF = (path: string): Tab => (path.startsWith('/markets') ? 'markets' : path.startsWith('/agent') ? 'agent' : path.startsWith('/account') ? 'account' : 'trade')
-const HREF: Record<Tab, string> = { trade: '/trade', markets: '/markets', agent: '/agent', account: '/account' }
 const metKey = (w: string) => `nv-met-${w}`
+/** The same address with what stays in it as you move: a labelled example, and a development preview. */
+const kept = (href: string) => {
+  const was = new URLSearchParams(window.location.search)
+  const [path, query] = href.split('?')
+  const q = new URLSearchParams(query)
+  for (const k of ['demo', 'preview']) if (was.get(k)) q.set(k, was.get(k)!)
+  return q.size ? `${path}?${q}` : path
+}
 
 export function VenueProvider({ children }: { children: ReactNode }) {
   const pathname = usePathname() ?? '/'
   const router = useRouter()
   const qc = useQueryClient()
-  const tab = TAB_OF(pathname)
 
   const session = useSession()
   const me = useMe()
   const lists = useMarkets()
-  const [marketId, setMarketId] = useState('pac-SOL')
+  // The market the address names, from the first picture on.
+  const named = useSearchParams().get('m')
+  const [marketId, setMarketId] = useState(named ?? 'pac-SOL')
   const [preview, setPreview] = useState<Preview | null>(null)
   const [sheet, setSheet] = useState<SheetName>(null)
   const [closed, setClosed] = useState<Closed | null>(null)
-  const [back, setBack] = useState<Back | null>(null)
   const [booted, setBooted] = useState(false)
 
-  // The market in the address (?m=), and a development preview if one is asked for.
+  // A development preview, if one is asked for.
   useEffect(() => {
-    const q = new URLSearchParams(window.location.search)
-    const m = q.get('m')
-    if (m) setMarketId(m)
     setPreview(readPreview())
     setBooted(true)
   }, [])
+  const turn = useCallback((id: string) => {
+    setMarketId(id)
+    setClosed(c => (c && c.marketId !== id ? null : c))
+  }, [])
+  // A link opens Trade on another market, or Back does: the page comes with it already.
+  const link = pathname.startsWith('/trade') ? named : null
+  const [opened, setOpened] = useState(link)
+  if (link !== opened) {
+    setOpened(link)
+    if (link) turn(link)
+  }
+  // Trade's address always names its market, so Back, a reload and a copied link bring that one again. (Not before the
+  // router listens to the address: it starts to after the first picture.)
+  useEffect(() => {
+    if (!booted || !pathname.startsWith('/trade') || named) return
+    const u = new URL(window.location.href)
+    u.searchParams.set('m', marketId)
+    window.history.replaceState(null, '', u)
+  }, [booted, pathname, named, marketId])
+  // The front page is Trade as well, once you have an account. Its address stays short, and its place in the browser's
+  // history remembers the market.
+  useEffect(() => {
+    if (pathname === '/' && window.location.pathname === '/') window.history.replaceState({ ...window.history.state, nvMarket: marketId }, '')
+  }, [pathname, marketId])
+  useEffect(() => {
+    const back = (e: PopStateEvent) => {
+      const m = (e.state as { nvMarket?: string } | null)?.nvMarket
+      if (m && window.location.pathname === '/') turn(m)
+    }
+    window.addEventListener('popstate', back)
+    return () => window.removeEventListener('popstate', back)
+  }, [turn])
 
   const market = useMarket(marketId)
-  // The last good market lists, kept for this tab: a slow venue never empties the desk.
-  const [keptLists, setKeptLists] = useState<{ perps: Market[]; trending: Market[] } | null>(null)
+  // The last good list of markets, kept for this tab: a slow exchange never empties the page.
+  const [keptList, setKeptList] = useState<Market[] | null>(null)
   useEffect(() => {
     try {
-      const raw = window.sessionStorage.getItem('nv-markets')
-      if (raw) setKeptLists(JSON.parse(raw))
+      const list = (JSON.parse(window.sessionStorage.getItem('nv-markets') ?? '{}') as { perps?: Market[] }).perps
+      if (Array.isArray(list) && list.length) setKeptList(list)
     } catch {}
   }, [])
   useEffect(() => {
     if (!lists.data?.perps?.length) return
     try {
-      window.sessionStorage.setItem('nv-markets', JSON.stringify({ perps: lists.data.perps, trending: lists.data.trending ?? [] }))
+      window.sessionStorage.setItem('nv-markets', JSON.stringify({ perps: lists.data.perps }))
     } catch {}
   }, [lists.data])
-  const listsNow = lists.data?.perps?.length ? lists.data : (keptLists ?? lists.data)
-  const perps = useMemo(() => listsNow?.perps ?? [], [listsNow])
-  const trending = useMemo(() => listsNow?.trending ?? [], [listsNow])
+  const listNow = lists.data?.perps?.length ? lists.data.perps : (keptList ?? lists.data?.perps)
+  const perps = useMemo(() => listNow ?? [], [listNow])
   const live = useReal()
 
   // ---- your account: the live one, or (development only) a labelled EXAMPLE preview -----------------
@@ -213,12 +237,13 @@ export function VenueProvider({ children }: { children: ReactNode }) {
   const signedIn = Boolean(wallet)
 
   // The last balance Pacifica gave: a moment when it doesn't answer never shows $0.00.
-  const keptAccount = useRef<RealView['account']>(null)
+  const keptAccount = useRef<{ wallet: string | null; account: RealView['account'] }>({ wallet: null, account: null })
   const real: RealView = useMemo(() => {
     if (pv) return pv
     if (live.data) {
-      if (live.data.account) keptAccount.current = live.data.account
-      else if (live.data.stale?.account && keptAccount.current) return { ...live.data, account: keptAccount.current }
+      const kept = keptAccount.current.wallet === wallet ? keptAccount.current.account : null
+      if (live.data.account) keptAccount.current = { wallet, account: live.data.account }
+      else if (live.data.stale?.account && kept) return { ...live.data, account: kept }
       return live.data
     }
     // Until the account answers, say only what the session itself proves.
@@ -243,14 +268,12 @@ export function VenueProvider({ children }: { children: ReactNode }) {
   const funded = (real.account?.balance ?? 0) > 0 || (real.account?.equity ?? 0) > 0
   const approved = real.key.bound
 
-  const listed = perps.find(p => p.id === marketId) ?? trending.find(p => p.id === marketId)
+  const listed = perps.find(p => p.id === marketId)
   const price = prices.data?.[marketId]?.price ?? market.data?.price ?? listed?.price ?? null
   const change = prices.data?.[marketId]?.change24h ?? market.data?.change24h ?? listed?.change24h ?? null
-  const iconOf = useCallback((id: string) => perps.find(p => p.id === id)?.icon ?? trending.find(p => p.id === id)?.icon ?? null, [perps, trending])
 
   // What your agent has noticed comes from your real trades, as it learned them.
   const lessons = useMemo(() => me.data?.you.closed ?? [], [me.data])
-  const habits = useMemo(() => habitsOf(lessons), [lessons])
 
   const positions = useCallback(
     (): Pos[] =>
@@ -261,7 +284,6 @@ export function VenueProvider({ children }: { children: ReactNode }) {
           by: p.who ?? 'you',
           marketId: `pac-${p.symbol}`,
           symbol: p.symbol,
-          icon: iconOf(`pac-${p.symbol}`),
           side: p.side,
           lev,
           margin: p.marginUsd ?? (p.amount * p.entry) / Math.max(1, lev),
@@ -273,25 +295,31 @@ export function VenueProvider({ children }: { children: ReactNode }) {
           real: p,
         }
       }),
-    [real.positions, iconOf],
+    [real.positions],
   )
 
   // ---- the debrief: a trade of yours that leaves the account, by your Close or by its own stop -------
   const closing = useRef(new Set<string>())
-  const seen = useRef<Map<string, RealPosition> | null>(null)
+  /** Your open trades as the last reading had them: whose, and when that was (Unix seconds). */
+  const seen = useRef<{ wallet: string | null; at: number; yours: RealPosition[] } | null>(null)
   const realReady = Boolean(pv || live.data)
   useEffect(() => {
+    // Somebody else is here now: what the last one had open isn't theirs, and hasn't closed.
+    if (seen.current && seen.current.wallet !== wallet) {
+      seen.current = null
+      closing.current.clear()
+      setClosed(null)
+    }
     if (!realReady) return
     // Positions Pacifica didn't send this time prove nothing: a trade only closes on a read that answered.
     if (!pv && live.data?.stale?.positions) return
-    const now = new Map(real.positions.filter(p => (p.who ?? 'you') === 'you').map(p => [p.symbol, p]))
     const was = seen.current
-    seen.current = now
+    seen.current = { wallet, at: Math.floor(serverNow() / 1000), yours: real.positions.filter(p => (p.who ?? 'you') === 'you') }
     if (!was) return
     // One that came back (a read that missed it) ends the debrief that read opened.
-    setClosed(c => (c && c.how === 'order' && now.has(c.symbol) ? null : c))
-    for (const [sym, p] of was) {
-      if (now.has(sym)) continue
+    setClosed(c => (c && c.how === 'order' && real.positions.some(p => p.symbol === c.symbol && p.side === c.side) ? null : c))
+    for (const p of goneOf(was.yours, real.positions)) {
+      const sym = p.symbol
       const lev = p.leverage ?? 1
       // Until the fill is read, the estimate counts the fees both ways, as the fill will.
       const last = prices.data?.[`pac-${sym}`]?.price ?? p.mark ?? null
@@ -299,31 +327,27 @@ export function VenueProvider({ children }: { children: ReactNode }) {
       // The estimate is the move to the price it closed near, minus the fees both ways: the same numbers the
       // result's rows show, so the sign is right from the first frame. The fill replaces it within seconds.
       const move = last != null ? (p.side === 'long' ? 1 : -1) * (last - p.entry) * p.amount : (p.upnl ?? 0)
-      setClosed({ symbol: sym, marketId: `pac-${sym}`, side: p.side, margin: p.marginUsd ?? (p.amount * p.entry) / Math.max(1, lev), lev, entry: p.entry, at: nowS(), pnl: move - fees, how: closing.current.has(sym) ? 'you' : 'order', exit: last, openedAt: p.openedAt != null && p.openedAt > 0 ? p.openedAt : null, stop: p.stop, target: p.target })
+      setClosed({ symbol: sym, marketId: `pac-${sym}`, side: p.side, margin: p.marginUsd ?? (p.amount * p.entry) / Math.max(1, lev), lev, entry: p.entry, at: nowS(), pnl: move - fees, how: closing.current.has(sym) ? 'you' : 'order', exit: last, openedAt: p.openedAt != null && p.openedAt > 0 ? p.openedAt : null, seen: was.at, stop: p.stop, target: p.target })
       closing.current.delete(sym)
       // The fill goes to your agent now, not at its next round.
       if (!pv) void readFillsNow().then(() => qc.invalidateQueries({ queryKey: ['me'] }))
     }
-  }, [real.positions, realReady, pv, qc, live.data?.stale?.positions]) // eslint-disable-line react-hooks/exhaustive-deps
-  const lessonOf = useCallback((c: Closed): PositionView | null => lessons.find(p => p.symbol === c.symbol && p.side === c.side && (p.closed_at ?? 0) >= c.at - 300) ?? null, [lessons])
+  }, [real.positions, realReady, wallet, pv, qc, live.data?.stale?.positions]) // eslint-disable-line react-hooks/exhaustive-deps
+  const lessonOf = useCallback((c: Closed): PositionView | null => fillOf(c, lessons), [lessons])
 
   // ---- getting around ------------------------------------------------------------------------------
-  const go = useCallback(
-    (t: Tab) => {
-      if (t === 'trade' && marketId !== 'pac-SOL') router.push(`/trade?m=${encodeURIComponent(marketId)}`)
-      else router.push(HREF[t])
-    },
-    [router, marketId],
-  )
+  const front = (signedIn && !guest) || preview != null
   const pick = useCallback(
     (id: string) => {
       setMarketId(id)
       setClosed(null)
-      const url = id === 'pac-SOL' ? '/trade' : `/trade?m=${encodeURIComponent(id)}`
-      if (window.location.pathname.startsWith('/trade')) window.history.replaceState(null, '', url)
+      const url = kept(`/trade?m=${encodeURIComponent(id)}`)
+      const at = window.location.pathname
+      // On Trade, wherever it stands, the page stays and only its market changes.
+      if (at.startsWith('/trade') || (at === '/' && front)) step(url)
       else router.push(url)
     },
-    [router],
+    [router, front],
   )
 
   // ---- connecting: your wallet, then (the first time) your agent, reading your history --------------
@@ -345,60 +369,10 @@ export function VenueProvider({ children }: { children: ReactNode }) {
     wanted.current = false
   }, [wallet, guest])
 
-  // ---- the agent's notes: a ring leaves what you touched, flies to its ring and lands ---------------
-  const rings = useRef(new Set<HTMLElement>())
-  const seq = useRef(1)
-  const [flights, setFlights] = useState<Flight[]>([])
-  const [noticed, setNoticed] = useState<Noticed[]>([])
-  const [pulse, setPulse] = useState(0)
-  const anchor = useCallback((el: HTMLElement | null) => {
-    if (el) rings.current.add(el)
-  }, [])
-  const land = useCallback((text: string) => {
-    setPulse(p => p + 1)
-    setNoticed(n => (n[0]?.text === text ? n : [{ id: Date.now() + Math.random(), text }, ...n].slice(0, 8)))
-  }, [])
-  const note = useCallback(
-    (text: string, from?: Element | null) => {
-      // The agent's ring that is on screen now (the strip under the chart on a phone, its column on desktop).
-      for (const el of rings.current) if (!document.body.contains(el)) rings.current.delete(el)
-      const target = [...rings.current].find(el => el.offsetParent !== null)
-      const to = target ? target.getBoundingClientRect() : null
-      const a = from?.getBoundingClientRect()
-      const still = typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
-      if (!to || !a || still || to.bottom < 0 || to.top > window.innerHeight) return land(text)
-      setFlights(fs => [...fs, { id: seq.current++, x: a.left + a.width / 2, y: a.top + a.height / 2, tx: to.left + to.width / 2, ty: to.top + to.height / 2, text }])
-    },
-    [land],
-  )
-  const clearNoticed = useCallback(() => setNoticed([]), [])
-  const noted = useMemo(() => notedCount(lessons) + noticed.length, [lessons, noticed.length])
-
-  // ---- coming back: what happened since your last visit ---------------------------------------------
-  useEffect(() => {
-    let last = 0
-    try {
-      last = Number(localStorage.getItem('nv-last-visit') ?? 0)
-    } catch {}
-    const t = nowS()
-    if (readPreview() === 'tomorrow') setBack({ since: t - 14 * 3600 })
-    else if (last > 0 && t - last > 6 * 3600) setBack({ since: last })
-    const stamp = () => {
-      try {
-        localStorage.setItem('nv-last-visit', String(nowS()))
-      } catch {}
-    }
-    stamp()
-    const id = setInterval(stamp, 60_000)
-    return () => clearInterval(id)
-  }, [])
-
   // ---- money ----------------------------------------------------------------------------------------
-  const adapter = useWallet()
-  const { connection } = useConnection()
   const money: Money = useMemo(() => {
-    if (pv) {
-      // EXAMPLE: the preview account changes on screen only. Nothing is signed, sent or stored.
+    if (process.env.NODE_ENV === 'development' && pv) {
+      // EXAMPLE: the preview account changes on screen only. Nothing is signed, sent or stored, and no real page has this.
       const mut = (f: (r: RealView) => RealView) => setPv(r => (r ? f(r) : r))
       return {
         example: true,
@@ -431,11 +405,13 @@ export function VenueProvider({ children }: { children: ReactNode }) {
           const entry = o.price * (o.side === 'long' ? 1.0002 : 0.9998)
           const dir = o.side === 'long' ? 1 : -1
           const size = o.marginUsd * o.leverage
+          const stop = o.stopPrice ?? (o.stopPct != null ? entry * (1 - dir * o.stopPct) : null)
+          const target = o.targetPrice ?? (o.targetPct != null ? entry * (1 + dir * o.targetPct) : null)
           const orderId = 482917 + Math.floor(Math.random() * 40)
           mut(r => ({
             ...r,
             account: r.account ? { ...r.account, available: Math.max(0, r.account.available - o.marginUsd), withdrawable: Math.max(0, r.account.withdrawable - o.marginUsd) } : r.account,
-            positions: [...r.positions, { symbol, side: o.side, amount: size / entry, entry, mark: o.price, liquidation: entry * (1 - dir * (1 / o.leverage - 0.025)), upnl: 0, marginUsd: o.marginUsd, leverage: o.leverage, stop: entry * (1 - dir * o.stopPct), target: o.targetPct != null ? entry * (1 + dir * o.targetPct) : null, who: 'you', openedAt: nowS() }],
+            positions: [...r.positions, { symbol, side: o.side, amount: size / entry, entry, mark: o.price, liquidation: entry * (1 - dir * (1 / o.leverage - 0.025)), upnl: 0, marginUsd: o.marginUsd, leverage: o.leverage, stop, target, who: 'you', openedAt: nowS() }],
             orders: [{ id: orderId, who: 'you', symbol, side: o.side, notional: size, leverage: o.leverage, stop: null, target: null, why: null, orderId, error: null, at: nowS() }, ...r.orders],
           }))
           return { orderId, fill: entry }
@@ -449,7 +425,22 @@ export function VenueProvider({ children }: { children: ReactNode }) {
             return { ...r, positions: r.positions.filter(x => x.symbol !== symbol), account: r.account ? { ...r.account, balance: r.account.balance + (p?.upnl ?? 0), equity: r.account.balance + (p?.upnl ?? 0), available: r.account.available + back, withdrawable: r.account.withdrawable + back } : r.account }
           })
         },
+        move: async ({ symbol, stop, target }) => {
+          await wait(500)
+          const p = pv.positions.find(x => x.symbol === symbol)
+          const at = { stop: stop ?? p?.stop ?? null, target: target ?? p?.target ?? null }
+          mut(r => ({ ...r, positions: r.positions.map(x => (x.symbol === symbol ? { ...x, ...at } : x)) }))
+          return at
+        },
         setAgentMode: async m => mut(r => ({ ...r, agentMode: m })),
+        testPlan: async () => {
+          await wait(500)
+          return { symbol: 'SOL', only: false, marginUsd: 3.55, leverage: 3, worstUsd: 0.23, dayStopUsd: 0.5 }
+        },
+        liveTest: async go => {
+          await wait(500)
+          mut(r => ({ ...r, test: go === 'start' ? { id: 1, startedAt: nowS(), until: nowS() + TEST_DAYS * 86_400, endedAt: null, end: null, trades: 0, open: 0, closed: 0, wins: 0, pnl: 0 } : r.test ? { ...r.test, endedAt: nowS(), end: 'you' } : null }))
+        },
         answer: async (id, a) => {
           await wait(a === 'place' ? 1000 : 250)
           mut(r => {
@@ -486,8 +477,10 @@ export function VenueProvider({ children }: { children: ReactNode }) {
         },
       }
     }
-    const needWallet = () => {
-      if (adapter.connected && adapter.publicKey) return
+    const needWallet = async () => {
+      // The one you used last is connected again without asking which.
+      const box = await signIn.ready()
+      if (box.wallet.connected && box.wallet.publicKey) return box
       signIn.open()
       throw new Error('Connect your wallet first, then try again.')
     }
@@ -497,25 +490,25 @@ export function VenueProvider({ children }: { children: ReactNode }) {
       walletUsdc: async () => (real.wallet ? realApi.walletUsdc(real.wallet) : null),
       walletSol: async () => (real.wallet ? realApi.walletSol(real.wallet) : null),
       deposit: async (amount, onStep) => {
-        needWallet()
+        const { wallet: mine, connection } = await needWallet()
         // The declaration travels with the deposit record (the server keeps the first time).
-        const out = await realApi.depositUsdc(adapter, connection, amount, onStep, { declared: isDeclared(adapter.publicKey?.toBase58()) })
+        const out = await realApi.depositUsdc(mine, connection, amount, onStep, { declared: isDeclared(mine.publicKey?.toBase58()) })
         refresh()
         return out
       },
       withdraw: async amount => {
-        needWallet()
-        await realApi.withdrawUsdc(adapter, amount)
+        const { wallet: mine } = await needWallet()
+        await realApi.withdrawUsdc(mine, amount)
         refresh()
       },
       approve: async () => {
-        needWallet()
-        await realApi.approveTrading(adapter, { declared: isDeclared(adapter.publicKey?.toBase58()) })
+        const { wallet: mine } = await needWallet()
+        await realApi.approveTrading(mine, { declared: isDeclared(mine.publicKey?.toBase58()) })
         refresh()
       },
       approveFee: async () => {
-        needWallet()
-        await realApi.approveFee(adapter)
+        const { wallet: mine } = await needWallet()
+        await realApi.approveFee(mine)
         refresh()
       },
       place: async ({ price: _price, ...o }) => {
@@ -533,10 +526,16 @@ export function VenueProvider({ children }: { children: ReactNode }) {
         }
         refresh()
       },
+      move: ({ symbol, ...lines }) => realApi.moveRealLines(symbol, lines),
       setAgentMode: async m => {
         await realApi.setAgentMode(m)
         refresh()
         void qc.invalidateQueries({ queryKey: ['me'] })
+      },
+      testPlan: () => realApi.testPlan(),
+      liveTest: async go => {
+        await realApi.liveTest(go)
+        refresh()
       },
       answer: async (id, a) => {
         await realApi.answerProposal(id, a)
@@ -552,25 +551,16 @@ export function VenueProvider({ children }: { children: ReactNode }) {
         return out
       },
     }
-  }, [pv, adapter, connection, signIn, qc, real.wallet, solPrice])
-
-  const toTicket = useCallback(() => {
-    const el = document.querySelector('[data-ticket]')
-    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' })
-  }, [])
+  }, [pv, signIn, qc, real.wallet, solPrice])
 
   const v: V = {
-    tab,
-    go,
     marketId,
     pick,
     market: market.data ?? listed,
     price,
     change,
     perps,
-    trending,
     prices: prices.data,
-    iconOf,
     signedIn,
     guest,
     wallet,
@@ -584,14 +574,7 @@ export function VenueProvider({ children }: { children: ReactNode }) {
     approved,
     preview,
     money,
-    habits,
-    noted,
     positions,
-    noticed,
-    note,
-    clearNoticed,
-    pulse,
-    anchor,
     sheet,
     open: setSheet,
     close: useCallback(() => setSheet(null), []),
@@ -599,29 +582,7 @@ export function VenueProvider({ children }: { children: ReactNode }) {
     closed,
     setClosed,
     lessonOf,
-    back,
-    dismissBack: useCallback(() => setBack(null), []),
-    toTicket,
   }
 
-  return (
-    <Ctx.Provider value={v}>
-      {children}
-      <div className="pointer-events-none fixed inset-0 z-[95]" aria-hidden>
-        {flights.map(f => (
-          <motion.span
-            key={f.id}
-            className="absolute left-0 top-0 block w-[14px] h-[14px] -ml-[7px] -mt-[7px] rounded-full border-[2.6px] border-agent bg-white"
-            initial={{ x: f.x, y: f.y, scale: 0.2 }}
-            animate={{ x: f.tx, y: f.ty, scale: [0.2, 1.25, 1, 0.7] }}
-            transition={{ x: { duration: 0.6, ease: [0.5, 0, 0.2, 1] }, y: { duration: 0.6, ease: [0.3, -0.25, 0.3, 1] }, scale: { duration: 0.6, times: [0, 0.25, 0.7, 1] } }}
-            onAnimationComplete={() => {
-              setFlights(fs => fs.filter(x => x.id !== f.id))
-              land(f.text)
-            }}
-          />
-        ))}
-      </div>
-    </Ctx.Provider>
-  )
+  return <Ctx.Provider value={v}>{children}</Ctx.Provider>
 }

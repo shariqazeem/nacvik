@@ -21,7 +21,7 @@ delete process.env.COINGECKO_API_KEY
 delete process.env.CLAUDE_DAILY_CALLS
 
 const reached: string[] = []
-const STRATEGY = { headline: 'You make money on SOL with the trend.', rules: [{ text: 'Trade with the 1-hour trend.', why: 'Against it you lost $3.10.', trades: [1] }], markets: ['pac-SOL'], sides: ['long'], entry: 'trend', withTrendOnly: true, leverage: 3, marginPct: 0.08, stopPct: 0.02, targetPct: 0.04, cooldownMin: 30, maxPerDay: 3 }
+const STRATEGY = { headline: 'You make money on SOL with the trend.', rules: [{ text: 'Trade with the 1-hour trend.', why: 'Against it you lost $3.10.', trades: [1] }], markets: ['pac-SOL'], sides: ['long'], entry: 'trend', withTrendOnly: true, rsi: 30, rangeH: 12, leverage: 3, marginPct: 0.08, stopPct: 0.02, targetPct: 0.04, cooldownMin: 30, maxPerDay: 3 }
 const server = http.createServer(async (req, res) => {
   let raw = ''
   for await (const chunk of req) raw += chunk
@@ -151,17 +151,17 @@ test('Claude reads your answers before every yes or no: placed, skipped and no a
   )
   const callTrade = verdictDeps.callTrade
   let seen: { myAnswersToYourProposals?: { symbol: string; youSaid: string }[]; myVerdictsOnYourTrades?: unknown[] } = {}
-  let real: boolean | undefined
+  let purse: string | undefined
   verdictDeps.callTrade = async (s, o) => {
     seen = s as typeof seen
-    real = o?.real
+    purse = o?.purse
     return { take: false, why: 'You skipped the last SOL short.' }
   }
   after(() => {
     verdictDeps.callTrade = callTrade
   })
   const v = await verdictFor(setup(w))
-  assert.deepEqual([v?.take, v?.by, v?.fresh, real], [false, 'claude', true, false])
+  assert.deepEqual([v?.take, v?.by, v?.fresh, purse], [false, 'claude', true, 'practice'])
   assert.deepEqual(
     seen.myAnswersToYourProposals?.map(a => `${a.symbol} ${a.youSaid}`),
     ['BTC no answer', 'SOL skipped', 'ETH placed'],
@@ -205,4 +205,21 @@ test('two new answers and Claude rewrites your strategy without a new trade of y
   refreshMind(w, learned, () => assert.fail('nothing new since the rewrite'))
   await new Promise(r => setTimeout(r, 50))
   assert.equal(reached.length, before + 1)
+
+  // Written twelve times today, it's written again an hour after the last one, however much is new.
+  for (let i = 0; i < 10; i++) db().prepare("INSERT INTO events (wallet, at, kind, text) VALUES (?, ?, 'agent_mind', 'Written.')").run(w, now())
+  const more = { ...learned, trades: 7 }
+  back()
+  refreshMind(w, more, () => assert.fail('ten minutes after the twelfth'))
+  await new Promise(r => setTimeout(r, 50))
+  assert.equal(reached.length, before + 1)
+  db().prepare('UPDATE agent_minds SET written_at = ? WHERE wallet = ?').run(now() - 3_700, w)
+  await new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('an hour on, it was never written')), 5_000)
+    refreshMind(w, more, () => {
+      clearTimeout(timer)
+      resolve()
+    })
+  })
+  assert.equal(reached.length, before + 2)
 })

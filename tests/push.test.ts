@@ -5,6 +5,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { klineReply, uptrend } from './uptrend'
 
 /**
  * Web push and the real-money closes that feed it: which browsers may subscribe, the outbox (once per thing,
@@ -29,17 +30,8 @@ after(() => fs.rmSync(dir, { recursive: true, force: true }))
 
 const now = Date.now()
 const MARK = 70.84
-// SOL in a 1-hour uptrend, its last closed 15-minute candle dipping to the average and holding: the trend entry fires.
-const h1 = Array.from({ length: 160 }, (_, i) => {
-  const c = MARK - (159 - i) * 0.07
-  return { t: now - (160 - i) * 3_600_000, o: c - 0.03, h: c + 0.05, l: c - 0.08, c, v: 1 }
-})
-const m15 = Array.from({ length: 120 }, (_, i) => {
-  const line = MARK - (119 - i) * 0.002
-  return { t: now - (120 - i) * 900_000, o: line, h: line + 0.2, l: line - 0.2, c: line + (i % 2 ? 0.15 : -0.15), v: 1 }
-})
-Object.assign(m15[118], { o: MARK - 0.052, l: MARK - 0.302, c: MARK + 0.048, h: MARK + 0.098 })
-const kline = (rows: typeof h1) => rows.map(k => ({ t: k.t, o: String(k.o), h: String(k.h), l: String(k.l), c: String(k.c), v: String(k.v) }))
+// In a 1-hour uptrend, its last closed 15-minute candle dipping to the average and holding: the trend entry fires.
+const candles = uptrend(MARK, now)
 
 /** Pacifica, per account: open positions and the trade history. */
 const positions = new Map<string, Record<string, unknown>[]>()
@@ -60,7 +52,7 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
   if (url.includes('/positions?')) return reply(positions.get(account) ?? [])
   if (url.includes('/info/prices')) return reply([{ symbol: 'SOL', mark: String(MARK), mid: String(MARK), oracle: String(MARK), funding: '0.0000125', open_interest: '1', volume_24h: '1', yesterday_price: '70', timestamp: now }])
   if (/\/info(\?|$)/.test(url)) return reply([{ symbol: 'SOL', instrument_type: 'perpetual', max_leverage: 20, min_order_size: '10', tick_size: '0.01', lot_size: '0.01', funding_rate: '0' }])
-  if (/\/kline(\/mark)?\?/.test(url)) return reply(kline(url.includes('interval=1h') ? h1 : m15))
+  if (/\/kline(\/mark)?\?/.test(url)) return reply(klineReply(candles, url))
   if (url.includes('/account?') && accounts.has(account)) return reply(accounts.get(account))
   throw new Error(`blocked GET ${url}`)
 }) as typeof fetch
@@ -74,6 +66,7 @@ const { verdictDeps } = await import('../lib/agent/verdict')
 const trader = await import('../lib/agent/trader')
 const { stepsOf } = await import('../lib/agent/steps')
 const { settle, watchReal } = await import('../lib/live/closes')
+const { soon } = await import('../lib/live/history')
 const { ensure: ensureLive } = await import('../lib/live/store')
 const coach = await import('../lib/agent/coach')
 
@@ -153,13 +146,13 @@ test('notices wait in the outbox once each, and nothing is written for a wallet 
   push.notify(w, ask)
   const asks = outbox(w).filter(n => n.kind === 'ask')
   assert.equal(asks.length, 1)
-  assert.deepEqual({ title: asks[0].title, body: asks[0].body, url: asks[0].url, until: asks[0].until }, { title: 'Your agent asks: long SOL', body: 'Real money: $12 at 3×, at most −$0.85. It waits 10 minutes for your answer.', url: '/agent', until: expiresAt })
+  assert.deepEqual({ title: asks[0].title, body: asks[0].body, url: asks[0].url, until: asks[0].until }, { title: 'Your agent asks: long SOL', body: 'Real money: $12 at 3×, −$0.85 at its stop. It waits 10 minutes for your answer.', url: '/agent', until: expiresAt })
 
   // The words of the others.
   const fill = push.fillNotice({ account: 'real', id: 3, symbol: 'SOL', side: 'long', marginUsd: 3.55, leverage: 3, fill: 70.9, stop: 69.42 })
   assert.deepEqual([fill.title, fill.body], ['Your agent went long SOL', 'Real money: $3.55 at 3×, filled at $70.90, stop $69.42.'])
   const close = push.closeNotice({ account: 'practice', id: 4, symbol: 'ETH', side: 'short', reason: 'target', exit: 3012.5, pnl: 2.4 })
-  assert.deepEqual([close.title, close.body], ['Your agent’s ETH short hit its take profit', 'Practice money: closed at $3,012.5, +$2.40 after fees.'])
+  assert.deepEqual([close.title, close.body, close.url], ['Your agent’s ETH short hit its take profit', 'Practice money: closed at $3,012.5, +$2.40 after fees.', '/agent/trades'])
   const stop = push.stopNotice({ day: Math.floor(nowSec() / 86_400), lossUsd: 10.5, limitUsd: 10 })
   assert.deepEqual([stop.title, stop.body, stop.url], ['Real trading stopped for today', 'Down $10.50, past the −$10 daily stop. It opens again at 00:00 UTC.', '/account'])
 })
@@ -332,6 +325,9 @@ test('settle: how a real trade ended, from its fills (stop, take profit, liquida
   // Two closing fills: the exit is their average, the PnL the sum with every fee.
   const two = settle(long, [open, closing(69.4, -0.12, { amount: 0.1 }), closing(69.3, -0.08, { amount: 0.05, at: ms + 61_000 })], none) as { exit: number; pnl: number; reason: string }
   assert.deepEqual([Number(two.exit.toFixed(4)), two.pnl, two.reason], [69.3667, -0.2, 'stop'])
+  // You added nine times as much on the exchange's own app and closed it all at once: a tenth of that is its result.
+  const more = settle(long, [open, closing(73.7, 4.1, { amount: 1.5 })], none) as { exit: number; pnl: number }
+  assert.deepEqual([more.exit, more.pnl], [73.7, 0.41])
   // A short's take profit is below.
   const short = { side: 'short' as const, orderId: 5, stop: 72.3, target: 68, at }
   const sOpen = { ...open, orderId: 5, side: 'open_short' as const }
@@ -365,6 +361,8 @@ test('watchReal: once Pacifica shows the position gone, the trade history says h
   assert.deepEqual([close.text, close.money, close.account, close.ref?.orderId], ['The stop on my SOL long filled at $69.38: −$0.23 after fees.', -0.23, 'real', stopped])
   const notice = outbox(w).find(n => n.kind === 'close')!
   assert.deepEqual([notice.key, notice.title, notice.body], [`close:real:${stopped}`, 'Your agent’s SOL long hit its stop', 'Real money: closed at $69.38, −$0.23 after fees.'])
+  assert.equal(notice.url, `/agent/trades/r${(t - 299) * 1000}`, 'it opens the trade, which goes by the fill that opened it')
+  assert.ok(soon.has(w), 'and the account it plays back from is read next, not in two minutes')
   assert.equal(await watchReal(), 0, 'once')
 
   // Closed by you through the app: a step, no notice.

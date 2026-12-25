@@ -1,4 +1,4 @@
-import { db, now } from '@/lib/db'
+import { db, keeps, now } from '@/lib/db'
 import { px, usd } from '@/lib/client/format'
 import { accountRow, ensure as ensureLive, isBound } from '@/lib/live/store'
 import { modeOf } from '@/lib/live/limits'
@@ -23,7 +23,9 @@ export type StepData = {
   skipped?: boolean
   by?: 'claude' | 'rules' | null
   ref?: StepRef
-  data?: unknown
+  data?: Record<string, unknown>
+  /** It says something of your account: what's free in it, what a trade or a day may cost you. Yours alone, so never on its public page. */
+  private?: boolean
 }
 
 const SCHEMA = 1
@@ -54,7 +56,7 @@ export function ensureSteps() {
     CREATE TABLE IF NOT EXISTS agent_steps_filled (wallet TEXT PRIMARY KEY, upto INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS engine_state (key TEXT PRIMARY KEY, value TEXT, at INTEGER NOT NULL);
   `)
-  g.__stepsSchema = SCHEMA
+  if (keeps()) g.__stepsSchema = SCHEMA
 }
 
 // ---- words ----
@@ -85,7 +87,7 @@ function row(wallet: string, account: Account, job: JobKey, text: string, d: Ste
     proposal_id: r.proposalId ?? null,
     symbol: r.symbol ?? null,
     key: d.key ?? null,
-    data: d.data == null ? null : JSON.stringify(d.data),
+    data: d.private ? JSON.stringify({ ...d.data, private: true }) : d.data == null ? null : JSON.stringify(d.data),
     at: d.at ?? now(),
   }
 }
@@ -120,12 +122,14 @@ export function practicePlaceText(p: Pick<PosRow, 'symbol' | 'side' | 'margin' |
   return `I opened a practice trade: ${p.side} ${p.symbol}, ${money(p.margin)} at ${lev(p.leverage)}${p.stop ? `, stop ${px(p.stop)}` : ''}. Practice money.${why ? ` ${why}` : ''}`
 }
 
-export function practiceCloseText(p: Pick<PosRow, 'who' | 'symbol' | 'side' | 'pnl' | 'reason'>) {
+export function practiceCloseText(p: Pick<PosRow, 'who' | 'symbol' | 'side' | 'pnl' | 'reason'> & { context?: string | null }) {
   const pnl = signed(p.pnl ?? 0)
   const whose = p.who === 'agent' ? `my ${p.symbol} ${p.side} practice trade` : `your ${p.symbol} ${p.side}`
   if (p.reason === 'target') return `Took profit on ${whose}: ${pnl}.`
   if (p.reason === 'stop') return `The stop on ${whose} filled: ${pnl}.`
   if (p.reason === 'liquidated') return `${whose[0].toUpperCase()}${whose.slice(1)} was liquidated: ${pnl}.`
+  // The exchange took the pair off its list (lib/practice/delisted.ts).
+  if (parse<{ delisted?: boolean }>(p.context ?? null)?.delisted) return `Pacifica doesn’t list ${p.symbol} any more, so ${whose} ended at its last price: ${pnl}.`
   return `You closed ${whose}: ${pnl}.`
 }
 
@@ -209,7 +213,7 @@ export function fillSteps(wallet: string, force = false) {
         add('practice', 'propose', `I passed on ${e.text}`, { key, at: e.at, skipped: true, by: 'claude', ref: { symbol } })
       } else if (e.kind === 'agent_mind') add('practice', 'learn', e.text.replace(/^Your agent /, 'I '), { key, at: e.at, by: 'claude' })
       else if (e.kind === 'agent_ready') add('practice', 'learn', 'I have a strategy from your trades. I practise it now: practice money, live prices, sized like my real trades.', { key, at: e.at })
-      else if (e.kind === 'live_stopped') add('real', 'manage', e.text, { key, at: e.at })
+      else if (e.kind === 'live_stopped') add('real', 'manage', e.text, { key, at: e.at, private: true })
     }
 
     // Real: orders your agent placed (or couldn't), and its proposals.
@@ -231,7 +235,7 @@ export function fillSteps(wallet: string, force = false) {
       const ref = { orderId: o.id, symbol: o.symbol }
       const by = o.by === 'claude' || o.by === 'rules' ? o.by : null
       if (o.order_id != null) add('real', 'place', realPlaceText(o), { key: `o:${o.id}`, at: o.at, ref, by })
-      else if (o.error) add('real', 'place', `I couldn’t place my ${o.symbol} ${o.side}: ${o.error}`, { key: `o:${o.id}`, at: o.at, ref, skipped: true })
+      else if (o.error) add('real', 'place', `I couldn’t place my ${o.symbol} ${o.side}: ${o.error}`, { key: `o:${o.id}`, at: o.at, ref, skipped: true, private: true })
     }
     // How they ended on Pacifica (lib/live/closes.ts), however long after they were placed.
     const closes = d
@@ -246,7 +250,7 @@ export function fillSteps(wallet: string, force = false) {
       const by = p.by === 'claude' ? 'claude' : 'rules'
       add('real', 'propose', proposeText(p.side, p.symbol, p.margin_usd, p.leverage, p.worst_usd, true), { key: `lp:${p.id}`, at: p.at, ref, by })
       if (p.status === 'skipped' && p.answered_at) add('real', 'propose', `You skipped ${mine(p.side, p.symbol)}.`, { key: `lp-skip:${p.id}`, at: p.answered_at, ref, skipped: true, by })
-      if (p.status === 'expired') add('real', 'propose', `No answer on ${mine(p.side, p.symbol)}, so I let it go.`, { key: `lp-exp:${p.id}`, at: Math.min(p.expires_at, upto), ref, skipped: true, by })
+      if (p.status === 'expired') add('real', 'propose', p.answered_at ? `You said yes to ${mine(p.side, p.symbol)}, but it didn’t go through, so I let it go.` : `No answer on ${mine(p.side, p.symbol)}, so I let it go.`, { key: `lp-exp:${p.id}`, at: Math.min(p.expires_at, upto), ref, skipped: true, by })
     }
 
     // Practice proposals (asking you first), once that table exists.
@@ -287,7 +291,7 @@ export function realCloseText(c: { symbol: string; side: string; reason: string;
 }
 
 export function proposeText(side: string, symbol: string, marginUsd: number, leverage: number, worstUsd: number, real: boolean) {
-  return `I asked you first about my ${symbol} ${side}${real ? ' with real money' : ''}: ${money(marginUsd)} at ${lev(leverage)}, at most −${usd(worstUsd)}.`
+  return `I asked you first about my ${symbol} ${side}${real ? ' with real money' : ''}: ${money(marginUsd)} at ${lev(leverage)}, −${usd(worstUsd)} at its stop.`
 }
 
 // ---- reading ----
@@ -313,12 +317,12 @@ export function stepOut(r: StepRow): StepOut {
   }
 }
 
-/** The log, newest first. */
-export function stepsOf(wallet: string, o: { since?: number | null; limit?: number; account?: Account } = {}): StepOut[] {
+/** The log, newest first. `anyone`: without what's yours alone. */
+export function stepsOf(wallet: string, o: { since?: number | null; limit?: number; account?: Account; anyone?: boolean } = {}): StepOut[] {
   fillSteps(wallet)
   const limit = Math.max(1, Math.min(500, Math.floor(o.limit ?? 100)))
   const rows = db()
-    .prepare(`SELECT * FROM agent_steps WHERE wallet = ? AND at >= ?${o.account ? ' AND account = ?' : ''} ORDER BY at DESC, id DESC LIMIT ?`)
+    .prepare(`SELECT * FROM agent_steps WHERE wallet = ? AND at >= ?${o.account ? ' AND account = ?' : ''}${o.anyone ? " AND COALESCE(json_extract(data, '$.private'), 0) = 0" : ''} ORDER BY at DESC, id DESC LIMIT ?`)
     .all(...([wallet, Math.max(0, Math.floor(o.since ?? 0)), ...(o.account ? [o.account] : []), limit] as (string | number)[])) as StepRow[]
   return rows.map(stepOut)
 }

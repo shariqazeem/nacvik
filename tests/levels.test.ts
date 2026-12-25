@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { levelBefore, levelWas } from '../lib/levels'
-import { agentRead, readLine } from '../components/venue/lib'
+import { agentRead } from '../components/venue/lib'
 import { decide } from '../lib/agent/decide'
 import { readCandles } from '../lib/agent/market-read'
 import type { Strategy } from '../lib/agent/learn'
@@ -50,9 +50,6 @@ test('the same level gets the same words with price a cent above it or a cent be
   // ...and what it did there doesn't.
   assert.equal(above.support?.was, 'held')
   assert.equal(below.resistance?.was, 'held')
-  const fmt = (n: number) => `$${n.toFixed(2)}`
-  assert.match(readLine('SOL', above, fmt), new RegExp(`^SOL held \\$${floor.toFixed(2)} \\d+ times and turned down at \\$\\d+\\.\\d\\d \\d+ times in \\d+ days\\.`))
-  assert.match(readLine('SOL', below, fmt), new RegExp(`held \\$${floor.toFixed(2)} \\d+ times`))
 })
 
 test('the agent’s reason says what price did at the level before', () => {

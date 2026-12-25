@@ -1,7 +1,10 @@
-import { lastGood, lastGoodOrRetry, type LastGood, type TooOld } from './lastgood'
-import { waitTurn } from './pacbudget'
+import { homeLook } from '../example/home'
+import { chartOpen } from './charts'
+import { kept, lastGood, lastGoodOrRetry, type LastGood, type TooOld } from './lastgood'
+import { costOf, waitTurn, withPriority } from './pacbudget'
 import { MarketDataError } from './pacifica'
-import { candlesFor, getMarket, listPerps, pricesFor, searchMarkets, trendingTokens } from './universe'
+import { pack, type Packed } from './pack'
+import { candlesFor, candlesNow, getMarket, listPerps, pricesFor } from './universe'
 import type { Candle, Market, Tf } from './types'
 
 /**
@@ -25,26 +28,18 @@ const OLD = {
   candles: { afterMs: 5 * 60_000, waitMs: WAIT },
 } satisfies Record<string, TooOld>
 
-export type Listing = { perps: Market[]; trending: Market[] }
+export type Listing = { perps: Market[] }
 export type PriceNow = { price: number; change24h: number | null; funding: number | null }
 
-/** Every perp and what's trending on Solana; cold with Pacifica failing, one more quick try. */
+/** Every perp; cold with Pacifica failing, one more quick try. */
 export function marketsServed(): Promise<LastGood<Listing>> {
   return lastGoodOrRetry(
     'markets',
     5_000,
-    async () => {
-      const [perps, trending] = await Promise.all([listPerps(), trendingTokens()])
-      return { perps, trending }
-    },
+    async () => ({ perps: await listPerps() }),
     v => v.perps.some(m => (m.price ?? 0) > 0),
     OLD.markets,
   )
-}
-
-/** Perps and Solana tokens matching what you typed. */
-export function searchServed(q: string): Promise<LastGood<Market[]>> {
-  return lastGood(`markets:q:${q.toLowerCase()}`, 60_000, () => searchMarkets(q))
 }
 
 /** One market with its price (null when there's no such market); cold with Pacifica failing, one more quick try. */
@@ -52,11 +47,21 @@ export function marketServed(id: string): Promise<LastGood<Market | null>> {
   return lastGoodOrRetry(`market:${id}`, 3_000, () => getMarket(id), m => m != null && (m.price ?? 0) > 0, OLD.market)
 }
 
-/** A market's candles, oldest first; cold with Pacifica failing, one more quick try. */
+const candlesKey = (id: string, tf: Tf, limit: number) => `candles:${id}:${tf}:${limit}`
+
+/**
+ * A market's candles, oldest first: as they stand when the live prices keep them running (lib/markets/charts.ts), else
+ * through the last good answer; cold with Pacifica failing, one more quick try.
+ */
 export function candlesServed(id: string, tf: Tf, limit = 200): Promise<LastGood<Candle[]>> {
+  const now = candlesNow(id, tf, limit)
+  if (now?.length) return Promise.resolve({ value: now, at: Date.now(), stale: false })
   const short = tf === '5m' || tf === '15m'
-  return lastGoodOrRetry(`candles:${id}:${tf}:${limit}`, short ? 10_000 : 30_000, () => candlesWaiting(id, tf, limit), v => v.length > 0, short ? OLD.candlesShort : OLD.candles)
+  return lastGoodOrRetry(candlesKey(id, tf, limit), short ? 10_000 : 30_000, () => candlesWaiting(id, tf, limit), v => v.length > 0, short ? OLD.candlesShort : OLD.candles)
 }
+
+/** Whether a chart is kept here already: one more look at it reads nothing for that look alone. */
+export const candlesKept = (id: string, tf: Tf, limit: number) => (id.startsWith('pac-') && chartOpen(id.slice(4), tf)) || kept(candlesKey(id, tf, limit), 86_400_000) != null
 
 /**
  * When Pacifica's window is spent, a chart's candles wait for its turn (up to 8 s) instead of failing at once:
@@ -66,7 +71,7 @@ async function candlesWaiting(id: string, tf: Tf, limit: number): Promise<Candle
   try {
     return await candlesFor(id, tf, limit)
   } catch (e) {
-    if (!(e instanceof MarketDataError) || !/busy|answered 429/.test(e.message) || !(await waitTurn('view', 8_000))) throw e
+    if (!(e instanceof MarketDataError) || !/busy|answered 429/.test(e.message) || !(await waitTurn('view', 8_000, costOf('/kline/')))) throw e
     return candlesFor(id, tf, limit)
   }
 }
@@ -87,18 +92,77 @@ export function pricesServed(ids: string[]): Promise<LastGood<Record<string, Pri
 /** The market the desk opens on, and its timeframe. */
 export const DESK = { id: 'pac-SOL', tf: '1h' as Tf }
 
+/** The candles a chart you can move back in time loads (`all=1`). */
+export const DEEP = 500
+
+/** The candles that come with the page: what a chart shows before you move it. */
+export const FIRST_CANDLES = 200
+
+export type FirstLook = {
+  id: string
+  listing: { value: Listing; at: number } | null
+  market: { value: Market; at: number } | null
+  /** What the chart opens on, and the home's longer look back. */
+  candles: Packed | null
+  home: Packed | null
+}
+
+/**
+ * What a page arrives with (app/layout.tsx): the markets, the one it opens on and its newest candles, from what this
+ * process already keeps. It never waits for the exchange: what isn't kept, or is too old, is left out and starts
+ * loading here, and the screen asks for it as it always did.
+ */
+export function firstLook(): FirstLook {
+  const { id, tf } = DESK
+  const home = homeLook()
+  const quiet = (p: Promise<unknown>) => void p.catch(() => {})
+  quiet(marketsServed())
+  quiet(marketServed(id))
+  quiet(candlesServed(id, tf, DEEP))
+  quiet(candlesServed(id, home.tf, DEEP))
+  // Hours old, a candle still draws the same chart: the live price moves the newest one.
+  const recent = (tf: Tf, ms: number) => candlesNow(id, tf, DEEP) ?? kept<Candle[]>(candlesKey(id, tf, DEEP), ms)?.value ?? []
+  const listing = kept<Listing>('markets', OLD.markets.afterMs)
+  const market = kept<Market | null>(`market:${id}`, OLD.markets.afterMs)
+  return {
+    id,
+    listing: listing && { value: listing.value, at: listing.at },
+    market: market?.value ? { value: market.value, at: market.at } : null,
+    candles: pack(recent(tf, OLD.candles.afterMs).slice(-FIRST_CANDLES), tf),
+    home: pack(recent(home.tf, 2 * HOME_EVERY).filter(c => c.ts >= home.since), home.tf),
+  }
+}
+
+/** How often the first look is read again with nobody here: about 5 of Pacifica's 100 credits a minute, after everyone else's. */
+const LIST_EVERY = 45_000
+const CANDLES_EVERY = 4 * 60_000
+const HOME_EVERY = 15 * 60_000
+
+/** Keeps the first look ready, so the first person after a quiet hour opens on a drawn chart like everyone else. */
+export function keepReady(): () => void {
+  const again = (ms: number, run: () => Promise<unknown>) => {
+    const t = setInterval(() => void withPriority('background', run).catch(() => {}), ms)
+    t.unref?.()
+    return t
+  }
+  const timers = [again(LIST_EVERY, () => Promise.all([marketsServed(), marketServed(DESK.id)])), again(CANDLES_EVERY, () => candlesServed(DESK.id, DESK.tf, DEEP)), again(HOME_EVERY, () => candlesServed(DESK.id, homeLook().tf, DEEP))]
+  return () => timers.forEach(clearInterval)
+}
+
 /**
  * The desk's first look, loaded once when the server starts, so the first visitor after a start or a deploy
- * doesn't wait on Pacifica: every perp, SOL, and SOL's 1-hour candles (the last 200, and the 500 the chart
- * you can move back in time loads). One line for the log; never throws.
+ * doesn't wait on Pacifica: every perp, SOL, SOL's 1-hour candles (the last 200, and the 500 the chart you can
+ * move back in time loads) and the longer ones the home looks back on. One line for the log; never throws.
  */
 export async function warmServed(): Promise<string> {
   const t0 = Date.now()
+  const back = homeLook().tf
   const jobs: [string, () => Promise<unknown>][] = [
     ['markets', () => marketsServed()],
     [DESK.id, () => marketServed(DESK.id)],
     [`${DESK.id} ${DESK.tf} candles`, () => candlesServed(DESK.id, DESK.tf)],
-    [`${DESK.id} ${DESK.tf} 500 candles`, () => candlesServed(DESK.id, DESK.tf, 500)],
+    [`${DESK.id} ${DESK.tf} 500 candles`, () => candlesServed(DESK.id, DESK.tf, DEEP)],
+    [`${DESK.id} ${back} 500 candles`, () => candlesServed(DESK.id, back, DEEP)],
   ]
   const done = await Promise.allSettled(jobs.map(([, run]) => run()))
   const secs = ((Date.now() - t0) / 1000).toFixed(1)

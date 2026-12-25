@@ -6,7 +6,7 @@ export const dynamic = 'force-dynamic'
 
 /** Reads asked for from one IP in an hour, held ones included. */
 const fromHere = perHour(8)
-/** New reads across everyone in an hour: each costs Pacifica's window and one Claude call. */
+/** New reads across everyone in an hour: each takes a good part of Pacifica's window. */
 const newOnes = perHour(60)
 
 const SAY: Record<ReadErrorCode, string> = {
@@ -21,7 +21,7 @@ export type ReadLine = ReadStep | { step: 'tick' } | { step: 'done'; read: Addre
 
 /**
  * Read my trades by address. The address comes in the body, not the URL, so no log keeps it. The answer
- * streams one JSON line per step (fills read so far, orders, trades found, writing), then the read.
+ * streams one JSON line per step (fills read so far, orders, trades found), then the read.
  */
 export async function POST(req: NextRequest) {
   const body = (await req.json().catch(() => null)) as { address?: unknown } | null

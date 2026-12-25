@@ -1,6 +1,10 @@
 import type { Change, Found } from './adapt'
 import type { PastRun } from './backtest'
 import type { Strategy } from './learn'
+import { andList } from '@/lib/client/format'
+import { AGENT_LIMITS } from './limits'
+import type { Count, CountsFor } from './since'
+import { isWay, WAY_CHIP } from './ways'
 
 /**
  * Your edit to its rules, on the Agent page: which way, how it goes in, the 1-hour trend, the stop and the take
@@ -8,8 +12,8 @@ import type { Strategy } from './learn'
  * lib/agent/past.ts), and laid over the strategy the way a change it found is (lib/agent/change.ts), marked as yours.
  */
 
-/** The stop and take profit an edit can set. */
-export const EDIT = { stop: [0.005, 0.05], target: [0.005, 0.1] } as const
+/** The stop and take profit an edit can set: any its strategy can have, so changing one thing never moves another. */
+export const EDIT = { stop: AGENT_LIMITS.stopPct, target: AGENT_LIMITS.targetPct } as const
 
 const clamp = (x: number, [lo, hi]: readonly [number, number]) => Math.min(hi, Math.max(lo, x))
 const r4 = (x: number) => Math.round(x * 10_000) / 10_000
@@ -21,7 +25,7 @@ export function cleanEdit(x: unknown): Change | null {
   const o = x as Record<string, unknown>
   const raw = Array.isArray(o.sides) ? o.sides : []
   const sides = (['long', 'short'] as const).filter(s => raw.includes(s))
-  const entry = o.entry === 'level' || o.entry === 'trend' ? o.entry : null
+  const entry = isWay(o.entry) ? o.entry : null
   const stop = num(o.stopPct)
   const target = num(o.targetPct)
   if (!sides.length || !entry || stop == null || target == null) return null
@@ -38,9 +42,34 @@ export const editOf = (s: Pick<Strategy, 'sides' | 'entry' | 'withTrendOnly' | '
   targetPct: r4(s.targetPct),
 })
 
-/** The same rules: the trend only counts where it changes anything, going in at a level. */
+/** The same rules: the trend only counts where it changes anything (going in with the trend is always with it). */
 export const sameEdit = (a: Change, b: Change) =>
-  a.entry === b.entry && (a.entry !== 'level' || a.withTrendOnly === b.withTrendOnly) && r4(a.stopPct) === r4(b.stopPct) && r4(a.targetPct) === r4(b.targetPct) && editOf(a).sides.join() === editOf(b).sides.join()
+  a.entry === b.entry && (a.entry === 'trend' || a.withTrendOnly === b.withTrendOnly) && r4(a.stopPct) === r4(b.stopPct) && r4(a.targetPct) === r4(b.targetPct) && editOf(a).sides.join() === editOf(b).sides.join()
+
+/**
+ * Its practice counts for `on`, the rules it was made on. Whether it says nothing about `to`, which you made of `from`:
+ * another way in, a side it didn't trade, no longer only with the trend, or a stop or take profit more than a quarter
+ * away. A side fewer, or only with the trend, just leaves out some of the trades it practised, so what it learned on the
+ * rest still stands, and all of them do once you go back. Only what you moved is looked at: a number it has learned to
+ * set otherwise since is no change of yours.
+ */
+export function startsOver(on: Change, from: Change, to: Change): boolean {
+  const trend = (c: Change) => c.entry === 'trend' || c.withTrendOnly
+  const far = (k: 'stopPct' | 'targetPct') => r4(from[k]) !== r4(to[k]) && apart(on[k], to[k])
+  return (
+    (from.entry !== to.entry && on.entry !== to.entry) ||
+    to.sides.some(x => !from.sides.includes(x) && !on.sides.includes(x)) ||
+    (trend(from) && !trend(to) && trend(on)) ||
+    far('stopPct') ||
+    far('targetPct')
+  )
+}
+
+/** What a change of yours does to its practice count, for the page that says it before you press and the server that does it. */
+export function countAfter(c: CountsFor<Change> | null | undefined, from: Change, to: Change): Count {
+  if (c?.back && !startsOver(c.back.on, c.back.left, to)) return 'back'
+  return startsOver(c?.on ?? from, from, to) ? 'again' : null
+}
 
 /** Your edit with its test, kept the way a change it found is. There's no pick to check: the whole window is both. */
 export function foundOfEdit(c: Change, run: Pick<PastRun, 'trades' | 'wins' | 'pnl' | 'from' | 'to'>, words: string): Found {
@@ -70,10 +99,9 @@ const most = (n: number, of: number) => of > 0 && n * 2 >= of
 
 const pc = (x: number) => `${Number((x * 100).toFixed(2))}%`
 const way = (s: Change['sides']) => (s.length > 1 ? 'both ways' : s[0] === 'short' ? 'short only' : 'long only')
-const listed = (xs: string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`)
 /** A setting as the editor names it: "stop 1%", "long only", "at a level", "only with the 1-hour trend". */
 const said = (f: DriftField, c: Change): string =>
-  f === 'sides' ? way(c.sides) : f === 'entry' ? (c.entry === 'level' ? 'at a level' : 'with the trend') : f === 'trend' ? (c.withTrendOnly ? 'only with the 1-hour trend' : 'either way of the 1-hour trend') : f === 'stop' ? `stop ${pc(c.stopPct)}` : `take profit ${pc(c.targetPct)}`
+  f === 'sides' ? way(c.sides) : f === 'entry' ? WAY_CHIP[c.entry].toLowerCase().replace('rsi', 'RSI') : f === 'trend' ? (c.withTrendOnly ? 'only with the 1-hour trend' : 'with or against the 1-hour trend') : f === 'stop' ? `stop ${pc(c.stopPct)}` : `take profit ${pc(c.targetPct)}`
 
 /**
  * `since` is your trades opened after your edit (or after you last kept it), oldest first; `learned` is what it
@@ -116,5 +144,5 @@ export function driftOf(edit: Change, learned: Change, since: Since[]): Drift | 
     used.push(`used a ${pc(m)} ${name}`)
   }
   if (!fields.length) return null
-  return { n, fields, edit, learned, used: listed(used), yours: listed(fields.map(f => said(f, edit))), its: listed(fields.map(f => said(f, learned))) }
+  return { n, fields, edit, learned, used: andList(used), yours: andList(fields.map(f => said(f, edit))), its: andList(fields.map(f => said(f, learned))) }
 }

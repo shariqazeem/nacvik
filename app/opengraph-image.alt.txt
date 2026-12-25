@@ -1,0 +1,1 @@
+Nacvik, perps on Solana. Train the agent that trades for you: it learns from your trades, and can't use your money until its practice beats luck and you unlock it.

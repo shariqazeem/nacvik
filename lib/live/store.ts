@@ -1,9 +1,10 @@
-import { db } from '@/lib/db'
+import { db, keeps } from '@/lib/db'
 
 /**
  * Where real money is remembered (the money itself is on Pacifica): one row per account with its trading
  * key (encrypted, lib/live/keys.ts) and agent mode, every order with who placed it, your agent's proposals,
- * your deposits and withdrawals, and when keys were approved and taken back. Every change here is
+ * your deposits and withdrawals, when keys were approved and taken back, and each stop or take profit you moved (with
+ * what the trade could lose more there, `extra`, which counts until the exchange shows it). Every change here is
  * additive, so older rows read as they did: an old order reads as your agent's.
  */
 
@@ -27,6 +28,8 @@ export type AccountRow = {
   /** The day your own daily stop was hit: the account opens nothing more that day, yours or your agent's. */
   mine_stopped_day: number | null
   taken_back_at: number | null
+  /** When the account was first seen past a day stop: a second look, a little later, has to agree before the day stops (./real.ts, todayOf). */
+  crossed_at?: number | null
   /** When you first said you're 18 or older and don't live where Pacifica isn't available (the bind needs it). */
   declared_at: number | null
   /** Nacvik's fee as your wallet approved it (`code:rate`, lib/live/builder.ts); null before, or once Pacifica refused it. */
@@ -69,6 +72,18 @@ export type OrderRow = {
   would_at: number | null
   /** When its open trade was first seen with no stop on the exchange. */
   nostop_seen?: number | null
+  /** When its position was last seen open on the exchange. */
+  open_seen?: number | null
+  /** When its position opened (ms), as the exchange gave it the first time it was seen: from then on only that one is its own. */
+  pos_ms?: number | null
+  /** The id the order was sent with, which the exchange puts on every fill of it. */
+  client_id?: string | null
+  /** On your agent's own close: how much of the position was open as it went out (./own.ts, leftToClose). */
+  held?: string | null
+  /** And how much of what it was sent to close was still open right after, when a read answered. */
+  rest?: number | null
+  /** The live test this trade belongs to (lib/live/livetest.ts); null for every other order. */
+  test_id?: number | null
   at: number
 }
 
@@ -117,7 +132,7 @@ export type ActivityRow = {
 }
 
 /** Bump when the schema below changes: a running process (a dev server's hot reload) then runs it again once. */
-const SCHEMA = 9
+const SCHEMA = 13
 const g = globalThis as unknown as { __liveSchema?: number | boolean }
 
 function addColumn(table: string, column: string, spec: string) {
@@ -206,6 +221,31 @@ export function ensure() {
       action TEXT NOT NULL,
       at INTEGER NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS live_tests (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      wallet TEXT NOT NULL,
+      started_at INTEGER NOT NULL,
+      until INTEGER NOT NULL,
+      ended_at INTEGER,
+      why TEXT,
+      note TEXT,
+      note_at INTEGER
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS live_tests_running ON live_tests (wallet) WHERE ended_at IS NULL;
+    CREATE TABLE IF NOT EXISTS live_moves (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      wallet TEXT NOT NULL,
+      symbol TEXT NOT NULL,
+      part TEXT NOT NULL,
+      was TEXT,
+      price TEXT NOT NULL,
+      extra REAL NOT NULL DEFAULT 0,
+      state TEXT NOT NULL,
+      error TEXT,
+      at INTEGER NOT NULL,
+      done_at INTEGER
+    );
+    CREATE INDEX IF NOT EXISTS live_moves_by_wallet ON live_moves (wallet, at);
   `)
   addColumn('live_orders', 'who', "TEXT NOT NULL DEFAULT 'agent'")
   addColumn('live_orders', 'reduce_only', 'INTEGER NOT NULL DEFAULT 0')
@@ -243,14 +283,26 @@ export function ensure() {
   addColumn('live_orders', 'would_at', 'INTEGER')
   // When its open trade was first seen with no stop on the exchange (lib/live/closes.ts); cleared when the stop shows.
   addColumn('live_orders', 'nostop_seen', 'INTEGER')
+  // When its position was last seen open there: it's followed for as long as that keeps moving.
+  addColumn('live_orders', 'open_seen', 'INTEGER')
+  addColumn('live_orders', 'pos_ms', 'INTEGER')
+  addColumn('live_orders', 'client_id', 'TEXT')
+  addColumn('live_orders', 'held', 'TEXT')
+  addColumn('live_orders', 'rest', 'REAL')
+  // The live test it was placed in (lib/live/livetest.ts).
+  addColumn('live_orders', 'test_id', 'INTEGER')
+  // What a running test is waiting on, as of its last look (JSON TestNote), and when it looked.
+  addColumn('live_tests', 'note', 'TEXT')
+  addColumn('live_tests', 'note_at', 'INTEGER')
   // Your limits (JSON MyLimitsKept; null is the defaults), and the day your own daily stop was hit.
   addColumn('live_accounts', 'mine', 'TEXT')
   addColumn('live_accounts', 'mine_stopped_day', 'INTEGER')
   addColumn('live_accounts', 'day_start_ms', 'INTEGER')
+  addColumn('live_accounts', 'crossed_at', 'INTEGER')
   // The agent's three modes replace on/paused. Both old ones read as off: trading on its own waits for your
   // agent to say it's ready and for you to unlock it (lib/agent/readiness.ts), never carried over.
   db().exec("UPDATE live_accounts SET status = 'off' WHERE status IN ('on', 'paused');")
-  g.__liveSchema = SCHEMA
+  if (keeps()) g.__liveSchema = SCHEMA
 }
 
 export function accountRow(wallet: string): AccountRow | undefined {

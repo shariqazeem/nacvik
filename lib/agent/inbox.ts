@@ -26,7 +26,7 @@ export function proposalsFor(wallet: string): Proposal[] {
 
 /** Your answer to one proposal. Errors are plain sentences. */
 export async function answer(wallet: string, account: Account, id: number, ans: Answer): Promise<AnswerResult> {
-  if (!Number.isInteger(id) || id <= 0) throw new Error('That proposal isn’t here anymore.')
+  if (!Number.isInteger(id) || id <= 0) throw new Error('That question isn’t here anymore.')
   if (!ANSWERS.includes(ans)) throw new Error('Place it, skip it, or tell your agent what to change.')
   if (account === 'practice') return answerPractice(wallet, id, ans)
   if (account !== 'real') throw new Error('Say which account: practice or real.')
@@ -35,7 +35,7 @@ export async function answer(wallet: string, account: Account, id: number, ans: 
   const p = db().prepare('SELECT symbol, side, margin_usd, leverage, stop FROM live_proposals WHERE id = ? AND wallet = ?').get(id, wallet) as
     | { symbol: string; side: string; margin_usd: number; leverage: number; stop: number }
     | undefined
-  if (!p) throw new Error('That proposal isn’t here anymore.')
+  if (!p) throw new Error('That question isn’t here anymore.')
   const ref = { proposalId: id, symbol: p.symbol }
 
   if (ans === 'place') {

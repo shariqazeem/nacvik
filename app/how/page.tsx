@@ -1,9 +1,9 @@
 import type { Metadata } from 'next'
-import { Landing } from '@/components/nacvik/Landing'
+import { Home } from '@/components/screens/home/Home'
 
-export const metadata: Metadata = { title: 'How it learns', description: 'Played on a real chart: you trade and your agent learns, it practises with practice money, it tells you when it’s ready, and you unlock it to trade inside your limits.' }
+export const metadata: Metadata = { title: 'How it works' }
 
-/** The whole loop played on one trade: what the front door used to be, one tap from it now. */
+/** The home a stranger sees, for anyone: with an account the front door is Trade. */
 export default function Page() {
-  return <Landing />
+  return <Home />
 }

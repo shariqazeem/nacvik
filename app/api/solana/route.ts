@@ -1,5 +1,6 @@
 import type { NextRequest } from 'next/server'
 import { clientIp, fail, perHour } from '@/lib/api'
+import { justLooking, LOOKING } from '@/lib/open'
 
 export const dynamic = 'force-dynamic'
 
@@ -36,6 +37,7 @@ export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => null)
   const calls = Array.isArray(body) ? body : [body]
   if (!calls.length || calls.length > MAX_BATCH || calls.some(c => !c || typeof c.method !== 'string' || !ALLOWED.has(c.method))) return fail('Not an allowed RPC call.', 403)
+  if (justLooking() && calls.some(c => c.method === 'sendTransaction')) return fail(LOOKING, 403)
   const ip = clientIp(req)
   for (let i = 0; i < calls.length; i++) if (!perAddress(ip)) return fail('Too many requests from here. Try again in a few minutes.', 429)
   const r = await fetch(RPC, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(20_000) })

@@ -1,5 +1,5 @@
 import type { NextRequest } from 'next/server'
-import { fail, json, signedIn } from '@/lib/api'
+import { clientIp, fail, json, mayReadNow, signedIn } from '@/lib/api'
 import { historyState, importHistory } from '@/lib/live/learnreal'
 
 export const dynamic = 'force-dynamic'
@@ -20,6 +20,7 @@ export async function POST(req: NextRequest) {
   const wallet = signedIn(req)
   if (!wallet) return fail('Connect your Solana wallet first.', 401)
   if (wallet.startsWith('guest_')) return fail('Connect your Solana wallet: your agent reads the trading history of that address.', 400)
+  if (!mayReadNow(clientIp(req))) return json(historyState(wallet))
   void importHistory(wallet)
   return json({ ...historyState(wallet), importing: true })
 }

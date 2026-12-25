@@ -55,9 +55,9 @@ export function useMarks(symbol: string | null, local: boolean) {
   const wallet = useSession().data?.wallet ?? null
   const saved = Boolean(wallet) && !local
   const qc = useQueryClient()
-  const key = ['marks', wallet, symbol]
+  const key = (of: unknown) => ['marks', wallet, of]
   const q = useQuery({
-    queryKey: key,
+    queryKey: key(symbol),
     enabled: saved && Boolean(symbol),
     queryFn: async () => {
       const r = await reach(`/api/marks?symbol=${encodeURIComponent(symbol!)}`, { cache: 'no-store' })
@@ -68,7 +68,8 @@ export function useMarks(symbol: string | null, local: boolean) {
   })
   const write = useMutation({
     mutationFn: (b: Record<string, unknown>) => post<Answer>('/api/marks', b),
-    onSuccess: j => qc.setQueryData(key, { marks: j.marks }),
+    // The marks of the market it was drawn on, whichever one is on the page by the time it's saved.
+    onSuccess: (j, b) => qc.setQueryData(key(b.symbol), { marks: j.marks }),
   })
   // Marks on this screen only: signed out, or in an example.
   const [mine, setMine] = useState<ChartMark[]>([])
@@ -81,10 +82,12 @@ export function useMarks(symbol: string | null, local: boolean) {
     setMine(xs => [...xs, made])
     return made
   }
-  const move = async (id: number, to: number | MarkMove): Promise<void> => {
+  /** Gives back its id: a mark that was moved is a new one on the server, so trades taken before still know the old. */
+  const move = async (id: number, to: number | MarkMove): Promise<number> => {
     const patch: MarkMove = typeof to === 'number' ? { price: to } : to
-    if (saved) await write.mutateAsync({ id, symbol, ...patch })
-    else setMine(xs => xs.map(m => (m.id === id ? shaped({ ...m, ...patch }) : m)))
+    if (saved) return (await write.mutateAsync({ id, symbol, ...patch })).mark?.id ?? id
+    setMine(xs => xs.map(m => (m.id === id ? shaped({ ...m, ...patch }) : m)))
+    return id
   }
   const remove = async (id: number): Promise<void> => {
     if (saved) await write.mutateAsync({ id, remove: true, symbol })

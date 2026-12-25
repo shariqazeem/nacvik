@@ -1,0 +1,103 @@
+/* The live test: ten places over a floor. The column is ../rules/rules.css, the frame app/nacvik.css. */
+
+.nv .test .places { position: relative; height: calc(var(--H) - var(--bar) - 4px - var(--foot)) }
+/* its floor is level with the foot of the button beside it */
+.nv .ten { position: absolute; inset: 66px 0 1px }
+/* the marks stand a little in from the margin, so the first dot and the last ring line up with it. What's in it is measured
+   in hundredths of its height (cqh), as the picture is. */
+.nv .ten .room { position: absolute; inset: 0 2px; container-type: size }
+.nv .ten i { position: absolute; height: 1.5px; margin-top: -.75px }
+.nv .ten .zero { left: -2px; right: -2px; top: calc(var(--zero) * 1cqh); background: var(--line) }
+.nv .ten .floor { left: 0; right: 0; top: 100%; height: 2px; background: var(--ink) }
+.nv .ten svg { position: relative; display: block; width: 100%; height: 100%; overflow: visible }
+.nv .ten path { fill: none; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke }
+.nv .ten .drop { stroke: var(--grey); stroke-width: 1.5; stroke-dasharray: .1 5 }
+.nv .ten .room > div { position: absolute; top: 0 }
+.nv .ten .falls { top: calc(var(--y) * 1cqh); left: -8px; width: 16px; height: 2px; margin-top: -1px; background: var(--grey) }
+.nv .ten .did { stroke: var(--agent); stroke-width: 2.75 }
+/* its trade with your money: its ring, with your dot in it. The one it's looking for is its ring alone, and one that's
+   still to come is only its place. */
+.nv .ten .mark { stroke: var(--agent); stroke-width: 24 }
+.nv .ten .hole { stroke: var(--paper); stroke-width: 15 }
+.nv .ten .mine { stroke: var(--ink); stroke-width: 8.5 }
+.nv .ten :is([data-is=still], [data-is=next]) .mark { stroke: var(--faint); stroke-width: 15 }
+.nv .ten :is([data-is=still], [data-is=next]) .hole { stroke-width: 11.5 }
+.nv .ten [data-is=next] .mark { stroke: var(--agent) }
+.nv [data-starting] .ten [data-is=still]:first-of-type .mark { stroke: var(--agent); stroke-width: 24 }
+.nv [data-starting] .ten [data-is=still]:first-of-type .hole { stroke-width: 15 }
+
+/* you, on your way into the first */
+.nv .ten .goes-in { width: 22px; height: 22px; margin: -11px; border-radius: 50%; background: var(--ink); top: calc(var(--zero) * 1cqh); left: calc(1% + var(--k, 0) * (var(--to) - 1%)); transform: scale(calc(1 - var(--k, 0) * .6)); transition: left .35s var(--out), transform .35s var(--out) }
+.nv [data-starting] .ten .goes-in { transition: none }
+
+.nv .ten p { position: absolute; white-space: nowrap }
+.nv .ten .nil { left: -2px; bottom: max(calc((100 - var(--zero)) * 1cqh + 9px), calc((100 - var(--far)) * 1cqh + 7px)); font-size: 14.5px; line-height: 18px; color: var(--grey) }
+.nv .ten:has(.goes-in) .nil { bottom: calc((100 - var(--zero)) * 1cqh + 18px) }
+.nv .ten .low { left: 0; bottom: 11px; font-size: 19px; font-weight: 620; letter-spacing: -.02em; line-height: 24px }
+/* beside where it would end, and never on the line of nothing made */
+.nv .ten .risk { top: calc(var(--y) * 1cqh); margin: -12px 0 0 14px; font-size: 16px; line-height: 24px }
+.nv .ten .risk[data-under] { top: max(calc(var(--y) * 1cqh), calc(var(--zero) * 1cqh + 16px)) }
+.nv .ten .risk[data-before] { transform: translateX(-100%); margin-left: -14px }
+
+/* a result stands over its place or under it, as far off as the line needs. Its link takes in the place too. */
+.nv .ten ol { list-style: none; margin: 0; padding: 0 }
+.nv .ten li { --off: var(--far); position: absolute; top: 0; bottom: 0; width: 10%; text-align: center; pointer-events: none }
+.nv .ten li > * { position: absolute; left: -50%; width: 100%; white-space: nowrap; pointer-events: auto }
+.nv .ten li[data-side=over] > * { bottom: calc((100 - var(--y)) * 1cqh - 14px); padding: 4px 0 max(31px, calc((var(--y) - var(--off)) * 1cqh + 23px)) }
+.nv .ten li[data-side=under] > * { top: calc(var(--y) * 1cqh - 14px); padding: max(31px, calc((var(--off) - var(--y)) * 1cqh + 23px)) 0 4px }
+/* where the line of nothing made passes, the words stand clear of it */
+.nv .ten :is(li, .risk, .nil) { text-shadow: 0 0 2px var(--paper), 0 0 3px var(--paper), 0 0 6px var(--paper), 0 0 6px var(--paper) }
+.nv .ten li b { display: block; font-size: 17px; font-weight: 600; letter-spacing: -.02em; line-height: 21px }
+/* its pair; a number that's live has pieces of its own */
+.nv .ten li > * > span { display: block; font-size: 14.5px; line-height: 18px; color: var(--grey) }
+
+.nv .rules.test .whose .terms { margin: 14px 0 }
+
+@media (hover: hover) {
+  .nv .ten li > a:hover > span { color: var(--ink); text-decoration: underline; text-decoration-color: var(--faint); text-underline-offset: 3px }
+}
+@media (min-width: 760px) {
+  .nv .rules.test .whose { max-height: calc(100vh - 330px - var(--foot) - var(--xl) - 146px) }
+}
+/* two to a line there, so that what it doesn't do is never cut off */
+@media (min-width: 760px) and (max-height: 839px) {
+  .nv .rules.test .whose .terms { display: flex; flex-wrap: wrap; gap: 0 20px; margin: 10px 0; font-size: 17px }
+}
+@media (min-width: 760px) and (max-height: 699px) {
+  .nv .ten { top: 48px }
+  .nv .rules.test .whose { max-height: calc(100vh - 284px - var(--foot) - var(--xl) - 140px); font-size: 16px; line-height: 22px }
+  .nv .rules.test .whose p + p { margin-top: 6px }
+  .nv .rules.test .whose .terms { margin: 6px 0; font-size: 16px; line-height: 22px }
+  .nv .rules.test .whose[data-refused] .terms, .nv .rules.test .whose :is(.rest, .so-far) { display: none }
+}
+@media (max-width: 759px) {
+  /* it takes what the words leave of the screen */
+  .nv .test .places { order: 2; flex: 1 1 200px; height: auto; min-height: 150px; max-height: 330px; margin-top: 30px }
+  .nv .rules.test > .whose { order: 1; padding-top: 188px; margin: 0 }
+  .nv .ten { inset: 26px 0 1px }
+  .nv .ten .room { inset: 0 6px }
+  .nv .ten .zero { left: -6px; right: -6px }
+  .nv .ten .mark { stroke-width: 15 }
+  .nv .ten .hole { stroke-width: 9.5 }
+  .nv .ten .mine { stroke-width: 5.5 }
+  .nv .ten :is([data-is=still], [data-is=next]) .mark { stroke-width: 11 }
+  .nv .ten :is([data-is=still], [data-is=next]) .hole { stroke-width: 7.5 }
+  .nv [data-starting] .ten [data-is=still]:first-of-type .mark { stroke-width: 15 }
+  .nv [data-starting] .ten [data-is=still]:first-of-type .hole { stroke-width: 9.5 }
+  .nv .ten .goes-in { width: 16px; height: 16px; margin: -8px }
+  .nv .ten .falls { left: -6px; width: 12px }
+  .nv .ten .nil { left: -6px }
+  .nv .ten .low { font-size: 16px; bottom: 8px }
+  .nv .ten .risk { font-size: 14.5px }
+  /* ten numbers don't fit there: the newest says its own, and the others are a tap away */
+  .nv .ten li { --off: var(--far-s) }
+  .nv .ten li > * { min-height: 48px }
+  .nv .ten li[data-side=over] > * { bottom: calc((100 - var(--y)) * 1cqh - 24px); padding-bottom: max(36px, calc((var(--y) - var(--off)) * 1cqh + 35px)) }
+  .nv .ten li[data-side=under] > * { top: calc(var(--y) * 1cqh - 24px); padding-top: max(36px, calc((var(--off) - var(--y)) * 1cqh + 35px)) }
+  .nv .ten li b, .nv .ten li > * > span { display: none }
+  .nv .ten li:not(:last-of-type) > * { padding-block: 0 }
+  .nv .ten li:last-of-type b { display: block; position: relative; left: 50%; width: max-content; font-size: 15.5px; transform: translateX(-50%) }
+  /* the last one ends where the line of nothing made does */
+  .nv .ten li:last-of-type[data-n='10'] > * { display: flex; flex-direction: column; align-items: flex-end }
+  .nv .ten li:last-of-type[data-n='10'] b { left: auto; right: calc(40% - 6px); transform: none }
+}

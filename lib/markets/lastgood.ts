@@ -78,6 +78,12 @@ export async function lastGood<T>(key: string, freshMs: number, load: () => Prom
   return { value, at: store.get(key)?.at ?? Date.now(), stale: false }
 }
 
+/** What's kept for a key right now, asking nobody: null with nothing kept, or when it's older than `maxAgeMs`. */
+export function kept<T>(key: string, maxAgeMs: number): LastGood<T> | null {
+  const hit = store.get(key)
+  return hit && Date.now() - hit.at < maxAgeMs ? { value: hit.value as T, at: hit.at, stale: false } : null
+}
+
 /** How long the one more try waits, when there's nothing to serve yet and the first load failed. */
 export const RETRY_MS = 4_000
 

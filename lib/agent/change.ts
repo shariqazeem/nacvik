@@ -1,4 +1,4 @@
-import { db, now } from '@/lib/db'
+import { db, keeps, now } from '@/lib/db'
 import type { Strategy } from './learn'
 import type { Change, Found } from './adapt'
 import { AGENT_LIMITS } from './limits'
@@ -21,7 +21,7 @@ function table() {
       at INTEGER NOT NULL
     );
   `)
-  ready = true
+  ready = keeps()
 }
 
 /** The change you took, if any. */

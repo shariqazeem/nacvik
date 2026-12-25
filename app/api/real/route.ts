@@ -1,12 +1,13 @@
 import type { NextRequest } from 'next/server'
 import { fail, json, signedIn } from '@/lib/api'
+import { justLooking, LOOKING } from '@/lib/open'
 import { isGuest } from '@/lib/session'
 import type { Side } from '@/lib/practice/math'
 import type { AgentMode } from '@/lib/live/limits'
 import { PacificaError } from '@/lib/live/pacifica'
 import { MarketDataError } from '@/lib/markets/pacifica'
 import { BusyError, withPriority } from '@/lib/markets/pacbudget'
-import { answerProposal, closePosition, completeBind, completeBuilder, placeOrder, prepareBind, prepareBuilder, prepareWithdraw, realView, recordDeposit, setAgentMode, setMyLimits, takeKeyBack, withdraw } from '@/lib/live/real'
+import { answerProposal, closePosition, completeBind, completeBuilder, moveLine, ourWords, placeOrder, prepareBind, prepareBuilder, prepareWithdraw, realView, recordDeposit, setAgentMode, setMyLimits, startTest, stopTest, takeKeyBack, testPlan, withdraw } from '@/lib/live/real'
 
 export const dynamic = 'force-dynamic'
 
@@ -17,7 +18,8 @@ export const dynamic = 'force-dynamic'
  */
 export async function GET(req: NextRequest) {
   try {
-    return json(await realView(signedIn(req)))
+    const view = await realView(signedIn(req))
+    return json(justLooking() ? { ...view, copy: LOOKING } : view)
   } catch (e) {
     console.error('real view failed:', e instanceof Error ? e.message : e)
     return fail('Real money didn’t load. Try again.', 500)
@@ -39,7 +41,10 @@ async function act(req: NextRequest) {
   const wallet = signedIn(req)
   if (!wallet) return fail('Connect your Solana wallet first.', 401)
   if (isGuest(wallet)) return fail('Connect your Solana wallet to trade.', 403)
+  if (justLooking()) return fail(LOOKING, 403)
   const b = (await req.json().catch(() => ({}))) as Record<string, unknown>
+  // Set up on a page of one wallet, sent once another one is signed in: nothing of it goes to that one's account.
+  if (b.wallet != null && b.wallet !== wallet) return fail('You’re signed in with another wallet now, so nothing was sent. Look again, and then send it.', 409)
   try {
     switch (b.action) {
       case 'prepare-bind':
@@ -60,19 +65,29 @@ async function act(req: NextRequest) {
         const res = await placeOrder(
           wallet,
           'you',
-          { symbol: market.slice(4), side: b.side as Side, marginUsd: Number(b.marginUsd), leverage: Number(b.leverage), stopPct: num(b.stopPct), targetPct: num(b.targetPct), log: b.log },
+          { symbol: market.slice(4), side: b.side as Side, marginUsd: Number(b.marginUsd), leverage: Number(b.leverage), stopPct: num(b.stopPct), targetPct: num(b.targetPct), stopPrice: num(b.stopPrice), targetPrice: num(b.targetPrice), log: b.log },
           { waitFill: true },
         )
         return json({ orderId: res.orderId, fill: res.fill, check: { pacifica: res.check.pacifica, coingecko: res.check.coingecko, gap: res.check.gap } })
       }
       case 'close':
         return json(await closePosition(wallet, typeof b.symbol === 'string' ? b.symbol : ''))
+      case 'move': {
+        const [symbol, stop, target] = [typeof b.symbol === 'string' ? b.symbol : '', num(b.stop), num(b.target)]
+        if (stop == null && target == null) return fail('Pick a new price for your stop or your take profit.')
+        const at = stop != null ? await moveLine(wallet, symbol, 'stop', stop) : null
+        return json(target != null ? await moveLine(wallet, symbol, 'target', target) : at)
+      }
       case 'agent-mode':
         setAgentMode(wallet, b.mode as AgentMode)
         return json({ ok: true })
+      case 'live-test':
+        if (b.go === 'plan') return json({ plan: await testPlan(wallet) })
+        if (b.go !== 'start' && b.go !== 'stop') return fail('Start it or stop it.')
+        return json({ test: b.go === 'start' ? await startTest(wallet) : stopTest(wallet) })
       case 'proposal': {
         const id = Number(b.id)
-        if (!Number.isInteger(id)) return fail('Pick a proposal.')
+        if (!Number.isInteger(id)) return fail('That question isn’t here anymore.')
         if (b.answer !== 'place' && b.answer !== 'skip') return fail('Place it or skip this one.')
         const res = await answerProposal(wallet, id, b.answer)
         return json({ ok: true, ...(res ?? {}) })
@@ -97,7 +112,7 @@ async function act(req: NextRequest) {
     }
   } catch (e) {
     // Our own errors are sentences for the screen; anything else stays in the server log.
-    if (e instanceof Error && e.constructor === Error) return fail(e.message)
+    if (ourWords(e)) return fail(e.message)
     if (e instanceof PacificaError) return fail(`The exchange had a problem: ${e.reason.replace(/[.\s]+$/, '')}. Try again in a moment.`, 502)
     if (e instanceof MarketDataError) return fail('The exchange didn’t answer. Try again in a moment.', 503)
     if (e instanceof BusyError) return fail('The exchange is busy for a moment. Try again in a few seconds.', 503)

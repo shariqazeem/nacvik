@@ -40,7 +40,9 @@ self.addEventListener('notificationclick', event => {
       const open = windows.find(c => new URL(c.url).origin === target.origin)
       if (!open) return self.clients.openWindow(target.href)
       const focused = (await open.focus().catch(() => null)) || open
-      if (new URL(focused.url).pathname !== target.pathname && 'navigate' in focused) await focused.navigate(target.href).catch(() => null)
+      const at = new URL(focused.url)
+      const there = at.pathname === target.pathname && (!target.search || at.search === target.search)
+      if (!there && 'navigate' in focused) await focused.navigate(target.href).catch(() => null)
     })(),
   )
 })

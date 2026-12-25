@@ -37,6 +37,10 @@ const nextConfig: NextConfig = {
       },
     ]
   },
+  // The pitch deck is one plain page of its own (public/deck), at an address short enough to say out loud.
+  async rewrites() {
+    return [{ source: '/deck', destination: '/deck/index.html' }]
+  },
   // Old addresses keep working: real money lives in Account. (Trade has its own address again; home is Today.)
   async redirects() {
     return [{ source: '/live', destination: '/account', permanent: false }]

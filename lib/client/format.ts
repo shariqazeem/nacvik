@@ -13,6 +13,12 @@ export function px(p: number): string {
   return `$0.0${[...String(zeros)].map(d => SUB[Number(d)]).join('')}${digits}`
 }
 
+/** A text's sentences; a dot inside a number ends none. Written without a look behind, which Safari can't read before 16.4: one stops the whole script. */
+export const sentences = (s: string): string[] => s.replace(/([.!?])\s+/g, '$1\u0001').split('\u0001')
+
+/** Names in a sentence: SOL · SOL and BTC · SOL, BTC and ETH. */
+export const andList = (xs: string[]): string => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`)
+
 /** Account money, to the cent. */
 export function usd(n: number | null | undefined, opts: { sign?: boolean } = {}): string {
   if (n == null || !Number.isFinite(n)) return '—'
@@ -20,6 +26,9 @@ export function usd(n: number | null | undefined, opts: { sign?: boolean } = {})
   const sign = opts.sign ? (cents > 0 ? '+' : cents < 0 ? '−' : '') : cents < 0 ? '−' : ''
   return `${sign}$${Math.abs(cents).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 }
+
+/** Down to the cent: never more than there is. To a computer 19.99 is 1998.9999999999998 cents, so a hair over first. */
+export const cents = (n: number) => Math.floor(n * 100 + 1e-6) / 100
 
 /** Big numbers the short way: $1.2M, $840K. */
 export function compact(n: number | null | undefined): string {

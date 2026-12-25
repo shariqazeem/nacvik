@@ -1,4 +1,4 @@
-import { db, now } from '@/lib/db'
+import { db, keeps, now } from '@/lib/db'
 import { px } from '@/lib/client/format'
 import type { AnswerResult, Meter, Proposal } from '@/lib/client/agent'
 import { getMarket, pricesFor } from '@/lib/markets/universe'
@@ -79,7 +79,7 @@ export function ensureProposals() {
     );
     CREATE INDEX IF NOT EXISTS agent_proposals_by_wallet ON agent_proposals (wallet, status, at);
   `)
-  ready = true
+  ready = keeps()
 }
 
 const parse = <T>(s: string | null): T | null => {
@@ -209,12 +209,12 @@ export function proposePractice(o: {
 function rowOf(wallet: string, id: number): Row {
   ensureProposals()
   const r = db().prepare('SELECT * FROM agent_proposals WHERE id = ? AND wallet = ?').get(id, wallet) as Row | undefined
-  if (!r) throw new Error('That proposal isn’t here anymore.')
+  if (!r) throw new Error('That question isn’t here anymore.')
   if (r.status === 'pending' && r.expires_at <= now()) {
     db().prepare("UPDATE agent_proposals SET status = 'expired' WHERE id = ? AND status = 'pending'").run(id)
-    throw new Error('That proposal expired. Your agent asks again if the setup comes back.')
+    throw new Error('That question ran out. Your agent asks again if the setup comes back.')
   }
-  if (r.status !== 'pending') throw new Error(r.status === 'placed' || r.status === 'placing' ? 'You already placed this one.' : r.status === 'skipped' ? 'You skipped this one.' : 'That proposal expired. Your agent asks again if the setup comes back.')
+  if (r.status !== 'pending') throw new Error(r.status === 'placed' || r.status === 'placing' ? 'You already placed this one.' : r.status === 'skipped' ? 'You skipped this one.' : 'That question ran out. Your agent asks again if the setup comes back.')
   return r
 }
 
@@ -324,7 +324,7 @@ export function skippedOf(wallet: string, limit = 10): { account: 'practice' | '
 
 type AnswerRow = { account: 'practice' | 'real'; symbol: string; side: string; status: string; why: string; at: number }
 
-/** Proposals you answered, practice and real, newest first; "no answer" when one ran out. */
+/** Proposals you answered, practice and real, newest first; "no answer" when one ran out. A yes whose order didn't go through was still a yes. */
 function answeredRows(wallet: string, where: string, args: unknown[], limit: number): AnswerRow[] {
   ensureProposals()
   ensureLive()
@@ -332,7 +332,7 @@ function answeredRows(wallet: string, where: string, args: unknown[], limit: num
     .prepare(
       `SELECT * FROM (
          SELECT 'practice' AS account, symbol, side, status, why, COALESCE(answered_at, expires_at) AS at FROM agent_proposals WHERE wallet = ? AND status IN ('placed', 'placing', 'skipped', 'expired') ${where}
-         UNION ALL SELECT 'real' AS account, symbol, side, status, why, COALESCE(answered_at, expires_at) AS at FROM live_proposals WHERE wallet = ? AND status IN ('placed', 'placing', 'skipped', 'expired') ${where}
+         UNION ALL SELECT 'real' AS account, symbol, side, CASE WHEN status = 'expired' AND answered_at IS NOT NULL THEN 'placed' ELSE status END AS status, why, COALESCE(answered_at, expires_at) AS at FROM live_proposals WHERE wallet = ? AND status IN ('placed', 'placing', 'skipped', 'expired') ${where}
        ) ORDER BY at DESC LIMIT ?`,
     )
     .all(wallet, ...args, wallet, ...args, limit) as AnswerRow[]

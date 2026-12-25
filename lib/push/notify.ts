@@ -1,5 +1,5 @@
 import crypto from 'node:crypto'
-import { db, now } from '@/lib/db'
+import { db, keeps, now } from '@/lib/db'
 import { px, usd } from '@/lib/client/format'
 import { money, signed } from '@/lib/agent/steps'
 
@@ -65,7 +65,7 @@ export function ensurePush() {
     CREATE INDEX IF NOT EXISTS push_outbox_by_status ON push_outbox (status, at);
     CREATE INDEX IF NOT EXISTS push_outbox_sent ON push_outbox (wallet, sent_at);
   `)
-  g.__pushSchema = SCHEMA
+  if (keeps()) g.__pushSchema = SCHEMA
 }
 
 // ---- the browsers that said yes ----
@@ -200,7 +200,7 @@ export function askNotice(o: { account: Account; id: number; symbol: string; sid
     kind: 'ask',
     key: `ask:${o.account}:${o.id}`,
     title: `Your agent asks: ${o.side} ${o.symbol}`,
-    body: `${where(o.account)}: ${money(o.marginUsd)} at ${lev(o.leverage)}, at most −${usd(o.worstUsd)}. It waits ${mins} minute${mins === 1 ? '' : 's'} for your answer.`,
+    body: `${where(o.account)}: ${money(o.marginUsd)} at ${lev(o.leverage)}, −${usd(o.worstUsd)} at its stop. It waits ${mins} minute${mins === 1 ? '' : 's'} for your answer.`,
     url: '/agent',
     until: o.expiresAt,
     tag: `ask-${o.account}-${o.id}`,
@@ -221,8 +221,8 @@ export function fillNotice(o: { account: Account; id: number; symbol: string; si
   }
 }
 
-/** A stop or take profit filled on one of your agent's trades, or it was liquidated. */
-export function closeNotice(o: { account: Account; id: number; symbol: string; side: string; reason: 'stop' | 'target' | 'liquidated'; exit: number | null; pnl: number; at?: number }): Notice {
+/** A stop or take profit filled on one of your agent's trades, or it was liquidated. `trade`: the number its page goes by, to play it back. */
+export function closeNotice(o: { account: Account; id: number; symbol: string; side: string; reason: 'stop' | 'target' | 'liquidated'; exit: number | null; pnl: number; at?: number; trade?: number | null }): Notice {
   const what = o.reason === 'target' ? 'hit its take profit' : o.reason === 'stop' ? 'hit its stop' : 'was liquidated'
   const at = o.exit != null ? ` at ${px(o.exit)}` : ''
   return {
@@ -230,7 +230,8 @@ export function closeNotice(o: { account: Account; id: number; symbol: string; s
     key: `close:${o.account}:${o.id}`,
     title: `Your agent’s ${o.symbol} ${o.side} ${what}`,
     body: `${where(o.account)}: closed${at}, ${signed(o.pnl)} after fees.`,
-    url: '/agent',
+    // Without its number: the list it's in.
+    url: o.trade != null ? `/agent/trades/${o.account === 'real' ? 'r' : 'p'}${o.trade}` : o.account === 'real' ? '/agent/trades?of=real' : '/agent/trades',
     // A close found long after it happened (the engine was down) isn't news anymore.
     until: (o.at ?? now()) + 6 * 3_600,
     tag: `trade-${o.account}-${o.id}`,
@@ -248,6 +249,11 @@ export function readyNotice(o: { at: number; n: number; odds: string }): Notice 
     until: o.at + 86_400,
     tag: 'agent-ready',
   }
+}
+
+/** Its live test ended on its own: its trades, its week or its −$2 (lib/live/livetest.ts). */
+export function testNotice(o: { id: number; text: string }): Notice {
+  return { kind: 'stop', key: `test:${o.id}`, title: 'Your agent’s live test is over', body: o.text.replace(/^My live test is over: (.)/, (_, c: string) => c.toUpperCase()), url: '/agent/test', until: now() + 86_400, tag: 'live-test' }
 }
 
 /** Real trading stopped for the day at your day stop. */

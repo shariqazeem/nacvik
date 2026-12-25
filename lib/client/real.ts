@@ -1,14 +1,16 @@
 'use client'
 
-import { useEffect } from 'react'
+import { useCallback, useEffect, useSyncExternalStore } from 'react'
 import { useQuery, useQueryClient, type QueryClient, type UseQueryResult } from '@tanstack/react-query'
 import type { WalletContextState } from '@solana/wallet-adapter-react'
-import { PublicKey, type Connection } from '@solana/web3.js'
+import type { Connection } from '@solana/web3.js'
 import bs58 from 'bs58'
 import { useSession } from './hooks'
-import { MIN_DEPOSIT, depositTransaction, usdcAccountOf } from '@/lib/live/deposit'
-import { MY_BOUNDS, MY_DEFAULTS, REAL_LIMITS, WITHDRAW_FEE_USD, leastMargin, lossAtStop, marginForRisk, stopOnTick, toStep, type MyLimits } from '@/lib/live/limits'
+import { bring } from './late'
+import { limit } from './limit'
+import { MIN_DEPOSIT, MY_BOUNDS, MY_DEFAULTS, REAL_LIMITS, WITHDRAW_FEE_USD, leastMargin, lossAtStop, marginForRisk, stopOnTick, toStep, type MyLimits } from '@/lib/live/limits'
 import { sizeOut, type SizeView } from '@/lib/live/earned'
+import type { LiveTest, TestPlan } from '@/lib/live/livetest'
 
 /**
  * Real money, for the screens: one query (useReal) and the actions. The money sits in the user's own
@@ -50,6 +52,10 @@ export type RealOrder = {
   orderId: number | null
   /** Why it failed, in a sentence; null when it went through. */
   error: string | null
+  /** The exchange never confirmed it: `error` says so, and what became of it is being looked up. */
+  unsure?: boolean
+  /** On its way to the exchange right now, with no answer yet. */
+  sending?: boolean
   at: number
   /** 'close' for a Close (a reduce-only market order for the whole position; `side` is the side closed). */
   kind?: 'open' | 'close'
@@ -78,8 +84,12 @@ export type RealActivity = {
   at: number
   /** Deposit: pending until Pacifica's history shows it, then done. Withdrawal: pending once Pacifica accepts the request, done once it leaves the account. */
   status: 'pending' | 'done' | 'failed'
+  /** A pending withdrawal: Pacifica never answered the request (true), or it took it (false). */
+  unsure?: boolean
 }
 export type RealView = {
+  /** This server is only a copy to look around in (lib/open.ts), and this says so. */
+  copy?: string
   /** 'guest' is an old practice session: it trades nothing until a wallet connects. */
   state: 'signed-out' | 'guest' | 'open'
   wallet: string | null
@@ -90,6 +100,8 @@ export type RealView = {
   /** When you first said you're 18 or older and don't live where Pacifica isn't available (Unix seconds); null before. */
   declaredAt: number | null
   agentMode: 'off' | 'ask' | 'auto'
+  /** The mode is what you've just asked for, and the server hasn't said yes yet (`showMode`). */
+  asking?: boolean
   /** Your agent's limits: its earned size a trade ($25 to start), 3×, a stop on every order, its own day stop (and inside yours). */
   limits: RealLimits
   /**
@@ -102,6 +114,10 @@ export type RealView = {
    * keep meanwhile, and its practice since. null when its real trades use its rules as they are.
    */
   waiting?: { changes: string[]; kept: string[]; n: number; need: number; pnl: number } | null
+  /** Its live test (lib/live/livetest.ts): the one running (`endedAt` null), or the last one. null before the first. */
+  test?: LiveTest | null
+  /** False while live tests are open to a few wallets only, and this isn't one of them: it isn't offered one. */
+  mayTest?: boolean
   /**
    * Nacvik's fee, through Pacifica's builder program: `fee` as a fraction of each order's size (0.0003 = 0.03%),
    * added to Pacifica's own fee once your wallet approves it. null while Nacvik charges nothing.
@@ -113,9 +129,15 @@ export type RealView = {
    * Since 00:00 UTC, deposits and withdrawals left out. `mineStopped`: your day stop was hit (`stopUsd`), so the
    * account opens nothing more today. `stopped`: your agent opens nothing more today (its −$10, `agentStopUsd`, or yours).
    */
-  today: { pnl: number; stopped: boolean; mineStopped: boolean; stopUsd: number | null; agentStopUsd: number }
+  today: { pnl: number | null; stopped: boolean; mineStopped: boolean; stopUsd: number | null; agentStopUsd: number }
   positions: RealPosition[]
   orders: RealOrder[]
+  /** Markets the server is working on an order for right now. It may have no line in `orders` yet, so nobody can say it didn't go. */
+  placing?: string[]
+  /** When this browser asked for this reading (ms): what was sent well before that, the server knows of. */
+  askedAt?: number
+  /** The UTC day it was at the server then: `today` is about that one. */
+  day?: number
   /** Your agent's proposals waiting for Place it or Skip this one (Ask me first), newest first. */
   proposals: RealProposal[]
   activity: RealActivity[]
@@ -148,48 +170,111 @@ const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
 const short = (w: string) => `${w.slice(0, 4)}…${w.slice(-4)}`
 const money = (n: number) => `$${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 const NO_ANSWER = 'Nacvik didn’t answer. Check your connection and try again.'
+/** It failed and didn't say why: that's never our server, only something before it. */
+const NO_WORDS = 'That didn’t work. Try again.'
+/** What a call failed with. `refused`: our server said no to it, and why. */
+class CallError extends Error {
+  constructor(words: string, readonly refused: boolean) {
+    super(words)
+  }
+}
+/** Our server said how it ended. Without that nobody knows: it may still be at it, or have done it. */
+const said = (e: CallError) => e.message !== NO_ANSWER && e.message !== NO_WORDS
+
+/** Money that didn't simply go. `unsure`: it was sent, and nobody has said yet whether it went through, so it isn't sent again. */
+export class MoneyError extends Error {
+  constructor(words: string, readonly unsure = false) {
+    super(words)
+  }
+}
+
+/**
+ * Whose account this page shows. What you send says so, and our server does nothing for anybody else: signed out, or in with
+ * another wallet, in another tab, the page doesn't know yet and the cookie does.
+ */
+let whose: string | null = null
+/** Asks again who's signed in: an answer just now was about somebody else, or about nobody. */
+const whoNow = () => {
+  for (const qc of clients) void qc.invalidateQueries({ queryKey: ['session'] })
+}
 
 async function getView(): Promise<RealView> {
+  const askedAt = Date.now()
   let r: Response
   try {
-    r = await fetch('/api/real', { cache: 'no-store' })
+    // A phone that lost its connection can wait for minutes without an answer: then the page says so, and asks again.
+    r = await fetch('/api/real', { cache: 'no-store', signal: limit(20_000) })
   } catch {
     throw new Error(NO_ANSWER)
   }
   const body = await r.json().catch(() => ({}))
   if (!r.ok) throw new Error((body as { error?: string }).error ?? 'Real money didn’t load. Try again.')
-  return body as RealView
+  // Its answer says what time it is there, to the second.
+  const there = Date.parse(r.headers.get('date') ?? '')
+  if (Math.abs(there - serverNow()) > 1_500) ahead = there - Date.now()
+  return { ...(body as RealView), askedAt, day: dayOf(askedAt + ahead) }
 }
 
-async function call<T>(body: Record<string, unknown>): Promise<T> {
+const DAY = 86_400_000
+const dayOf = (ms: number) => Math.floor(ms / DAY)
+/** How far the server's clock is ahead of this one (ms): a day ends at 00:00 UTC there, whatever it says here. */
+let ahead = 0
+export const serverNow = () => Date.now() + ahead
+
+/** A reading from the day before says nothing about today: not what it came to, and not that it has stopped. */
+export const onDay = (r: RealView, day: number): RealView => (r.day == null || r.day === day ? r : { ...r, today: { ...r.today, pnl: null, stopped: false, mineStopped: false, stopUsd: null } })
+
+const eachSecond = (f: () => void) => {
+  const t = setInterval(f, 1_000)
+  return () => clearInterval(t)
+}
+/** The day it is there. It turns while you look. */
+const useDay = () => useSyncExternalStore(eachSecond, () => dayOf(serverNow()), () => dayOf(Date.now()))
+
+/**
+ * `ms`: how long to wait for an answer. After a minute the server in front has given up as well. For an order that isn't a
+ * no: what became of it is on the account's next readings.
+ */
+async function call<T>(body: Record<string, unknown>, ms = 60_000): Promise<T> {
   let r: Response
   try {
-    r = await fetch('/api/real', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+    r = await fetch('/api/real', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(whose ? { ...body, wallet: whose } : body), signal: limit(ms) })
   } catch {
-    throw new Error(NO_ANSWER)
+    throw new CallError(NO_ANSWER, false)
   }
   const out = await r.json().catch(() => ({}))
-  if (!r.ok) throw new Error((out as { error?: string }).error ?? 'That didn’t work. Try again.')
-  return out as T
+  if (r.ok) return out as T
+  if (r.status === 401 || r.status === 409) whoNow()
+  const words = (out as { error?: string }).error
+  // A gateway that gave up waiting isn't a no: our server may still be at it.
+  throw new CallError(words ?? (r.status >= 502 && r.status <= 504 ? NO_ANSWER : NO_WORDS), words != null && r.status < 500)
 }
 
 /** Your real-money account, refreshed every 10 seconds while it's open and every minute before. */
 export function useReal(): UseQueryResult<RealView> {
   const qc = useQueryClient()
   const session = useSession()
+  const day = useDay()
+  const mine = session.data?.guest ? null : (session.data?.wallet ?? null)
   useEffect(() => {
-    clients.add(qc)
-    return () => {
-      clients.delete(qc)
-    }
-  }, [qc])
+    whose = mine
+  }, [mine])
+  // It stays: one that unmounts isn't the only one here, and a tab has one client for good.
+  useEffect(() => void clients.add(qc), [qc])
   return useQuery({
     queryKey: ['real', session.data?.wallet ?? null],
-    queryFn: getView,
+    queryFn: async () => {
+      const r = await getView()
+      if (r.wallet === mine) return r
+      whoNow()
+      throw new Error(NO_ANSWER)
+    },
     enabled: !session.isLoading,
     staleTime: 5_000,
-    // Every 3 seconds while a trade is open (the server reads it from Pacifica's live stream), else every 10.
-    refetchInterval: q => (q.state.data?.state !== 'open' ? 60_000 : q.state.data.positions.length ? 3_000 : 10_000),
+    select: useCallback((r: RealView) => onDay(r, day), [day]),
+    // Every 3 seconds while a trade is open (the server reads it from Pacifica's live stream), else every 10; and at once
+    // when a new day begins.
+    refetchInterval: ({ state: { data: r } }) => (r?.state !== 'open' ? 60_000 : r.day != null && r.day !== day ? 1_000 : r.positions.length ? 3_000 : 10_000),
   })
 }
 
@@ -210,6 +295,88 @@ async function signText(wallet: WalletContextState, message: string): Promise<st
   }
 }
 
+// ---- what you ask for, until it's known how it ended ----
+
+/** The key, Nacvik's fee, taking the key back, your limits, money out and in. */
+export type Asked = 'approve' | 'fee' | 'key' | 'limits' | 'withdraw' | 'deposit'
+/** Your wallet asks you; it's out, and nobody has answered yet; nobody did, and your account's next readings say what became of it. */
+export type Part = 'wallet' | 'asked' | 'checking'
+
+const parts = new Map<Asked, Part>()
+const hears = new Set<() => void>()
+const isAt = (what: Asked, part: Part | null) => {
+  if (part) parts.set(what, part)
+  else parts.delete(what)
+  hears.forEach(f => f())
+}
+const hear = (f: () => void) => {
+  hears.add(f)
+  return () => void hears.delete(f)
+}
+/** Where it is now; null while nothing of it is out. */
+export const usePart = (what: Asked) => useSyncExternalStore(hear, () => parts.get(what) ?? null, () => null)
+
+const out = new Map<Asked, Promise<unknown>>()
+/** One of each at a time: asked for again while it's out, it's the same one. */
+function one<T>(what: Asked, f: () => Promise<T>): Promise<T> {
+  const before = out.get(what)
+  if (before) return before as Promise<T>
+  const run = f().finally(() => {
+    out.delete(what)
+    isAt(what, null)
+    refresh()
+  })
+  out.set(what, run)
+  return run
+}
+
+/** What your wallet signed counts for 30 seconds, and our server waits 12 for the exchange: this long after it went out (ms), nothing of it can still arrive. */
+const OVER = 45_000
+const NOBODY = 'Nobody could say whether it went through. Your account will show it.'
+
+/**
+ * Sends it, and says how it ended: never a guess. No answer isn't a no, because it may have gone through all the same. Then
+ * your account is read until it shows it (`so`), or until a reading asked for after `over` (ms from now), when nothing of
+ * it can arrive any more, still doesn't: then it's a no, in the words of `no`.
+ */
+async function sure<T>(what: Asked, send: () => Promise<T>, o: { so: (r: RealView) => T | null; no: (r: RealView) => Error; over?: number; whose?: string; answered?: (e: CallError) => boolean }): Promise<T> {
+  const went = Date.now()
+  isAt(what, 'asked')
+  try {
+    return await send()
+  } catch (e) {
+    if (!(e instanceof CallError) || (o.answered ?? said)(e)) throw e
+  }
+  isAt(what, 'checking')
+  const last = Math.max(Date.now(), went + (o.over ?? 0))
+  for (let i = 0, whose = o.whose; ; i++) {
+    const r = await getView().catch(() => null)
+    if (r) {
+      // Another wallet is signed in by now, or none: its account can't say.
+      if (r.state !== 'open' || r.wallet !== (whose ??= r.wallet ?? undefined)) throw new MoneyError(NOBODY, true)
+      const yes = o.so(r)
+      if (yes != null) return yes
+      if (r.askedAt! >= last) throw o.no(r)
+    }
+    await sleep(i < 40 ? 1_500 : 10_000)
+  }
+}
+
+/** Your wallet signs the message. */
+async function sign(what: Asked, wallet: WalletContextState, message: string): Promise<string> {
+  isAt(what, 'wallet')
+  return signText(wallet, message)
+}
+
+/** Your account as it's shown, with what you've just had a yes to in it: the next reading has it too. */
+function showNow(change: (r: RealView) => RealView) {
+  for (const qc of clients)
+    for (const { queryKey, state } of qc.getQueryCache().findAll({ queryKey: ['real'], type: 'active' })) {
+      const r = state.data as RealView | undefined
+      if (r?.state === 'open') qc.setQueryData(queryKey, change(r))
+    }
+}
+
 /**
  * Approve trading on Pacifica: one signature from your wallet (no transaction, no fee) gives Nacvik a
  * trading key for your Pacifica account. The key only places orders. Signed within 30 seconds.
@@ -219,14 +386,18 @@ async function signText(wallet: WalletContextState, message: string): Promise<st
 export async function approveTrading(wallet: WalletContextState, o: { declared?: boolean } = {}): Promise<void> {
   if (!wallet.publicKey) throw new Error('Connect your wallet first.')
   const declared = o.declared === true ? { declared: true } : {}
-  try {
+  return one('approve', async () => {
     const p = await call<{ account: string; message: string; timestamp: number; expiryWindow: number }>({ action: 'prepare-bind', ...declared })
     walletOf(wallet, p.account)
-    const signature = await signText(wallet, p.message)
-    await call({ action: 'bind', signature, timestamp: p.timestamp, expiryWindow: p.expiryWindow, ...declared })
-  } finally {
-    refresh()
-  }
+    const signature = await sign('approve', wallet, p.message)
+    await sure('approve', () => call({ action: 'bind', signature, timestamp: p.timestamp, expiryWindow: p.expiryWindow, ...declared }), {
+      so: r => r.key.bound || null,
+      no: () => new MoneyError('Your approval didn’t go through. Try again.'),
+      over: OVER,
+      whose: p.account,
+    })
+    showNow(r => ({ ...r, key: { ...r.key, bound: true, boundAt: Math.floor(serverNow() / 1000) } }))
+  })
 }
 
 /**
@@ -235,14 +406,18 @@ export async function approveTrading(wallet: WalletContextState, o: { declared?:
  */
 export async function approveFee(wallet: WalletContextState): Promise<void> {
   if (!wallet.publicKey) throw new Error('Connect your wallet first.')
-  try {
+  return one('fee', async () => {
     const p = await call<{ account: string; message: string; timestamp: number; expiryWindow: number }>({ action: 'prepare-builder' })
     walletOf(wallet, p.account)
-    const signature = await signText(wallet, p.message)
-    await call({ action: 'builder', signature, timestamp: p.timestamp, expiryWindow: p.expiryWindow })
-  } finally {
-    refresh()
-  }
+    const signature = await sign('fee', wallet, p.message)
+    await sure('fee', () => call({ action: 'builder', signature, timestamp: p.timestamp, expiryWindow: p.expiryWindow }), {
+      so: r => r.builder?.approved || null,
+      no: () => new MoneyError('Your approval didn’t go through. Try again.'),
+      over: OVER,
+      whose: p.account,
+    })
+    showNow(r => (r.builder ? { ...r, builder: { ...r.builder, approved: true } } : r))
+  })
 }
 
 /**
@@ -251,15 +426,29 @@ export async function approveFee(wallet: WalletContextState): Promise<void> {
  */
 export type PriceCheckOut = { pacifica: number; coingecko: number | null; gap: number | null }
 
+/** Your order as the screens ask for it. */
+export type RealOrderAsk = {
+  market: string
+  side: 'long' | 'short'
+  marginUsd: number
+  leverage: number
+  stopPct?: number | null
+  targetPct?: number | null
+  stopPrice?: number | null
+  targetPrice?: number | null
+  log?: unknown
+}
+
 /**
  * Your own real order on Pacifica: `market` is the app's id ("pac-SOL"), `marginUsd`, a whole `leverage`
- * up to your limit, `stopPct` required (0.02 is 2% from the price), `targetPct` optional. What it loses at
- * the stop must fit your limit a trade. `log` is what you changed while writing it (the ticket's draft log).
+ * up to your limit, a stop required and a take profit optional, each as a price (the one on the chart: it goes to
+ * the exchange as it stands) or as a distance from the price when it goes (0.02 is 2%). A price wins over a distance.
+ * What it loses at the stop must fit your limit a trade. `log` is what you changed while writing it (the ticket's draft log).
  * Resolves once Pacifica takes it, with the fill when the position shows within about three seconds (null
  * otherwise; it shows on the next refresh), and the price check. Throws with the reason when a check
  * refuses it.
  */
-export async function placeRealOrder(o: { market: string; side: 'long' | 'short'; marginUsd: number; leverage: number; stopPct: number; targetPct: number | null; log?: unknown }): Promise<{ orderId: number | null; fill: number | null; check: PriceCheckOut }> {
+export async function placeRealOrder(o: RealOrderAsk): Promise<{ orderId: number | null; fill: number | null; check: PriceCheckOut }> {
   try {
     return await call<{ orderId: number | null; fill: number | null; check: PriceCheckOut }>({ action: 'order', ...o })
   } finally {
@@ -267,13 +456,17 @@ export async function placeRealOrder(o: { market: string; side: 'long' | 'short'
   }
 }
 
-/** Changes your limits. Tighter applies at once; looser from 00:00 UTC. Resolves with both. */
+/** Changes your limits, at once, tighter or looser. (`later` is always null: nothing waits any more.) */
 export async function setMyLimits(want: Partial<MyLimits>): Promise<{ now: MyLimits; later: Partial<MyLimits> | null }> {
-  try {
-    return await call<{ now: MyLimits; later: Partial<MyLimits> | null }>({ action: 'limits', ...want })
-  } finally {
-    refresh()
-  }
+  type Set = { now: MyLimits; later: Partial<MyLimits> | null }
+  return one('limits', async () => {
+    const set = await sure<Set>('limits', () => call<Set>({ action: 'limits', ...want }), {
+      so: r => ((Object.keys(want) as (keyof MyLimits)[]).every(k => Math.abs(want[k]! - r.mine.now[k]) < 1e-9) ? { now: r.mine.now, later: null } : null),
+      no: () => new MoneyError('Your limits are as they were: the change didn’t go through. Try again.'),
+    })
+    showNow(r => ({ ...r, mine: { ...r.mine, now: set.now } }))
+    return set
+  })
 }
 
 /** Closes the whole position with a reduce-only market order. `symbol` is Pacifica's ("SOL"); "pac-SOL" works too. */
@@ -285,11 +478,54 @@ export async function closeRealPosition(symbol: string): Promise<void> {
   }
 }
 
+export type Lines = { stop: number | null; target: number | null }
+/** Each trade's newest change to its lines: on its way, or still waiting for the one before it. */
+const moves = new Map<string, { ask: { stop?: number; target?: number }; gone: boolean; done: Promise<Lines> }>()
+
+/**
+ * Moves the stop or the take profit of an open trade of yours, or sets one it hasn't got. Resolves with where both stand
+ * once the exchange shows it, and throws with the reason when it can't. A trade's changes go one at a time: one asked for
+ * meanwhile waits for the one before, and goes with the newest price of each line.
+ */
+export function moveRealLines(symbol: string, ask: { stop?: number | null; target?: number | null }): Promise<Lines> {
+  const want: { stop?: number; target?: number } = { ...(ask.stop != null && { stop: ask.stop }), ...(ask.target != null && { target: ask.target }) }
+  const before = moves.get(symbol)
+  if (before && !before.gone) {
+    Object.assign(before.ask, want)
+    return before.done
+  }
+  const mine = { ask: want, gone: false, done: null as unknown as Promise<Lines> }
+  mine.done = (async () => {
+    await before?.done.catch(() => {})
+    mine.gone = true
+    try {
+      const at = await call<Lines>({ action: 'move', symbol, ...mine.ask })
+      showLines(symbol, at)
+      return at
+    } finally {
+      if (moves.get(symbol) === mine) moves.delete(symbol)
+      refresh()
+    }
+  })()
+  moves.set(symbol, mine)
+  return mine.done
+}
+
+/** Every cached account view, with a trade's lines where the exchange just showed them: the next read has them too. */
+function showLines(symbol: string, at: Lines) {
+  for (const qc of clients)
+    for (const [key, data] of qc.getQueriesData<RealView>({ queryKey: ['real'] })) {
+      if (!data?.positions?.some(p => p.symbol === symbol)) continue
+      qc.setQueryData(key, { ...data, positions: data.positions.map(p => (p.symbol === symbol ? { ...p, ...at } : p)) })
+    }
+}
+
 /**
  * Every cached account view, its agent mode set at once: the switch answers the tap, not the next read of
- * Pacifica (which takes seconds when the exchange is busy). Returns how to put the old modes back.
+ * Pacifica (which takes seconds when the exchange is busy). It's marked as asked for until the server agrees, so nobody
+ * says it happened before it did. Returns what to do on its yes, and on its no.
  */
-function showMode(mode: 'off' | 'ask' | 'auto'): () => void {
+function showMode(mode: 'off' | 'ask' | 'auto'): { settle: () => void; undo: () => void } {
   const was: [readonly unknown[], unknown][] = []
   // A read already on its way would land with the old mode after this: it's dropped, and the refresh after the action reads again.
   for (const qc of clients) void qc.cancelQueries({ queryKey: ['real'] })
@@ -297,21 +533,41 @@ function showMode(mode: 'off' | 'ask' | 'auto'): () => void {
     for (const [key, data] of qc.getQueriesData<{ agentMode?: string }>({ queryKey: ['real'] })) {
       if (!data || typeof data !== 'object' || !('agentMode' in data)) continue
       was.push([key, data])
-      qc.setQueryData(key, { ...data, agentMode: mode })
+      qc.setQueryData(key, { ...data, agentMode: mode, asking: true })
     }
-  return () => {
-    for (const qc of clients) for (const [key, data] of was) qc.setQueryData(key, data)
+  return {
+    settle: () => {
+      for (const qc of clients) for (const [key, data] of qc.getQueriesData<{ asking?: boolean }>({ queryKey: ['real'] })) if (data?.asking) qc.setQueryData(key, { ...data, asking: false })
+    },
+    undo: () => {
+      for (const qc of clients) for (const [key, data] of was) qc.setQueryData(key, data)
+    },
   }
 }
 
 /** Off (the default), Ask me first, or On its own. Ask and auto need the trading key and your agent's strategy. */
 export async function setAgentMode(mode: 'off' | 'ask' | 'auto'): Promise<void> {
-  const undo = showMode(mode)
+  const shown = showMode(mode)
   try {
-    await call({ action: 'agent-mode', mode })
+    await call({ action: 'agent-mode', mode }, 15_000)
+    shown.settle()
   } catch (e) {
-    undo()
+    shown.undo()
     throw e
+  } finally {
+    refresh()
+  }
+}
+
+/** What a live test's first order would be now, as the server would place it. Throws with the reason it can't start. */
+export async function testPlan(): Promise<TestPlan> {
+  return (await call<{ plan: TestPlan }>({ action: 'live-test', go: 'plan' })).plan
+}
+
+/** Starts your agent's live test (the smallest real orders, up to 10, −$2 at most), or stops it. */
+export async function liveTest(go: 'start' | 'stop'): Promise<LiveTest | null> {
+  try {
+    return (await call<{ test: LiveTest | null }>({ action: 'live-test', go })).test
   } finally {
     refresh()
   }
@@ -332,21 +588,35 @@ export async function answerProposal(id: number, answer: 'place' | 'skip'): Prom
  * their stops on Pacifica. No signature needed.
  */
 export async function takeKeyBack(): Promise<void> {
-  const undo = showMode('off')
-  try {
-    await call({ action: 'take-back' })
-  } catch (e) {
-    undo()
-    throw e
-  } finally {
-    refresh()
-  }
+  return one('key', async () => {
+    const shown = showMode('off')
+    try {
+      await sure('key', () => call({ action: 'take-back' }), {
+        so: r => !r.key.bound || null,
+        no: () => new MoneyError('Your trading key is still on: taking it back didn’t go through. Try again.'),
+      })
+      shown.settle()
+      showNow(r => ({ ...r, key: { bound: false, boundAt: null, agentWallet: null } }))
+    } catch (e) {
+      shown.undo()
+      throw e
+    }
+  })
+}
+
+/** Solana's library and the deposit it builds: fetched when a wallet's money is looked at or moved, never on a first visit. */
+const solana = async () => {
+  const [web3, deposit] = await bring(() => Promise.all([import('@solana/web3.js'), import('@/lib/live/deposit')])).catch(() => {
+    throw new Error('That didn’t load, so nothing was sent. Check your connection and try again.')
+  })
+  return { PublicKey: web3.PublicKey, depositTransaction: deposit.depositTransaction, usdcAccountOf: deposit.usdcAccountOf }
 }
 
 /** The USDC a wallet can deposit (its USDC account), or null when Solana didn't answer. */
 export async function walletUsdc(owner: string): Promise<number | null> {
   let account: string
   try {
+    const { PublicKey, usdcAccountOf } = await solana()
     account = usdcAccountOf(new PublicKey(owner)).toBase58()
   } catch {
     return null
@@ -374,11 +644,7 @@ export const FEE_SOL = 0.00002
 
 /** The SOL a wallet holds for network fees, or null when Solana didn't answer. */
 export async function walletSol(owner: string): Promise<number | null> {
-  try {
-    new PublicKey(owner)
-  } catch {
-    return null
-  }
+  if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(owner)) return null
   try {
     const r = await fetch('/api/solana', {
       method: 'POST',
@@ -400,19 +666,48 @@ async function confirmed(connection: Connection, signature: string, lastValidBlo
   const late = 'Solana didn’t confirm the deposit in time. Check your wallet’s activity before trying again.'
   for (let i = 0; i < 80; i++) {
     const s = (await connection.getSignatureStatuses([signature]).catch(() => null))?.value?.[0]
-    if (s?.err) throw new Error('The deposit failed on Solana, so your USDC stayed in your wallet.')
+    if (s?.err) throw new MoneyError('The deposit failed on Solana, so your USDC stayed in your wallet.')
     if (s?.confirmationStatus === 'confirmed' || s?.confirmationStatus === 'finalized') return
     if (i % 4 === 3) {
       const height = await connection.getBlockHeight('confirmed').catch(() => 0)
       if (height > lastValidBlockHeight) {
         const last = (await connection.getSignatureStatuses([signature], { searchTransactionHistory: true }).catch(() => null))?.value?.[0]
         if (last && !last.err) return
-        throw new Error(late)
+        throw new MoneyError(late, true)
       }
     }
     await sleep(1_500)
   }
-  throw new Error(late)
+  throw new MoneyError(late, true)
+}
+
+/** Some wallets send it, and then say that something went wrong. What was never signed, or failed when it was tried out, never went. */
+const mayHaveGone = (e: unknown) => e instanceof Error && e.name === 'WalletSendTransactionError' && !/simulation|insufficient|blockhash/i.test(e.message)
+
+/** For this many blocks, about a minute, Solana still takes what was signed. */
+const TAKES = 150
+
+/**
+ * Whether it has left your wallet after all: what's in it tells. It's a no only once Solana doesn't take any more of what
+ * was signed by now, and null when Solana can't say.
+ */
+async function hasLeft(connection: Connection, owner: string, had: number | null, amount: number): Promise<boolean | null> {
+  let until: number | null = null
+  for (let silent = 0; had != null && silent < 12; ) {
+    await sleep(2_500)
+    // The height first: then what's in it is from after that.
+    const height = await connection.getBlockHeight('confirmed').catch(() => null)
+    const has = await walletUsdc(owner)
+    if (has != null && had - has > amount - 0.005) return true
+    if (height == null || has == null) {
+      silent++
+      continue
+    }
+    silent = 0
+    until ??= height + TAKES
+    if (height > until) return false
+  }
+  return null
 }
 
 /**
@@ -421,18 +716,24 @@ async function confirmed(connection: Connection, signature: string, lastValidBlo
  * Pacifica takes longer than a minute it resolves without 'done', and the deposit reads as pending in
  * `activity` until Pacifica shows it. `declared` goes with the record (the server keeps the first time);
  * a deposit is never refused without it, since the money has already moved.
+ *
+ * The server knows of it from the moment it's sent, so a page that closes, or a Solana that's slow to confirm, never
+ * loses one: it reads as pending there until it's done or failed. 'confirming' is said twice, with the transaction: when
+ * it's sent, and again (`confirmed`) once Solana has it. A wallet that sent it without saying so leaves no transaction to
+ * name: `tx` is empty then.
  */
 export async function depositUsdc(
   wallet: WalletContextState,
   connection: Connection,
   amount: number,
-  onStep?: (s: 'approve' | 'confirming' | 'done') => void,
+  onStep?: (s: 'approve' | 'confirming' | 'done', at?: { tx: string; confirmed: boolean }) => void,
   o: { declared?: boolean } = {},
 ): Promise<{ tx: string }> {
   const owner = wallet.publicKey
   if (!owner || !wallet.connected) throw new Error('Connect your wallet first.')
   if (!Number.isFinite(amount) || amount < MIN_DEPOSIT) throw new Error(`The smallest deposit is $${MIN_DEPOSIT}.`)
   const view = await getView()
+  if (view.copy) throw new Error(view.copy)
   if (!view.wallet) throw new Error('Connect your Solana wallet first.')
   if (view.wallet !== owner.toBase58()) throw new Error(`Switch your wallet to ${short(view.wallet)}, the one you signed in with. A deposit goes to the trading account of the wallet that sends it.`)
   const have = await walletUsdc(view.wallet)
@@ -445,22 +746,32 @@ export async function depositUsdc(
   try {
     latest = await connection.getLatestBlockhash('confirmed')
   } catch {
-    throw new Error('Solana didn’t answer. Try again in a moment.')
+    throw new Error('Solana didn’t answer. Try again.')
   }
-  const tx = depositTransaction(owner, amount)
+  const tx = (await solana()).depositTransaction(owner, amount)
   tx.feePayer = owner
   tx.recentBlockhash = latest.blockhash
   let signature: string
   try {
     signature = await wallet.sendTransaction(tx, connection)
   } catch (e) {
-    throw new Error(declined(e) ? 'You declined in your wallet.' : 'Your wallet didn’t send the deposit. Try again.')
+    if (declined(e)) throw new Error('You declined in your wallet.')
+    if (!mayHaveGone(e)) throw new Error('Your wallet didn’t send it. Try again.')
+    isAt('deposit', 'checking')
+    const left = await hasLeft(connection, view.wallet, have, amount).finally(() => isAt('deposit', null))
+    if (left == null) throw new Error('Your wallet gave an error, and Solana isn’t answering. Look at your wallet’s activity before you try again.')
+    if (!left) throw new Error('Your wallet gave an error. Nothing was sent. Try again.')
+    refresh()
+    return { tx: '' }
   }
 
-  onStep?.('confirming')
-  await confirmed(connection, signature, latest.lastValidBlockHeight)
+  onStep?.('confirming', { tx: signature, confirmed: false })
   const record = () => call({ action: 'deposit', tx: signature, amount, ...(o.declared === true ? { declared: true } : {}) })
-  await record().catch(() => sleep(1_500).then(record).catch(() => null))
+  const kept = record().catch(() => sleep(1_500).then(record)).then(() => true, () => false)
+  void kept.then(refresh)
+  await confirmed(connection, signature, latest.lastValidBlockHeight)
+  onStep?.('confirming', { tx: signature, confirmed: true })
+  if (!(await kept)) await record().catch(() => null)
   refresh()
   for (let i = 0; i < 20; i++) {
     await sleep(3_000)
@@ -476,16 +787,27 @@ export async function depositUsdc(
 
 /**
  * Withdraw: your own wallet signs the withdrawal request (no transaction, no fee here); Pacifica sends the
- * USDC to your own wallet, less its $1 fee. Up to `account.withdrawable`.
+ * USDC to your own wallet, less its $1 fee. Up to `account.withdrawable`. Resolves once Pacifica took it. When our server
+ * asked for it and Pacifica never answered, it ends as a `MoneyError` that's `unsure`: it stays in `activity` until
+ * Pacifica's history shows it.
  */
 export async function withdrawUsdc(wallet: WalletContextState, amount: number): Promise<void> {
   if (!wallet.publicKey) throw new Error('Connect your wallet first.')
-  try {
+  return one('withdraw', async () => {
     const p = await call<{ account: string; amount: string; timestamp: number; expiryWindow: number; message: string }>({ action: 'prepare-withdraw', amount })
     walletOf(wallet, p.account)
-    const signature = await signText(wallet, p.message)
-    await call({ action: 'withdraw', amount: p.amount, timestamp: p.timestamp, expiryWindow: p.expiryWindow, signature })
-  } finally {
-    refresh()
-  }
+    const signature = await sign('withdraw', wallet, p.message)
+    const its = (r: RealView) => r.activity.find(a => a.kind === 'withdraw' && a.status !== 'failed' && a.at >= Math.floor(p.timestamp / 1000) && Math.abs(a.amount - Number(p.amount)) < 0.005)
+    await sure('withdraw', () => call({ action: 'withdraw', amount: p.amount, timestamp: p.timestamp, expiryWindow: p.expiryWindow, signature }), {
+      // Money goes out once: only what our server refused, and said why, is a no.
+      answered: e => e.refused && !/Check your activity|already sent/.test(e.message),
+      so: r => {
+        const a = its(r)
+        return a && (a.status === 'done' || a.unsure === false) ? true : null
+      },
+      no: r => (its(r) ? new MoneyError('Pacifica didn’t answer, so it may have gone or not.', true) : new MoneyError('Your withdrawal didn’t go through. Your money is still in your account.')),
+      over: OVER,
+      whose: p.account,
+    })
+  })
 }

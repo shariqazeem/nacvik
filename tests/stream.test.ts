@@ -140,6 +140,111 @@ test('an account: its own connection, three subscriptions, snapshots that replac
   assert.equal(streamAccount(wallet), null)
 })
 
+test('an account: a connection that goes quiet is let go, and one that answers is made anew every ten minutes; until the new one’s first snapshot callers ask the API', () => {
+  const wallet = 'EsWeTestWallet3333333333333333333333333333'
+  const long = { s: 'SOL', d: 'bid', a: '0.17', p: '60.59', m: '0', f: '0', i: false, l: '41.2', t: 1_796_598_000_000, I: 'p3', li: 50 }
+  const clock = Date.now
+  const t0 = clock()
+  const at = (sec: number) => (Date.now = () => t0 + sec * 1000)
+  try {
+    at(0)
+    watchAccount(wallet)
+    const first = FakeSocket.all.at(-1)!
+    first.open()
+    first.push({ channel: 'account_positions', data: [long], li: 50 })
+    // A quiet account still answers every ping, so it's alive.
+    at(30)
+    first.push({ channel: 'pong' })
+    at(60)
+    assert.equal(streamAccount(wallet)?.positions.length, 1)
+    // Not a word for 41 s, and never closed: its last snapshot says nothing about now.
+    at(71)
+    assert.equal(streamAccount(wallet), null)
+    const n = FakeSocket.all.length
+    watchAccount(wallet)
+    assert.equal(FakeSocket.all.length, n + 1)
+    assert.equal(first.readyState, 3, 'the quiet one is closed')
+    const second = FakeSocket.all.at(-1)!
+    second.open()
+    assert.equal(streamAccount(wallet), null, 'nothing kept from the old one')
+    // The new connection counts its snapshots from the start again.
+    second.push({ channel: 'account_positions', data: [], li: 3 })
+    assert.deepEqual(streamAccount(wallet)?.positions, [])
+    // One that never opens is let go too.
+    at(71 + 599)
+    second.push({ channel: 'pong' })
+    watchAccount(wallet)
+    assert.equal(FakeSocket.all.length, n + 1, 'nine minutes on, the same one')
+    at(71 + 601)
+    watchAccount(wallet)
+    assert.equal(FakeSocket.all.length, n + 2, 'after ten, a new one')
+    assert.equal(second.readyState, 3)
+    assert.equal(streamAccount(wallet), null)
+    const third = FakeSocket.all.at(-1)!
+    at(71 + 601 + 41)
+    watchAccount(wallet)
+    assert.equal(third.readyState, 3, 'still opening after 40 s')
+    assert.equal(FakeSocket.all.length, n + 3)
+  } finally {
+    Date.now = clock
+  }
+})
+
+test('what an order is checked against comes from the exchange itself, never from the stream', async () => {
+  const { pacAccount, pacPositions } = await import('../lib/live/pacifica')
+  const wallet = 'EsWeTestWallet4444444444444444444444444444'
+  watchAccount(wallet)
+  const ws = FakeSocket.all.at(-1)!
+  ws.open()
+  ws.push({ channel: 'account_positions', data: [], li: 1 })
+  ws.push({ channel: 'account_info', data: { ae: '10', as: '10', aw: '10', b: '10', pc: 0, oc: 0, sc: 0, t: 5 } })
+  const position = { symbol: 'SOL', side: 'bid', amount: '0.17', entry_price: '60.59', margin: '0', funding: '0', isolated: false, liquidation_price: null, created_at: Date.now() }
+  const fetchWas = globalThis.fetch
+  let down = false
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    const url = String(input instanceof Request ? input.url : input)
+    if (down) return new Response('no', { status: 503 })
+    const data = url.includes('/account?') ? { balance: '9', account_equity: '9', available_to_spend: '9', available_to_withdraw: '9', taker_fee: '0.0004', positions_count: 1 } : [position]
+    return new Response(JSON.stringify({ success: true, data, error: null, code: null }), { headers: { 'content-type': 'application/json' } })
+  }) as typeof fetch
+  try {
+    // The stream says $10 and flat; the exchange says $9 and a position.
+    assert.equal((await pacAccount(wallet, { fresh: true }))?.balance, '9')
+    assert.equal((await pacPositions(wallet, { strict: true })).length, 1)
+    assert.equal((await pacAccount(wallet))?.balance, '10', 'a screen takes the stream’s')
+    // The exchange doesn't answer: an order gets nothing to go on, and a screen what the stream has.
+    down = true
+    await assert.rejects(pacAccount(wallet, { fresh: true }))
+    await assert.rejects(pacPositions(wallet, { strict: true }))
+    assert.deepEqual(await pacPositions(wallet, { fresh: true }), [])
+  } finally {
+    globalThis.fetch = fetchWas
+  }
+})
+
+test('an account: a connection that still answers but missed a position is let go as soon as a read shows that position', () => {
+  const wallet = 'EsWeTestWallet5555555555555555555555555555'
+  watchAccount(wallet)
+  const ws = FakeSocket.all.at(-1)!
+  ws.open()
+  ws.push({ channel: 'account_positions', data: [], li: 1 })
+  // Open for a moment: the stream may be about to say it.
+  noteOpened(wallet, [{ symbol: 'SOL', side: 'bid', created_at: Date.now() - 2_000 }])
+  assert.deepEqual(streamAccount(wallet)?.positions, [])
+  noteOpened(wallet, [{ symbol: 'SOL', side: 'bid', created_at: Date.now() - 60_000 }])
+  assert.equal(streamAccount(wallet), null, 'callers ask the API')
+  assert.equal(ws.readyState, 3)
+  watchAccount(wallet)
+  const next = FakeSocket.all.at(-1)!
+  assert.notEqual(next, ws)
+  // Another read while the new one opens leaves it alone.
+  noteOpened(wallet, [{ symbol: 'SOL', side: 'bid', created_at: Date.now() - 60_000 }])
+  assert.equal(next.readyState, 0)
+  next.open()
+  next.push({ channel: 'account_positions', data: [{ s: 'SOL', d: 'bid', a: '0.17', p: '60.59', m: '0', f: '0', i: false, l: null, t: Date.now(), I: 'p5' }], li: 2 })
+  assert.equal(streamAccount(wallet)?.positions.length, 1)
+})
+
 test('a position already open when the stream starts takes its opening time from the next API read', () => {
   const wallet = 'EsWeTestWallet2222222222222222222222222222'
   watchAccount(wallet)
@@ -147,8 +252,52 @@ test('a position already open when the stream starts takes its opening time from
   ws.open()
   ws.push({ channel: 'account_positions', data: [{ s: 'ETH', d: 'ask', a: '0.01', p: '3000', m: '0', f: '0', i: false, l: null, t: 1_796_599_000_000, I: 'p9', li: 7 }], li: 7 })
   assert.equal(needsOpened(wallet), true)
+  assert.equal(streamAccount(wallet)!.positions[0].created_at, 0, 'nobody has said yet: never the moment of the message')
   noteOpened(wallet, [{ symbol: 'ETH', side: 'ask', created_at: 1_796_590_000_000 }])
   assert.equal(needsOpened(wallet), false)
   assert.equal(streamAccount(wallet)!.positions[0].created_at, 1_796_590_000_000)
   assert.equal(streamAccount(wallet)!.positions[0].liquidation_price, null)
+})
+
+test('a read before the first snapshot already says when what it finds had opened; the next one makes it sure', () => {
+  const wallet = 'EsWeTestWallet6666666666666666666666666666'
+  const row = (o: Record<string, unknown> = {}) => ({ s: 'SOL', d: 'bid', a: '0.17', p: '60.59', m: '0', f: '0', i: false, l: null, t: 1_796_599_000_000, I: 'p1', ...o })
+  watchAccount(wallet)
+  // The page's first look asks the API: the stream is still opening.
+  noteOpened(wallet, [{ symbol: 'SOL', side: 'bid', created_at: 1_796_590_000_000 }])
+  const ws = FakeSocket.all.at(-1)!
+  ws.open()
+  ws.push({ channel: 'account_positions', data: [row()], li: 1 })
+  assert.equal(streamAccount(wallet)!.positions[0].created_at, 1_796_590_000_000)
+  assert.equal(needsOpened(wallet), true, 'it may be another one that opened in between, so a read is still asked for')
+  noteOpened(wallet, [{ symbol: 'SOL', side: 'bid', created_at: 1_796_590_000_400 }])
+  assert.equal(needsOpened(wallet), false)
+  assert.equal(streamAccount(wallet)!.positions[0].created_at, 1_796_590_000_400)
+  // It closes, and while the connection is made anew another opens on the same side: it hasn't the old one's time.
+  ws.push({ channel: 'account_positions', data: [], li: 2 })
+  const clock = Date.now
+  const t0 = clock()
+  try {
+    Date.now = () => t0 + 41_000
+    watchAccount(wallet)
+    const next = FakeSocket.all.at(-1)!
+    assert.notEqual(next, ws)
+    next.open()
+    next.push({ channel: 'account_positions', data: [row({ I: 'p2' })], li: 1 })
+    assert.equal(streamAccount(wallet)!.positions[0].created_at, 0)
+    assert.equal(needsOpened(wallet), true)
+    // The same when nobody saw it close: the next connection's first message has another one in its place.
+    noteOpened(wallet, [{ symbol: 'SOL', side: 'bid', created_at: 1_796_598_000_000 }])
+    assert.equal(streamAccount(wallet)!.positions[0].created_at, 1_796_598_000_000)
+    Date.now = () => t0 + 82_000
+    watchAccount(wallet)
+    const third = FakeSocket.all.at(-1)!
+    assert.notEqual(third, next)
+    third.open()
+    third.push({ channel: 'account_positions', data: [row({ I: 'p3' })], li: 1 })
+    assert.equal(streamAccount(wallet)!.positions[0].created_at, 0)
+    assert.equal(needsOpened(wallet), true)
+  } finally {
+    Date.now = clock
+  }
 })

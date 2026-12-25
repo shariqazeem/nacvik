@@ -1,0 +1,59 @@
+/* Every market, in one table: only what no other page has. The frame and the type are app/nacvik.css. */
+
+.nv .flow.markets { padding-right: var(--edge); --past: 0px }
+.nv .markets .find input { width: 100%; outline: 0 }
+.nv .kinds-of { display: flex; align-items: center; justify-content: space-between; gap: 28px }
+.nv .kinds-of p { color: var(--grey); margin-top: 10px; white-space: nowrap }
+.nv .markets table { width: 100%; margin-top: 14px; table-layout: fixed; border-collapse: separate; border-spacing: 0; font-size: 17px; letter-spacing: -.01em }
+.nv .markets :is(th, td) { padding: 0; text-align: right; font-weight: 450; white-space: nowrap; border-bottom: 1px solid var(--line) }
+.nv .markets thead th { position: sticky; top: var(--bar); z-index: 1; background: var(--paper) }
+.nv .markets thead button { position: relative; padding: 11px 0; font-size: var(--xs); font-weight: 500; color: var(--grey) }
+.nv .markets thead button::before { content: ''; position: absolute; inset: 0 -10px }
+.nv .markets thead th[aria-sort$=ending] button { color: var(--ink); font-weight: 600 }
+/* the arrow stands before the words, so they end where the numbers under them do */
+.nv .markets .way { position: absolute; left: -15px; top: 50%; width: 9px; height: 6px; margin-top: -2px; opacity: 0; transition: transform .25s var(--out), opacity .2s }
+.nv .markets .way svg { display: block; width: 100%; height: 100% }
+.nv .markets .way.on { opacity: 1 }
+.nv .markets .called .way { left: auto; right: -15px }
+.nv .markets .way.flipped { transform: scaleY(-1) }
+.nv .markets th.called { text-align: left }
+.nv .markets tbody th a { display: flex; align-items: baseline; gap: 10px; min-height: 44px; line-height: 44px; overflow: hidden }
+.nv .markets tbody b { font-weight: 600 }
+.nv .markets tbody .o { align-self: center }
+.nv .markets tbody th span { color: var(--grey); overflow: hidden; text-overflow: ellipsis }
+.nv .markets tbody tr { cursor: pointer }
+.nv .markets tbody tr:active { opacity: .5 }
+.nv .markets :is(.volume, .funding, .lev) { color: var(--grey) }
+.nv .markets .grey { pointer-events: none }
+.nv .markets .grey i { display: block; height: 16px; margin: 14px 0; border-radius: 6px; background: var(--fill) }
+.nv .markets > .sub { margin-top: 18px }
+.nv .markets > .plain { margin-top: 34px }
+.nv .markets .one-of { display: none }
+
+@media (min-width: 760px) {
+  .nv .flow.markets { padding-top: calc(var(--bar) + 6px) }
+  .nv .markets th.called { width: 34% }
+  .nv .markets th.lev { width: 10% }
+}
+/* on a tablet the longest of the words over the columns has its room, from the names */
+@media (min-width: 760px) and (max-width: 999px) {
+  .nv .markets th.called { width: 27% }
+  .nv .markets th.funding { width: 20% }
+}
+@media (hover: hover) {
+  .nv .markets thead button:hover { color: var(--ink) }
+  .nv .markets tbody tr:hover b { text-decoration: underline; text-underline-offset: 4px }
+}
+@media (max-width: 759px) {
+  .nv .flow.markets { padding-top: calc(var(--bar) + 4px); padding-right: 20px }
+  .nv .markets .kinds-of .kinds { flex: 1; min-width: 0 }
+  .nv .markets table { margin-top: 6px; font-size: 18px }
+  .nv .markets :is(.volume, .funding, .lev, .day), .nv .markets .way { display: none }
+  .nv .markets .one-of { display: table-cell; width: 31% }
+  .nv .markets th.called { width: 38% }
+  .nv .markets tbody th a { min-height: 48px; line-height: 48px }
+  .nv .markets .one-of label { position: relative; display: inline-flex; padding: 12px 0; font-size: var(--xs); font-weight: 600; color: var(--ink) }
+  .nv .markets .one-of label span { display: inline-flex; align-items: center; gap: 6px }
+  .nv .markets .one-of label svg { width: 9px; height: 6px }
+  .nv .markets .one-of select { position: absolute; inset: 0; width: 100%; opacity: 0; font-size: 16px; appearance: none }
+}

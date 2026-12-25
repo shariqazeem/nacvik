@@ -1,0 +1,24 @@
+/* Asking it: your question is ../words/words.css; what's here is its answer. */
+
+.nv .says { max-width: 780px; margin-top: 30px; transition: opacity .3s }
+.nv .says.old { opacity: .4 }
+.nv .says p { margin: 0; font-size: clamp(22px, 1.72vw, 26px); line-height: 1.44; letter-spacing: -.016em; text-wrap: pretty }
+.nv .says p + p { margin-top: .85em }
+.nv .says .o { margin-right: 10px }
+.nv .says p > span { animation: nv-said .5s linear backwards }
+.nv .says .link { font-weight: 600; white-space: nowrap }
+.nv .says .link::after { content: ''; position: absolute; inset: -12px -5px }
+.nv .says .thinking { position: relative; padding-left: 26px }
+.nv .says .thinking .o { position: absolute; left: 0; top: 7px; margin: 0; animation: nv-wait 1.6s ease-in-out infinite }
+.nv .says .thinking i:not(.o) { display: block; width: var(--w); height: 16px; margin: 7px 0 16px; border-radius: 4px; background: color-mix(in srgb, var(--line) 58%, var(--paper)) }
+@keyframes nv-wait { 50% { transform: scale(.72) } }
+.nv .asking .wrong p { text-wrap: balance }
+.nv .tell.asking .starts .row > button { display: flex; min-height: 54px; padding: 10px 0; font-size: clamp(22px, 1.8vw, 26px); letter-spacing: -.026em }
+
+@media (max-width: 759px) {
+  .nv .says { margin-top: 22px }
+  .nv .says p { font-size: 19px; line-height: 1.44 }
+  .nv .asking form > p { text-wrap: balance }
+  .nv .tell.asking .starts .row > button { font-size: 21px }
+}
+@media (prefers-reduced-motion: reduce) { .nv .says p > span, .nv .says .thinking .o { animation: none } }

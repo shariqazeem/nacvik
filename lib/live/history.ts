@@ -1,4 +1,4 @@
-import { db } from '@/lib/db'
+import { db, keeps } from '@/lib/db'
 import { pacEquityRange, pacFillsPage, pacLeverages, pacOrdersPage, type PacFillRow, type PacOrderRow } from './pacifica'
 import { fillFromPacifica, type Fill } from './roundtrips'
 
@@ -68,6 +68,14 @@ function ensure() {
       read TEXT,
       at INTEGER NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS pac_ran (
+      key TEXT PRIMARY KEY,
+      wallet TEXT NOT NULL,
+      hi REAL,
+      lo REAL,
+      path TEXT,
+      at INTEGER NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS pac_sync (
       wallet TEXT PRIMARY KEY,
       newest_fill INTEGER,
@@ -80,7 +88,7 @@ function ensure() {
       leverages TEXT
     );
   `)
-  g.__historySchema = SCHEMA
+  if (keeps()) g.__historySchema = SCHEMA
 }
 
 export type SyncState = {
@@ -318,11 +326,8 @@ export function ordersOf(wallet: string): KeptOrder[] {
   return rows.map(r => ({ orderId: r.order_id, symbol: r.symbol, side: r.side, type: r.type, status: r.status, price: r.price, stop: r.stop, amount: r.amount, filled: r.filled, reduceOnly: r.reduce_only === 1, parent: r.parent, at: r.at, updatedAt: r.updated_at }))
 }
 
-/** Wallets whose history is kept, for the engine's sync round. */
-export function syncedWallets(): string[] {
-  ensure()
-  return (db().prepare('SELECT wallet FROM pac_sync').all() as { wallet: string }[]).map(r => r.wallet)
-}
+/** Accounts the engine reads now instead of at its next round: a trade of your agent's has just closed there, and its notice opens it. */
+export const soon = new Set<string>()
 
 function keepEquity(wallet: string, points: { equity: number; at: number }[]) {
   const put = db().prepare('INSERT OR REPLACE INTO pac_equity (wallet, at, equity) VALUES (?, ?, ?)')
@@ -356,6 +361,21 @@ export function readOf(key: string): string | null | undefined {
   ensure()
   const r = db().prepare('SELECT read FROM pac_reads WHERE key = ?').get(key) as { read: string | null } | undefined
   return r ? r.read : undefined
+}
+
+/** What a trade saw while it was open: its best and worst price, and its path (lib/agent/path.ts). */
+export type Ran = { hi: number; lo: number; path: number[] | null }
+
+/** Null when its candles couldn't say, undefined when nobody asked yet. */
+export function ranOf(key: string): Ran | null | undefined {
+  ensure()
+  const r = db().prepare('SELECT hi, lo, path FROM pac_ran WHERE key = ?').get(key) as { hi: number | null; lo: number | null; path: string | null } | undefined
+  return r ? (r.hi != null && r.lo != null ? { hi: r.hi, lo: r.lo, path: r.path ? (JSON.parse(r.path) as number[]) : null } : null) : undefined
+}
+
+export function keepRan(wallet: string, key: string, ran: Ran | null) {
+  ensure()
+  db().prepare('INSERT OR REPLACE INTO pac_ran (key, wallet, hi, lo, path, at) VALUES (?, ?, ?, ?, ?, ?)').run(key, wallet, ran?.hi ?? null, ran?.lo ?? null, ran?.path ? JSON.stringify(ran.path) : null, Date.now())
 }
 
 export function keepRead(wallet: string, key: string, read: string | null) {

@@ -112,8 +112,16 @@ globalThis.fetch = (async (input: string | URL | Request) => {
   if (url.pathname.endsWith('/portfolio')) return ok([{ account_equity: '1000', pnl: '0', timestamp: T0 - 3_600_000 }])
   if (url.pathname.endsWith('/info')) return ok([{ symbol: 'SOL', instrument_type: 'perpetual', max_leverage: 20, min_order_size: '10', tick_size: '0.01', lot_size: '0.01', funding_rate: '0' }])
   if (url.pathname.endsWith('/account/settings')) return ok({ margin_settings: [{ symbol: 'SOL', leverage: 4, isolated: false }] })
+  if (/\/kline/.test(url.pathname) && kline) {
+    const span = { tf: url.searchParams.get('interval')!, from: Number(url.searchParams.get('start_time')), to: Number(url.searchParams.get('end_time')) }
+    klinesAsked.push(span)
+    return ok(kline(span))
+  }
   throw new Error(`blocked ${url}`)
 }) as typeof fetch
+type Span = { tf: string; from: number; to: number }
+let kline: ((s: Span) => Record<string, unknown>[]) | null = null
+const klinesAsked: Span[] = []
 
 const row = (h: number, side: string, amount: number, price: number, entry: number, pnl: number, at: number, order: number) => ({
   history_id: h,
@@ -201,7 +209,8 @@ test('the history is read once, page by page, and reading it again changes nothi
 test('a trade your agent placed through Nacvik is its record, not your lesson', async () => {
   const { db } = await import('../lib/db')
   const { ensure } = await import('../lib/live/store')
-  const { realTrades, lessonsOf } = await import('../lib/live/realtrades')
+  const { realTrades, lessonsOf, itsTrades } = await import('../lib/live/realtrades')
+  const { view } = await import('../lib/views')
   ensure()
   db()
     .prepare("INSERT INTO live_orders (wallet, who, symbol, side, amount, notional, leverage, stop, target, why, order_id, at) VALUES (?, 'agent', 'SOL', 'bid', '1', 100, 3, '97', '106', 'Its reason', 601, 0)")
@@ -209,27 +218,147 @@ test('a trade your agent placed through Nacvik is its record, not your lesson', 
   const t = realTrades(WALLET).find(x => x.openOrders.includes(601))!
   assert.deepEqual([t.who, t.source, t.leverage], ['agent', 'nacvik', 3])
   assert.equal(lessonsOf(WALLET).length, 1)
+  // Its own list has it whole, in the shape its practice has, with what its rules saw and not a word of yours.
+  const its = itsTrades(WALLET)
+  assert.equal(its.length, 1)
+  const v = view(its[0], new Map())
+  assert.deepEqual([v.id, v.who, v.symbol, v.side, v.entry, v.exit, v.stop, v.target, v.leverage, v.reason, v.why], [3, 'agent', 'SOL', 'long', 99, 99.5, 97, 106, 3, 'manual', 'Its reason'])
+  assert.deepEqual([v.status, +v.pnl!.toFixed(2), v.opened_at, v.closed_at], ['closed', 0.4, (T0 + 7_200_000) / 1000, (T0 + 9_000_000) / 1000])
 })
 
-test('the history round looks at an account with no trades every ten minutes, and at a trading one every round', async () => {
+test('one of its trades you added to: its size goes by its own part, once that is settled, and what yours made is no step', async () => {
+  const { db } = await import('../lib/db')
+  const { syncHistory } = await import('../lib/live/history')
+  const { realTrades } = await import('../lib/live/realtrades')
+  const { earnedFor, forgetEarned } = await import('../lib/live/earnedof')
+  const W = 'Added111111111111111111111111111111111111111'
+  const at = (i: number) => T0 + i * 3_600_000
+  // Five trades of its own, each closed a little down. To the last you added ten times its size, and it made $20 in all.
+  fillRows = [0, 1, 2, 3, 4].flatMap(i => {
+    const last = i === 4
+    return [
+      row(9_000 + i * 10, 'open_long', 1, 100, 100, -0.05, at(i), 8_000 + i),
+      ...(last ? [row(9_001 + i * 10, 'open_long', 10, 100, 100, -0.05, at(i) + 60_000, 8_900)] : []),
+      row(9_002 + i * 10, 'close_long', last ? 11 : 1, last ? 102 : 99.8, 100, last ? 20.05 : -0.25, at(i) + 1_800_000, 8_100 + i),
+    ]
+  })
+  orderRows = []
+  for (const i of [0, 1, 2, 3, 4]) db().prepare("INSERT INTO live_orders (wallet, who, symbol, side, amount, notional, leverage, stop, order_id, state, at) VALUES (?, 'agent', 'SOL', 'long', '1', 100, 3, '97', ?, 'sent', ?)").run(W, 8_000 + i, at(i) / 1000)
+  await syncHistory(W)
+  const last = () => realTrades(W).at(-1)!
+  assert.deepEqual([realTrades(W).length, last().who, last().openOrders.length, last().own], [5, 'agent', 2, null])
+  assert.ok(realTrades(W).slice(0, 4).every(t => !('own' in t)))
+  forgetEarned(W)
+  assert.deepEqual([earnedFor(W).trades, earnedFor(W).run], [4, 4], 'the one that isn’t settled yet waits')
+  // Its own part ended $0.40 down: five that lost together, so no step up, whatever yours made beside it.
+  db().prepare('UPDATE live_orders SET closed_at = ?, exit = 102, pnl = -0.4 WHERE wallet = ? AND order_id = 8004').run((at(4) + 1_800_000) / 1000, W)
+  assert.equal(last().own, -0.4)
+  forgetEarned(W)
+  assert.equal(earnedFor(W).perTradeUsd, 25)
+  // And in its favour, the step is its own too.
+  db().prepare('UPDATE live_orders SET pnl = 2 WHERE wallet = ? AND order_id = 8004').run(W)
+  forgetEarned(W)
+  assert.equal(earnedFor(W).perTradeUsd, 50)
+})
+
+test('whose history is read next: where something happened, who’s here, and the rest ever more rarely; an empty account only while someone’s there', async () => {
+  const { keepFills, syncState } = await import('../lib/live/history')
+  const { dueNow, historyRound } = await import('../lib/live/learnreal')
+  const { db } = await import('../lib/db')
+  const [MIN, HOUR, DAY] = [60_000, 3_600_000, 86_400_000]
+  const t = Date.now()
+  const names = ['Trades', 'Empty', 'Never', 'Gone', 'Quiet', 'Fresh'].map(n => n.padEnd(43, '1'))
+  const [TRADES, EMPTY, NEVER, GONE, QUIET, FRESH] = names
+  /** An account whose owner was last here `gone` ago, read `read` ago (null: never), with trades or none. */
+  const put = (wallet: string, gone: number, read: number | null, fills: number) => {
+    db().prepare('INSERT INTO users (wallet, created_at, last_seen) VALUES (?, 0, ?) ON CONFLICT(wallet) DO UPDATE SET last_seen = excluded.last_seen').run(wallet, Math.floor((t - gone) / 1000))
+    db().prepare('DELETE FROM pac_sync WHERE wallet = ?').run(wallet)
+    if (read != null) db().prepare('INSERT INTO pac_sync (wallet, fills, newest_fill, synced_at) VALUES (?, ?, ?, ?)').run(wallet, fills, fills ? 1 : null, t - read)
+  }
+  const due = () => dueNow(t).filter(w => names.includes(w))
+  try {
+    // While you're here, every ten minutes; one with no trades too.
+    put(TRADES, MIN, 9 * MIN, 5)
+    put(EMPTY, MIN, 9 * MIN, 0)
+    assert.deepEqual(due(), [])
+    put(TRADES, MIN, 11 * MIN, 5)
+    put(EMPTY, MIN, 11 * MIN, 0)
+    put(NEVER, MIN, null, 0)
+    // Away since this morning, or for a week: each hour, then once a day. An empty one not at all, whenever that was.
+    put(GONE, 5 * HOUR, 61 * MIN, 5)
+    put(QUIET, 5 * HOUR, 30 * DAY, 0)
+    assert.deepEqual(due(), [TRADES, NEVER, EMPTY, GONE])
+    put(GONE, 5 * HOUR, 50 * MIN, 5)
+    assert.deepEqual(due(), [TRADES, NEVER, EMPTY])
+    put(GONE, 7 * DAY, 20 * HOUR, 5)
+    assert.deepEqual(due(), [TRADES, NEVER, EMPTY])
+    put(GONE, 7 * DAY, 25 * HOUR, 5)
+    assert.deepEqual(due(), [TRADES, NEVER, EMPTY, GONE])
+    // Never read, and gone again: nobody asks any more.
+    put(NEVER, HOUR, null, 0)
+    // The live stream saw a trade the history hasn't: before all the others, however long ago its owner was here.
+    put(FRESH, 3 * DAY, MIN, 0)
+    keepFills(FRESH, [row(77_001, 'open_long', 1, 100, 100, -0.05, t - 5_000, 77_002)])
+    assert.deepEqual(due(), [FRESH, TRADES, EMPTY, GONE])
+
+    // The round reads just these, and none of them again a moment later.
+    process.env.HISTORY_ROUND_MS = '0'
+    fillRows = []
+    orderRows = []
+    const reads = () => names.map(w => (syncState(w).syncedAt ?? 0) >= t)
+    await historyRound()
+    assert.deepEqual(reads(), [true, true, false, true, false, true])
+    assert.ok(!dueNow().some(w => [TRADES, EMPTY, GONE].includes(w)))
+  } finally {
+    for (const w of names) for (const x of ['users', 'pac_sync', 'pac_fills']) db().prepare(`DELETE FROM ${x} WHERE wallet = ?`).run(w)
+  }
+})
+
+test('one whose read fails is left for ten minutes when nobody’s there, and tried in the next round when someone is', async () => {
+  const { dueNow, historyRound } = await import('../lib/live/learnreal')
+  const { db } = await import('../lib/db')
   process.env.HISTORY_ROUND_MS = '0'
-  const { syncHistory, syncState } = await import('../lib/live/history')
+  const W = 'Fails'.padEnd(43, '1')
+  const seen = (ago: number) => db().prepare('INSERT INTO users (wallet, created_at, last_seen) VALUES (?, 0, ?) ON CONFLICT(wallet) DO UPDATE SET last_seen = excluded.last_seen').run(W, Math.floor((Date.now() - ago) / 1000))
+  const fetched = globalThis.fetch
+  try {
+    seen(2 * 86_400_000)
+    db().prepare('INSERT INTO pac_sync (wallet, fills, newest_fill, synced_at) VALUES (?, 3, 1, 5)').run(W)
+    assert.ok(dueNow().includes(W))
+    globalThis.fetch = (async () => {
+      throw new TypeError('fetch failed')
+    }) as typeof fetch
+    await historyRound()
+    assert.ok(!dueNow().includes(W))
+    assert.ok(dueNow(Date.now() + 11 * 60_000).includes(W))
+    seen(0)
+    assert.ok(dueNow().includes(W), 'back again: it’s tried at once')
+  } finally {
+    globalThis.fetch = fetched
+    for (const x of ['users', 'pac_sync']) db().prepare(`DELETE FROM ${x} WHERE wallet = ?`).run(W)
+  }
+})
+
+test('an account where a trade of your agent’s has just closed is read at once, and only that one', async () => {
+  const { soon, syncState } = await import('../lib/live/history')
   const { historyRound } = await import('../lib/live/learnreal')
   const { db } = await import('../lib/db')
   const QUIET = 'Quiet111111111111111111111111111111111111111'
-  // This fake Pacifica gives every account the same fills: none, from here.
-  fillRows = []
-  orderRows = []
-  await syncHistory(QUIET)
-  assert.equal(syncState(QUIET).fills, 0)
-  const was = syncState(QUIET).syncedAt
-  const before = syncState(WALLET).syncedAt
-  await historyRound()
-  assert.equal(syncState(QUIET).syncedAt, was, 'looked at a minute ago: not again')
-  assert.notEqual(syncState(WALLET).syncedAt, before, 'the trading account, every round')
-  db().prepare('UPDATE pac_sync SET synced_at = ? WHERE wallet = ?').run(Date.now() - 11 * 60_000, QUIET)
-  await historyRound()
-  assert.ok(syncState(QUIET).syncedAt! > Date.now() - 60_000, 'ten minutes on, it looks again')
+  db().prepare('INSERT OR IGNORE INTO pac_sync (wallet, fills) VALUES (?, 0)').run(QUIET)
+  const long = Date.now() - 60_000
+  const at = (w: string) => syncState(w).syncedAt
+  process.env.HISTORY_ROUND_MS = '600000'
+  try {
+    db().prepare('UPDATE pac_sync SET synced_at = ?').run(long)
+    assert.deepEqual(await historyRound(), { wallets: 0, added: 0 }, 'between two rounds nothing is read')
+    soon.add(QUIET)
+    assert.equal((await historyRound()).wallets, 1)
+    assert.ok(at(QUIET)! > long, 'also one that had no trades until now')
+    assert.equal(at(WALLET), long, 'the others wait for their round')
+    assert.deepEqual(await historyRound(), { wallets: 0, added: 0 }, 'once')
+  } finally {
+    process.env.HISTORY_ROUND_MS = '0'
+  }
 })
 
 test('a lesson carries its market’s maximum leverage, not the leverage the trade ran at', async () => {
@@ -241,4 +370,48 @@ test('a lesson carries its market’s maximum leverage, not the leverage the tra
   await pacMarkets()
   const after = lessonsOf(WALLET)
   assert.ok(after.every(p => p.max_leverage === 20), 'SOL goes to 20× on Pacifica')
+})
+
+test('how far a closed trade went while it was open is read once, from the candles wholly inside it', async () => {
+  const { readEntries, realTrades, lessonsOf, ranBetween } = await import('../lib/live/realtrades')
+  const { pathsOf } = await import('../lib/agent/paths')
+  const M = 60_000
+  const asked = pathsOf(WALLET)
+  assert.deepEqual([asked.you[1].length, asked.real[3].length, asked.waits], [2, 2, 2], 'until their candles are read: straight lines, and the page knows it')
+  // The first long: 100 to its stop at 98, an hour. It was up to 103.4 in between. A minute that began before it opened
+  // touched 120, and one that ended after it closed fell to 80: neither price was ever its own.
+  kline = ({ tf, from, to }) => {
+    if (tf !== '1m') return [] // the chart before each entry isn't what this test is about
+    const out: Record<string, unknown>[] = []
+    for (let t = Math.floor(from / M) * M; t <= to; t += M) {
+      const i = Math.round((t - from) / M)
+      out.push({ t, o: '100', h: i === 20 ? '103.4' : '100.2', l: i === 40 ? '97.9' : '99.8', c: '100', v: '1' })
+    }
+    out.unshift({ t: from - M / 2, o: '100', h: '120', l: '100', c: '100', v: '1' })
+    out.push({ t: to - M / 2, o: '98', h: '98', l: '80', c: '98', v: '1' })
+    return out
+  }
+  assert.ok(realTrades(WALLET).every(t => t.ran === undefined), 'nobody asked yet')
+  assert.ok(lessonsOf(WALLET).every(p => p.hi === Math.max(p.entry, p.exit!)), 'until then: its entry and its exit')
+  const n = await readEntries(WALLET, 10)
+  assert.ok(n >= 2)
+  const [first] = realTrades(WALLET)
+  assert.deepEqual([first.ran!.hi, first.ran!.lo], [103.4, 97.9])
+  // Its path from the same candles: flat, then its stop, the whole of what it risked.
+  assert.deepEqual([first.ran!.path!.length, first.ran!.path![0], first.ran!.path![12], first.ran!.path!.at(-1)], [25, 0, 0, -1])
+  const lesson = lessonsOf(WALLET).find(p => p.reason === 'stop')!
+  assert.deepEqual([lesson.hi, lesson.lo, JSON.parse(lesson.context!).ran], [103.4, 97.9, true])
+  assert.equal(realTrades(WALLET).find(t => t.closedAt == null)!.ran, undefined, 'an open trade isn’t over yet')
+  // Your agent's own real trade is read the same way, and stands apart from yours.
+  const paths = pathsOf(WALLET)
+  assert.deepEqual([Object.keys(paths.you), Object.keys(paths.real), Object.keys(paths.agent)], [['1'], ['3'], []])
+  assert.deepEqual([paths.you[1].length, paths.real[3].length, paths.real[3].at(-1), paths.waits], [25, 25, 0.25, 0])
+  klinesAsked.length = 0
+  await readEntries(WALLET, 10)
+  assert.equal(klinesAsked.filter(k => k.tf === '1m').length, 0, 'once a trade')
+  kline = null
+  // No candles for a trade long enough to have some: unknown, not "never up". A trade of seconds has only its two prices.
+  const t = { openedAt: T0, closedAt: T0 + 60 * M, entry: 100, exit: 98 }
+  assert.equal(ranBetween(t, [], M), null)
+  assert.deepEqual(ranBetween({ ...t, closedAt: T0 + 40_000 }, [], M), { hi: 100, lo: 98 })
 })

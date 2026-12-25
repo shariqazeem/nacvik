@@ -1,7 +1,7 @@
 import type { Candle, Tf } from './types'
 
 /**
- * Any Solana token, through Jupiter: search by name, symbol or mint, live USD prices, and candles.
+ * A Solana token, through Jupiter: its name, live USD prices, and candles, for the trades somebody practised on one.
  * Reads are cached briefly so many screens share one request.
  */
 
@@ -12,14 +12,9 @@ export type JupToken = {
   mint: string
   symbol: string
   name: string
-  icon: string | null
-  decimals: number
   price: number | null
   change24h: number | null
   liquidity: number | null
-  mcap: number | null
-  holders: number | null
-  verified: boolean
   volume24h: number | null
 }
 
@@ -27,13 +22,8 @@ type RawToken = {
   id: string
   symbol: string
   name: string
-  icon?: string | null
-  decimals: number
   usdPrice?: number | null
   liquidity?: number | null
-  mcap?: number | null
-  holderCount?: number | null
-  isVerified?: boolean
   stats24h?: { priceChange?: number; buyVolume?: number; sellVolume?: number } | null
 }
 
@@ -54,41 +44,11 @@ const toToken = (t: RawToken): JupToken => ({
   mint: t.id,
   symbol: t.symbol,
   name: t.name,
-  icon: t.icon ?? null,
-  decimals: t.decimals,
   price: t.usdPrice ?? null,
   change24h: t.stats24h?.priceChange != null ? t.stats24h.priceChange / 100 : null,
   liquidity: t.liquidity ?? null,
-  mcap: t.mcap ?? null,
-  holders: t.holderCount ?? null,
-  verified: Boolean(t.isVerified),
   volume24h: t.stats24h ? (t.stats24h.buyVolume ?? 0) + (t.stats24h.sellVolume ?? 0) : null,
 })
-
-const searchCache = new Map<string, { at: number; list: JupToken[] }>()
-
-/** Tokens matching a name, symbol or mint, the most liquid first (cached for a minute). */
-export async function jupSearch(query: string): Promise<JupToken[]> {
-  const q = query.trim()
-  if (!q) return []
-  const hit = searchCache.get(q.toLowerCase())
-  if (hit && Date.now() - hit.at < 60_000) return hit.list
-  const rows = await get<RawToken[]>(`${LITE}/tokens/v2/search?query=${encodeURIComponent(q)}`)
-  const list = rows.map(toToken).sort((a, b) => (b.liquidity ?? 0) - (a.liquidity ?? 0))
-  searchCache.set(q.toLowerCase(), { at: Date.now(), list })
-  return list
-}
-
-let trendingCache: { at: number; list: JupToken[] } | null = null
-
-/** What Solana is trading right now (cached for 5 minutes). */
-export async function jupTrending(): Promise<JupToken[]> {
-  if (trendingCache && Date.now() - trendingCache.at < 300_000) return trendingCache.list
-  const rows = await get<RawToken[]>(`${LITE}/tokens/v2/toptrending/24h?limit=40`)
-  const list = rows.map(toToken)
-  trendingCache = { at: Date.now(), list }
-  return list
-}
 
 const tokenCache = new Map<string, { at: number; token: JupToken | null }>()
 

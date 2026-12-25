@@ -1,4 +1,4 @@
-import { db, now } from '@/lib/db'
+import { db, keeps, now } from '@/lib/db'
 import { cleanState, hasLessons, lessonsStrategy, type StartState } from '@/lib/course/start'
 import { basicsOn } from './basics'
 import type { Strategy } from './learn'
@@ -12,7 +12,7 @@ let made = false
 function table() {
   if (made) return
   db().exec('CREATE TABLE IF NOT EXISTS start_here (wallet TEXT PRIMARY KEY, state TEXT NOT NULL, at INTEGER NOT NULL)')
-  made = true
+  made = keeps()
 }
 
 /** Your Start here, or null before you begin it. */

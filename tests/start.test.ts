@@ -14,6 +14,7 @@ process.env.DB_FILE = path.join(dir, 'test.db')
 after(() => fs.rmSync(dir, { recursive: true, force: true }))
 
 const { cleanAnswers, cleanState, hasLessons, learnedLines, lessonsStrategy, lessonsWords, START_N } = await import('../lib/course/start')
+const { rulesOf } = await import('../components/screens/rules/rules')
 const { saveStart, startOf, startingFor } = await import('../lib/agent/start')
 
 const SOL = [{ id: 'pac-SOL', symbol: 'SOL', maxLeverage: 20 }]
@@ -39,6 +40,23 @@ test('your answers write its starting strategy, and say where it came from', () 
     ['Both ways, long and short.', '3× or less.', 'A stop on every trade, about 2% away, like yours.', 'At most 1% of the account at the stop.', 'Your levels first, then its own.'],
   )
   assert.equal(lessonsWords(a), 'both ways, 3×, a stop about 2% away, at most 1% of the account at the stop')
+  // On its rules' page each thing is said once: as a setting, or as a rule of its own.
+  const { settings, extras } = rulesOf(s, 'basics', { best: [], mistakes: [] }, [])
+  assert.deepEqual(
+    [...settings.map(x => x.said.join('').replace(/\u00a0/g, ' ').replace(/\u2060/g, '')), ...extras.map(x => x.text)],
+    [
+      'It goes long and short.',
+      'It goes in at a level that has held.',
+      'It goes only with the 1-hour trend.',
+      'Its stop is 2% away.',
+      'Its target is 4% away.',
+      'It uses 3× at most.',
+      'After a loss it waits an hour.',
+      'SOL first, 3 trades a day at most.',
+      'It loses 1% of the account or less at its stop.',
+      'It trades at your own marks first.',
+    ],
+  )
   // A line drawn first joins the trend; a margin share stays inside its limits.
   assert.equal(lessonsStrategy({ tool: 'trend' }, SOL).entry, 'trend')
   assert.equal(lessonsStrategy({ lev: 1, stopPct: 0.005, risk: 0.02 }, SOL).marginPct, 0.2)

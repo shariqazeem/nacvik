@@ -269,3 +269,35 @@ test('a failed price fetch leans on the last prices only while they’re seconds
   pacDown = false
   Date.now = realNow
 })
+
+test('a page arrives with what is already kept, and never waits for the exchange', async () => {
+  const { firstLook, candlesServed, marketsServed, marketServed, DEEP, FIRST_CANDLES } = await import('../lib/markets/served')
+  const { homeLook } = await import('../lib/example/home')
+  const { unpack } = await import('../lib/markets/pack')
+  const { forgetCharts } = await import('../lib/markets/charts')
+  forgetLastGood()
+  forgetCharts()
+  Date.now = realNow
+  // Nothing kept: the page goes out at once with nothing in it, and what it needs starts loading behind it.
+  pacDown = false
+  const asked = pacAsked
+  assert.deepEqual(firstLook(), { id: 'pac-SOL', listing: null, market: null, candles: null, home: null })
+  await Promise.all([marketsServed(), marketServed('pac-SOL'), candlesServed('pac-SOL', '1h', DEEP), candlesServed('pac-SOL', homeLook().tf, DEEP)])
+  assert.ok(pacAsked > asked)
+  const full = firstLook()
+  assert.deepEqual([full.listing?.value.perps[0].id, full.market?.value.price, full.candles?.rows.length, full.home?.rows.length], ['pac-SOL', 66.83, 5, 5])
+  // Packed for the way, and the same candles again in the browser, but for what was traded in them.
+  const { value: kept } = await candlesServed('pac-SOL', '1h', DEEP)
+  assert.deepEqual(unpack(full.candles!), kept.map(c => ({ ...c, v: 0 })))
+  // Only the newest of a long list travel with the page.
+  assert.ok(FIRST_CANDLES < DEEP)
+  // With the exchange down, minutes later: the hour candles are still good to draw, an old price list isn't.
+  await settle()
+  pacDown = true
+  later(2 * 60_000)
+  const old = firstLook()
+  assert.deepEqual([old.listing, old.market, old.candles?.rows.length], [null, null, 5])
+  await settle()
+  pacDown = false
+  Date.now = realNow
+})

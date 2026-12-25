@@ -1,0 +1,12 @@
+/* Read any trader: only what no other page has. The frame, the column, the lists and the type are app/nacvik.css. */
+
+.nv .read .who h1 { font-size: min(var(--xl), calc(var(--C) / (var(--n, 8) * .44))); outline: 0 }
+.nv .read .point { position: absolute; pointer-events: auto }
+.nv .read .aside b { color: var(--ink); font-weight: 600 }
+
+@media (max-width: 759px) {
+  /* its title and the small ring on one line, the wire, the words, the button */
+  .nv .read .who { position: static }
+  .nv .read .who h1 { position: absolute; left: 20px; top: 74px; margin: 0; font-size: var(--l); letter-spacing: -.04em; line-height: 1 }
+  .nv .read .lead { margin-top: 0; font-size: 16.5px }
+}

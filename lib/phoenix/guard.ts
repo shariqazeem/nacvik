@@ -1,12 +1,14 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { fail, json, signedIn } from '@/lib/api'
+import { justLooking } from '@/lib/open'
 import { isGuest } from '@/lib/session'
 
 /**
  * The Phoenix lab is off unless PHOENIX_LAB=1 on the server: then every lab route answers 404, so it's
- * never open to the public. When on, each route needs a signed-in wallet (not a guest).
+ * never open to the public. When on, each route needs a signed-in wallet (not a guest). A copy to look around in
+ * (lib/open.ts) never has it: nothing may be sent from there.
  */
-export const labOn = () => process.env.PHOENIX_LAB === '1'
+export const labOn = () => process.env.PHOENIX_LAB === '1' && !justLooking()
 
 export type LabBody = Record<string, unknown>
 
