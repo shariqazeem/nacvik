@@ -6,7 +6,7 @@
 .nv .kinds-of p { color: var(--grey); margin-top: 10px; white-space: nowrap }
 .nv .markets table { width: 100%; margin-top: 14px; table-layout: fixed; border-collapse: separate; border-spacing: 0; font-size: 17px; letter-spacing: -.01em }
 .nv .markets :is(th, td) { padding: 0; text-align: right; font-weight: 450; white-space: nowrap; border-bottom: 1px solid var(--line) }
-.nv .markets thead th { position: sticky; top: var(--bar); z-index: 1; background: var(--paper) }
+.nv .markets thead th { position: sticky; top: var(--bar); z-index: 1; background: var(--paper); box-shadow: 0 calc(var(--bar) * -.22) 0 var(--paper) } /* nor does a row come out again between it and the bar */
 .nv .markets thead button { position: relative; padding: 11px 0; font-size: var(--xs); font-weight: 500; color: var(--grey) }
 .nv .markets thead button::before { content: ''; position: absolute; inset: 0 -10px }
 .nv .markets thead th[aria-sort$=ending] button { color: var(--ink); font-weight: 600 }

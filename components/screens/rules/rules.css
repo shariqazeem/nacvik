@@ -45,9 +45,10 @@
 .nv .rules .acts { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-top: 16px }
 
 /* ---- its other values: lines on one scale ---- */
-.nv .values { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(112px, 172px); overflow-x: auto; scrollbar-width: none }
-.nv .values button { display: block; text-align: left }
-.nv .values b { display: flex; align-items: baseline; gap: 8px; font-size: 18px; font-weight: 550; letter-spacing: -.015em; line-height: 24px; color: var(--grey); transition: color .2s }
+/* a column is never narrower than its name, so no name stands on the next one's */
+.nv .values { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(max-content, 172px); overflow-x: auto; scrollbar-width: none }
+.nv .values button { display: block; min-width: 112px; text-align: left }
+.nv .values b { display: flex; align-items: baseline; gap: 8px; padding-right: 16px; font-size: 18px; font-weight: 550; letter-spacing: -.015em; line-height: 24px; color: var(--grey); transition: color .2s }
 .nv .values b > span { border-bottom: 2.5px solid transparent; white-space: nowrap; transition: border-color .2s }
 .nv .values em { font-size: 14.5px; font-weight: 450; letter-spacing: 0; color: var(--grey) }
 .nv .values strong { display: block; margin-top: 6px; font-size: 18px; font-weight: 600; letter-spacing: -.02em; line-height: 22px }
@@ -56,6 +57,7 @@
 .nv .values [aria-checked=true] b > span { border-color: var(--ink) }
 /* the kit gives every svg in a row the size of its arrow: these are drawings */
 .nv .rules .told .inside :is(.wire, .strand) { display: block; width: 100%; height: 104px; margin: 8px 0 0; align-self: auto; opacity: 1; transform: none; transition: none; overflow: visible }
+.nv .rules .told .inside .wire { width: 0; min-width: 100% }
 .nv .rules .told .inside .strand { height: 84px; margin: 0 0 0 calc(6px - 7%) }
 .nv :is(.wire, .thirty) path { fill: none; stroke: var(--agent); stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke }
 .nv :is(.wire, .thirty) .zero { stroke: var(--line); stroke-width: 1.5; stroke-linecap: butt }
@@ -153,7 +155,7 @@
   .nv .rules .inside { padding: 2px 0 20px }
   .nv .rules .fold { margin: 0 -20px }
   .nv .rules .fold > .more { padding: 0 20px }
-  .nv .values { grid-auto-columns: 112px; margin: 0 -20px; padding: 0 20px }
+  .nv .values { grid-auto-columns: max-content; margin: 0 -20px; padding: 0 20px }
   .nv .rules .told .inside .wire { height: 84px }
   /* it fills what the sentences leave of the screen. Which days they are is under the number */
   .nv .its-days { flex: 1 0 auto; display: flex; flex-direction: column; justify-content: flex-end; margin-top: 12px }
