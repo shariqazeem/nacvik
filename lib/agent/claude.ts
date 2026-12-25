@@ -1,6 +1,7 @@
 import Anthropic from '@anthropic-ai/sdk'
 import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod'
 import { z } from 'zod'
+import { deadline } from '@/lib/deadline'
 import { askHourly, spend, wordsHourly, type ClaudeKind, type Purse } from './budget'
 import { asSentence, minus } from './plain'
 import { WAYS } from './ways'
@@ -20,6 +21,8 @@ const FALLBACK = { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'defau
 export const claudeOn = () => Boolean(process.env.ANTHROPIC_API_KEY)
 
 let client: Anthropic | null = null
+/** Three tries of 90 seconds and what lies between them: its library counts up to an answer's first word, and this to its last. */
+const PATIENCE = 300_000
 
 /** A call not made because of the budget: 'day' when today's is spent (or its share of it), 'hour' when this kind's hour is full. */
 export class ClaudeBudgetError extends Error {
@@ -86,7 +89,7 @@ export const StrategyDraft = z.object({
 export type StrategyDraft = z.infer<typeof StrategyDraft>
 
 export async function writeStrategy(record: unknown): Promise<StrategyDraft> {
-  const r = await claude('strategy').beta.messages.parse({
+  const r = await deadline(PATIENCE, signal => claude('strategy').beta.messages.parse({
     model: CLAUDE_MODEL,
     max_tokens: 16000,
     ...FALLBACK,
@@ -98,7 +101,7 @@ export async function writeStrategy(record: unknown): Promise<StrategyDraft> {
         content: `Here is my trading record as JSON: my closed trades (newest first) with the market read when I opened each one, the reason I gave, what I changed before opening, and how it ended; what my record already shows as my best moves and my mistakes, in dollars; a baseline strategy worked out from it; the setups you proposed that I skipped and the corrections I gave you (keep my corrections); my yes or no on your recent trades ("would you have taken it?"); and the limits any strategy must stay inside.\n\nWrite my strategy: how I trade at my best, minus what costs me. The pairs in my record are where you learned how I trade, not a limit: you practise my strategy on any pair. So write rules that hold on any pair, and don't write one that keeps you to certain pairs unless one of my corrections says so. wentForMe and wentAgainstMe are how far price went my way and against me while a trade was open, as fractions of its entry. Never name a trade by its n in what I read: say which one it was, like "your SOL long on 20 Dec".\n\n${JSON.stringify(record)}`,
       },
     ],
-  })
+  }, { signal }))
   if (r.stop_reason === 'refusal' || !r.parsed_output) throw new Error('Your agent couldn’t write a strategy this time.')
   const s = r.parsed_output
   return { ...s, headline: asSentence(s.headline), rules: s.rules.map(q => ({ ...q, text: asSentence(q.text), why: asSentence(q.why) })) }
@@ -136,7 +139,7 @@ export type WordsDraft = z.infer<typeof WordsDraft>
 
 /** Your words, read into the fields a strategy has. Nothing is filled in or improved here: what you didn't say isn't in it. */
 export async function readWords(words: string, pairs: string[]): Promise<WordsDraft> {
-  const r = await claude('words', { hourCap: wordsHourly() }).beta.messages.parse({
+  const r = await deadline(PATIENCE, signal => claude('words', { hourCap: wordsHourly() }).beta.messages.parse({
     model: CLAUDE_MODEL,
     max_tokens: 4000,
     ...FALLBACK,
@@ -148,7 +151,7 @@ export async function readWords(words: string, pairs: string[]): Promise<WordsDr
         content: `I'm giving you a strategy in my own words, for you to trade as I said it. Read it into the fields. Don't improve it and don't choose for me: a number I didn't give is never yours to pick, so leave it out. The app fills in the numbers I didn't give from its basics (a take profit at twice the stop, RSI 30) and shows me which ones, so say nothing about those.\n\nWhat you can read when you trade it: every pair on the list below, closed 15-minute candles, the 1-hour trend, levels price held or turned from on the 1-hour chart, RSI 14 on the 15-minute candles, and how far a pair moved in the last hour. What you can't: other timeframes, other indicators, volume, the order book, news, or moving a stop or closing part of a trade once it's open. Every trade has one entry, one stop and one take profit.\n\nWhere my words ask for something you can't do, keep the rest and say it in leftOut. Say it to me plainly ("I read 15-minute candles, not the 4-hour chart."). ok is false only when nothing in my words says when to go in.\n\nPairs: ${pairs.join(', ')}\n\nMy words: ${JSON.stringify(words)}`,
       },
     ],
-  })
+  }, { signal }))
   if (r.stop_reason === 'refusal' || !r.parsed_output) throw new Error('Your agent couldn’t read that this time. Try again, or say it another way.')
   return r.parsed_output
 }
@@ -166,7 +169,7 @@ export type TradeCall = z.infer<typeof TradeCall>
 
 /** `purse` is who the setup is for: real money may use the part of the day practice can't (./budget.ts). */
 export async function callTrade(setup: unknown, o: { purse?: Purse; words?: boolean } = {}): Promise<TradeCall> {
-  const r = await claude('verdict', { purse: o.purse }).beta.messages.parse({
+  const r = await deadline(100_000, signal => claude('verdict', { purse: o.purse }).beta.messages.parse({
     model: CLAUDE_MODEL,
     max_tokens: 2000,
     ...FALLBACK,
@@ -179,7 +182,7 @@ export async function callTrade(setup: unknown, o: { purse?: Purse; words?: bool
       },
     ],
     // The price moves on while it waits: well under the client's own patience.
-  }, { timeout: 40_000, maxRetries: 1 })
+  }, { timeout: 40_000, maxRetries: 1, signal }))
   if (r.stop_reason === 'refusal' || !r.parsed_output) return { take: false, why: 'Passed: I couldn’t judge this one.' }
   return { ...r.parsed_output, why: minus(r.parsed_output.why) }
 }

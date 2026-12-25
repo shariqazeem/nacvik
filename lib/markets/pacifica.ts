@@ -1,4 +1,5 @@
 import { chartCandles, chartNow, chartPrices } from './charts'
+import { deadline } from '@/lib/deadline'
 import { costOf, countCall, mayCall, noteRate, priorityNow, waitTurn, type Priority } from './pacbudget'
 import { streamPrices } from './pacstream'
 import { FRAME_MS, TF_MS, type Candle, type Category, type Frame, type Tf } from './types'
@@ -56,16 +57,18 @@ async function get<T>(path: string, kind: Priority = priorityNow() ?? 'view'): P
   if (kind === 'background' && !(await waitTurn('background', 20_000, costOf(path)))) throw new MarketDataError('Pacifica is busy; read later')
   if (kind === 'view' && !mayCall('view', costOf(path))) throw new MarketDataError('Pacifica is busy for a moment')
   for (let attempt = 0; ; attempt++) {
-    const r = await fetch(`${PACIFICA_API}${path}`, { signal: AbortSignal.timeout(10_000), cache: 'no-store', headers: CONFIG_KEY ? { 'PF-API-KEY': CONFIG_KEY } : undefined })
-    noteRate(r.headers, r.status)
-    countCall(kind, path, r.status)
+    const { r, body } = await deadline(10_000, async signal => {
+      const r = await fetch(`${PACIFICA_API}${path}`, { signal, cache: 'no-store', headers: CONFIG_KEY ? { 'PF-API-KEY': CONFIG_KEY } : undefined })
+      noteRate(r.headers, r.status)
+      countCall(kind, path, r.status)
+      return { r, body: r.ok ? ((await r.json()) as { success?: boolean; data?: T; error?: string }) : null }
+    })
     // Pacifica limits bursts, as when every cache asks at once after a restart: wait and try again, twice at most.
     if (r.status === 429 && attempt < 2) {
       await new Promise(res => setTimeout(res, backoffMs(r.headers.get('retry-after'), attempt)))
       continue
     }
-    if (!r.ok) throw new MarketDataError(`Pacifica answered ${r.status}`)
-    const body = (await r.json()) as { success?: boolean; data?: T; error?: string }
+    if (!body) throw new MarketDataError(`Pacifica answered ${r.status}`)
     if (body.success === false || body.data == null) throw new MarketDataError(body.error ?? 'Pacifica had no data')
     return body.data
   }

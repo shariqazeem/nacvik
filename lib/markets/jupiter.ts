@@ -1,4 +1,5 @@
 import type { Candle, Tf } from './types'
+import { deadline } from '@/lib/deadline'
 
 /**
  * A Solana token, through Jupiter: its name, live USD prices, and candles, for the trades somebody practised on one.
@@ -29,14 +30,17 @@ type RawToken = {
 
 async function get<T>(url: string): Promise<T> {
   for (let attempt = 0; ; attempt++) {
-    const r = await fetch(url, { signal: AbortSignal.timeout(10_000), cache: 'no-store', headers: { accept: 'application/json' } })
+    const { r, body } = await deadline(10_000, async signal => {
+      const r = await fetch(url, { signal, cache: 'no-store', headers: { accept: 'application/json' } })
+      return { r, body: r.ok ? ((await r.json()) as T) : null }
+    })
     // The free API allows bursts; on a 429 wait a moment and try again.
     if (r.status === 429 && attempt < 2) {
       await new Promise(res => setTimeout(res, 1200 * (attempt + 1)))
       continue
     }
     if (!r.ok) throw new Error(`Jupiter answered ${r.status}`)
-    return (await r.json()) as T
+    return body as T
   }
 }
 

@@ -61,7 +61,7 @@ Next.js 15 and React 19, an always-on engine in TypeScript, and SQLite. Claude w
 | `lib/markets` | Prices and candles from Pacifica and CoinGecko |
 | `lib/course` | Replays, "what if" and the lessons |
 | `engine` | The loop that marks practice trades, looks for setups and looks after real ones |
-| `tests` | 886 tests in 90 files, with a made-up exchange that loses, delays and empties its answers |
+| `tests` | 891 tests in 91 files, with a made-up exchange that loses, delays and empties its answers |
 
 Everything in detail, from the readiness maths to what happens when an order gets no answer: [`docs/ENGINEERING.md`](docs/ENGINEERING.md).
 

@@ -1,4 +1,5 @@
 import { ComputeBudgetProgram, LAMPORTS_PER_SOL, PublicKey, SendTransactionError, SystemProgram, TransactionMessage, VersionedTransaction, type TransactionInstruction } from '@solana/web3.js'
+import { deadline } from '@/lib/deadline'
 import {
   HAWKEYE_SIMULATION_FEE_PAYER,
   OrderFlags,
@@ -114,10 +115,12 @@ async function waitFor(signature: string, timeoutMs = 60_000): Promise<Sent> {
 }
 
 async function markPrice(symbol: string): Promise<number> {
-  const r = await fetch(`${PHOENIX_API}/v1/market/${encodeURIComponent(symbol)}/mark-price`, { cache: 'no-store', signal: AbortSignal.timeout(8_000) })
-  const j = (await r.json().catch(() => null)) as { markPrice?: { price?: number } } | null
+  const [ok, j] = await deadline(8_000, async signal => {
+    const r = await fetch(`${PHOENIX_API}/v1/market/${encodeURIComponent(symbol)}/mark-price`, { cache: 'no-store', signal })
+    return [r.ok, (await r.json().catch(() => null)) as { markPrice?: { price?: number } } | null] as const
+  })
   const p = j?.markPrice?.price
-  if (!r.ok || typeof p !== 'number' || !(p > 0)) throw new Error(`Couldn’t read ${symbol}’s mark price from Phoenix.`)
+  if (!ok || typeof p !== 'number' || !(p > 0)) throw new Error(`Couldn’t read ${symbol}’s mark price from Phoenix.`)
   return p
 }
 

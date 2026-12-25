@@ -1,5 +1,6 @@
 import bs58 from 'bs58'
 import { styleFor, yourLevelsFor } from '@/lib/agent/marks'
+import { deadline } from '@/lib/deadline'
 import nacl from 'tweetnacl'
 import { COINGECKO_ID } from '@/lib/coingecko'
 import { db, event, now } from '@/lib/db'
@@ -1601,14 +1602,16 @@ const RPC = process.env.SOLANA_RPC ?? 'https://api.mainnet-beta.solana.com'
 /** A deposit's status on Solana: confirmed, failed, or none there (`none`). `unknown` is no answer, or not settled yet. Read-only. */
 async function txStatus(sig: string): Promise<'ok' | 'failed' | 'none' | 'unknown'> {
   try {
-    const r = await fetch(RPC, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'getSignatureStatuses', params: [[sig], { searchTransactionHistory: true }] }),
-      signal: AbortSignal.timeout(8_000),
+    const [ok, s] = await deadline(8_000, async signal => {
+      const r = await fetch(RPC, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'getSignatureStatuses', params: [[sig], { searchTransactionHistory: true }] }),
+        signal,
+      })
+      return [r.ok, ((await r.json()) as { result?: { value?: ({ err: unknown; confirmationStatus?: string } | null)[] } }).result?.value?.[0]] as const
     })
-    const s = ((await r.json()) as { result?: { value?: ({ err: unknown; confirmationStatus?: string } | null)[] } }).result?.value?.[0]
-    if (!s) return r.ok && s === null ? 'none' : 'unknown'
+    if (!s) return ok && s === null ? 'none' : 'unknown'
     if (s.err) return 'failed'
     return s.confirmationStatus === 'confirmed' || s.confirmationStatus === 'finalized' ? 'ok' : 'unknown'
   } catch {

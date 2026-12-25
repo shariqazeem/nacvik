@@ -5,6 +5,8 @@
  * and at whatever, the key's calls stay a few a minute, and the check before an order always has its own.
  */
 
+import { deadline } from '@/lib/deadline'
+
 const BASE = 'https://pro-api.coingecko.com/api/v3'
 
 function key(): string {
@@ -15,9 +17,11 @@ function key(): string {
 
 async function get<T>(path: string, params: Record<string, string | number>, ms = 10_000): Promise<T> {
   const url = `${BASE}${path}?${new URLSearchParams(Object.entries(params).map(([k, v]) => [k, String(v)]))}`
-  const r = await fetch(url, { headers: { 'x-cg-pro-api-key': key(), accept: 'application/json' }, cache: 'no-store', signal: AbortSignal.timeout(ms) })
-  if (!r.ok) throw new Error(`CoinGecko ${path} answered ${r.status}`)
-  return (await r.json()) as T
+  return deadline(ms, async signal => {
+    const r = await fetch(url, { headers: { 'x-cg-pro-api-key': key(), accept: 'application/json' }, cache: 'no-store', signal })
+    if (!r.ok) throw new Error(`CoinGecko ${path} answered ${r.status}`)
+    return (await r.json()) as T
+  })
 }
 
 type Shared<T> = { now: (insist?: boolean) => Promise<T | null>; forget: () => void }
