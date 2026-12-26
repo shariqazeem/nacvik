@@ -1,5 +1,6 @@
 import { FRAME_MS, type Candle, type Frame } from '@/lib/markets/types'
 import type { MarkKind, MarkMove } from '@/lib/client/marks'
+import type { Study } from './kinds'
 
 /**
  * The chart, seen from outside. It knows nothing of the ring or of the pages: it gets a canvas, a place, candles and
@@ -17,6 +18,9 @@ export type Box = { x: number; y: number; w: number; h: number }
 
 /** What it's painted with. `colour`: red and green candles in place of hollow and solid ones. */
 export type Look = { paper: string; ink: string; grey: string; faint: string; line: string; agent: string; up: string; down: string; colour: boolean; font: string }
+
+/** What a touch on the chart draws, or measures: that isn't kept. */
+export type Tool = MarkKind | 'measure'
 
 export type Side = 'long' | 'short'
 /** The three lines of a trade. */
@@ -65,14 +69,14 @@ export type OnChart = {
 }
 
 /** A price the market turned at, and when. `half`: half its width as a share of the price, when it's a zone. */
-export type Level = { price: number; at: number[]; role?: 'support' | 'resistance'; touches?: number; half?: number }
+export type Level = { price: number; at: number[]; role?: 'support' | 'resistance'; touches?: number; half?: number; /** What it is, when it's no place price turned at: "Its 24-hour high". */ name?: string }
 
 /**
  * What you drew, as it's saved (lib/client/marks.ts). `pending`: not saved yet, so it's drawn dotted. `fixed`: the page
  * drew it to point something out, so there's nothing to take hold of or to choose.
  */
 export type Mark = { id: number | string; kind: MarkKind; price: number; price2?: number | null; t1?: number | null; t2?: number | null; text?: string | null; pending?: boolean; fixed?: boolean }
-/** The parts of a mark you can hold: a level, a zone's low or high edge, a line's first or second point, a note. */
+/** The parts of a mark you can hold: a level, a zone's low or high edge, the first or second point of a line or a Fib, a note. */
 export type MarkPart = 'p' | 'lo' | 'hi' | 'a' | 'b' | 'n'
 
 /** A band of prices behind the candles, for a lesson: a normal day, what a stop risks, where a long makes money. */
@@ -103,7 +107,7 @@ export type ChartIn = {
   chosen?: number | string | null
   bands?: Band[]
   /** You're marking: what a touch on the chart draws. */
-  tool?: MarkKind | null
+  tool?: Tool | null
   /** How close two prices are to count as one level, as a share. Also how wide a tapped zone starts. */
   tol?: number
   /** The dot can be pulled. */
@@ -114,6 +118,14 @@ export type ChartIn = {
   catch?: (part: Part, price: number) => number
   /** What to say where the candles end, while older ones load. */
   older?: string | null
+  /** Your indicators: on the price, and in strips under it. The same list as before changes nothing. */
+  studies?: Study[]
+  /** The market's 15-minute candles, for what's worked out from a day of them on any size of candle. */
+  quarters?: Candle[] | null
+  /** A price it has room for as it has for a trade's lines, while there's a trade: something else is drawn up to there. */
+  reach?: number | null
+  /** A trade's lines have a second row of words on them. */
+  rows?: boolean
 }
 
 /** How the chart stands in its box. What's left out stays as it was. */
@@ -134,8 +146,8 @@ export type How = {
   edge?: number
 }
 
-/** A finger, a pen or the mouse. `on`: the handle it's on, when it isn't the canvas itself. `lost`: the browser took it away. */
-export type Press = { id: number; x: number; y: number; kind: 'mouse' | 'touch' | 'pen'; t: number; on?: string; lost?: boolean }
+/** A finger, a pen or the mouse. `on`: the handle it's on, when it isn't the canvas itself. `lost`: the browser took it away. `shift`: a mouse with that key down measures. */
+export type Press = { id: number; x: number; y: number; kind: 'mouse' | 'touch' | 'pen'; t: number; on?: string; lost?: boolean; shift?: boolean }
 /** The wheel or two fingers on a trackpad. `pinch`: they're pinching. */
 export type Turn = { x: number; y: number; dx: number; dy: number; pinch?: boolean; t: number }
 
@@ -147,6 +159,7 @@ export type Hit =
   | { on: 'line'; part: Part }
   | { on: 'mark'; id: number | string; part: MarkPart | null }
   | { on: 'level'; i: number }
+  | { on: 'study'; id: string }
   | { on: 'prices' }
   | { on: 'times' }
   | { on: 'candle'; i: number; candle: Candle }
@@ -167,6 +180,8 @@ export type ChartEvent =
   | { what: 'mark'; phase: Phase; id: number | string; part: MarkPart; to: MarkMove }
   /** You tapped a mark, or away from it (null). */
   | { what: 'choose'; id: number | string | null }
+  /** You tapped an indicator's name. */
+  | { what: 'study'; id: string }
   /** What you're drawing. `move`: so far (a line may still miss its second point). `end`: it's whole. */
   | { what: 'draw'; phase: Phase; mark: Omit<Mark, 'id' | 'text' | 'pending'> }
   /** The candle under the crosshair, and the level it's on. null when nobody's reading. */
@@ -232,6 +247,8 @@ export type Chart = {
   rest(price: number): number
   /** The same at the end of all these candles, which the chart may not have yet. */
   restAt(price: number, cs?: Candle[]): number
+  /** Where its lines end on the right, how high and how low its prices go, and the row its times are on. On the frame just painted. */
+  ends(): { xe: number; y0: number; y1: number; times: number }
   x(ms: number): number
   price(y: number): number
   time(x: number): number

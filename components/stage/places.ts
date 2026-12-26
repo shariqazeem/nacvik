@@ -12,13 +12,12 @@ import type { Box } from './chart/types'
 
 /**
  * `first`: the home. `after`: a trade has just closed and winds in. `answer`: the last 30 days, all of them.
- * `trade`: the chart as the tool. `learn`: the same, with the price in the middle and room for what comes next.
- * `past`: one trade played back. `words`: 30 days behind a strategy you typed.
+ * `trade`: the chart as the tool. `past`: one trade played back. `setup`: 30 days of a setup's trades, on the chart.
  * `agent`: its practice, climbing to Ready. `share`: the same, for others to see.
- * `wire`, `account`, `days`: a picture of the page's own, beside the ring; in `account` it ends in the dot.
+ * `wire`, `account`: a picture of the page's own, beside the ring; in `account` it ends in the dot.
  * `corner`: only the small ring.
  */
-export type Place = 'first' | 'after' | 'answer' | 'trade' | 'learn' | 'past' | 'words' | 'agent' | 'share' | 'wire' | 'account' | 'days' | 'corner'
+export type Place = 'first' | 'after' | 'answer' | 'trade' | 'past' | 'setup' | 'agent' | 'share' | 'wire' | 'account' | 'corner'
 
 export type Span = [from: number, to: number]
 /** Where a page's own picture goes. */
@@ -112,14 +111,15 @@ export function standing(place: Place, page: Page): Standing {
 
   // The chart as the tool: prices, times, and room for what comes next.
   const edge = phone ? W - E : colX - 40
-  const tool: Standing['chart'] = { on: true, box: phone ? box(176, top - 46, edge) : box(164, H - 158, edge), now: edge - (phone ? 150 : slim ? 140 : 200), quiet: 0, tone: 1, step: null }
+  const tool: Standing['chart'] = { on: true, box: phone ? box(176, top - 46, edge) : box(164, H - 158, edge), now: edge - (phone ? 150 : slim ? 156 : 200), quiet: 0, tone: 1, step: null }
 
   // Its practice, climbing to Ready, and the ring at its end.
   const half = phone ? 44 : Math.min(clamp(H * 0.116, 84, 112), W * 0.078)
   const rim = half * full
   const gap = phone ? 14 : slim ? 16 : 26
+  // (On a phone, under what the page says of the setup it has, and the ring at the top of it clear of that.)
   const climb: Room = phone
-    ? { x: E, w: W - E * 2 - rim * 2 - gap, y0: low ? 112 : 142, y1: top - (low ? 68 : 88) }
+    ? { x: E, w: W - E * 2 - rim * 2 - gap, y0: place === 'agent' ? (low ? 160 : 174) : low ? 112 : 142, y1: top - (low ? 68 : 88) }
     : { x: E, w: colX - (slim ? 36 : 56) - rim * 2 - gap - E, y0: H * 0.262, y1: H * 0.79 }
   const end: Standing['ring'] = {
     x: climb.x + climb.w + gap + rim,
@@ -165,21 +165,13 @@ export function standing(place: Place, page: Page): Standing {
     case 'trade':
       // On a phone its question can be longer than what usually stands beside the ring: the chart begins under it.
       return at(small, phone && free.over != null ? { ...tool, box: box(Math.max(176, over - 6), top - 46, edge) } : tool, live)
-    case 'learn': {
-      if (phone) return at(small, { ...tool, now: W * 0.4, step: 5 }, live)
-      // The chart begins under the page's words. On a tablet the day drawn in ink has its line of words between them, as on a
-      // phone (components/screens/learn/spray.ts), and what comes next goes as far as the prices. On a laptop those words
-      // stand at its end and need their room there: in a narrow window you stand further left.
-      const y = Math.max(164, over + (slim ? 38 : -2))
-      const now = Math.round(slim ? edge * 0.42 : Math.min(edge * 0.55, edge * 0.73 - 175))
-      return at(small, { ...tool, box: box(y, H - 158, edge), now, step: slim ? 5 : 7.4 }, live)
-    }
     case 'past':
       return at(small, tool, none)
-    case 'words':
+    case 'setup':
+      // All 30 days of them fit, in 4-hour candles. On a laptop they begin under what the page says of them, and the live price stands clear of the prices beside it: nearer, the chart fades it.
       return phone
-        ? at(small, { ...tool, box: box(over + 26, top - 40, edge), now: edge - 14, quiet: 1, tone: 1, step: (edge - 44) / 181 }, live)
-        : at(small, { ...tool, now: edge - 78, step: (edge - 78 - E / 2) / 181 }, live)
+        ? at(small, { ...tool, box: box(176, top - 46, edge), now: edge - 14, quiet: 1, step: (edge - 44) / 181 }, live)
+        : at(small, { ...tool, box: box(Math.max(164, over - 2), H - 158, edge), now: edge - 118, step: (edge - 118 - E / 2) / 181 }, live)
     case 'agent':
       return flat ?? at(end, blank, { at: 'start', r: phone ? 8 : 11 }, climb)
     case 'share': {
@@ -192,8 +184,6 @@ export function standing(place: Place, page: Page): Standing {
       return at(phone ? small : end, blank, none)
     case 'account':
       return at(small, blank, { at: 'end', r: phone ? 9 : 11 }, { ...room, w: (phone ? W - E : edge) - E - (phone ? 14 : 24), y1: phone ? room.y1 : under - 64 })
-    case 'days':
-      return at(small, blank, none, { ...room, w: edge - E - (phone ? 26 : 60), y1: phone ? room.y1 : foot - 20 })
     case 'corner':
       return at(small, blank, none)
   }

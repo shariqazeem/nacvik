@@ -5,7 +5,7 @@ import { aboutMark, cameWords } from '../components/screens/trade/marks'
 const H = 3_600_000
 /** Hours of candles that go through these closes, each a little wider than its step. */
 const hours = (closes: number[]) => closes.map((c, i) => ({ ts: 1_700_000_000_000 + i * H, h: Math.max(c, closes[i - 1] ?? c) + 0.05, l: Math.min(c, closes[i - 1] ?? c) - 0.05, c }))
-const o = { its: [] as number[], tol: 0.003, now: 1_700_000_000 + 40 * 3600 }
+const o = { its: [] as number[], tol: 0.003, now: 1_700_000_000 + 40 * 3600, price: null as number | null }
 
 test('what price did there, in one sentence', () => {
   const h = (came: number, turned: number, through: number, now = false) => cameWords({ came, turned, through, now }, 'in 5 days')
@@ -42,4 +42,17 @@ test('a zone and a line say where they are, and what price did there', () => {
 
 test('a note says itself', () => {
   assert.deepEqual(aboutMark({ kind: 'note', price: 57, t1: 1_700_000_000, text: 'Bounced here twice' }, { ...o, hourly: [] }), { title: 'Your note', why: '“Bounced here twice”' })
+})
+
+test('a Fib says how much of the move price has taken back', () => {
+  const up = { kind: 'fib' as const, price: 50, price2: 60, t1: 1_700_000_000, t2: 1_700_036_000 }
+  const why = (price: number | null, m = up) => aboutMark(m, { ...o, hourly: [], price }).why
+  assert.equal(aboutMark(up, { ...o, hourly: [], price: 56 }).title, 'Your Fib, 0.618 at 53.82')
+  assert.equal(why(56), 'Price has taken back 40% of the move')
+  assert.equal(why(61), 'Price has gone on, above where it ended')
+  assert.equal(why(49.5), 'Price has taken all of the move back')
+  assert.equal(why(null), undefined)
+  const down = { ...up, price: 60, price2: 50 }
+  assert.equal(why(56, down), 'Price has taken back 60% of the move')
+  assert.equal(why(49, down), 'Price has gone on, below where it ended')
 })

@@ -1,9 +1,8 @@
 import type { Strategy } from './learn'
 
 /**
- * The basics, which it practises from the moment you connect, before it has your strategy: what Learn teaches
- * first. A level the price has held, the 1-hour trend, a stop on every trade with a take profit twice as far, and
- * its starting size. Never tuned to recent prices: they're the textbook, and its practice on them shows how the
+ * The basics, which it practises from the moment you connect, before it has your strategy: a level the price has
+ * held, the 1-hour trend, a stop on every trade with a take profit twice as far, and its starting size. Never tuned to recent prices: they're the textbook, and its practice on them shows how the
  * textbook does now. They never count toward ready; your trades replace them.
  */
 export const BASICS: Omit<Strategy, 'markets'> = {

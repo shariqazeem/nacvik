@@ -8,7 +8,7 @@ import type { Candle, Tf } from '../lib/markets/types'
  * what's counted here is how often it's asked.
  */
 
-const { chartCandles, chartNow, chartPrices, forgetCharts } = await import('../lib/markets/charts')
+const { chartCandle, chartCandles, chartNow, chartPrices, forgetCharts, hearChart } = await import('../lib/markets/charts')
 const { priorityNow } = await import('../lib/markets/pacbudget')
 
 const H = 3_600_000
@@ -230,4 +230,82 @@ test('a chart nobody has looked at for an hour is let go', async () => {
   await get()
   pass(61 * 60_000, 109)
   assert.equal(chartNow('SOL', '1h', 200, read), null)
+})
+
+// ================================================================ Pacifica's own candle of a chart
+
+const word = (x: Candle, symbol = 'SOL', tf: Tf = '1h') => chartCandle(symbol, tf, x)
+
+test('a chart that’s followed shows the exchange’s own candle, and a read of it is never due', async () => {
+  await get()
+  now += 1_000
+  word({ ts: TEN, o: 110, h: 118.5, l: 103.25, c: 111, v: 640 })
+  // The price that comes with every market’s is older, and moves nothing while the candle itself comes.
+  price(109)
+  assert.deepEqual(last(await get()), { ts: TEN, o: 110, h: 118.5, l: 103.25, c: 111, v: 640 })
+  for (let k = 0; k < 3; k++) {
+    const at = TEN + k * H
+    for (let t = now; t < at + H; t += 5_000) {
+      now = t
+      word({ ts: at, o: 110, h: 119, l: 103, c: 112 + k, v: 700 })
+    }
+    // Its last word comes after the next one's first, just after the hour.
+    now = at + H + 650
+    word({ ts: at + H, o: 112 + k, h: 112 + k, l: 112 + k, c: 112 + k, v: 1 })
+    word({ ts: at, o: 110, h: 119.5, l: 103, c: 112.5 + k, v: 701 })
+    now += 10_000
+    word({ ts: at + H, o: 112 + k, h: 113 + k, l: 112 + k, c: 113 + k, v: 3 })
+    const rows = await get()
+    await settle()
+    assert.deepEqual(rows.slice(-2), [
+      { ts: at, o: 110, h: 119.5, l: 103, c: 112.5 + k, v: 701 },
+      { ts: at + H, o: 112 + k, h: 113 + k, l: 112 + k, c: 113 + k, v: 3 },
+    ])
+  }
+  assert.equal(asked.length, 1)
+})
+
+test('without the last word on a candle, it’s read again once it has closed; with a whole one missing, before it’s shown', async () => {
+  await get()
+  now = TEN + H - 4_000
+  word({ ts: TEN, o: 110, h: 118, l: 103, c: 111, v: 640 })
+  now = TEN + H + 9_000
+  word({ ts: TEN + H, o: 111, h: 112, l: 111, c: 112, v: 2 })
+  await get()
+  await settle()
+  assert.deepEqual(asked.map(x => x.lane), [undefined, 'background'])
+  // Two hours nobody heard a word of.
+  now = TEN + 3 * H + 60_000
+  word({ ts: TEN + 3 * H, o: 111, h: 112, l: 111, c: 112, v: 2 })
+  await get()
+  assert.equal(asked.length, 3)
+  assert.equal(asked[2].lane, undefined, 'whoever looks waits for it')
+})
+
+test('when the candles stop coming, the prices move the chart again', async () => {
+  await get()
+  word({ ts: TEN, o: 110, h: 118, l: 103, c: 111, v: 640 })
+  pass(3_000, 90)
+  assert.equal(last(await get()).c, 111)
+  pass(6_000, 90)
+  assert.deepEqual(last(await get()), { ts: TEN, o: 110, h: 118, l: 90, c: 90, v: 640 })
+  assert.equal(asked.length, 1)
+})
+
+test('whoever listens hears a chart move, from its own candle or from the price, until they stop', async () => {
+  await get()
+  const heard: Candle[] = []
+  const stop = hearChart('SOL', '1h', c => heard.push(c))
+  const other: Candle[] = []
+  hearChart('SOL', '15m', c => other.push(c))
+  price(107)
+  word({ ts: TEN, o: 110, h: 118, l: 103, c: 111, v: 640 })
+  price(200)
+  assert.deepEqual(heard.map(c => [c.c, c.v]), [[107, 5], [111, 640]])
+  // A chart nobody has read yet can be listened to as well.
+  word({ ts: TEN, o: 1, h: 1, l: 1, c: 1, v: 1 }, 'SOL', '15m')
+  assert.equal(other.length, 1)
+  stop()
+  word({ ts: TEN, o: 110, h: 118, l: 103, c: 112, v: 641 })
+  assert.equal(heard.length, 2)
 })

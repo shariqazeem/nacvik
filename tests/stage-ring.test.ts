@@ -420,7 +420,7 @@ test('every loop has a lane of its own, yours and its', () => {
 
 // ================================================================ where things stand
 
-const PLACES: Place[] = ['first', 'after', 'answer', 'trade', 'learn', 'past', 'words', 'agent', 'share', 'wire', 'account', 'days', 'corner']
+const PLACES: Place[] = ['first', 'after', 'answer', 'trade', 'past', 'setup', 'agent', 'share', 'wire', 'account', 'corner']
 /** Real windows, and what the words leave free in them: a phone's stack begins near its middle. */
 const WINDOWS = [[1440, 900], [1440, 780], [1366, 650], [1280, 720], [1920, 1080], [1024, 768], [820, 700], [390, 844], [360, 640], [430, 932]]
 const pageOf = (W: number, H: number, more: Partial<Page> = {}): Page => {
@@ -447,14 +447,18 @@ test('on every page and in every window the ring is all there, clear of the bar 
       }
 })
 
-test('Learn: a tablet gives what comes next its room, and no chart begins over the words', () => {
-  for (const [W, H, words] of [[768, 1024, 212], [820, 1180, 212], [912, 1368, 189], [1040, 780, 189], [1440, 900, 166]]) {
-    const s = standing('learn', pageOf(W, H, { free: { top: null, over: words, under: null } }))
-    assert.ok(s.chart.box.y >= words - 2, `${W}x${H}: the chart begins at ${s.chart.box.y}, the words end at ${words}`)
-    // Right of you, without the prices and, on a laptop, without the words at the threads' end.
-    const threads = s.chart.box.w - s.chart.now - (W < 1000 ? 58 : 166)
-    assert.ok(threads > 155, `${W}x${H}: ${threads} px for the threads`)
-  }
+test('where the prices stand beside the chart, the live one is clear of them: nearer than this the chart fades it', () => {
+  // Their column is up to 72 px wide (BTC), and the dot is gone within 12 px of it, going from 46 (chart.ts).
+  let looked = 0
+  for (const [W, H] of WINDOWS)
+    for (const place of PLACES) {
+      const s = standing(place, pageOf(W, H))
+      if (!s.chart.on || s.dot.at !== 'price' || s.chart.quiet > 0) continue
+      looked++
+      const column = W < 760 ? 58 : 72
+      assert.ok(s.chart.now <= s.chart.box.x + s.chart.box.w - column - 46, `${place} ${W}x${H}: ${(s.chart.box.x + s.chart.box.w - s.chart.now).toFixed(0)} from the edge`)
+    }
+  assert.ok(looked >= 14, `${looked}`)
 })
 
 test('ready and trading stand in the same place, so nothing moves aside as you go in', () => {

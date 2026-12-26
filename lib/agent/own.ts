@@ -167,7 +167,7 @@ export function problemOf(c: OwnCond, o: { onePair: boolean }): string | null {
 
 // ---- in words ------------------------------------------------------------------------------------------------
 
-const CHART: Record<OwnTf, string> = { '15m': 'the 15-minute chart', '1h': 'the 1-hour chart', '4h': 'the 4-hour chart', '1d': 'the daily chart' }
+export const CHART: Record<OwnTf, string> = { '15m': 'the 15-minute chart', '1h': 'the 1-hour chart', '4h': 'the 4-hour chart', '1d': 'the daily chart' }
 const n2 = (x: number) => String(Number(x.toFixed(2)))
 const usd = (x: number) => `$${Number(x.toPrecision(8)).toLocaleString('en-US', { maximumFractionDigits: 10 })}`
 

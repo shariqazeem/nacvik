@@ -5,8 +5,11 @@ import { pressOf } from './listen'
 import { OVER } from './touch'
 import type { Chart, Handle, Mark } from './types'
 
-/** What a handle says. `name` and `value` are for a screen reader: "Stop", "56.48, loses $0.65". `words` stand beside it. */
-export type Said = { name: string; value: string; words?: string; good?: boolean }
+/**
+ * What a handle says. `name` and `value` are for a screen reader: "Stop", "56.48, loses $0.65". `words` stand beside it, and
+ * `more` in small letters beyond them, for as many pixels as there are up to the chart's numbers.
+ */
+export type Said = { name: string; value: string; words?: string; good?: boolean; more?: ((room: number) => string) | null }
 
 /** The words of a line can stand over other lines: paper round every letter, in one stroke behind them. */
 const HALO = { WebkitTextStroke: '6px var(--paper)', paintOrder: 'stroke fill' } as const
@@ -101,6 +104,7 @@ export function Handles({ chart, follow, say, onRemove }: {
             <>
               <i />
               <b className="num" style={HALO} />
+              <small className="num" style={HALO} />
             </>
           )}
         </button>
@@ -139,24 +143,29 @@ function dress(el: HTMLElement, h: Handle, said: Said | null, heard: Said | null
   if (dot) return
   if (el.classList.contains('bare') !== h.bare) el.classList.toggle('bare', h.bare)
   if (el.classList.contains('good') !== !!said.good) el.classList.toggle('good', !!said.good)
-  const b = el.lastElementChild as HTMLElement
-  const words = said.words ?? ''
-  if (b.textContent !== words) {
-    b.textContent = words
-    // Measured again only when there are more letters or fewer: asking a page for a width isn't free.
-    if (b.dataset.n !== String(words.length)) {
-      b.dataset.n = String(words.length)
-      b.dataset.w = String(b.offsetWidth)
-    }
-  }
+  const b = el.children[1] as HTMLElement
+  const more = el.children[2] as HTMLElement
+  const widest = Math.max(written(b, said.words ?? ''), written(more, said.more?.(h.room) ?? ''))
   // They begin at its left edge, beside your price, or clear of a finger, and further left when the chart's numbers are in the way.
   const from = kind === 'entry' ? 14 : h.covered ? 13 : -9
-  const at = Math.min(from, h.room - Number(b.dataset.w ?? 0))
+  const at = Math.min(from, h.room - widest)
   const left = `${Math.round(22 + at)}px`
-  if (b.style.left !== left) b.style.left = left
+  for (const w of [b, more]) if (w.style.left !== left) w.style.left = left
   // Too long to stand clear of their own line: it stops for them.
   b.toggleAttribute('data-on', h.covered && at < 5)
   // Your price has its words close by, as long as they stand beside it and not over it.
   const off = h.covered ? OVER : kind === 'entry' && at < from - 2 ? 40 : 25
   css('--side', `${h.below ? off : -off}px`)
+  css('--more', `${h.below ? off + 19 : -off - 19}px`)
+}
+/** Puts words there, and says how wide they are. Measured again only when there are more letters or fewer: asking a page for a width isn't free. */
+function written(el: HTMLElement, words: string): number {
+  if (el.textContent !== words) {
+    el.textContent = words
+    if (el.dataset.n !== String(words.length)) {
+      el.dataset.n = String(words.length)
+      el.dataset.w = String(el.offsetWidth)
+    }
+  }
+  return words ? Number(el.dataset.w ?? 0) : 0
 }

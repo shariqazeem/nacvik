@@ -9,10 +9,11 @@ import { money, signed } from '@/lib/agent/steps'
  * them (lib/push/send.ts), paced, so the web app never talks to a push service. A notice has a key, so one
  * thing is never sent twice, and a deadline after which it isn't worth sending (an ask that has expired).
  * What sends one: your agent asks, your agent opens a trade on its own, a stop or take profit fills on one
- * of its trades (or Pacifica liquidates it), and real trading stops for the day.
+ * of its trades (or Pacifica liquidates it), and real trading stops for the day. And, for whoever asked: your setup
+ * comes up, and your agent opens a practice trade on it.
  */
 
-export type NoticeKind = 'ask' | 'fill' | 'close' | 'stop' | 'hello' | 'ready'
+export type NoticeKind = 'ask' | 'fill' | 'close' | 'stop' | 'hello' | 'ready' | 'setup'
 export type Notice = {
   kind: NoticeKind
   /** Once only: a second notice with the same key is dropped. */
@@ -29,7 +30,7 @@ export type Notice = {
   endpoint?: string
 }
 
-const SCHEMA = 1
+const SCHEMA = 2
 const g = globalThis as unknown as { __pushSchema?: number }
 
 export function ensurePush() {
@@ -64,6 +65,7 @@ export function ensurePush() {
     );
     CREATE INDEX IF NOT EXISTS push_outbox_by_status ON push_outbox (status, at);
     CREATE INDEX IF NOT EXISTS push_outbox_sent ON push_outbox (wallet, sent_at);
+    CREATE TABLE IF NOT EXISTS push_practice (wallet TEXT PRIMARY KEY, at INTEGER NOT NULL);
   `)
   if (keeps()) g.__pushSchema = SCHEMA
 }
@@ -134,7 +136,9 @@ export function subscribe(wallet: string, sub: PushSubscriptionInput, replaces?:
       key: `hello:${crypto.createHash('sha256').update(s.endpoint).digest('base64url').slice(0, 16)}:${t}`,
       endpoint: s.endpoint,
       title: 'Notifications are on',
-      body: 'You’ll hear when your agent asks, when it opens a trade, when a stop or take profit fills, and if real trading stops for the day.',
+      body: tellsPractice(wallet)
+        ? 'You’ll hear when your setup comes up, when your agent asks, and when a stop or take profit fills.'
+        : 'You’ll hear when your agent asks, when it opens a trade, when a stop or take profit fills, and if real trading stops for the day.',
       url: '/agent',
       until: t + 600,
     })
@@ -159,6 +163,17 @@ export function walletOfEndpoint(endpoint: string | null | undefined): string | 
 export function pushCount(wallet: string): number {
   ensurePush()
   return (db().prepare('SELECT COUNT(*) AS n FROM push_subs WHERE wallet = ?').get(wallet) as { n: number }).n
+}
+
+/** Whether you hear of its practice trades too. No money moves in them, so nobody does who hasn't asked. */
+export function tellsPractice(wallet: string): boolean {
+  ensurePush()
+  return Boolean(db().prepare('SELECT 1 FROM push_practice WHERE wallet = ?').get(wallet))
+}
+export function tellPractice(wallet: string, on: boolean) {
+  ensurePush()
+  if (on) db().prepare('INSERT OR IGNORE INTO push_practice (wallet, at) VALUES (?, ?)').run(wallet, now())
+  else db().prepare('DELETE FROM push_practice WHERE wallet = ?').run(wallet)
 }
 
 // ---- the outbox ----
@@ -218,6 +233,21 @@ export function fillNotice(o: { account: Account; id: number; symbol: string; si
     url: '/agent',
     until: now() + 3_600,
     tag: `trade-${o.account}-${o.id}`,
+  }
+}
+
+/** Your setup has come up, and your agent opened a practice trade on it. All of it is here, for whoever wants to take it too: a tap opens its chart. */
+export function setupNotice(o: { id: number; name: string; symbol: string; side: string; entry: number; stop: number | null; target: number | null; why: string }): Notice {
+  const lines = [o.stop != null ? `stop ${px(o.stop)}` : null, o.target != null ? `target ${px(o.target)}` : null].filter(Boolean).join(', ')
+  return {
+    kind: 'setup',
+    key: `setup:${o.id}`,
+    title: `${o.name}: ${o.side} ${o.symbol} at ${px(o.entry)}`,
+    body: `${o.why}${lines ? ` ${lines[0].toUpperCase()}${lines.slice(1)}.` : ''} Your agent is in with practice money.`,
+    url: `/trade?m=${encodeURIComponent(`pac-${o.symbol}`)}`,
+    // Half an hour on, price is somewhere else.
+    until: now() + 1_800,
+    tag: `trade-practice-${o.id}`,
   }
 }
 

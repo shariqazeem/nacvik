@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { useHx } from '@/components/app/state'
 import { Switch, wrong } from '@/components/ui/kit'
 import { setCandleTone, useCandleTone } from '@/lib/client/candletone'
-import { usePush } from '@/lib/client/push'
+import { usePush, useToldOfPractice } from '@/lib/client/push'
 
 /** What this device remembers: night, the colour of the candles, and notifications. They're last: a browser without them has nothing there, and nothing moves. */
 export function Switches({ yours }: { yours?: boolean }) {
@@ -19,7 +19,21 @@ export function Switches({ yours }: { yours?: boolean }) {
         Red and green candles
       </Switch>
       {yours && <Notices />}
+      {yours && <Practised />}
     </div>
+  )
+}
+
+/** Its practice trades too: only where notifications are on. */
+function Practised() {
+  const push = usePush()
+  const told = useToldOfPractice()
+  const [why, setWhy] = useState<string | null>(null)
+  if (push.state !== 'on' || !told.known) return null
+  return (
+    <Switch on={told.on} onFlip={on => told.turn(on).then(() => setWhy(null), e => setWhy(wrong(e)))} note={why}>
+      Its practice trades too
+    </Switch>
   )
 }
 

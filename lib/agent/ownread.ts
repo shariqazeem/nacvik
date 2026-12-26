@@ -140,7 +140,7 @@ const signalOf = (of: OwnOf) => (_c: Candle[], i: number, _n: number, _k: number
   return s / 3
 }
 
-const typical = (x: Candle) => (x.h + x.l + x.c) / 3
+export const typical = (x: Candle) => (x.h + x.l + x.c) / 3
 
 /** Money flow: RSI's question asked of the money that changed hands, over exactly n candles. */
 function mfiAt(c: Candle[], i: number, n: number): number | null {
@@ -246,8 +246,8 @@ const bottom = (c: Candle[], from: number, to: number) => {
   return x
 }
 
-/** Every value at the i-th candle of its chart, `n` its length and `k` its factor. */
-const AT: Record<OwnOf, (c: Candle[], i: number, n: number, k: number, same: Same) => number | null> = {
+/** Every value at the i-th candle of its chart, `n` its length and `k` its factor. The chart draws its lines with the same sums (./ownline.ts). */
+export const AT: Record<OwnOf, (c: Candle[], i: number, n: number, k: number, same: Same) => number | null> = {
   close: (c, i) => c[i].c,
   open: (c, i) => c[i].o,
   high: (c, i) => c[i].h,

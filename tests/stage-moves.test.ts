@@ -172,9 +172,9 @@ test('a low phone whose words need all of it: the page goes without its chart, a
 test('a climb too low to say anything is left out, and it can be lower once you are in the ring', () => {
   const at = (top: number, inside: boolean) => standing('agent', { W: 375, H: 553, phone: true, slack: 0, free: { top, over: null, under: null }, inside })
   const high = (l: ReturnType<typeof standing>) => l.room.y1 - l.room.y0
-  assert.equal(high(at(217, true)), 37)
-  assert.ok(!at(217, true).flat && at(217, false).flat, 'at 37 px it only stands once you are in')
-  assert.ok(!at(228, false).flat, 'at 48 px it always does')
-  assert.ok(at(172, true).flat, 'and with no room it never does')
-  assert.ok(at(172, true).ring.R < at(217, true).ring.R, 'the ring is the small one then')
+  assert.equal(high(at(265, true)), 37)
+  assert.ok(!at(265, true).flat && at(265, false).flat, 'at 37 px it only stands once you are in')
+  assert.ok(!at(276, false).flat, 'at 48 px it always does')
+  assert.ok(at(220, true).flat, 'and with no room it never does')
+  assert.ok(at(220, true).ring.R < at(265, true).ring.R, 'the ring is the small one then')
 })

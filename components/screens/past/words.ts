@@ -78,5 +78,5 @@ export function address(path: string, asked: Record<string, string | null | unde
   return s ? `${path}?${s}` : path
 }
 
-/** A line never ends inside "1-hour", nor between a number and what it counts: "4 trades", "3× leverage", "1% away". */
-export const wholeWords = (s: string) => s.replace(/(\d)-(?=hour)/g, '$1-\u2060').replace(/(\d[\d,.]*[×%]?) (?=[a-z])/g, '$1\u00a0')
+/** A line never ends inside "1-hour", nor between a number and what it counts: "4 trades", "3× leverage", "1% away", "9 EMA", "14:20 UTC". */
+export const wholeWords = (s: string) => s.replace(/(\d)-(?=hour)/g, '$1-\u2060').replace(/(\d[\d,.]*[×%]?) (?=[a-z]|[A-Z]{2})/g, '$1\u00a0')

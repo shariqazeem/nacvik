@@ -82,6 +82,22 @@ export function rsi(candles: Candle[], period = 14): number | null {
 }
 
 /**
+ * The highest and the lowest price of the `h` hours before the last closed candle, and when each was: what a breakout has
+ * to pass. Null without that many candles.
+ */
+export function edgesOf(m15: Candle[], h: number, fineMin = 15): { hi: number; lo: number; hiAt: number; loAt: number } | null {
+  const n = Math.round((h * 60) / fineMin)
+  if (m15.length < n + 2) return null
+  const over = m15.slice(-n - 2, -2)
+  let [top, low] = [over[0], over[0]]
+  for (const c of over) {
+    if (c.h > top.h) top = c
+    if (c.l < low.l) low = c
+  }
+  return { hi: top.h, lo: low.l, hiAt: top.ts, loAt: low.ts }
+}
+
+/**
  * `m15` is the fine timeframe with the forming candle last: 15-minute candles live, and on an hourly Hard
  * Day the hourly candles themselves (`fineMin` 60), so "the last hour" stays an hour either way.
  */
@@ -118,9 +134,8 @@ export function readCandles(m15: Candle[], h1: Candle[], price: number, fineMin 
         heldPullbackDown: trend === 'down' && ema15 != null && k.h >= ema15 && k.c < ema15 && k.c <= k.o,
         last: { c: k.c, up: k.c > k.o, rsi: rsi(m15.slice(-101, -1)), rsiWas: rsi(m15.slice(-102, -2)) },
         range: RANGES.flatMap(h => {
-          const n = Math.round((h * 60) / fineMin)
-          const over = m15.length >= n + 2 ? m15.slice(-n - 2, -2) : []
-          return over.length ? [{ h, hi: Math.max(...over.map(c => c.h)), lo: Math.min(...over.map(c => c.l)) }] : []
+          const e = edgesOf(m15, h, fineMin)
+          return e ? [{ h, hi: e.hi, lo: e.lo }] : []
         }),
       }
     : {}

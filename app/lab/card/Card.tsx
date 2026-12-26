@@ -27,7 +27,7 @@ export function Card() {
           <br />
           that trades for you.
         </h1>
-        <p>It learns from your trades. It can’t use your money until its practice beats luck and you unlock it.</p>
+        <p>It learns from your trades and your chart. It can’t use your money until its practice beats luck and you unlock it.</p>
       </Say>
       <Beside at="you">
         <b>You</b>

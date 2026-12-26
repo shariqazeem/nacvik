@@ -81,7 +81,7 @@ export function TradesOf({ t, ring, left, go, log, foot }: { t: All; ring: RingI
   const pairs = useMemo(() => pairsOf(list, by === 'practice' ? t.pairs : undefined), [list, by, t.pairs])
   const pick = (what: string | null) => ({ on: which === what, onPick: () => show(at({ only: which === what ? null : what })) })
 
-  const { dayOf } = useDays()
+  const { dayOf, dayIn } = useDays()
   const names: Of[] = ['yours', 'practice', ...(hasReal ? (['real'] as const) : []), ...(t.given ? (['theirs'] as const) : [])]
   const no = by === 'you' ? (t.not.length ? `${t.not.length} didn’t go through` : null) : log == null || by === 'giver' ? null : 'Why it said no'
   const noAt = at({ why: true })
@@ -108,7 +108,7 @@ export function TradesOf({ t, ring, left, go, log, foot }: { t: All; ring: RingI
       {!why && list.length > 0 && (
         <div className="sums scroll" role="group" aria-label="Show only">
           <ul>
-            <Sum name={t.more[by] ? `Newest ${sum.n}` : count(sum.n, 'trade')} value={sum.n > 1 ? `since ${dayOf(list[list.length - 1].at)}` : dayOf(list[0].closedAt!)} {...pick(null)} />
+            <Sum name={t.more[by] ? `Newest ${sum.n}` : count(sum.n, 'trade')} value={sum.n > 1 ? `since ${dayIn(list[list.length - 1].at)}` : dayOf(list[0].closedAt!)} {...pick(null)} />
             {/* One trade says all of this itself. */}
             {sum.n > 1 && sum.won > 0 && <Sum name={`${sum.won} won`} value={each(sum.win, sum.won)} {...pick('won')} />}
             {sum.n > 1 && sum.lost > 0 && <Sum name={`${sum.lost} lost`} value={each(sum.loss, sum.lost)} {...pick('lost')} />}

@@ -150,9 +150,32 @@ test('zones, lines and notes keep their shapes, and trades read them where they 
   assert.deepEqual([l2.price, l2.t1, l2.price2, l2.t2], [58, t1, 61, t2 + 3_600])
   // Where it trades: the zone's top with price above it, the line where it runs now; never a note.
   const ys = marks.yourLevels(marks.marksOf(w, 'SOL'), 59.5, t1 + 3_600)
-  assert.deepEqual(ys.map(y => y.to).sort(), ['into your zone $57.400–$58.200', 'to your rising line at $59.000'])
+  assert.deepEqual(ys.map(y => y.to).sort(), ['into your zone $57.40–$58.20', 'to your rising line at $59.00'])
   assert.equal(ys.find(y => y.kind === 'zone')?.price, 58.2)
   assert.deepEqual(marks.yourLevels([z], 57.8, t1), [], 'price inside a zone has nothing to bounce from')
+})
+
+test('a Fib is kept the way it was drawn, and it trades at its 0.5 and 0.618', () => {
+  const w = signIn().wallet
+  const t1 = 1_765_000_000
+  const up = marks.addMark(w, 'SOL', { kind: 'fib', price: 50, price2: 60, t1, t2: t1 + 36_000 }, 1_000)
+  assert.deepEqual([up.kind, up.price, up.price2, up.t1, up.t2], ['fib', 50, 60, t1, t1 + 36_000])
+  // From the end back to the start is another one: then 0 is where the first one began.
+  const back = marks.addMark(w, 'ETH', { kind: 'fib', price: 60, price2: 50, t1: t1 + 36_000, t2: t1 }, 1_000)
+  assert.deepEqual([back.price, back.price2, back.t1, back.t2], [60, 50, t1 + 36_000, t1])
+  const at = (l: number[]) => l.map(p => Number(p.toFixed(6)))
+  assert.deepEqual(at(marks.pricesOf(up, t1)), [55, 53.82])
+  assert.deepEqual(at(marks.pricesOf(back, t1)), [55, 56.18])
+  assert.deepEqual(at(marks.marksAt(marks.allMarks(w), 'SOL', 5_000)), [55, 53.82], 'a trade there was at your mark')
+  assert.deepEqual(marks.yourLevels([up], 57, t1).map(y => [y.kind, Number(y.price.toFixed(6)), y.to]), [['level', 55, 'to the 0.5 of your Fib at $55.00'], ['level', 53.82, 'to the 0.618 of your Fib at $53.82']])
+  const moved = marks.moveMark(w, up.id, { price2: 62, t2: t1 + 40_000 }, 2_000)
+  assert.deepEqual([moved.price, moved.price2, moved.t2], [50, 62, t1 + 40_000])
+  assert.throws(() => marks.addMark(w, 'SOL', { kind: 'fib', price: 57, t1, t2: t1 + 60 }), /two points/)
+  assert.throws(() => marks.addMark(w, 'SOL', { kind: 'fib', price: 57, price2: 57.01, t1, t2: t1 + 60 }), /two different prices/)
+  assert.throws(() => marks.addMark(w, 'SOL', { kind: 'fib', price: 57, price2: 58, t1 }), /points on the chart/)
+  // It says nothing about how you draw your levels.
+  assert.equal(marks.styleFor(w).tool, null)
+  assert.equal(marks.styleFor(w).counts.fib, 2)
 })
 
 test('zones, lines and notes over the API', async () => {
@@ -166,6 +189,8 @@ test('zones, lines and notes over the API', async () => {
   const note = await (await marksRoute.POST(req('/api/marks', you, { symbol: 'SOL', kind: 'note', price: 57, t1, text: 'Funding flipped' }))).json()
   assert.equal(note.marks.length, 3)
   assert.equal((await marksRoute.POST(req('/api/marks', you, { symbol: 'SOL', kind: 'circle', price: 57 }))).status, 400)
+  const fib = await (await marksRoute.POST(req('/api/marks', you, { symbol: 'SOL', kind: 'fib', price: 50, t1, price2: 60, t2: t1 + 3_600 }))).json()
+  assert.deepEqual([fib.mark.kind, fib.marks.length], ['fib', 4])
 })
 
 // ---- passing an agent on ----

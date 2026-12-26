@@ -37,7 +37,7 @@ export function Stage() {
   const brought = useScene(s => s?.candles !== undefined)
   const priced = useScene(s => s?.price !== undefined)
   /** The chart is something to work with here, not a picture. */
-  const works = useScene(s => !!s?.market && ['trade', 'learn', 'past', 'words'].includes(s.place))
+  const works = useScene(s => !!s?.market && ['trade', 'past', 'setup'].includes(s.place))
   const empty = useScene(s => s?.empty ?? null)
 
   const say = useCallback((h: Handle): Said => sceneNow()?.say?.(h) ?? { name: h.key, value: '' }, [])

@@ -7,7 +7,7 @@ import { useCallback, type AnchorHTMLAttributes, type ReactNode } from 'react'
 /** What stays in the address from page to page: a labelled example, and a development preview. */
 const KEPT = ['demo', 'preview'] as const
 
-/** The address of a page, with what's kept: in an example, to('/agent') is '/agent?demo=ready'. */
+/** The address of a page, with what's kept: in an example, to('/agent') is '/agent?demo=ready'. Home is the way out of it. */
 export function useTo() {
   const q = useSearchParams()
   const kept = KEPT.map(k => [k, q.get(k)] as const).filter(([, v]) => v)
@@ -18,8 +18,8 @@ export function useTo() {
       const [rest, hash] = href.split('#')
       const [path, qs] = rest.split('?')
       const p = new URLSearchParams(qs)
-      for (const [k, v] of new URLSearchParams(key)) if (!p.has(k)) p.set(k, v)
-      return `${path}?${p}${hash ? `#${hash}` : ''}`
+      for (const [k, v] of new URLSearchParams(key)) if (!p.has(k) && !(path === '/' && k === 'demo')) p.set(k, v)
+      return `${path}${p.size ? `?${p}` : ''}${hash ? `#${hash}` : ''}`
     },
     [key],
   )

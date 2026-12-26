@@ -1,6 +1,6 @@
 /*
- * Nacvik's service worker, for notifications only: your agent asks, opens a trade on its own, a stop or take
- * profit fills on one of its trades, or real trading stops for the day. The server sends a push, this shows
+ * Nacvik's service worker, for notifications only: your setup comes up, your agent asks, opens a trade on its own, a
+ * stop or take profit fills on one of its trades, or real trading stops for the day. The server sends a push, this shows
  * it, and a tap opens the page it names. No caching and no fetch handler: pages load the way they always do.
  */
 

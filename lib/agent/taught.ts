@@ -11,6 +11,7 @@ import { SAYS } from './lines'
 import { plainly } from './ownread'
 import { clock, LEAVE_AFTER, OWN_MOST, ownSides, problemOf, saysWhen, spanWords, SPEC, timeOnly, type Own, type OwnCond, type OwnHours, type OwnLeave, type OwnSide, type OwnValue } from './own'
 import { PRACTICE_PER_DAY } from './pairrecord'
+import { setupOf, type SetupKey } from './setups'
 import { RANGE_H, RSI_LOW, rangeFrom, rsiFrom, type Way } from './ways'
 
 /**
@@ -446,13 +447,14 @@ export function setTaughtKeep(wallet: string, keep: Taught['keep']): boolean {
   return true
 }
 
-/** What the screens show of it, beside what it learned. Your words themselves stay in /api/agent/teach. */
-export type TaughtInfo = { at: number; since: number; keep: Taught['keep'] }
+/** What the screens show of it, beside what it learned. Your words themselves stay in /api/agent/teach; `setup`: they're one of the setups it comes with. */
+export type TaughtInfo = { at: number; since: number; keep: Taught['keep']; setup?: SetupKey }
 
 /** What your agent knows, with the strategy you gave it laid in while it trades by it. What it learned stays underneath. */
 export function withTaught(learned: Learned, wallet: string): Learned {
   const t = taughtOf(wallet)
   if (!t || t.at == null) return learned
-  const taught: TaughtInfo = { at: t.at, since: t.since ?? t.at, keep: t.keep }
+  const its = setupOf(t.words)
+  const taught: TaughtInfo = { at: t.at, since: t.since ?? t.at, keep: t.keep, ...(its && { setup: its.key }) }
   return t.keep === 'given' ? { ...learned, strategy: t.strategy, needed: 0, taught } : { ...learned, taught }
 }

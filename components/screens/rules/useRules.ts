@@ -34,7 +34,7 @@ export type RulesView = Pick<Mine, 'state' | 'example' | 'name' | 'its'> & {
   settings: (Setting & { since: Since | null })[]
   extras: Extra[]
   headline: string | null
-  /** Until then it practises what you showed it, in the lessons or in your first practice trades. Else the basics. */
+  /** Until then it practises what you showed it, in your first practice trades. Else the basics. */
   shown: boolean
   /** Your trades until it writes its own from them. None, and it's writing them. */
   needed: number

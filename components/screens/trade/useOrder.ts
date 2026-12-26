@@ -4,11 +4,10 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type { ChartEvent } from '@/components/stage/chart'
 import { tell } from '@/components/ui/tell'
 import type { Money, Pos } from '@/components/venue/store'
-import type { Carried } from '@/lib/client/carry'
 import { riskCapUsd } from '@/lib/live/limits'
 import type { Market } from '@/lib/markets/types'
 import type { Side } from '@/lib/practice/math'
-import { broughtAt } from './brought'
+import { broughtAt, type Brought } from './brought'
 import { fateOf, lastLine, type Reading } from './fate'
 import { useHand, type Held } from './hand'
 import { away, cameDown, DAY, fitted, keeps, leastLoses, specOf, type Draft, type Kept, type Lines, type Order, type Purse } from './order'
@@ -116,9 +115,9 @@ export function useOrder(o: {
     [key, hand],
   )
 
-  const latest = useRef({ kept, price, linesFor, purse, levels })
+  const latest = useRef({ kept, price, linesFor, levels })
   useLayoutEffect(() => {
-    latest.current = { kept, price, linesFor, purse, levels }
+    latest.current = { kept, price, linesFor, levels }
   })
   /** How the last one you sent here stands, asked at the very moment it matters. */
   const stands = useCallback(() => (key ? orders.all()[key] : undefined), [key])
@@ -151,13 +150,13 @@ export function useOrder(o: {
     },
     [note, stands, forget, start.amount, start.lev, o.maxLev],
   )
-  /** One you set up somewhere else. Its stop is yours, like one you pulled there. */
+  /** Your agent's trade, as one of yours. Its stop counts as yours, like one you pulled there. */
   const bring = useCallback(
-    (c: Carried) => {
-      const { price: p, linesFor: usual, purse, levels } = latest.current
+    (c: Brought) => {
+      const { price: p, linesFor: usual, levels } = latest.current
       if (!p || !spec || stands()?.is === 'going') return
       const own = usual(c.side, Math.max(1, Math.min(start.lev, o.maxLev)))
-      const d = broughtAt(c, { price: p, spec, purse, start: { amount: start.amount, lev: start.lev }, maxLev: o.maxLev, usual: own, levels })
+      const d = broughtAt(c, { price: p, spec, start: { amount: start.amount, lev: start.lev }, maxLev: o.maxLev, usual: own, levels })
       edits.current = []
       note('stop', share(p, own.stop), share(p, d.stop))
       forget()

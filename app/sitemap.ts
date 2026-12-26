@@ -11,8 +11,6 @@ export default function sitemap(): MetadataRoute.Sitemap {
   const pages: MetadataRoute.Sitemap = [
     { url: `${site}/`, changeFrequency: 'daily', priority: 1 },
     { url: `${site}/trade`, changeFrequency: 'daily', priority: 0.9 },
-    { url: `${site}/learn`, changeFrequency: 'daily', priority: 0.7 },
-    { url: `${site}/learn/moves`, changeFrequency: 'daily', priority: 0.5 },
     { url: `${site}/agents`, changeFrequency: 'daily', priority: 0.6 },
     { url: `${site}/how`, changeFrequency: 'weekly', priority: 0.6 },
     { url: `${site}/read`, changeFrequency: 'weekly', priority: 0.7 },

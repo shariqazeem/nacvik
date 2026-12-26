@@ -9,6 +9,7 @@ import type { Taken } from '@/lib/agent/change'
 import type { Drift } from '@/lib/agent/edit'
 import type { Strategy } from '@/lib/agent/learn'
 import type { MarketRead } from '@/lib/agent/market-read'
+import type { Watching } from '@/lib/agent/watching'
 import type { Inherited } from '@/lib/agent/inherit'
 import type { LeftOut, TaughtRule } from '@/lib/agent/taught'
 import type { Count } from '@/lib/agent/since'
@@ -206,7 +207,7 @@ const EMPTY_PROPOSALS: { proposals: Proposal[] } = { proposals: [] }
 const EMPTY_RULES: { rules: CoachRule[]; waits: Record<string, number> } = { rules: [], waits: {} }
 
 /** A GET that answers `empty` when you're signed out or the endpoint isn't there yet. */
-async function soft<T>(url: string, empty: T): Promise<T> {
+export async function soft<T>(url: string, empty: T): Promise<T> {
   const r = await reach(url, { cache: 'no-store' })
   if (r.status === 401 || r.status === 403 || r.status === 404) return empty
   const body = (await r.json().catch(() => undefined)) as unknown
@@ -215,11 +216,11 @@ async function soft<T>(url: string, empty: T): Promise<T> {
 }
 
 /** Its climb too: on other rules its practice starts again, though no trade has closed (lib/client/paths.ts). */
-function refreshAll(qc: QueryClient) {
+export function refreshAll(qc: QueryClient) {
   return Promise.all(['agent', 'agent-paths', 'real', 'me'].map(k => qc.invalidateQueries({ queryKey: [k] })))
 }
 
-function useWallet(): string | null {
+export function useWallet(): string | null {
   return useSession().data?.wallet ?? null
 }
 
@@ -253,6 +254,19 @@ export function useOwnNow(market: string | null): MarketRead['own'] | null {
     refetchInterval: 60_000,
   })
   return (market && data?.own) || null
+}
+
+/** What your agent waits for right now: the pair that's nearest to a trade by its rules, and what keeps its practice from trading today (GET /api/agent/watch). Null until it's known. */
+export function useWatching(on: boolean): Watching | null {
+  const wallet = useWallet()
+  const { data } = useQuery({
+    queryKey: ['agent', 'watch', wallet],
+    queryFn: () => soft<Watching>('/api/agent/watch', { near: null, held: null }),
+    enabled: Boolean(wallet && on),
+    staleTime: 15_000,
+    refetchInterval: 30_000,
+  })
+  return (on && data) || null
 }
 
 /** What your agent asks right now, practice and real, newest first. */

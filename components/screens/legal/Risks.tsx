@@ -98,7 +98,7 @@ export function Risks() {
 
       <Part id="credits" title="Credits">
         <p>
-          Market history and the second price check: Data by CoinGecko API.
+          The second price check, and a coin’s rank, size and moves: Data by CoinGecko API.
         </p>
       </Part>
     </Doc>

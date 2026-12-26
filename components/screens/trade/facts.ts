@@ -3,14 +3,14 @@ import { cash } from '@/components/ui/Numbers'
 import { usd } from '@/lib/client/format'
 import { OPEN_SLIP } from '@/lib/live/limits'
 import type { Side } from '@/lib/practice/math'
-import { away, type Order } from './order'
+import type { Order } from './order'
 import { shortOf } from './start'
 
 /**
  * What stands beside an order: its size and what it costs, where its leverage closes it out, and then only what's worth
  * knowing about this one, two lines at most. Pure.
  */
-export type Fact = { key: 'size' | 'liq' | 'touch' | 'limit' | 'day' | 'hold'; words: string; /** Its last words. A press on them says what's in the loss at the stop. */ opens?: string }
+export type Fact = { key: 'size' | 'liq' | 'touch' | 'limit' | 'days' | 'hold'; words: string; /** Its last words. A press on them says what's in the loss at the stop. */ opens?: string }
 
 /** A size in words: whole dollars, once a few cents say nothing. */
 export const about = (n: number) => cash(n >= 50 ? Math.round(n) : n)
@@ -47,8 +47,8 @@ export function factsOf(o: {
   /** A hand is on it, and what's wrong with it is only said once that lets go. */
   waits?: boolean
   price: number
-  /** A normal day here, as a share of the price. */
-  normal: number | null
+  /** How many of its last days are drawn into it, for someone who sees them for the first time. */
+  days?: number | null
   /** What holding it costs an hour, as a share of its size: longs pay when it's over zero. */
   funding: number | null
   /** Prices it has turned at. */
@@ -63,11 +63,11 @@ export function factsOf(o: {
     // Past it, the order's own sentence names it, unless that has to wait.
     else if (r.loses > r.cap * NEAR && (r.loses <= r.cap + 0.005 || o.waits)) more.push({ key: 'limit', words: `Your limit is ${usd(r.cap)} a trade` })
   }
-  more.push(o.normal != null && o.normal >= away(o.price, r.stop) ? { key: 'day', words: 'A normal day goes past this stop' } : null)
   if (o.funding != null && Math.abs(o.funding) * 24 >= 0.0005) {
     const day = r.size * o.funding * 24 * (side === 'long' ? 1 : -1)
     if (Math.abs(day) >= 0.01) more.push({ key: 'hold', words: day > 0 ? `Holding it costs ${usd(day)} a day` : `Holding it pays you ${usd(-day)} a day` })
   }
+  if (o.days) more.push({ key: 'days', words: `Each thread is one of the last ${o.days} days` })
   return [
     sizeOf(r.size, o.symbol, r.fees),
     { key: 'liq', words: lev === 1 && side === 'long' ? 'No leverage to close you out' : `${lev}× closes you out at ${priceWords(r.liq)}` },

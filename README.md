@@ -2,21 +2,23 @@
 
 **Train the agent that trades for you.**
 
-Trade perps on Solana with your own USDC, and an AI agent learns how you trade. It practises on live prices with practice money. It can't use your USDC until its practice beats luck and you unlock it.
+Chart and trade perps on Solana with your own USDC, and your AI agent trades your setup when you can't. It practises on live prices with practice money first. It can't use your USDC until its practice beats luck and you unlock it.
 
 **[nacvik.xyz](https://nacvik.xyz)** · [Pitch deck](https://nacvik.xyz/deck) · [A real trade from start to finish, 2:20](https://youtu.be/_14SzwDI3aM) · [@nacvik](https://x.com/nacvik)
 
-![Nacvik on a laptop and a phone](docs/screens/home.jpg)
+![On a laptop, a SOL chart with two averages on it and the button "Trade this for me". On a phone, the trades that setup would have made in the last 30 days](docs/screens/home.jpg)
+
+<sub>Two averages on your chart, one press on "Trade this for me", and you see every trade they would have made in the last 30 days. This one lost $10.14, so you know that before your agent does anything with it.</sub>
 
 ## How it works
 
-1. **You trade.** 80 markets, from $10, with a stop on every order. Paste an address you already trade with on Pacifica and it starts from that history.
-2. **It learns.** Your closed trades, the levels you draw and what you do in the middle of a trade become its rules. Each rule shows the trades it came from. Or type how you trade in your own words, down to the signals you go in and out on, and see that run on the last 30 days before you keep it.
-3. **It practises.** Practice money, live prices, any pair, all day. Claude says yes or no to every setup, with its reason.
+1. **You chart and trade.** 80 markets, from $10, with a stop on every order. Sixteen indicators, six drawing tools and candles that move every second. When you set a stop, the chart shows on how many of the last 30 days it would have been hit.
+2. **You give your agent a setup.** An indicator on your chart, a ready-made setup, or your own words, down to the signals you go in and out on. Or it learns one from your trades, and every rule shows the trades it came from. You see each trade a setup would have made in the last 30 days before you pick it, losses included.
+3. **It practises.** Practice money, live prices, any pair, all day. Claude says yes or no to every setup, with its reason, and you can be told each time yours comes up.
 4. **It says when it's ready.** Only when luck alone would do as well at most 1 time in 20.
 5. **You unlock it.** Hold a button and it trades your balance: $25 a trade and 3× to start, and its day ends at your daily loss limit. One tap takes it back.
 
-No wallet yet? Open any market and pull the black dot: it's a real order on the live price, with what it loses at its stop in front of you. It asks for a wallet only when you want to open it.
+No wallet yet? The chart is free and needs none. Pull the black dot: it's a real order on the live price, with what it loses at its stop in front of you. It asks for a wallet only when you want to open it.
 
 ## Why "ready" means something
 
@@ -48,20 +50,20 @@ The code, the data and the results are in [`research/ready-rule`](research/ready
 | How fast leverage liquidates: a 20× SOL long opened at midnight was gone the same day on 150 of 364 days | [`research/liquidation`](research/liquidation) |
 | The ready rule, tested on strategies with no edge | [`research/ready-rule`](research/ready-rule) |
 
-**What isn't there yet.** Every real order so far is our own: 15 by 22 December, placed by hand. No agent has been unlocked yet, ours included: it's still learning, and its practice hasn't beaten luck.
+**What isn't there yet.** Every real order so far is our own: 16 by 26 December, placed by hand. No agent has been unlocked yet, ours included: it's still learning, and its practice hasn't beaten luck.
 
 ## How it's built
 
-Next.js 15 and React 19, an always-on engine in TypeScript, and SQLite. Claude writes the strategies and judges every setup. CoinGecko checks every real price and measures how much each market moves.
+Next.js 15 and React 19, an always-on engine in TypeScript, and SQLite. Claude writes the strategies and judges every setup. CoinGecko checks every real price, and Claude sees the market around each setup from its data.
 
 | Folder | What's in it |
 | --- | --- |
 | `lib/agent` | How it learns, practises, gets ready and takes a strategy in your words |
 | `lib/live` | Real money: keys, orders, stops, limits, the live test |
 | `lib/markets` | Prices and candles from Pacifica and CoinGecko |
-| `lib/course` | Replays, "what if" and the lessons |
+| `lib/course` | Replays, "what if" and what each trade taught |
 | `engine` | The loop that marks practice trades, looks for setups and looks after real ones |
-| `tests` | 1,002 tests in 98 files, with a made-up exchange that loses, delays and empties its answers |
+| `tests` | 1,136 tests in 107 files, with a made-up exchange that loses, delays and empties its answers |
 
 Everything in detail, from the readiness maths to what happens when an order gets no answer: [`docs/ENGINEERING.md`](docs/ENGINEERING.md).
 

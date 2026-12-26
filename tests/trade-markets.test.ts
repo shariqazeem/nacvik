@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { inOrder, sorted } from '../components/screens/markets/sort'
 import { find, fundingWords, kindsOf, nameOf, noteOf, usualFunding } from '../components/screens/trade/find'
 import type { Market } from '../lib/markets/types'
 
@@ -50,4 +51,26 @@ test('beside its symbol: its name while you search, and what holding it costs wh
   assert.deepEqual(of('SP500', '500'), [])
   assert.deepEqual(of('WIF', ' '), [])
   assert.deepEqual(of('GOLD', ''), ['Longs pay', '0.05%'])
+})
+
+test('markets sort by any column, and what isn’t known comes last', () => {
+  const m = (symbol: string, change24h: number | null, volume24h: number) => ({ id: symbol, symbol, change24h, volume24h, price: 1, maxLeverage: 10 }) as unknown as Market
+  const list = [m('B', 0.02, 5), m('A', null, 9), m('C', -0.01, 1), m('D', 0.02, 7)]
+  const by = (o: Parameters<typeof sorted>[1]) => sorted(list, o).map(x => x.symbol).join('')
+  assert.equal(by({ by: 'day', down: true }), 'DBCA')
+  assert.equal(by({ by: 'day', down: false }), 'CDBA')
+  assert.equal(by({ by: 'volume', down: true }), 'ADBC')
+  assert.equal(by({ by: 'name', down: false }), 'ABCD')
+})
+
+test('the market you name is the first, whatever the table is sorted by: Enter opens that one', () => {
+  const m = (symbol: string, change24h: number, volume24h: number) => ({ id: symbol, symbol, change24h, volume24h, price: 1, maxLeverage: 10 }) as unknown as Market
+  // What's found for "eth", the closest first: Ethena's name begins with it.
+  const some = [m('ETH', 0.019, 130), m('ETHFI', 0.01, 2), m('ENA', 0.021, 148)]
+  const by = (o: Parameters<typeof sorted>[1], typed: string) => inOrder(some, o, typed).map(x => x.symbol)
+  assert.deepEqual(by({ by: 'volume', down: true }, 'eth'), ['ETH', 'ETHFI', 'ENA'])
+  assert.deepEqual(by({ by: 'day', down: true }, 'eth'), ['ETH', 'ENA', 'ETHFI'])
+  assert.deepEqual(by({ by: 'day', down: false }, ' Eth '), ['ETH', 'ETHFI', 'ENA'])
+  assert.deepEqual(by({ by: 'day', down: true }, 'et'), ['ENA', 'ETH', 'ETHFI'])
+  assert.deepEqual(by({ by: 'volume', down: true }, ''), ['ENA', 'ETH', 'ETHFI'])
 })

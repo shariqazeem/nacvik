@@ -6,6 +6,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import type { Market } from '@/lib/markets/types'
 import type { Side } from '@/lib/practice/math'
 import type { PositionView } from '@/lib/views'
+import { useWithLive } from '@/lib/client/live'
 import { readFillsNow, useMarket, useMarkets, useMe, usePrices, useSession, type Me, type Prices } from '@/lib/client/hooks'
 import * as realApi from '@/lib/client/real'
 import { MY_DEFAULTS, REAL_LIMITS, feeRate, serverNow, sizeOut, useReal, type MyLimits, type RealPosition, type RealView } from '@/lib/client/real'
@@ -225,8 +226,8 @@ export function VenueProvider({ children }: { children: ReactNode }) {
   const [pv, setPv] = useState<RealView | null>(null)
   const callIds = useMemo(() => (me.data?.agent.open ?? []).map(p => p.market_id), [me.data])
   const realSymbols = useMemo(() => (pv ?? live.data)?.positions.map(p => `pac-${p.symbol}`) ?? [], [pv, live.data])
-  const prices = usePrices([marketId, 'pac-SOL', ...callIds, ...realSymbols])
-  const solPrice = prices.data?.['pac-SOL']?.price ?? perps.find(p => p.id === 'pac-SOL')?.price ?? null
+  const prices = useWithLive(usePrices([marketId, 'pac-SOL', ...callIds, ...realSymbols]).data, marketId)
+  const solPrice = prices?.['pac-SOL']?.price ?? perps.find(p => p.id === 'pac-SOL')?.price ?? null
   useEffect(() => {
     if (!preview || pv || solPrice == null) return
     setPv(exampleReal(preview, solPrice))
@@ -269,8 +270,8 @@ export function VenueProvider({ children }: { children: ReactNode }) {
   const approved = real.key.bound
 
   const listed = perps.find(p => p.id === marketId)
-  const price = prices.data?.[marketId]?.price ?? market.data?.price ?? listed?.price ?? null
-  const change = prices.data?.[marketId]?.change24h ?? market.data?.change24h ?? listed?.change24h ?? null
+  const price = prices?.[marketId]?.price ?? market.data?.price ?? listed?.price ?? null
+  const change = prices?.[marketId]?.change24h ?? market.data?.change24h ?? listed?.change24h ?? null
 
   // What your agent has noticed comes from your real trades, as it learned them.
   const lessons = useMemo(() => me.data?.you.closed ?? [], [me.data])
@@ -322,7 +323,7 @@ export function VenueProvider({ children }: { children: ReactNode }) {
       const sym = p.symbol
       const lev = p.leverage ?? 1
       // Until the fill is read, the estimate counts the fees both ways, as the fill will.
-      const last = prices.data?.[`pac-${sym}`]?.price ?? p.mark ?? null
+      const last = prices?.[`pac-${sym}`]?.price ?? p.mark ?? null
       const fees = p.amount * (p.entry + (last ?? p.entry)) * feeRate(real)
       // The estimate is the move to the price it closed near, minus the fees both ways: the same numbers the
       // result's rows show, so the sign is right from the first frame. The fill replaces it within seconds.
@@ -560,7 +561,7 @@ export function VenueProvider({ children }: { children: ReactNode }) {
     price,
     change,
     perps,
-    prices: prices.data,
+    prices,
     signedIn,
     guest,
     wallet,

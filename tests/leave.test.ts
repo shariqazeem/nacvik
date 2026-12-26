@@ -24,7 +24,7 @@ beforeEach(() => {
 const KEEPS: Record<string, 'yours' | string> = {
   'lib/client/start.ts': 'yours',
   'lib/client/kept.ts': 'yours',
-  'lib/client/carry.ts': 'yours',
+  'lib/client/marks.ts': 'yours',
   'components/screens/words/useWords.ts': 'yours',
   'lib/client/news.ts': 'under your own address: nobody else gets to see it',
   'components/venue/lib.ts': 'under your own address',
@@ -34,6 +34,7 @@ const KEEPS: Record<string, 'yours' | string> = {
   'components/app/state.tsx': 'night or day',
   'lib/client/candletone.ts': 'the candles’ colour',
   'components/screens/trade/shown.ts': 'what the chart shows',
+  'components/screens/trade/useStudies.ts': 'its indicators',
   'lib/client/candles.ts': 'prices',
   'lib/client/samples.ts': 'prices',
   'lib/client/late.ts': 'when this page opened itself afresh',

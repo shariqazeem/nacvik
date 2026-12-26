@@ -54,21 +54,24 @@ test('one thing at a time stands between you and an order', () => {
 test('beside the order: what it comes to, then at most two things worth knowing', () => {
   const purse: Purse = { equity: 25, free: 25, fee: 0.0007, mine: MY_DEFAULTS }
   const order = orderOf({ side: 'long', amount: 8, lev: 3, stop: 56.5, target: 59.4 }, PRICE, SOL, purse)
-  const o = { symbol: 'SOL', side: 'long' as const, amount: 8, lev: 3, order, down: true, price: PRICE, normal: 0.031, funding: 0.0001, levels: [56.4] }
+  const o = { symbol: 'SOL', side: 'long' as const, amount: 8, lev: 3, order, down: true, price: PRICE, days: 30, funding: 0.0001, levels: [56.4] }
   const f = factsOf(o)
   assert.equal(f.length, 4)
   assert.match(f[0].words, /^\$2\d\.\d\d of SOL, \$0\.03 in fees$/)
   assert.match(f[1].words, /^3× closes you out at 39\.\d\d$/)
   assert.deepEqual(f.slice(2).map(x => x.words), ['A touch of 56.40 would end it', '$8 keeps a loss under your $0.50 limit'])
   // Nothing worth saying: nothing said.
-  assert.equal(factsOf({ ...o, down: false, levels: [], normal: 0.01, funding: 0.000001, order: { ...order, cap: 40 } }).length, 2)
+  const quiet = { ...o, down: false, levels: [], funding: 0.000001, order: { ...order, cap: 40 } }
+  assert.equal(factsOf({ ...quiet, days: null }).length, 2)
+  // Someone who sees the threads for the first time reads what they are, when there's nothing that matters more.
+  assert.equal(factsOf(quiet)[2].words, 'Each thread is one of the last 30 days')
   // Your limit, when the order is near it. Past it the order says so itself, and it isn't said twice.
-  const near = (cap: number, waits?: boolean) => factsOf({ ...o, down: false, levels: [], normal: null, funding: 0, waits, order: { ...order, cap } }).slice(2).map(x => x.key)
+  const near = (cap: number, waits?: boolean) => factsOf({ ...o, down: false, levels: [], days: null, funding: 0, waits, order: { ...order, cap } }).slice(2).map(x => x.key)
   assert.deepEqual(near(order.loses + 0.01), ['limit'])
   assert.deepEqual(near(order.loses - 0.02), [])
   assert.deepEqual(near(order.loses - 0.02, true), ['limit'], 'with a hand on it, the sentence waits and this doesn’t')
   // Funding when it costs something, and who pays whom.
-  const big ={ ...o, down: false, levels: [], normal: null, order: { ...order, cap: null, size: 3000 } }
+  const big = { ...o, down: false, levels: [], order: { ...order, cap: null, size: 3000 } }
   assert.equal(factsOf(big)[2].words, 'Holding it costs $7.20 a day')
   assert.equal(factsOf({ ...big, side: 'short', funding: 0.0001 })[2].words, 'Holding it pays you $7.20 a day')
   assert.equal(factsOf({ ...big, lev: 1 })[1].words, 'No leverage to close you out')
@@ -205,7 +208,8 @@ test('beside the ring with nothing going on: what’s new, then what comes next'
   assert.equal(aboutNow({ ...o, readiness: learning(9, 'holds') }).why, 'Practising until it beats luck')
   assert.equal(aboutNow({ ...o, reading: true }).why, 'Reading your past trades', 'nobody knows yet how many there are')
   assert.equal(aboutNow({ ...o, reading: true, readiness: learning(9, 'practised') }).why, '6 of 10 practice trades', 'it has its rules already')
-  assert.equal(aboutNow({ ...o, stranger: true }).title, 'Your agent')
+  // The same words as on the page it leads to.
+  assert.deepEqual([aboutNow({ ...o, stranger: true }).title, aboutNow({ ...o, stranger: true }).why], ['Your agent', 'Pick how it trades'])
   // Your account and your trades come one after the other. In between nothing is said, so its words come once.
   assert.deepEqual(aboutNow({ ...o, wait: true }), { title: 'Your agent' })
   // Your money is here and your trades aren't yet: it doesn't count what it hasn't read.
@@ -222,6 +226,26 @@ test('beside the ring with nothing going on: what’s new, then what comes next'
   assert.deepEqual(aboutNow({ ...o, news }), { title: 'Learning', why: 'Its SOL long closed at its target, +$1.24', href: 'agent7', news: true })
 })
 
+test('beside the ring with nothing going on: its practice trade here, and else what it waits for', () => {
+  const o = { ready: ready(), readiness: learning(9, 'practised'), news: null, stranger: false, address }
+  const practice = { side: 'long' as const, symbol: 'SOL', pnl: 0.42 }
+  const waits = 'It waits for a close over 62.41'
+  assert.deepEqual(aboutNow({ ...o, practice, waits }), { title: 'It bought SOL', made: 0.42, why: 'in practice money' })
+  assert.equal(aboutNow({ ...o, practice: { ...practice, side: 'short' } }).title, 'It shorted SOL')
+  assert.deepEqual(aboutNow({ ...o, waits }), { title: 'Learning', why: waits })
+  // It's being worked out: nothing is said that changes a moment later.
+  assert.deepEqual(aboutNow({ ...o, soon: true }), { title: 'Learning' })
+  assert.equal(aboutNow({ ...o, waits: null }).why, '6 of 10 practice trades')
+  const trading = ready({ state: 'trading', mode: 'Trading' })
+  assert.equal(aboutNow({ ...o, ready: trading, waits }).why, waits)
+  assert.equal(aboutNow({ ...o, ready: trading, waits, ended: true }).why, 'Its day ended at its loss limit. It trades again at 00:00 UTC')
+  // What you just answered, and what just closed, still come before what it waits for.
+  assert.equal(aboutNow({ ...o, practice, said: { id: null, why: 'It leaves SOL alone' } }).why, 'It leaves SOL alone')
+  const news = { kind: 'closed', by: 'agent', trade: { id: 7 }, more: 0, words: 'Its SOL long closed at its target, +$1.24' } as never
+  assert.equal(aboutNow({ ...o, news, waits }).why, 'Its SOL long closed at its target, +$1.24')
+  assert.equal(aboutNow({ ...o, news, practice }).title, 'It bought SOL', 'this one is on the chart you’re looking at')
+})
+
 test('beside the ring with an order: your own trades, a rule of yours, then its rules', () => {
   const o = { side: 'long' as const, symbol: 'SOL', check: null, lastLoss: null, strategy: null, read: null, address: (id: number) => `/y${id}` }
   assert.deepEqual(aboutOrder(o), { title: 'Your agent', why: 'It learns from this one' })
@@ -233,6 +257,11 @@ test('beside the ring with an order: your own trades, a rule of yours, then its 
   assert.deepEqual(aboutOrder({ ...o, strategy: s, read }), { title: 'It would wait', why: 'RSI is 43, your rule is under 32' })
   assert.deepEqual(aboutOrder({ ...o, strategy: s, read: { ...read, last: { c: PRICE, up: true, rsi: 34, rsiWas: 29 } } as MarketRead }), { title: 'Your rules say yes', why: 'RSI turned up' })
   assert.equal(aboutOrder({ ...o, strategy: { ...s, sides: ['short'] } as Strategy, read }).why, 'Your rules only go short')
+  // It's in one here itself: its rules' moment has passed by then, and "it would wait" would be wrong.
+  const practice = { side: 'long' as const, pnl: 0.42 }
+  assert.deepEqual(aboutOrder({ ...o, strategy: s, read, practice }), { title: 'It’s in too', made: 0.42, why: 'in practice money' })
+  assert.equal(aboutOrder({ ...o, side: 'short', strategy: s, read, practice }).title, 'It’s long here')
+  assert.equal(aboutOrder({ ...o, strategy: s, read, practice, check }).title, 'Right after a loss', 'your own habits come first')
 })
 
 test('while a trade is open, and when it asks', () => {
@@ -300,12 +329,14 @@ test('your marks as it reads them are the server’s own', async () => {
     { id: 2, symbol: 'SOL', kind: 'zone', price: 58, price2: 58.4, t1: null, t2: null, text: null, at: 0 },
     { id: 3, symbol: 'SOL', kind: 'trend', price: 55, price2: 56, t1: sec - 7_200, t2: sec - 3_600, text: null, at: 0 },
     { id: 4, symbol: 'SOL', kind: 'note', price: 60, price2: null, t1: sec, t2: null, text: 'Sold off', at: 0 },
+    { id: 5, symbol: 'SOL', kind: 'fib', price: 50, price2: 60, t1: sec - 7_200, t2: sec - 3_600, text: null, at: 0 },
   ] as never[]
   for (const price of [57.66, 58.2, 59]) {
     const theirs = yourLevels(marks, price, sec).map(l => [l.kind, l.price])
     assert.deepEqual(yoursNow(marks, price, sec).map(l => [l.kind, l.price]), theirs, `at ${price}`)
   }
-  assert.deepEqual(markPrices(marks, sec), [57.1, 58, 58.4, 57])
+  // Every line of a Fib can hold a stop or a target.
+  assert.deepEqual(markPrices(marks, sec).map(p => Number(p.toFixed(6))), [57.1, 58, 58.4, 57, 60, 57.64, 56.18, 55, 53.82, 52.14, 50])
 })
 
 test('a line of an open trade: wherever the chart lets it go, the server lets it stand', () => {

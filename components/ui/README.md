@@ -65,7 +65,6 @@ A promise that fails says its own words by itself (`tell`). Catch it yourself wh
 - The stage draws in `.stage`, which is exactly one screen (`fixed` on a laptop, scrolling with the page on a phone). **Measure that box, never the window**: a phone's bars and keyboard change the window.
 - The bar already says `Example` on every `?demo=` page, your balance, and any open trade or question that isn't on the page you're on (`held.ts`). Don't repeat them.
 - **A link to a market** needs `usePick()` (`held.ts`) as its `onClick`: the store reads `?m=` only when the app opens. `toMarket(id)` is its address.
-- **A trade set up somewhere else**: `carry(...)` before you go to Trade, `carried(market)` there, once (`lib/client/carry.ts`). It opens nothing.
 
 ## The column
 

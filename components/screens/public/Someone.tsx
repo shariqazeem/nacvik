@@ -7,7 +7,7 @@ import { Btn, Do, Door, Doors, Main, Money, Page, Side, TextLink, Who } from '@/
 import { LUCK_ODDS } from '@/lib/agent/readiness'
 import { usd } from '@/lib/client/format'
 import { TEST_TRADES } from '@/lib/live/livetest'
-import { aboutReady, each, luckWords } from '../agent/now'
+import { each, luckWords, odds } from '../agent/now'
 import { useDays } from '../past/days'
 import { sumOf, type Trade } from '../past/trades'
 import { count, sideWords } from '../past/words'
@@ -157,10 +157,7 @@ function aboutIt(its: string, a: ReturnType<typeof useTheirs>['a'] & {}, rules: 
       ),
     }
   const { pot } = a.climb
-  if (its === 'Ready' || pot >= 2) {
-    const r = aboutReady({ pot, sum: sumOf(practice) })
-    return { words: `${its === 'Ready' ? 'It’s ready' : 'It’s learning'}. ${r.words}`, odds: r.odds, sub: made(practice, 'practice') }
-  }
+  if (its === 'Ready' || pot >= 2) return { words: `${its === 'Ready' ? 'It’s ready' : 'It’s learning'}. Luck does as well`, odds: odds(pot), sub: made(practice, 'practice') }
   if (!rules) return { words: 'It’s learning how its trader trades.', sub: 'It writes its rules after five of their trades.' }
   if (!practice.length) return { words: 'It has its rules, and practises by them now.', sub: null }
   return { words: 'It’s learning. Luck still does as well.', sub: made(practice, 'practice') }

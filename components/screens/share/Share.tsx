@@ -283,7 +283,7 @@ export function Share({ to: opens = 'all' }: { to?: To }) {
                 </Main>
               ) : !own ? (
                 <Main>
-                  <Btn href="/agent/words">Tell it how you trade</Btn>
+                  <Btn href="/agent">Pick a setup</Btn>
                 </Main>
               ) : (
                 <Main>

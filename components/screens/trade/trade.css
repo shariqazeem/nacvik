@@ -15,8 +15,38 @@
 /* A link among the figures: its line stays close under the word, not under the whole row. */
 .nv [data-page=trade] :is(.facts, .aside) .link { line-height: 1.15 }
 .nv [data-page=trade] .aside.two > span { display: block }
+@media (hover: none) { .nv [data-page=trade] .aside.two > .mouse { display: none } }
+@media (hover: hover) { .nv [data-page=trade] .aside.two > .finger { display: none } }
 .nv [data-page=trade] .foot > .grey { line-height: 40px; white-space: nowrap }
 .nv .its .acts { display: flex; gap: 18px; margin-top: 6px }
+
+/* Under the chart. Without room for all of it the sizes of the candles are one word, and it opens in the place of the rest. */
+.nv .foot.tools { right: calc(var(--C) + var(--edge) + 40px); container-type: inline-size }
+.nv .foot > .size { display: none; position: relative; align-items: center; gap: 6px; height: 40px; font-weight: 650; white-space: nowrap }
+.nv .foot > .size::before { content: ''; position: absolute; inset: -7px -10px }
+.nv .foot > .size svg { width: 10px; height: 7px; opacity: .5 }
+@container (max-width: 619.98px) {
+  .nv .foot > .size { display: flex }
+  .nv .foot > .sizes-of, .nv .foot[data-open] > :is(.size, .frames) { display: none }
+  .nv .foot[data-open] > .sizes-of { display: block }
+  .nv .foot.tools { gap: 22px }
+}
+
+/* Your indicators: two groups of words, and over them the lengths of the one you're at. */
+.nv .lengths { display: flex; gap: 28px }
+.nv .lengths > .frames { gap: 18px }
+.nv .lengths .own input { width: 58px; height: 32px; border-bottom: 2px solid var(--ink); font-size: 16px; font-weight: 550 }
+.nv .lengths .own.off input { border-color: var(--down) }
+.nv .group { margin-top: 12px }
+.nv .group > span { font-size: var(--xs); color: var(--grey) }
+.nv .group > .kinds { flex-wrap: wrap; gap: 0 20px; margin-top: 0 }
+.nv .group > .kinds button { padding: 5px 0 }
+.nv .studies > .main { margin-top: 22px }
+/* A low window, and a phone: one line for each group, which goes on past the edge. */
+@media (max-width: 759.98px), (max-height: 779.98px) {
+  .nv .group > .kinds { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-right: 48px; -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 48px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 48px), transparent) }
+}
+@media (min-width: 760px) and (max-height: 639.98px) { .nv .group > span { display: none } }
 .nv .its .acts .link { line-height: 1.15 }
 /* No figure alone on the last line. A reason of its own can be long: it never comes down to the order. */
 .nv [data-page=trade] .its > .because { text-wrap: pretty; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; overflow: hidden }
@@ -81,6 +111,14 @@
 }
 
 @media (max-width: 759.98px) {
+  .nv .foot.tools { gap: 8px }
+  .nv .foot.tools:not([data-open]) > .frames { display: contents }
+  .nv .foot.tools > .frames:has(> .now) > a:last-child { display: none } /* it comes back with the present */
+  .nv .group { margin-top: 6px }
+  .nv .group > .kinds { margin-top: -2px }
+  .nv .lengths { min-height: 40px } /* always there, so the chart stays where it is when you choose one */
+  .nv .studies { margin-top: 0 }
+  .nv .studies > .main { margin-top: 12px }
   /* The words beside the ring end where the page does, and stay over the chart. */
   .nv [data-page=trade] .its { max-width: calc(100% - 98px) }
   .nv .its .acts { justify-content: flex-end }
@@ -93,6 +131,10 @@
   /* The wire of its trade comes down past the ends of these words, and clears two lines of them. */
   .nv [data-page=trade] .its:has(> .instead) > .because { display: none }
   .nv .its .acts.instead { margin-top: 2px }
+  /* What its practice trade makes, and the one thing to do with it, share a line for the same reason. */
+  .nv [data-page=trade] .its:has(> .beside) { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: baseline; gap: 0 12px }
+  .nv [data-page=trade] .its:has(> .beside) > b { flex: 0 0 100% }
+  .nv .its .acts.beside { margin-top: 0 }
   /* While you hold, and until its trade is open, the wire takes the place of all but the title. */
   .nv .its > :is(.because, .keeps) { transition: opacity .2s }
   .nv:has(.do .hold:is(.held, [aria-busy=true])) .its > :is(.because, .keeps) { opacity: 0 }

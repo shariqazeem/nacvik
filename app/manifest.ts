@@ -5,7 +5,7 @@ export default function manifest(): MetadataRoute.Manifest {
   return {
     name: 'Nacvik',
     short_name: 'Nacvik',
-    description: 'Train the agent that trades for you. It learns from your trades, and it can’t use your USDC until its practice beats luck and you unlock it.',
+    description: 'Chart and trade perps on Solana, and your AI agent trades your setup when you can’t. It can’t use your USDC until its practice beats luck and you unlock it.',
     start_url: '/',
     display: 'standalone',
     background_color: '#FFFFFF',

@@ -35,7 +35,7 @@ export function Privacy() {
 
       <Part id="learning" title="What your agent learns from">
         <p>
-          Your trading history on Pacifica, read by your wallet’s public address: its fills and orders, which anyone can read on Pacifica. Then everything you do here: your trades and the reasons you gave, what you chose in the lessons, your limits, your agent’s practice trades and work, its proposals and your answers, your corrections, the strategy Claude wrote from your trades, and one you gave it, with the words you typed.
+          Your trading history on Pacifica, read by your wallet’s public address: its fills and orders, which anyone can read on Pacifica. Then everything you do here: your trades and the reasons you gave, your answers in the first lessons Nacvik had, your limits, your agent’s practice trades and work, its proposals and your answers, your corrections, the strategy Claude wrote from your trades, and one you gave it, with the words you typed.
         </p>
       </Part>
 

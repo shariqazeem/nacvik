@@ -56,9 +56,9 @@ test('the agent’s reason says what price did at the level before', () => {
   const strategy = { markets: [{ id: 'pac-SOL', symbol: 'SOL', maxLeverage: 20 }], sides: ['long', 'short'], withTrendOnly: false, entry: 'level', maxMove1h: 0.03, leverage: 3, marginPct: 0.1, stopPct: 0.02, targetPct: 0.04, cooldownMin: 30, maxPerDay: 3, rules: [] } as unknown as Strategy
   const read = (o: Partial<MarketRead>): MarketRead => ({ price: 70, trend: 'flat', move1h: 0, move24h: 0, rsi15m: 50, rsi1h: 50, support: 69, resistance: 71, atr1h: 0.01, ...o })
   // An old ceiling price is now above: dipping back to it and bouncing is a retest of a level it turned down from.
-  assert.match(decide(strategy, read({ bouncedSupport: true, rsi15m: 40, supportWas: 'turned down' }))!.why, /^Price dipped to \$69\.000, a level it turned down from before, and closed back above it\.$/)
+  assert.match(decide(strategy, read({ bouncedSupport: true, rsi15m: 40, supportWas: 'turned down' }))!.why, /^Price dipped to \$69\.00, a level it turned down from before, and closed back above it\.$/)
   assert.match(decide(strategy, read({ bouncedSupport: true, rsi15m: 40, supportWas: 'held' }))!.why, /a level it bounced off before/)
-  assert.match(decide(strategy, read({ rejectedResistance: true, rsi15m: 60, resistanceWas: 'turned' }))!.why, /^Price rose to \$71\.000, a level it turned at before, and closed back below it\.$/)
+  assert.match(decide(strategy, read({ rejectedResistance: true, rsi15m: 60, resistanceWas: 'turned' }))!.why, /^Price rose to \$71\.00, a level it turned at before, and closed back below it\.$/)
 })
 
 test('it trades at your marks first, and its reason says which', () => {

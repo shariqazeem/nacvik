@@ -11,16 +11,15 @@ import { onTrade, useHeld, usePick } from './held'
 
 export { useAccount }
 
-/** The places of the app: in the bar on a laptop, in the menu on a phone. */
+/** The places of the app: in the bar, and large in a phone's menu. */
 export const PLACES: { href: string; words: string; on: (path: string, account: boolean) => boolean }[] = [
   { href: '/trade', words: 'Trade', on: onTrade },
   { href: '/agent', words: 'Agent', on: p => (p.startsWith('/agent') && !p.startsWith('/agents')) || p.startsWith('/pass') },
-  { href: '/learn', words: 'Learn', on: p => /^\/(learn|read|agents|r\/|how)/.test(p) },
 ]
 
 /**
- * The bar: the mark, what's open right now, the places, and your balance or Connect wallet. On a phone, the mark, what's
- * open, and the menu. Who you are is known on the server, so the first picture is the right one.
+ * The bar: the mark, what's open right now, the two places, and your balance or Connect wallet. On a phone the menu has
+ * those last two. Who you are is known on the server, so the first picture is the right one.
  */
 export function Bar({ menu, onMenu }: { menu: boolean; onMenu: () => void }) {
   const h = useHx()

@@ -78,7 +78,7 @@ function AnOrder() {
           <br />
           that trades for you.
         </h1>
-        <p className="promise">It learns from your trades. It can’t use your money until its practice beats luck and you unlock it.</p>
+        <p className="promise">It learns from your trades and your chart. It can’t use your money until its practice beats luck and you unlock it.</p>
       </Say>
       <Side>
         <Do>

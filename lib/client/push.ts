@@ -7,7 +7,8 @@ import { stopHere, subscriptionOf } from './leave'
 
 /**
  * "Tell me when it asks": web push for your agent's asks, the trades it opens on its own, a stop or take
- * profit filling on one of its trades, and real trading stopping for the day. Notifications belong to this
+ * profit filling on one of its trades, and real trading stopping for the day; and, for whoever wants them,
+ * its practice trades (`useToldOfPractice`). Notifications belong to this
  * browser and the wallet signed in on it (a sign-in with another wallet moves them, and signing out stops them).
  *
  * - `state`: 'on' (this browser gets them), 'off', 'denied' (blocked in the browser's settings; only the
@@ -91,7 +92,7 @@ async function read(wallet: string | null): Promise<Read> {
   return { state: 'on', needsHomeScreen: false }
 }
 
-export function usePush(): { state: PushState; known: boolean; needsHomeScreen: boolean; enable(): Promise<void>; disable(): Promise<void> } {
+export function usePush(): { state: PushState; known: boolean; needsHomeScreen: boolean; enable(practice?: boolean): Promise<void>; disable(): Promise<void> } {
   const qc = useQueryClient()
   const wallet = useSession().data?.wallet ?? null
   // A browser that has push but won't run a service worker here (private windows, some settings) reads as unsupported.
@@ -107,7 +108,7 @@ export function usePush(): { state: PushState; known: boolean; needsHomeScreen: 
       .catch(() => null)
   }, [wallet, state])
 
-  const enable = useCallback(async () => {
+  const enable = useCallback(async (practice = false) => {
     if (!supported()) {
       throw new Error(iosTab() ? 'On iPhone, add Nacvik to your Home Screen first (Share, then Add to Home Screen) and turn notifications on from there.' : 'This browser can’t show notifications from Nacvik.')
     }
@@ -134,7 +135,7 @@ export function usePush(): { state: PushState; known: boolean; needsHomeScreen: 
     } catch {
       throw new Error('Your browser didn’t turn notifications on. Try again in a moment.')
     }
-    await post('/api/push', { action: 'subscribe', subscription: sub.toJSON() })
+    await post('/api/push', { action: 'subscribe', subscription: sub.toJSON(), ...(practice ? { practice } : {}) })
     told.add(`${wallet}|${sub.endpoint}`)
     qc.setQueryData<Read>(['push', wallet], { state: 'on', needsHomeScreen: false })
   }, [qc, wallet])
@@ -146,4 +147,30 @@ export function usePush(): { state: PushState; known: boolean; needsHomeScreen: 
   }, [qc, wallet])
 
   return { state, known: !q.isPending, needsHomeScreen: q.data?.needsHomeScreen ?? false, enable, disable }
+}
+
+/**
+ * "Tell me when it trades": its practice trades too, each one your setup coming up. No money moves in them, so it's a
+ * choice of its own, kept with your account and the same on all your browsers. `can`: this browser could say so, or could
+ * once Nacvik is on the Home Screen. Call `turn` straight from a tap: the first time, the browser asks you.
+ */
+export function useToldOfPractice(): { on: boolean; can: boolean; known: boolean; turn(on: boolean): Promise<void> } {
+  const qc = useQueryClient()
+  const wallet = useSession().data?.wallet ?? null
+  const { state, known, needsHomeScreen, enable } = usePush()
+  const q = useQuery({
+    queryKey: ['push-practice', wallet],
+    queryFn: () => fetch('/api/push', { cache: 'no-store' }).then(async r => r.ok && ((await r.json()) as { practice?: unknown }).practice === true),
+    enabled: Boolean(wallet),
+    staleTime: 30_000,
+  })
+  const turn = useCallback(
+    async (on: boolean) => {
+      if (on && state !== 'on') await enable(true)
+      else await post('/api/push', { action: 'practice', on })
+      qc.setQueryData(['push-practice', wallet], on)
+    },
+    [qc, wallet, state, enable],
+  )
+  return { on: state === 'on' && q.data === true, can: state === 'on' || state === 'off' || needsHomeScreen, known: known && !q.isPending, turn }
 }

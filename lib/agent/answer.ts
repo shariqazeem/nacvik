@@ -57,7 +57,7 @@ export function askRecord(wallet: string) {
 /** What it practises until there are enough trades of theirs to write rules from (lib/agent/start.ts). */
 const untilThen = (wallet: string) => {
   const { s, lessons } = startingFor(wallet, [])
-  return { practisingUntilThen: { from: lessons ? 'my answers in the first lessons' : 'the basics Learn teaches, the same for everyone', rules: s.rules, countsTowardReady: false }, tradesOfMineNeeded: Math.max(0, MIN_TRADES - lessonsOf(wallet).length) }
+  return { practisingUntilThen: { from: lessons ? 'my answers in the first lessons' : 'the basics, the same for everyone', rules: s.rules, countsTowardReady: false }, tradesOfMineNeeded: Math.max(0, MIN_TRADES - lessonsOf(wallet).length) }
 }
 
 const finding = (lead: string, f: Finding) => `${lead}: ${f.title}. ${asSentence(f.detail)}`

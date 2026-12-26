@@ -41,9 +41,14 @@ const nextConfig: NextConfig = {
   async rewrites() {
     return [{ source: '/deck', destination: '/deck/index.html' }]
   },
-  // Old addresses keep working: real money lives in Account. (Trade has its own address again; home is Today.)
+  // Old addresses keep working. What the lessons taught is on the chart now, where you set up a trade.
   async redirects() {
-    return [{ source: '/live', destination: '/account', permanent: false }]
+    return [
+      { source: '/live', destination: '/account' },
+      { source: '/learn/:path*', destination: '/trade' },
+      { source: '/playbook', destination: '/trade' },
+      { source: '/replays', destination: '/agent/trades' },
+    ].map(x => ({ ...x, permanent: false }))
   },
 }
 

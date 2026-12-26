@@ -1,16 +1,18 @@
 'use client'
 
+import { useSearchParams } from 'next/navigation'
 import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react'
+import { step } from '@/components/app/back'
 import { useColumn } from '@/components/app/column'
 import { toMarket, useResult } from '@/components/app/held'
 import { useHx } from '@/components/app/state'
 import { Beside, stage, useRing, useStage, type Id } from '@/components/stage'
-import { Btn, Do, Door, Doors, Hold, Main, Money, Page, Side, tell, TextLink, Twice, Ways, Who, wrong, Wrong } from '@/components/ui/kit'
+import { Btn, cx, Do, Door, Doors, Down, Hold, Main, Money, Page, Side, tell, TextLink, tone, Twice, useTo, Ways, Who, wrong, Wrong } from '@/components/ui/kit'
 import type { Pos } from '@/components/venue/store'
 import { MIN_TRADES } from '@/lib/agent/readiness'
-import type { Proposal } from '@/lib/client/agent'
+import { useWatching, type Proposal } from '@/lib/client/agent'
 import { usd } from '@/lib/client/format'
-import { usePush } from '@/lib/client/push'
+import { usePush, useToldOfPractice } from '@/lib/client/push'
 import { REAL_LIMITS } from '@/lib/client/real'
 import { TEST_TRADES, type LiveTest } from '@/lib/live/livetest'
 import { riskCapUsd } from '@/lib/live/limits'
@@ -20,11 +22,28 @@ import { sumOf, useTrades, type Trade, type Trades } from '../past/trades'
 import { count, sideWords, wholeWords } from '../past/words'
 import { useRules } from '../rules/useRules'
 import { useClock, useClose, useLasting } from '../trade/press'
-import { aboutLearning, aboutNew, aboutReady, aboutTrading, luckWords, sidesOf, sizeWhy, termsOf, wasReady, type Lead, type May } from './now'
+import { Choose } from './Choose'
+import { aboutLearning, aboutNew, aboutReady, aboutTrading, doingNow, luckWords, sidesOf, sizeWhy, termsOf, wasReady, type Lead, type May } from './now'
+import type { Key } from './setups'
+import { useOn, type On } from './useChoices'
 
 /**
- * Your agent, in one picture for every state: you, your trades, its practice climbing towards Ready, and the ring they're
- * all wound into. The words beside it say where it stands, in one sentence; what's behind each number is a door away.
+ * Your agent. While it has no setup, and whenever you want to look at another one: ./Choose.tsx. With one: how it's doing on it.
+ */
+export function Agent() {
+  const { v, demo } = useHx()
+  const asked = useSearchParams().get('setup') as Key | null
+  const on = useOn()
+  // One you've taken back while it had a trade open: that one still needs you.
+  const left = v.positions().some(p => p.by === 'agent')
+  const choosing = demo == null && (asked != null || (on.state === 'here' && on.key == null && !left))
+  return choosing ? <Choose on={on} asked={asked} /> : <Climb on={on} />
+}
+
+/**
+ * How it's doing, in one picture for every state: you, your trades, its practice climbing towards Ready, and the ring they're
+ * all wound into. Over it, the setup and what it made with it; a tap on its name leads to the others. The words beside it say
+ * where it stands, in one sentence; what's behind each number is a door away.
  *
  * Holding the button to unlock takes you up its climb and into the ring; let go early and you come back down. Taking it
  * back is one tap, and always there while it trades.
@@ -39,9 +58,10 @@ const WAYS = [
 /** Where it starts, before there's an account to read. */
 const START: May = { tradeUsd: REAL_LIMITS.perTradeUsd, lev: REAL_LIMITS.maxLeverage, riskUsd: null, dayUsd: REAL_LIMITS.dailyLossUsd }
 
-export function Agent() {
+function Climb({ on }: { on: On }) {
   const h = useHx()
   const { v } = h
+  const to = useTo()
   const { mine, ring, climb } = useRing()
   const { me, state, example, its } = mine
   const t = useTrades()
@@ -49,9 +69,8 @@ export function Agent() {
   const past = useReading()
   const { shown } = useRules()
   const col = useColumn()
-  /** A `?demo=` does what yours would, on the screen only. A visitor at the plain address is only looking. */
+  /** A `?demo=` does what yours would, on the screen only. */
   const playing = h.demo != null
-  const looking = example && !playing
   const trading = its === 'Trading'
 
   // ---- giving it your money, and taking it back ----
@@ -61,6 +80,11 @@ export function Agent() {
   const slow = useLasting(asked != null, 400)
   const { setAgentMode } = v.money
   const { setMode } = h
+  // Asked for with the page, so its button is there when the page is.
+  const told = useToldOfPractice()
+  // What it does right now, and what it waits for: nobody's example has that, and it's never another's that's shown.
+  const live = !playing && !example && v.preview == null
+  const watch = useWatching(live && state === 'here' && me?.agent.learned?.strategy != null && its !== 'Ready')
   // The page shows what you asked for at once. If the server says no, it goes back and says why.
   const put = useCallback(
     async (to: Mode | 'off') => {
@@ -123,7 +147,6 @@ export function Agent() {
     )
 
   const strategy = me.agent.learned?.strategy ?? null
-  const practice = sumOf(t.practice)
   /** What just changed, for a few seconds, in place of where it stands. A screen reader hears it whatever stands there. */
   const c = h.crossed
   const news =
@@ -150,11 +173,22 @@ export function Agent() {
       </p>
     </>
   )
-  const names = <Names yours={t.you} all={mine.me?.you.stats.trades ?? t.you.length} practice={t.practice} n={r.practice.n} rules={strategy != null} shown={shown} trading={trading} name={mine.name} />
-  const doors = <Onward t={t} trading={trading} ready={its !== 'Learning'} test={example ? undefined : v.real.test?.endedAt === null ? v.real.test : v.real.mayTest ? null : undefined} account={!looking} />
+  const names = (
+    <>
+      {on.key && <Head on={on} t={t} trading={trading} onPick={playing ? null : () => step(to(`/agent?setup=${on.key}`))} />}
+      <Names yours={t.you} all={mine.me?.you.stats.trades ?? t.you.length} practice={t.practice} n={r.practice.n} rules={strategy != null} shown={shown} trading={trading} name={mine.name} />
+    </>
+  )
+  /** Its live test: under way, or one you could start. */
+  const test = example ? undefined : v.real.test?.endedAt === null ? v.real.test : v.real.mayTest ? null : undefined
+  const doors = <Onward t={t} trading={trading} ready={its !== 'Learning'} test={test} />
   /** Taken back with a trade of its own open. */
   const stays = !trading && own.length > 0 && <Stays p={own[0]} more={own.length - 1} close={v.money.close} />
-  const see = <Btn href={you.href}>{looking ? 'Make your first trade' : yours ? 'See your trade' : me.you.closed.length ? 'Trade' : 'Make a trade'}</Btn>
+  const see = (soft = false, brief = false) => (
+    <Btn href={you.href} soft={soft}>
+      {brief ? 'Trade' : yours ? 'See your trade' : me.you.closed.length ? 'Trade' : 'Make a trade'}
+    </Btn>
+  )
   const may = example ? START : mayOf(v.real)
   /** Nobody has said what's in your account: that's what it says then, never that it's empty. */
   const unread = example || have.all != null ? null : (whyOld(have) ?? 'Reading your account.')
@@ -171,6 +205,7 @@ export function Agent() {
             stopped: !playing && v.real.today.stopped,
             strategy,
             asks: h.mode === 'ask',
+            near: watch?.near?.words,
           })
     const at = ask?.marketId ?? own[0]?.marketId
     return (
@@ -210,18 +245,13 @@ export function Agent() {
         <Side>
           <Who>
             {title}
-            <Luck lead={aboutReady({ pot: r.luck.pot, sum: practice })} news={news} pot={r.luck.pot} pnl={practice.pnl} />
+            <Luck lead={aboutReady({ pot: r.luck.pot })} news={news} pot={r.luck.pot} />
             {doors}
           </Who>
           <Do>
             {stays}
             {!unread && <Terms list={[...termsOf(may, example || !v.real.size.level), 'One tap takes it back']} />}
-            {looking ? (
-              <>
-                <p className="aside left">What yours may do, once you unlock it.</p>
-                <Main>{see}</Main>
-              </>
-            ) : needs ? (
+            {needs ? (
               <>
                 <p className="aside left">{needs === 'deposit' ? 'It trades with USDC in your account.' : 'It needs your yes to place orders.'}</p>
                 <Main>
@@ -246,8 +276,10 @@ export function Agent() {
     )
   }
 
+  const open = live && strategy ? t.open.practice : []
+  const doing = doingNow({ open: open.map(x => ({ symbol: x.symbol, side: x.side, entry: x.view!.entry, pnl: x.pnl })), ...(me.aiPausedUntil ? { held: null, near: null } : { held: watch?.held ?? null, near: watch?.near?.words ?? null }) })
   const lead: Lead = strategy
-    ? aboutLearning({ r, sum: practice, given: !me.agent.learned!.inherited && strategy.by === 'you', visitor: looking, pausedUntil: me.aiPausedUntil, wasReady: wasReady(me.events) })
+    ? aboutLearning({ r, given: !me.agent.learned!.inherited && strategy.by === 'you', pausedUntil: me.aiPausedUntil, wasReady: wasReady(me.events), doing })
     : { words: aboutNew({ yours: me.you.closed.length, need: r.need, held: yours != null, reading: !playing && past.first, shown }), sub: null }
   return (
     <Page data-page="agent" still={still}>
@@ -255,14 +287,25 @@ export function Agent() {
       <Side>
         <Who>
           {title}
-          <Luck lead={lead} news={news} pot={r.luck.pot} pnl={practice.pnl} />
+          <Luck lead={lead} news={news} pot={r.luck.pot} />
           {doors}
         </Who>
         <Do>
           {stays}
           <Wrong>{no}</Wrong>
-          {strategy && !looking && <p className="aside left">It can’t use your money yet.</p>}
-          <Main>{see}</Main>
+          <Next
+            told={live && strategy ? told : null}
+            its={open[0] ? toMarket(open[0].marketId) : null}
+            test={
+              strategy && test !== undefined ? (
+                <Btn href="/agent/test" under={test ? `${test.trades} of ${TEST_TRADES}, real money` : 'Small real trades'}>
+                  {test ? 'See its live test' : 'Start a live test'}
+                </Btn>
+              ) : null
+            }
+            see={see}
+            yours={yours != null}
+          />
         </Do>
       </Side>
     </Page>
@@ -298,39 +341,59 @@ function Terms({ list, still, why }: { list: string[]; still?: boolean; why?: st
   )
 }
 
-/** One sentence, and where it's about luck, what that means one tap away. */
-function Luck({ lead, news, pot, pnl }: { lead: Lead; news: string | null; pot: number; pnl: number }) {
+/** What it goes by, and what it made with that: as a coin and its price stand over the chart on Trade. */
+function Head({ on, t, trading, onPick }: { on: On; t: Trades; trading: boolean; onPick: (() => void) | null }) {
+  const { list, money } = recordOf(t, trading)
+  const made = sumOf(list).pnl
+  return (
+    <div className="head">
+      {onPick ? (
+        <button type="button" className="market" aria-label={`${on.name}. Pick another setup`} onClick={onPick}>
+          {on.name}
+          <Down />
+        </button>
+      ) : (
+        <span className="market">{on.name}</span>
+      )}
+      {list.length > 0 && <span className={cx('at num', tone(made))}>{usd(made, { sign: true })}</span>}
+      {list.length > 0 && <span className="when">in {money}</span>}
+    </div>
+  )
+}
+/** What it did with the setup it has: its trades with your money once there are some, and its practice until then. */
+function recordOf(t: Trades, trading: boolean): { list: Trade[]; of: string | null; one: string; cut: boolean; money: string } {
+  if (trading && t.real.length) return { list: t.real, of: 'real', one: t.example ? 'trade' : 'real trade', cut: t.more.real, money: t.example ? 'example money' : 'real USDC' }
+  return { list: t.practice, of: null, one: 'practice trade', cut: t.more.practice, money: 'practice money' }
+}
+
+/** One sentence and one under it, and where they're about luck, what that means one tap away. */
+function Luck({ lead, news, pot }: { lead: Lead; news: string | null; pot: number }) {
   const [open, setOpen] = useState(false)
   if (news) return <p className="lead">{news}</p>
+  const { odds } = lead
+  const line = (s: string) => {
+    const at = odds ? s.indexOf(odds) : -1
+    if (at < 0) return wholeWords(s)
+    // The full stop after them stays with them.
+    const after = at + odds!.length
+    return (
+      <>
+        {wholeWords(s.slice(0, at))}
+        <span style={{ whiteSpace: 'nowrap' }}>
+          <TextLink onPress={() => setOpen(o => !o)} aria-expanded={open}>
+            {odds}
+          </TextLink>
+          {s.slice(after, after + 1)}
+        </span>
+        {wholeWords(s.slice(after + 1))}
+      </>
+    )
+  }
   return (
     <>
-      <p className="lead">
-        {wholeWords(lead.words)}
-        {lead.odds && (
-          <>
-            {' '}
-            <TextLink onPress={() => setOpen(o => !o)} aria-expanded={open}>
-              {lead.odds}
-            </TextLink>
-            .
-          </>
-        )}
-      </p>
-      {lead.odds && open ? (
-        <p className="sub turn">{luckWords(pot)}</p>
-      ) : (
-        lead.sub && (
-          <p className="sub num">
-            {wholeWords(lead.sub)}
-            {/* A phone has no room for the result on the climb. */}
-            {lead.record && (
-              <span className="tall">
-                : <Money n={pnl} />
-              </span>
-            )}
-          </p>
-        )
-      )}
+      <p className="lead">{line(lead.words)}</p>
+      {lead.sub && <p className="sub num">{line(lead.sub)}</p>}
+      {odds && open && <p className="sub turn">{luckWords(pot)}</p>}
     </>
   )
 }
@@ -347,6 +410,46 @@ const Today = ({ n, words }: { n: number | null; words: string }) => (
     )}
   </p>
 )
+
+/** What you can do while it practises: see the trade it has open, hear of the next one, or trade yourself. `told`: null where there's nothing to hear of. */
+function Next({ told, its, test, see, yours }: { told: ReturnType<typeof useToldOfPractice> | null; its: string | null; test: ReactNode; see: (soft?: boolean, brief?: boolean) => ReactNode; yours: boolean }) {
+  const [going, setGoing] = useState(false)
+  // No button changes under your finger: they come once it's known whether this browser can tell you.
+  const late = useLasting(told != null && !told.known, 1_500)
+  if (told && !told.known && !late) return null
+  const offers = told != null && told.known && told.can && !told.on
+  const turn = () => {
+    setGoing(true)
+    void told!
+      .turn(true)
+      .then(() => tell('It tells you here when your setup comes up.', 'ok'), e => tell(wrong(e), 'error'))
+      .finally(() => setGoing(false))
+  }
+  const first = offers && !test && !its
+  return (
+    <>
+      {offers && !first && (
+        <p className="aside left">
+          <TextLink onPress={turn}>Tell me when it trades</TextLink>
+        </p>
+      )}
+      <Main>
+        {first && (
+          <Btn onPress={turn} busy={going} doing="Turning it on" className="wider">
+            Tell me when it trades
+          </Btn>
+        )}
+        {test}
+        {its && (
+          <Btn href={its} soft={Boolean(test)}>
+            See it
+          </Btn>
+        )}
+        {(!its || (yours && !test)) && see(Boolean(test || its || first), first)}
+      </Main>
+    </>
+  )
+}
 
 const BACK = 'One tap takes it back.'
 /** Its question waits ten minutes: this device can say so when you aren't here. Once it does, or when it can't, this is what it says anywhere else. */
@@ -426,13 +529,14 @@ function Names({ yours, all, practice, n, rules, shown, trading, name }: { yours
   )
 }
 
-/** The ways on from here, five at most. `test`: its live test, null before the first; undefined where there's none to offer. */
-function Onward({ t, trading, ready, test, account }: { t: Trades; trading: boolean; ready: boolean; test: LiveTest | null | undefined; account: boolean }) {
+/** The ways on from here, four at most. `test`: its live test, null before the first; undefined where there's none to offer. */
+function Onward({ t, trading, ready, test }: { t: Trades; trading: boolean; ready: boolean; test: LiveTest | null | undefined }) {
   const rules = useRules()
   const n = rules.whose === 'basics' ? 0 : rules.settings.length + rules.extras.length
   const way = rules.s.sides.length === 1 ? rules.s.sides[0] : null
-  const from = rules.whose === 'words' ? 'your words' : rules.whose === 'theirs' ? (rules.theirs?.name ?? 'someone else') : 'your trades'
-  const [list, of, one, cut] = trading && t.real.length ? [t.real, 'real', 'real trade', t.more.real] : t.practice.length ? [t.practice, null, 'practice trade', t.more.practice] : [t.you, 'yours', 'trade', t.more.you]
+  /** One it came with is named over the picture: its rules are only its rules. */
+  const from = rules.taught?.setup && rules.whose === 'words' ? null : rules.whose === 'words' ? 'your words' : rules.whose === 'theirs' ? (rules.theirs?.name ?? 'someone else') : 'your trades'
+  const { list, of, one, cut } = recordOf(t, trading)
   return (
     <Doors>
       {rules.shown && !t.example && (
@@ -443,14 +547,14 @@ function Onward({ t, trading, ready, test, account }: { t: Trades; trading: bool
       {n > 0 && (
         <Door href="/agent/rules" short={count(n, 'rule')}>
           {/* The example's rules came from somebody else's trades: what one of them says is worth more there. */}
-          {t.example && way ? `${way === 'short' ? 'Short' : 'Long'} only, and ${count(n - 1, 'more rule')}` : `${count(n, 'rule')} from ${from}`}
+          {t.example && way ? `${way === 'short' ? 'Short' : 'Long'} only, and ${count(n - 1, 'more rule')}` : `${count(n, 'rule')}${from ? ` from ${from}` : ''}`}
         </Door>
       )}
       {list.length > 0 && (
         <Door href={of ? `/agent/trades?of=${of}` : '/agent/trades'} short={count(list.length, 'trade')}>
           {cut && 'Last '}
-          {count(list.length, t.example && of === 'real' ? 'trade' : one)}
-          {of === 'yours' ? ' of yours' : t.example && of === 'real' ? ' of its own' : ''}, <Money n={sumOf(list).pnl} />
+          {count(list.length, one)}
+          {t.example && of === 'real' && ' of its own'}
         </Door>
       )}
       {/* Real money at work comes first. */}
@@ -459,27 +563,15 @@ function Onward({ t, trading, ready, test, account }: { t: Trades; trading: bool
           Live test, {test.trades} of {TEST_TRADES}
         </Door>
       )}
-      {account && (
-        <>
-          <Door href="/agent/words" short={n > 0 ? 'Tell it' : 'Tell it how you trade'}>
-            Tell it how you trade
-          </Door>
-          {n > 0 && !ready && test === null && (
-            <Door href="/agent/test" short="Test">
-              Live test
-            </Door>
-          )}
-          {n > 0 && ready && (
-            <Door href="/agent/share" short="Share">
-              Share it
-            </Door>
-          )}
-          {n > 0 && (
-            <Door href="/agent/ask" short="Ask">
-              Ask it
-            </Door>
-          )}
-        </>
+      {n > 0 && ready && (
+        <Door href="/agent/share" short="Share">
+          Share it
+        </Door>
+      )}
+      {n > 0 && (
+        <Door href="/agent/ask" short="Ask">
+          Ask it
+        </Door>
       )}
     </Doors>
   )

@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { decide, waitsFor } from '../lib/agent/decide'
-import { NO_MOMENT, readCandles, type MarketRead } from '../lib/agent/market-read'
+import { edgesOf, NO_MOMENT, readCandles, type MarketRead } from '../lib/agent/market-read'
 import { rangeFrom, rsiFrom, WAY_CHIP, WAYS, wayWords } from '../lib/agent/ways'
 import type { Strategy } from '../lib/agent/learn'
 import type { Candle } from '../lib/markets/types'
@@ -18,7 +18,7 @@ test('a breakout: the last closed candle closes above the highest price of the h
   const up = read([...flat, 100.4, 100.45])
   assert.deepEqual(decide(s({}), up), { side: 'long', why: 'Price closed above its 12-hour high, $100.10.' })
   const down = read([...flat, 99.6, 99.5])
-  assert.deepEqual(decide(s({}), down), { side: 'short', why: 'Price closed below its 12-hour low, $99.900.' })
+  assert.deepEqual(decide(s({}), down), { side: 'short', why: 'Price closed below its 12-hour low, $99.90.' })
   assert.equal(decide(s({ sides: ['long'] }), down), null, 'long only stays out')
   // Still forming: price is above the high, but no candle has closed there.
   assert.equal(decide(s({}), read([...flat, 100.05, 100.6])), null)
@@ -29,6 +29,20 @@ test('a breakout: the last closed candle closes above the highest price of the h
   old[118 - 24] = 101
   assert.equal(decide(s({ rangeH: 12 }), read([...old, 100.4, 100.4])), null)
   assert.equal(decide(s({ rangeH: 4 }), read([...old, 100.4, 100.4]))?.side, 'long')
+})
+
+test('the edges it breaks out of are prices on the chart, each at the moment price was there', () => {
+  const cs = candles([...flat, 100.4, 100.45])
+  cs[80].h = 101.2
+  cs[110].l = 98.7
+  // Twelve hours before the last closed candle: that candle's own high is no part of them.
+  const e = edgesOf(cs, 12)!
+  assert.deepEqual(e, { hi: 101.2, lo: 98.7, hiAt: 80 * M15, loAt: 110 * M15 })
+  for (const h of [4, 12, 24]) assert.deepEqual(edgesOf(cs, h) && [h, edgesOf(cs, h)!.hi, edgesOf(cs, h)!.lo], [h, ...(r => [r.hi, r.lo])(readCandles(cs, [], 100).range!.find(x => x.h === h)!)], 'the same it decides by')
+  assert.equal(edgesOf(cs.slice(-49), 12), null, 'one candle short of them')
+  // Twice at the same price: the first time, where a line begins.
+  cs[90].h = 101.2
+  assert.equal(edgesOf(cs, 12)!.hiAt, 80 * M15)
 })
 
 test('an RSI turn: under its low and turned up, or over its high and turned down', () => {

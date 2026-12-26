@@ -23,7 +23,7 @@ const DAY = '#FFFFFF'
 const NIGHT = '#0B0B0C'
 
 const Kept = dynamic(() => import('./Kept'), { ssr: false })
-/** Someone began the lessons in this browser (lib/client/start.ts). */
+/** Someone showed it how they trade in this browser, before they had an account (lib/client/start.ts). */
 const began = () => {
   try {
     return localStorage.getItem('nacvik.start.v1') != null

@@ -25,7 +25,7 @@ const level = (p: number) => ({ symbol: 'ETH', kind: 'level' as const, price: p,
 test('how you analyse: the tool you draw most, your zones’ usual width, and slips left out', () => {
   const s = styleOf([zone(100, 0.006), zone(110, 0.004), zone(120, 0.008), level(2000), zone(90, 0.1, T, T + 60_000)])
   assert.equal(s.tool, 'zone')
-  assert.deepEqual(s.counts, { level: 1, zone: 3, trend: 0, note: 0 })
+  assert.deepEqual(s.counts, { level: 1, zone: 3, trend: 0, fib: 0, note: 0 })
   assert.equal(s.marks, 4, 'a zone removed within the hour was a slip')
   assert.deepEqual(s.symbols, ['SOL', 'ETH'])
   assert.equal(s.zoneHalf, 0.003)

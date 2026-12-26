@@ -144,26 +144,6 @@ export async function spotPrice(symbol: string, look = false): Promise<number | 
   return typeof usd === 'number' && usd > 0 ? usd * unitsOf(symbol) : null
 }
 
-async function readYear(id: string): Promise<[number, number][]> {
-  const r = await get<{ prices?: [number, number][] }>(`/coins/${encodeURIComponent(id)}/market_chart`, { vs_currency: 'usd', days: 365, interval: 'daily' })
-  const out = (r.prices ?? []).filter(p => Array.isArray(p) && typeof p[1] === 'number' && p[1] > 0)
-  const last = out[out.length - 1]
-  if (last && last[0] % 86_400_000 > 60_000) out.pop()
-  return out
-}
-const years = new Map<string, Shared<[number, number][]>>()
-
-/**
- * The daily USD closes of one of the coins above for the last year, oldest first, as [ms, price]. CoinGecko's daily points
- * sit at 00:00 UTC; the last one is the price now, an unfinished day, so it is left out. A year changes once a day, so
- * each coin is read every 12 hours at most, and an older reading still stands in for one that fails. Null without any.
- */
-export function dailyCloses(id: string): Promise<[number, number][] | null> {
-  let year = years.get(id)
-  if (!year) years.set(id, (year = shared(() => readYear(id), { ms: 12 * 3_600_000, rest: 5 * 60_000, old: Infinity })))
-  return year.now()
-}
-
 export type MarketContext = { id: string; rank: number | null; marketCapUsd: number | null; volume24hUsd: number | null; change24h: number | null; change7d: number | null; athDrawdown: number | null }
 
 type Row = { id: string; market_cap_rank: number | null; market_cap: number | null; total_volume: number | null; price_change_percentage_24h_in_currency?: number | null; price_change_percentage_7d_in_currency?: number | null; ath_change_percentage: number | null }
@@ -187,5 +167,4 @@ export async function marketContext(symbol: string): Promise<MarketContext | nul
 export function forgetSpotPrices() {
   spots.forget()
   places.forget()
-  years.clear()
 }

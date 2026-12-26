@@ -1,5 +1,6 @@
 import { db, keeps } from '@/lib/db'
 import { pacCandles } from '@/lib/markets/pacifica'
+import { FIB_AT, fibAt } from './fib'
 import { heldOf, levelBand, lineBand, touchTol, zoneBand, type Bar, type Held } from './held'
 import { styleOf, zoneWidthWords, type MarkStyle } from './style'
 import { step } from './steps'
@@ -9,29 +10,30 @@ import { step } from './steps'
  *   a level   one price where you'd act;
  *   a zone    a band of price, between two edges;
  *   a line    a trendline through two points on the chart, running on to the right;
+ *   a Fib     how much of a move price has taken back, from where the move began to where it ended;
  *   a note    your words, pinned to a candle.
  * Each one keeps when it was made and when it went, so every trade is read against the marks that stood on the
  * chart when you took it, and the agent learns whether your own levels work for you (lib/agent/learn.ts,
  * "own-levels"). Moving a mark ends the old one and starts a new one, so that history stays true.
- * Levels, zones and lines are also where it trades: a bounce at one is a setup for its calls and trades, before
- * its own levels (yourLevels, read by lib/agent/market-read.ts). Notes are yours alone.
+ * Levels, zones, lines and the 0.5 and 0.618 of a Fib are also where it trades: a bounce at one is a setup for its calls
+ * and trades, before its own levels (yourLevels, read by lib/agent/market-read.ts). Notes are yours alone.
  */
 
-export type MarkKind = 'level' | 'zone' | 'trend' | 'note'
-export const MARK_KINDS: readonly MarkKind[] = ['level', 'zone', 'trend', 'note']
+export type MarkKind = 'level' | 'zone' | 'trend' | 'fib' | 'note'
+export const MARK_KINDS: readonly MarkKind[] = ['level', 'zone', 'trend', 'fib', 'note']
 
 /**
- * `price` is the level, a zone's low edge, a line's first point or a note's price. `price2` is a zone's high edge or
- * a line's second point. `t1` and `t2` are a line's two moments, and `t1` a note's candle, in seconds. `at` and the
- * row's `gone` are in milliseconds.
+ * `price` is the level, a zone's low edge, the first point of a line or a Fib, or a note's price. `price2` is a zone's
+ * high edge or the second point. `t1` and `t2` are the moments of the two points, and `t1` a note's candle, in seconds.
+ * `at` and the row's `gone` are in milliseconds.
  */
 export type Mark = { id: number; symbol: string; kind: MarkKind; price: number; price2: number | null; t1: number | null; t2: number | null; text: string | null; at: number }
 export type MarkRow = Mark & { gone: number | null }
 /** What a new mark needs, by kind. */
 export type MarkInput = { kind?: MarkKind; price: number; price2?: number | null; t1?: number | null; t2?: number | null; text?: string | null }
 
-/** The most live marks on one market, of every kind: a trader's plan, not a fence of lines. */
-export const MAX_MARKS = 20
+/** The most live marks on one market, of every kind. */
+export const MAX_MARKS = 50
 /** A note is a line or two, not a journal entry. */
 export const NOTE_MAX = 140
 
@@ -74,10 +76,10 @@ const symbolOf = (s: string) => s.trim().toUpperCase()
 const priced = (p: unknown): p is number => typeof p === 'number' && Number.isFinite(p) && p > 0
 const moment = (t: unknown): t is number => typeof t === 'number' && Number.isInteger(t) && t > 1_000_000_000 && t < 10_000_000_000
 
-/** A mark as it is stored: its kind checked, a zone's edges low then high, a line's points in time order. */
+/** A mark as it is stored: its kind checked, a zone's edges low then high, a line's points in time order, a Fib's as they were drawn. */
 function shapeOf(m: MarkInput): Omit<Mark, 'id' | 'symbol' | 'at'> {
   const kind: MarkKind = m.kind ?? 'level'
-  if (!MARK_KINDS.includes(kind)) throw new Error('A mark is a level, a zone, a line or a note.')
+  if (!MARK_KINDS.includes(kind)) throw new Error('A mark is a level, a zone, a line, a Fib or a note.')
   if (!priced(m.price)) throw new Error('A mark needs a price.')
   if (kind === 'level') return { kind, price: m.price, price2: null, t1: null, t2: null, text: null }
   if (kind === 'zone') {
@@ -95,6 +97,12 @@ function shapeOf(m: MarkInput): Omit<Mark, 'id' | 'symbol' | 'at'> {
     const first = m.t1 < m.t2
     return { kind, price: first ? m.price : m.price2, price2: first ? m.price2 : m.price, t1: Math.min(m.t1, m.t2), t2: Math.max(m.t1, m.t2), text: null }
   }
+  if (kind === 'fib') {
+    if (!priced(m.price2)) throw new Error('A Fib needs two points.')
+    if (!moment(m.t1) || !moment(m.t2)) throw new Error('A Fib needs two points on the chart.')
+    if (Math.abs(m.price2 / m.price - 1) < 0.0005) throw new Error('A Fib needs two different prices.')
+    return { kind, price: m.price, price2: m.price2, t1: m.t1, t2: m.t2, text: null }
+  }
   const text = typeof m.text === 'string' ? m.text.replace(/\s+/g, ' ').trim() : ''
   if (!text) throw new Error('A note needs words.')
   if (text.length > NOTE_MAX) throw new Error(`A note is ${NOTE_MAX} characters at most.`)
@@ -110,7 +118,7 @@ export function marksOf(wallet: string, symbol: string): Mark[] {
     .all(wallet, symbolOf(symbol)) as Mark[]
 }
 
-/** Marks a level (a price), or a zone, a line or a note (`{ kind, … }`). */
+/** Marks a level (a price), or a zone, a line, a Fib or a note (`{ kind, … }`). */
 export function addMark(wallet: string, symbol: string, input: number | MarkInput, t = Date.now()): Mark {
   const shape = shapeOf(typeof input === 'number' ? { price: input } : input)
   if (!symbolOf(symbol)) throw new Error('A mark needs a market.')
@@ -125,7 +133,7 @@ export function addMark(wallet: string, symbol: string, input: number | MarkInpu
 }
 
 /**
- * Moves a mark: a level or a note to a new price (`number`), or any part of a zone or a line (`{ price, price2,
+ * Moves a mark: a level or a note to a new price (`number`), or any part of a zone, a line or a Fib (`{ price, price2,
  * t1, t2 }`). The old place ends now and a new mark starts, so trades taken before still read it where it stood.
  */
 export function moveMark(wallet: string, id: number, to: number | Partial<Omit<MarkInput, 'kind' | 'text'>>, t = Date.now()): Mark {
@@ -167,7 +175,7 @@ export type MarksHeld = Held & { marks: number }
  * (lib/agent/held.ts). Null with no marks to read.
  */
 export async function heldFor(wallet: string, hourly: (symbol: string) => Promise<Bar[]> = s => pacCandles(s, '1h', 200)): Promise<MarksHeld | null> {
-  const live = allMarks(wallet).filter(m => m.gone == null && m.kind !== 'note')
+  const live = allMarks(wallet).filter(m => m.gone == null && m.kind !== 'note' && m.kind !== 'fib')
   if (!live.length) return null
   const sum: MarksHeld = { came: 0, turned: 0, through: 0, now: false, marks: 0 }
   // Its first six markets, newest marks first: enough to tell, and light on Pacifica.
@@ -221,13 +229,14 @@ export function lineAt(m: Pick<Mark, 'price' | 'price2' | 't1' | 't2'>, sec: num
   return p > 0 ? p : null
 }
 
-/** The prices a mark stands for at a moment: a level its price, a zone its two edges, a line its price then. Notes, none. */
+/** The prices a mark stands for at a moment: a level its price, a zone its two edges, a line its price then, a Fib its 0.5 and 0.618. Notes, none. */
 export function pricesOf(m: Mark, sec: number): number[] {
   if (m.kind === 'zone') return m.price2 != null ? [m.price, m.price2] : [m.price]
   if (m.kind === 'trend') {
     const p = lineAt(m, sec)
     return p != null ? [p] : []
   }
+  if (m.kind === 'fib') return FIB_AT.map(k => fibAt(m, k))
   if (m.kind === 'note') return []
   return [m.price]
 }
@@ -290,11 +299,11 @@ export function nearMarks(marks: number[], t: { entry: number; stop: number | nu
 
 /**
  * Your marks as places it trades, now: a level, the near edge of a zone (its top below price, its bottom above),
- * and a line where it runs now. `to` is how its reason names it: "to your mark at $57.62".
+ * a line where it runs now, and the 0.5 and 0.618 of a Fib. `to` is how its reason names it: "to your mark at $57.62".
  */
 export type YourLevel = { price: number; kind: 'level' | 'zone' | 'trend'; to: string }
 
-const usd = (p: number) => (p >= 1 ? `$${p.toFixed(p >= 100 ? 2 : 3)}` : `$${Number(p.toPrecision(4))}`)
+const usd = (p: number) => (p >= 1 ? `$${p.toFixed(p >= 10 ? 2 : 3)}` : `$${Number(p.toPrecision(4))}`)
 
 export function yourLevels(marks: Mark[], price: number, sec = Math.floor(Date.now() / 1000)): YourLevel[] {
   const out: YourLevel[] = []
@@ -308,7 +317,7 @@ export function yourLevels(marks: Mark[], price: number, sec = Math.floor(Date.n
     } else if (m.kind === 'trend') {
       const p = lineAt(m, sec)
       if (p != null && m.price2 != null) out.push({ price: p, kind: 'trend', to: `to your ${m.price2 >= m.price ? 'rising' : 'falling'} line at ${usd(p)}` })
-    }
+    } else if (m.kind === 'fib') for (const k of FIB_AT) out.push({ price: fibAt(m, k), kind: 'level', to: `to the ${k} of your Fib at ${usd(fibAt(m, k))}` })
   }
   return out
 }

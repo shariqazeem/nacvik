@@ -110,6 +110,8 @@ export type At = {
   act: number
   /** The dot, its radius, and how much of it is there. `price`: how high the live price is, wherever the dot is. */
   dot: { x: number; y: number; r: number; a: number; price: number }
+  /** The chart: where its lines end on the right, how high and how low its prices go, and the row its times are on. */
+  chart: { xe: number; y0: number; y1: number; times: number }
   ring: { x: number; y: number; R: number; out: number; a: number }
   climb: Climb | null
   room: Room

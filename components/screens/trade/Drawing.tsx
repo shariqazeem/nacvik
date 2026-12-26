@@ -5,7 +5,7 @@ import { Btn, Do, Main, Twice, X } from '@/components/ui/kit'
 import { NOTE_MAX, type Marking } from './useMarking'
 
 /** The column while you draw: how, and the way out. A note waits here for its words. */
-export function Drawing({ marking: m, example }: { marking: Marking; example: boolean }) {
+export function Drawing({ marking: m }: { marking: Marking }) {
   const field = useRef<HTMLInputElement>(null)
   const noting = m.note != null
   useEffect(() => {
@@ -43,14 +43,28 @@ export function Drawing({ marking: m, example }: { marking: Marking; example: bo
       </Do>
     )
   const n = m.all.length
+  const { undo } = m
   return (
     <Do>
-      {/* A line for each: the four tools take up the same room, so the chart doesn't move when you change them. */}
+      {/* A line for each: the tools take up the same room, so the chart doesn't move when you change them. */}
       <p className="aside left two" role="status">
-        <span>{m.how}.</span> {!m.saved && <span>{example ? 'This is an example: nothing here is kept.' : 'Without a wallet it’s only on this screen.'}</span>}
+        <span>{m.how}.</span>{' '}
+        {m.tool === 'measure' ? (
+          <>
+            <span className="mouse">With Shift held down it works any time.</span>
+            <span className="finger">A tap puts it away.</span>
+          </>
+        ) : (
+          m.whose !== 'account' && <span>{m.whose === 'screen' ? 'This is an example: nothing here is kept.' : 'What you draw stays in this browser.'}</span>
+        )}
       </p>
       <Main>
         <Btn onPress={() => pick(null)}>Done</Btn>
+        {undo && (
+          <Btn soft onPress={undo}>
+            Undo
+          </Btn>
+        )}
         {n > 0 && (
           <Twice soft sure={n > 1 ? `Clear all ${n}` : 'Clear it'} onSure={m.clear} doing="Clearing">
             Clear

@@ -24,8 +24,9 @@ const kindOf = (v: unknown): MarkKind | undefined => (typeof v === 'string' && (
 /**
  * Marks, moves or removes:
  * - `{ symbol, price }` marks a level; `{ symbol, kind: 'zone', price, price2 }` a zone; `{ symbol, kind: 'trend',
- *   price, t1, price2, t2 }` a line (times in seconds); `{ symbol, kind: 'note', price, t1, text }` a note.
- * - `{ id, price }` moves a level or a note; `{ id, price, price2, t1, t2 }` moves any part of a zone or a line.
+ *   price, t1, price2, t2 }` a line (times in seconds), and the same with `kind: 'fib'` a Fib, from where the move
+ *   began; `{ symbol, kind: 'note', price, t1, text }` a note.
+ * - `{ id, price }` moves a level or a note; `{ id, price, price2, t1, t2 }` moves any part of the others.
  * - `{ id, remove: true }` removes.
  * Answers with the market's marks.
  */
@@ -50,7 +51,7 @@ export async function POST(req: NextRequest) {
     }
     const symbol = symbolOf(b.symbol)
     if (!symbol) return fail('Which market?')
-    if (b.kind != null && !kindOf(b.kind)) return fail('A mark is a level, a zone, a line or a note.')
+    if (b.kind != null && !kindOf(b.kind)) return fail('A mark is a level, a zone, a line, a Fib or a note.')
     const m = addMark(wallet, symbol, { kind: kindOf(b.kind) ?? 'level', price, price2: num(b.price2), t1: num(b.t1), t2: num(b.t2), text: typeof b.text === 'string' ? b.text : null })
     styleNews(wallet)
     return json({ mark: m, marks: marksOf(wallet, symbol) })

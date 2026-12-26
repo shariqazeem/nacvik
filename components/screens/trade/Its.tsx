@@ -34,13 +34,13 @@ export function Its({ line: l, acts = NONE, onSeen }: { line: Line; acts?: { wor
       )}
     </>
   )
-  const over = l.asks && ''
+  const over = l.asks || l.room ? '' : undefined
   if (l.still || l.watch || l.rule || acts.length)
     return (
       <div className="its" role={l.still ? 'status' : undefined} data-over={over}>
         {words}
         {(l.watch || acts.length > 0) && (
-          <span className={cx('acts', l.watch?.market && 'instead')}>
+          <span className={cx('acts', l.watch?.market && 'instead', l.made != null && 'beside')}>
             {l.watch && (
               <Go className="link" href={l.watch.href} onClick={l.watch.market ? pick(l.watch.market) : undefined}>
                 {l.watch.words}

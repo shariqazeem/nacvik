@@ -2,7 +2,7 @@ import { homeLook } from '../example/home'
 import { chartOpen } from './charts'
 import { kept, lastGood, lastGoodOrRetry, type LastGood, type TooOld } from './lastgood'
 import { costOf, mayCall, waitTurn, withPriority } from './pacbudget'
-import { MarketDataError } from './pacifica'
+import { MarketDataError, pacMarkets } from './pacifica'
 import { pack, type Packed } from './pack'
 import { candlesFor, candlesNow, getMarket, listPerps, pricesFor } from './universe'
 import type { Candle, Market, Tf } from './types'
@@ -14,6 +14,12 @@ import type { Candle, Market, Tf } from './types'
  */
 
 export const MARKET_ID = /^(pac|sol)-[A-Za-z0-9]{1,64}$/
+/** Whether the exchange has this market; when its list can't be read, nobody knows better. */
+export const listed = (symbol: string): Promise<boolean> =>
+  pacMarkets().then(
+    list => list.some(m => m.symbol === symbol),
+    () => true,
+  )
 
 /**
  * Past these ages a kept answer isn't served first: the request waits a moment for a fresh one (see
@@ -56,7 +62,7 @@ const candlesKey = (id: string, tf: Tf, limit: number) => `candles:${id}:${tf}:$
 export function candlesServed(id: string, tf: Tf, limit = 200): Promise<LastGood<Candle[]>> {
   const now = candlesNow(id, tf, limit)
   if (now?.length) return Promise.resolve({ value: now, at: Date.now(), stale: false })
-  const short = tf === '5m' || tf === '15m'
+  const short = tf === '1m' || tf === '5m' || tf === '15m'
   return lastGoodOrRetry(candlesKey(id, tf, limit), short ? 10_000 : 30_000, () => candlesWaiting(id, tf, limit), v => v.length > 0, short ? OLD.candlesShort : OLD.candles)
 }
 

@@ -6,7 +6,7 @@ import { lessonsOf } from '@/lib/live/realtrades'
 import { skillsFrom } from './skills'
 import { callSize } from '@/lib/live/callsize'
 import type { Side } from '@/lib/practice/math'
-import { learn, noteFor, type Learned } from './learn'
+import { learn, noteFor, type Learned, type Strategy } from './learn'
 import { decide } from './decide'
 import { goesWith, overAlready, readMarket, tradeContext } from './read'
 import { movedBy, olderMinds, overlay, refreshMind } from './mind'
@@ -25,7 +25,9 @@ import { countFromNow } from './since'
 import { LOOK_SEC } from './steps'
 import { zoneHalfOf } from './style'
 import { startingFor, startOf } from './start'
-import { onlyStops } from './own'
+import { onlyStops, shownTarget } from './own'
+import { setupBy } from './setups'
+import { notify, setupNotice, tellsPractice } from '@/lib/push/notify'
 import { lessonsWords } from '@/lib/course/start'
 
 /**
@@ -53,6 +55,9 @@ const withSkills = (l: Learned, lessons: Position[]): Learned => ({ ...l, skills
  * on to you (./inherit.ts), then a strategy you gave it in words (./taught.ts). The last one in force is the one.
  */
 const composed = (raw: Learned, lessons: Position[], wallet: string): Learned => withTaught(withInherited(withSkills(overlay(raw, wallet), lessons), wallet), wallet)
+
+/** The strategy from your trades, whether or not it trades by it now. Null before there are enough of them. */
+export const fromTrades = (wallet: string) => overlay(learn(lessonsOf(wallet)), wallet).strategy ?? null
 
 /** Re-reads every real trade you've closed (on Nacvik and on Pacifica itself) and updates what the agent knows and its strategy. */
 export function relearn(wallet: string): Learned {
@@ -151,6 +156,27 @@ function rulesNow(wallet: string): string {
   return s ? JSON.stringify(coached(wallet, s, 'practice')) : 'basics'
 }
 
+/** What its practice opened today, what waits for your answer, and how many it may. Another strategy starts its own day: what the last one opened this morning doesn't use it up. */
+export function practiceToday(wallet: string, s: Pick<Strategy, 'maxPerDay' | 'only'>, basics: boolean) {
+  const from = Math.max(Math.floor(now() / 86_400) * 86_400, basics ? 0 : practiceFrom(wallet))
+  const opened = db().prepare("SELECT market_id, opened_at FROM positions WHERE wallet = ? AND who = 'agent' AND opened_at >= ?").all(wallet, from) as { market_id: string; opened_at: number }[]
+  const waiting = practiceWaiting(wallet)
+  const day = practiceDay(s.maxPerDay, basics || Boolean(s.only))
+  return { opened, waiting, day, full: opened.length + waiting.length >= day.inAll }
+}
+/** Until when it waits after its last loss (Unix seconds). Null when it doesn't. */
+export function afterLoss(wallet: string, s: Pick<Strategy, 'own' | 'anyLoss' | 'cooldownMin'>): number | null {
+  const until = (lastLoss(wallet, 'agent', !onlyStops(s)) ?? 0) + s.cooldownMin * 60
+  return now() < until ? until : null
+}
+
+/** What the strategy it practises is called, where only its name fits. */
+function setupName(l: Learned | null | undefined): string {
+  const given = l?.taught?.keep === 'given'
+  const its = given && l!.taught!.setup ? setupBy(l!.taught!.setup) : null
+  return its ? its.name : !given && l?.inherited?.keep === 'theirs' ? `${l.inherited.name}’s setup` : 'Your setup'
+}
+
 /**
  * One look at the market for one agent's practice. Before it has your strategy it practises the basics on the
  * busiest pairs (lib/agent/basics.ts), which never count toward ready. With your strategy it practises it on any pair:
@@ -175,15 +201,11 @@ export async function agentTick(wallet: string, look = Math.floor(now() / LOOK_S
   const { strategy: s, maxMarginUsd, rules } = learnedStrategy ? coached(wallet, learnedStrategy, 'practice') : { strategy: lessons ? start!.s : practiceDeps.basics([]), maxMarginUsd: null, rules: [] as string[] }
   expirePractice(wallet)
   const open = positionsOf(wallet, 'agent', 'open')
-  // Another strategy starts its own day: what the last one opened this morning doesn't use it up.
-  const today = Math.max(Math.floor(now() / 86_400) * 86_400, basics ? 0 : practiceFrom(wallet))
-  const opened = db().prepare("SELECT market_id, opened_at FROM positions WHERE wallet = ? AND who = 'agent' AND opened_at >= ?").all(wallet, today) as { market_id: string; opened_at: number }[]
+  const { opened, waiting, day, full } = practiceToday(wallet, s, basics)
   const opensToday = opened.length
-  const waiting = practiceWaiting(wallet)
-  const day = practiceDay(s.maxPerDay, basics || Boolean(s.only))
-  if (opensToday + waiting.length >= day.inAll) return 0
+  if (full) return 0
   const last = lastClosed(wallet, 'agent')
-  if (now() - (lastLoss(wallet, 'agent', !onlyStops(s)) ?? 0) < s.cooldownMin * 60) return 0
+  if (afterLoss(wallet, s) != null) return 0
   if (basics) (lessons ? saidLessons(wallet) : saidBasics(wallet))
   // How you analyse: when you draw zones, its touch is your zone's half-width (lib/agent/style.ts).
   const zoneHalf = zoneHalfOf(styleFor(wallet))
@@ -285,6 +307,8 @@ export async function agentTick(wallet: string, look = Math.floor(now() / LOOK_S
         guard: () => taken() ?? changed() ?? (practiceWaiting(wallet).includes(m.id) ? `Your agent is already asking you about ${m.symbol}.` : null),
       })
       step(wallet, 'practice', 'place', practicePlaceText(p, why), { key: `p-open:${p.id}`, at: p.opened_at, ref: { positionId: p.id, symbol: p.symbol }, by })
+      // Your setup has come up: you can take it too. Only for whoever asked to hear of it.
+      if (!basics && tellsPractice(wallet)) notify(wallet, setupNotice({ id: p.id, name: setupName(a.learned), symbol: p.symbol, side: p.side, entry: p.entry, stop: p.stop, target: shownTarget(leave, p.entry, p.target), why: call.why }))
       acted++
     } catch {
       // A stop that would sit past liquidation, too little balance, or this market taken a moment ago: skip it.

@@ -100,7 +100,7 @@ export async function jupPrices(mints: string[], maxAgeMs = 3_000): Promise<Map<
   return out
 }
 
-const TF_JUP: Record<Tf, string> = { '5m': '5_MINUTE', '15m': '15_MINUTE', '1h': '1_HOUR', '4h': '4_HOUR', '1d': '1_DAY' }
+const TF_JUP: Record<Tf, string> = { '1m': '1_MINUTE', '5m': '5_MINUTE', '15m': '15_MINUTE', '1h': '1_HOUR', '4h': '4_HOUR', '1d': '1_DAY' }
 const candleCache = new Map<string, { at: number; candles: Candle[] }>()
 
 /** The last `limit` candles of a token in USD, oldest first (cached for 20 seconds). */
@@ -108,7 +108,7 @@ export async function jupCandles(mint: string, tf: Tf, limit = 200): Promise<Can
   const key = `${mint}:${tf}:${limit}`
   const hit = candleCache.get(key)
   // Short frames refresh faster; hourly and daily candles barely change within a minute.
-  if (hit && Date.now() - hit.at < (tf === '5m' || tf === '15m' ? 20_000 : 60_000)) return hit.candles
+  if (hit && Date.now() - hit.at < (tf === '1m' || tf === '5m' || tf === '15m' ? 20_000 : 60_000)) return hit.candles
   const body = await get<{ candles?: { time: number; open: number; high: number; low: number; close: number; volume: number }[] }>(
     `${DATA}/v2/charts/${mint}?interval=${TF_JUP[tf]}&to=${Date.now()}&candles=${limit}&type=price&quote=usd`,
   )

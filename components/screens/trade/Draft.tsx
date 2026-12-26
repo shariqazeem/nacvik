@@ -6,6 +6,7 @@ import { Amount, Btn, cash, Do, Main, Slide, TextLink, Wrong, X } from '@/compon
 import { asTyped } from '@/components/ui/Type'
 import { usd } from '@/lib/client/format'
 import { factsOf, lossOf, type Fact } from './facts'
+import type { Counts } from './fan'
 import { Figures } from './Figures'
 import { doesOf, type Gate } from './gate'
 import { useBefore, useHeld } from './hand'
@@ -50,7 +51,7 @@ const NONE: Fact[] = []
 const Blank = () => <li aria-hidden>&nbsp;</li>
 
 /** The order you're setting up: a sentence whose numbers you can change, what it comes to, and the button. */
-export function Draft({ order: o, symbol, money, gate, newcomer, maxLev, price, normal, funding, levels, tapped, onAdd, onTap, onNext }: {
+export function Draft({ order: o, symbol, money, gate, newcomer, maxLev, price, past, funding, levels, tapped, onAdd, onTap, onNext }: {
   order: OrderState
   symbol: string
   /** Whose money it is, in words. */
@@ -59,7 +60,8 @@ export function Draft({ order: o, symbol, money, gate, newcomer, maxLev, price, 
   newcomer: boolean
   maxLev: number
   price: number
-  normal: number | null
+  /** How many of the last days would have ended at its lines. */
+  past: Counts | null
   funding: number | null
   levels: number[]
   /** The line you tapped. Its target: the way to take it off stands beside the order. Its stop: what's in the loss there. */
@@ -89,12 +91,12 @@ export function Draft({ order: o, symbol, money, gate, newcomer, maxLev, price, 
 
   const target = tapped === 'target'
   const loss = tapped === 'stop'
-  const all = now ? factsOf({ symbol, side: now.draft.side, amount: now.draft.amount, lev: now.draft.lev, order: now.order, down: o.down && !held, waits: busy && !problem, price, normal, funding, levels }) : NONE
-  const facts = now && loss ? [...lossOf({ ...now.order, dist: away(price, now.order.stop), amount: now.draft.amount, slips: o.whose !== DAY }), ...all.slice(2)] : all
+  const all = now ? factsOf({ symbol, side: now.draft.side, amount: now.draft.amount, lev: now.draft.lev, order: now.order, down: o.down && !held, waits: busy && !problem, price, days: newcomer ? past?.n : null, funding, levels }) : NONE
+  const facts = now && loss ? [...lossOf({ ...now.order, dist: away(price, now.order.stop), amount: now.draft.amount, slips: o.whose !== DAY }), ...(past ? [{ key: 'days' as const, words: `${past.stop} of the last ${past.n} days would have ended there` }] : []), ...all.slice(2).filter(f => f.key !== 'days')] : all
   const none = now != null && now.order.target == null
   /** What's worth knowing about this one comes and goes with its stop. On a laptop it has a line of its own, also when there's nothing. */
   const more = facts.slice(2, none || target ? 3 : 4)
-  const least = usePhone() ? 0 : 1
+  const least = usePhone() && !newcomer ? 0 : 1
   const rows = useBefore(busy, { more: Math.max(least, more.length), last: none || target }, { more: least, last: none })
   if (!now) return null
 
@@ -129,7 +131,7 @@ export function Draft({ order: o, symbol, money, gate, newcomer, maxLev, price, 
     </>
   )
   /** What counts on the amount, while there's none: out of sight, and its place stays. */
-  const unsaid = (k: Fact['key']) => (empty && (loss || k !== 'liq') && k !== 'touch' && k !== 'day' ? { visibility: 'hidden' as const } : undefined)
+  const unsaid = (k: Fact['key']) => (empty && (loss || k !== 'liq') && k !== 'touch' && k !== 'days' ? { visibility: 'hidden' as const } : undefined)
   const doing = o.going === 'opening' ? 'Opening' : o.going === 'checking' ? 'Checking if it went through' : gate.is === 'reading' ? gate.words : undefined
 
   return (

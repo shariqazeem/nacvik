@@ -1,35 +1,38 @@
 'use client'
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { ChartEvent, Mark } from '@/components/stage/chart'
+import type { ChartEvent, Mark, Tool } from '@/components/stage/chart'
 import { tell } from '@/components/ui/kit'
 import type { Bar } from '@/lib/agent/held'
-import { useMarks, type ChartMark, type MarkKind, type MarkMove } from '@/lib/client/marks'
+import { useMarks, type ChartMark, type MarkMove, type Whose } from '@/lib/client/marks'
 import type { Line } from './line'
 import { aboutMark, TOOLS, type Drawn } from './marks'
+import { shapeOf, Undo } from './undo'
 
 export const NOTE_MAX = 140
 const say = (e: unknown, or: string) => tell(e instanceof Error && e.message ? e.message : or, 'error')
 
 /**
  * Drawing on the chart: what you hold, what you've drawn, and what your agent says about it. A mark is kept the moment
- * it's whole, and stays chosen, so it can be moved or taken away at once. Only a note waits for its words.
+ * it's whole, and stays chosen, so it can be moved or taken away at once, and every step can be taken back. Only a note
+ * waits for its words.
  */
-export function useMarking({ symbol, local, its, hourly, tol, now, made }: {
+export function useMarking({ symbol, whose, its, hourly, tol, now, price, made }: {
   symbol: string
-  /** Nobody's account to keep them in: they live on this screen. */
-  local: boolean
+  /** Where they're kept: your account, this browser, or nowhere. */
+  whose: Whose
   its: number[]
   hourly: readonly Bar[]
   tol: number
   /** The moment the chart stands at, in seconds, by the minute. */
   now: number
+  price: number | null
   /** What your trades at your own marks have made, once there are two of them. */
   made: number | null
 }) {
-  const kept = useMarks(symbol, local)
+  const kept = useMarks(symbol, whose)
   const { add, move, remove, saved } = kept
-  const [tool, setTool] = useState<MarkKind | null>(null)
+  const [tool, setTool] = useState<Tool | null>(null)
   const [chosen, setChosen] = useState<number | string | null>(null)
   /** Being moved, or moved and not saved yet. */
   const [moved, setMoved] = useState<Record<string, MarkMove>>({})
@@ -37,14 +40,23 @@ export function useMarking({ symbol, local, its, hourly, tol, now, made }: {
   /** A line has its first point and waits for the second. */
   const [half, setHalf] = useState(false)
 
-  const pick = useCallback((k: MarkKind | null) => {
+  // ---- taking it back ----
+  const hands = useRef({ add, move, remove })
+  hands.current = { add, move, remove }
+  const [, setSteps] = useState(0)
+  const [undo] = useState(() => new Undo(() => hands.current, () => setSteps(n => n + 1)))
+
+  const pick = useCallback((k: Tool | null) => {
     setTool(k)
     setChosen(null)
     setNote(null)
     setHalf(false)
   }, [])
-  // On another market there's nothing begun.
-  useEffect(() => pick(null), [symbol, pick])
+  // On another market, or in another account, there's nothing begun.
+  useEffect(() => {
+    pick(null)
+    undo.clear()
+  }, [symbol, saved, pick, undo])
 
   const all = useMemo(() => kept.marks.map(m => ({ ...m, ...moved[String(m.id)] })), [kept.marks, moved])
   const marks: Mark[] = useMemo(() => (note ? [...all, { id: 'note', ...note, pending: true }] : all), [all, note])
@@ -63,31 +75,36 @@ export function useMarking({ symbol, local, its, hourly, tol, now, made }: {
       try {
         const made = await add({ kind: m.kind, price: m.price, price2: m.price2, t1: m.t1, t2: m.t2, text })
         // It can be saved after you've gone to another market, where nothing of this one is chosen.
-        if (here.current === symbol) setChosen(made.id)
+        if (here.current === symbol) {
+          setChosen(made.id)
+          undo.did({ id: made.id, was: null, now: shapeOf(made) })
+        }
         return true
       } catch (e) {
         say(e, 'That mark didn’t save. Try again.')
         return false
       }
     },
-    [add, symbol],
+    [add, symbol, undo],
   )
   const drop = useCallback(
     async (id: ChartMark['id']) => {
+      const was = kept.marks.find(m => m.id === id)
       setChosen(null)
       try {
         await remove(id)
+        if (was && here.current === symbol) undo.did({ id, was: shapeOf(was), now: null })
       } catch (e) {
         say(e, 'That mark is still there. Try again.')
       }
     },
-    [remove],
+    [remove, kept.marks, symbol, undo],
   )
   /** True when it was about a mark. */
   const onChart = (e: ChartEvent): boolean => {
     if (e.what === 'choose') setChosen(e.id)
     else if (e.what === 'draw') {
-      setHalf(e.phase !== 'end' && e.phase !== 'cancel' && e.mark.kind === 'trend' && e.mark.t2 == null)
+      setHalf(e.phase !== 'end' && e.phase !== 'cancel' && (e.mark.kind === 'trend' || e.mark.kind === 'fib') && e.mark.t2 == null)
       if (e.phase === 'start') setChosen(null)
       if (e.phase === 'end') {
         if (e.mark.kind === 'note') setNote({ ...e.mark, text: note?.text ?? '' })
@@ -100,22 +117,37 @@ export function useMarking({ symbol, local, its, hourly, tol, now, made }: {
       else if (e.phase === 'cancel') forget()
       else {
         setMoved(all => ({ ...all, [id]: { ...all[id], ...e.to } }))
+        const was = kept.marks.find(m => String(m.id) === id)
+        const to = { ...moved[id], ...e.to }
         if (e.phase === 'end')
-          move(Number(e.id), { ...moved[id], ...e.to })
-            .then(now => setChosen(c => (String(c) === id ? now : c)))
+          move(Number(e.id), to)
+            .then(now => {
+              setChosen(c => (String(c) === id ? now : c))
+              if (!was || here.current !== symbol) return
+              undo.renamed(was.id, now)
+              undo.did({ id: now, was: shapeOf(was), now: shapeOf({ ...was, ...to }) })
+            })
             .catch(x => say(x, 'That mark didn’t move. Try again.'))
             .finally(forget)
       }
     } else return false
     return true
   }
+  const step = useCallback(
+    (back: boolean) => {
+      setChosen(null)
+      return (back ? undo.undo() : undo.redo()).catch(e => say(e, back ? 'That can’t be taken back right now. Try again.' : 'That didn’t work. Try again.'))
+    },
+    [undo],
+  )
 
+  const at = one?.kind === 'fib' ? price : null
   const line: Line | null = useMemo(() => {
     if (note) return { title: TOOLS.note.title, why: TOOLS.note.why, still: true }
-    if (one) return { ...aboutMark(one, { its, hourly, tol, now }), still: true }
+    if (one) return { ...aboutMark(one, { its, hourly, tol, now, price: at }), still: true }
     if (!tool) return null
-    return made != null && tool !== 'note' ? { title: TOOLS[tool].title, made, why: 'at your own marks so far', still: true } : { title: TOOLS[tool].title, why: TOOLS[tool].why, still: true }
-  }, [note, one, tool, made, its, hourly, tol, now])
+    return made != null && tool !== 'note' && tool !== 'measure' ? { title: TOOLS[tool].title, made, why: 'at your own marks so far', still: true } : { title: TOOLS[tool].title, why: TOOLS[tool].why, still: true }
+  }, [note, one, tool, made, its, hourly, tol, now, at])
 
   return {
     tool,
@@ -129,8 +161,11 @@ export function useMarking({ symbol, local, its, hourly, tol, now, made }: {
     line,
     onChart,
     remove: drop,
+    /** What you did last, taken back, or done again. null when there's nothing of it. */
+    undo: undo.back ? () => step(true) : null,
+    redo: undo.again ? () => step(false) : null,
     how: tool ? (half ? 'Now the second point' : TOOLS[tool].how) : '',
-    saved,
+    whose: saved ? ('account' as const) : whose === 'browser' ? whose : ('screen' as const),
     note: note && {
       text: note.text,
       write: (text: string) => setNote(n => n && { ...n, text: text.slice(0, NOTE_MAX) }),
@@ -142,11 +177,16 @@ export function useMarking({ symbol, local, its, hourly, tol, now, made }: {
     /** All of them, one after another. */
     clear: async () => {
       setChosen(null)
+      const gone: ChartMark[] = []
       try {
-        for (const m of all) await remove(m.id)
+        for (const m of kept.marks) {
+          await remove(m.id)
+          gone.push(m)
+        }
       } catch (e) {
         say(e, 'Some are still there. Try again.')
       }
+      if (here.current === symbol) undo.did(...gone.map(m => ({ id: m.id, was: shapeOf(m), now: null })))
     },
   }
 }

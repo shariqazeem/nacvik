@@ -324,6 +324,7 @@ export class Engine {
       ...{ W: this.W, H: this.H, phone: this.phone, E, C, colX, foot, act, room },
       dot: { x: shown?.dot?.x ?? you.x, y: shown?.dot?.y ?? you.y, r: you.r, a: you.a, price: this.priceY() },
       ring: { x: shown?.x ?? rx.x, y: shown?.y ?? ry.x, R: shown?.R ?? rR.x, out: this.out, a: rA.x },
+      chart: this.chart.ends(),
       climb: this.climb,
       place: this.scene?.place ?? null,
       running: this.story != null,
@@ -481,6 +482,10 @@ export class Engine {
       aim: rest.aim,
       catch: rest.catch,
       older: rest.older ?? older,
+      studies: rest.studies,
+      quarters: rest.quarters,
+      reach: rest.reach,
+      rows: rest.rows,
     })
     return { step }
   }

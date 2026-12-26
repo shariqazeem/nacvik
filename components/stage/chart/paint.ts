@@ -102,7 +102,7 @@ export function endMark(p: Pen, t: Pick<OnChart, 'by' | 'real'>, x: number, y: n
 }
 
 /** A trade's way: a wire over the candles, with a little paper on both sides so it stands off them. */
-export function wire(p: Pen, pts: [number, number][], color: string, w: number, a = 1, halo = 2) {
+export function wire(p: Pen, pts: [number, number][], color: string | CanvasGradient, w: number, a = 1, halo = 2) {
   if (pts.length < 2 || a <= 0.004) return
   const { g } = p
   g.lineJoin = g.lineCap = 'round'

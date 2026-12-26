@@ -121,10 +121,12 @@ html:has(.nv[data-menu]) { overflow: hidden }
 .nv .main { display: flex; gap: 10px }
 .nv .main:not(:first-child) { margin-top: 20px }
 .nv .main .btn { flex: 1; min-width: 0; padding: 0 14px }
+.nv .main .btn.wider { flex-grow: 3 } /* a whole sentence, beside one word */
 .nv .flow { pointer-events: auto } /* a page of words, which can be longer than the screen */
 
 @media (min-width: 760px) {
   .nv .say { position: absolute; left: var(--edge); bottom: calc(var(--foot) - 5px); max-width: calc(100vw - var(--C) - var(--edge) * 2 - 56px) }
+  .nv .say .ends { margin: 14px 0 -14px; max-width: none } /* its words end where the button does */
   .nv .col { position: absolute; left: var(--edge); top: var(--top); width: min(640px, calc(100vw - var(--edge) * 2 - var(--C) - 56px)) }
   /* The column. It's measured from the left, so a scroll bar never moves it. */
   .nv .side { position: fixed; left: calc(100vw - var(--edge) - var(--C)); top: var(--top); bottom: var(--foot); width: var(--C); display: flex; flex-direction: column }
@@ -529,6 +531,7 @@ html:has(.nv[data-menu]) { overflow: hidden }
 .nv .pin i { width: 18px; height: 18px; border-radius: 50%; background: var(--ink); border: 3px solid var(--paper); box-shadow: 0 0 0 1px var(--ink); margin: auto; transition: transform .2s var(--out) }
 .nv .pin.held i { transform: scale(1.35) }
 .nv .pin b { position: absolute; left: 13px; white-space: nowrap; font-size: 19px; letter-spacing: -.02em; transform: translateY(var(--side)); text-shadow: 0 0 6px var(--paper), 0 0 6px var(--paper), 0 0 3px var(--paper); pointer-events: none }
+.nv .pin small { position: absolute; white-space: nowrap; font-size: 13px; color: var(--grey); transform: translateY(var(--more)); text-shadow: 0 0 6px var(--paper), 0 0 3px var(--paper); pointer-events: none }
 .nv .pin.stop b, .nv .pin.cut b { color: var(--down) }
 .nv .pin.target b, .nv .pin.good b { color: var(--up) }
 .nv .pin.cut b { left: 42px; transform: none }
@@ -590,7 +593,7 @@ html:has(.nv[data-menu]) { overflow: hidden }
   .nv .side:has(.stays) .who .sub.num { display: none }
   .nv .side:has(.stays) .terms { font-size: 16.5px; gap: 0 20px }
   .nv .stays { padding-bottom: 8px; margin-bottom: 8px }
-  /* Account's list is whole: the ring's words stand beside it, as Learn has them */
+  /* Account's list is whole: the ring's words stand beside it */
   .nv .one { --from: 256px; --mid: 176px; --by: 156px }
   .nv .one > .its { left: calc(100vw - var(--edge) - var(--C) + var(--by)); width: calc(var(--C) - var(--by)); top: calc(var(--mid) - 50px); height: 100px; display: flex; flex-direction: column; justify-content: center; text-wrap: balance }
 }
@@ -627,6 +630,7 @@ html:has(.nv[data-menu]) { overflow: hidden }
   .nv .top nav { gap: 24px; margin: 0 24px }
   .nv .promise { font-size: 19px }
   .nv .foot { gap: 24px }
+  .nv .say .ends { gap: 0 20px; width: max-content } /* all four on one row */
   .nv .head .when { position: absolute; left: 1px; top: 44px; font-size: 15px } /* beside the price it would reach the ring */
 }
 
@@ -640,17 +644,22 @@ html:has(.nv[data-menu]) { overflow: hidden }
 
   .nv .stage { position: absolute; inset: 0 0 auto; height: var(--H) }
   .nv .top { padding-right: 9px }
-  .nv .top nav, .nv .me { display: none }
+  .nv .me { display: none }
+  /* Both places are a tap away. The front page has its own way in, and under the menu they'd stand twice. */
+  .nv .top nav { gap: 0; margin: 0 }
+  .nv .top nav a { display: flex; align-items: center; height: 44px; padding: 0 9px }
+  .nv:has([data-page=first]) .top nav { display: none }
+  .nv[data-menu] .top nav { visibility: hidden }
   .nv .what { margin-left: 14px; font-size: 14.5px }
   .nv .top .tag { margin-left: 14px }
-  .nv .live { gap: 14px }
+  .nv .live { gap: 14px; margin-right: 8px }
   .nv .live:has(> a + a) .of-what { display: none } /* two of them: the amounts say enough */
   /* A message takes the bar's place, up to the menu: what stands below is the number you came for. */
   .nv .said { top: max(9px, env(safe-area-inset-top)); left: 20px; right: 52px; padding: 0; justify-content: flex-start }
   .nv .said > * { font-size: 15px }
   .nv .top > :not(.burger) { transition: opacity .18s linear }
   .nv:has(.said > :not(.gone)) .top > :not(.burger) { opacity: 0 }
-  .nv .burger { display: grid; place-items: center; width: 44px; height: 44px; margin-left: 10px }
+  .nv .burger { display: grid; place-items: center; width: 44px; height: 44px }
   .nv .burger svg { width: 22px; height: 10px; overflow: visible }
   .nv .burger path { transform-box: fill-box; transform-origin: center; transition: transform .3s var(--out) }
   .nv .burger[aria-expanded=true] path:first-child { transform: translateY(3.5px) rotate(45deg) }
@@ -766,14 +775,6 @@ html:has(.nv[data-menu]) { overflow: hidden }
   .nv.pulling .foot, .nv.pulling .facts { display: none } /* the words stay out of the chart until you let go */
   .nv .foot + .do { margin-top: 10px }
   .nv .frames { gap: 17px }
-  /* 1h and 4h are too short for a finger, so what lies between the four is shared out unevenly. */
-  .nv .foot > .frames:first-child > :nth-child(1)::before { right: -3px }
-  .nv .foot > .frames:first-child > :nth-child(2)::before { left: -14px; right: -7px }
-  .nv .foot > .frames:first-child > :nth-child(3)::before { left: -10px; right: -11px }
-  .nv .foot > .frames:first-child > :nth-child(4)::before { left: -6px; right: -14px }
-  .nv .foot > .frames + .frames > :nth-child(1)::before { left: 0 }
-  .nv .foot > .frames + .frames > :nth-child(2)::before { left: -7px }
-  .nv .foot > .frames + .frames > :nth-child(4) { display: none } /* Now, Mark, Levels and Trades don't fit: the last comes back with the present */
   .nv .order h2 { font-size: 28px }
   .nv .plain { font-size: 16.5px }
   .nv .order p { margin-top: 5px }
@@ -794,7 +795,7 @@ html:has(.nv[data-menu]) { overflow: hidden }
   .nv .kinds { overflow-x: auto; margin: 6px -20px 0; padding: 0 20px; scrollbar-width: none; gap: 20px }
   .nv .kinds > :first-child::before { left: -20px }
   /* a line of words that goes on past the edges fades there */
-  .nv :is(.kinds, .course) { padding-right: 48px; -webkit-mask-image: linear-gradient(90deg, transparent, #000 20px calc(100% - 48px), transparent); mask-image: linear-gradient(90deg, transparent, #000 20px calc(100% - 48px), transparent) }
+  .nv .kinds { padding-right: 48px; -webkit-mask-image: linear-gradient(90deg, transparent, #000 20px calc(100% - 48px), transparent); mask-image: linear-gradient(90deg, transparent, #000 20px calc(100% - 48px), transparent) }
   .nv .all { grid-template-columns: 1fr; margin-top: 10px }
   .nv .all button { padding: 11px 0; font-size: 18px }
 }
@@ -816,10 +817,12 @@ html:has(.nv[data-menu]) { overflow: hidden }
 }
 /* The smallest phones with their browser's bars in: while an order or its question stands there, the chart gets the room of the row of candle sizes too. */
 @media (max-width: 759px) and (max-height: 599px) { .nv .foot:has(+ .do .order h2) { display: none } }
-/* A phone's bar has room for the name, or for an example's tag and what's open. The mark stays where it is. */
+/* A phone's bar has room for the name, or for an example's tag, or for what's open. The mark stays where it is. */
 @media (max-width: 479px) {
-  .nv .top:is(:has(.tag + .live > a), :has(.live > a + a), :has(.live .of-what)) .logo > span { display: none }
+  .nv .top:is(:has(.tag), :has(.live > a)) .logo > span, .nv .live .of-what { display: none }
+  .nv .top:is(:has(.tag + .live > a), :has(.live > a + a)) nav { display: none } /* they lead to the same two places */
 }
+@media (max-width: 359px) { .nv .logo > span { display: none } }
 @media (min-width: 760px) { .nv .menu { display: none } }
 
 @media (prefers-reduced-motion: reduce) {

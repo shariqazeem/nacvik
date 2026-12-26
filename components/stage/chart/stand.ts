@@ -29,6 +29,8 @@ export class Stand implements Subject {
   readonly by = new Spring(0, 6.5, 0.05)
   readonly bw = new Spring(0, 6.5, 0.05)
   readonly bh = new Spring(0, 6.5, 0.05)
+  /** So much of its height is under the candles, for what's drawn in strips there. */
+  readonly under = new Spring(0, 6.5, 0.05)
   /** Pixels between the live price and the right edge. */
   readonly room = new Spring(0, 6.5, 0.05)
   /** 0: the working chart. 1: grey candles without a scale. */
@@ -64,7 +66,7 @@ export class Stand implements Subject {
   readonly lo = new Spring(NaN, 7.4, 1e-7)
   readonly hi = new Spring(NaN, 7.4, 1e-7)
   private zoom = 1
-  private readonly glides = [this.bx, this.by, this.bw, this.bh, this.room, this.quiet, this.tone, this.dot, this.col, this.lag, this.stretch]
+  private readonly glides = [this.bx, this.by, this.bw, this.bh, this.under, this.room, this.quiet, this.tone, this.dot, this.col, this.lag, this.stretch]
 
   // ---- what moves it ----
   /** While it zooms by itself, this place stays at this x. */
@@ -148,6 +150,10 @@ export class Stand implements Subject {
     const r = this.dot[k]
     return this.bx[k] + this.bw[k] - this.room[k] - (r + 7) * clamp(r / 4)
   }
+  /** How high the candles' own part is. */
+  high(k: 'x' | 'to' = 'x') {
+    return Math.max(1, this.bh[k] - this.under[k])
+  }
   private width(k: 'x' | 'to' = 'to') {
     return Math.max(20, this.right(k) - this.bx[k])
   }
@@ -199,12 +205,13 @@ export class Stand implements Subject {
   /** How high a price will stand once all of this has settled. */
   rest(price: number): number {
     const [lo, hi] = this.goal ?? [this.lo.x, this.hi.x]
-    return this.by.to + this.bh.to - ((price - lo) / (hi - lo)) * this.bh.to
+    const h = this.high('to')
+    return this.by.to + h - ((price - lo) / (hi - lo)) * h
   }
 
   /** The same when these are all its candles and it stands at the end of them: where the home's story is going. */
   restAt(price: number, cs = this.cs): number {
-    const h = Math.max(1, this.bh.to)
+    const h = this.high('to')
     const from = cs.length - (this.width() - (this.phone ? 36 : 78)) / this.step.to
     const r = rangeOf(cs, from, cs.length, { price, h, margin: Math.max(h * 0.05, 12), pin: this.phone ? 42 : 46, stretch: this.stretch.x })
     return r ? this.by.to + h - ((price - r.lo) / (r.hi - r.lo)) * h : NaN
@@ -214,7 +221,7 @@ export class Stand implements Subject {
     const [least, most] = this.seeing ?? [Infinity, -Infinity]
     const lo = Number.isFinite(this.lo.x) ? Math.min(this.lo.x, least) : 0
     const hi = Number.isFinite(this.hi.x) && this.hi.x > lo ? Math.max(this.hi.x, most) : lo + 1
-    return new View({ x: this.bx.x, y: this.by.x, w: this.bw.x, h: Math.max(1, this.bh.x) }, this.right(), this.end, this.step.x, lo, hi, this.cs, this.tf)
+    return new View({ x: this.bx.x, y: this.by.x, w: this.bw.x, h: this.high() }, this.right(), this.end, this.step.x, lo, hi, this.cs, this.tf)
   }
 
   // ================================================================ what it looks at
@@ -376,18 +383,18 @@ export class Stand implements Subject {
     this.seeing = null
   }
 
-  /** The prices follow what's in view. `lines`: a trade's, which count while you're at now. `quick`: a hand is pulling them. `fresh`: how much of the candles is there yet. */
-  follow(dt: number, o: { lines: number[]; near: number[]; price: number | null; quick: boolean; fresh?: number }): boolean {
+  /** The prices follow what's in view. `lines`: a trade's, which count while you're at now. `near`: what else counts when it isn't far from the candles, and `beside` the same for what runs along with them, between two places. `quick`: a hand is pulling them. `fresh`: how much of the candles is there yet. */
+  follow(dt: number, o: { lines: number[]; reach?: number | null; rows?: boolean; near: number[]; beside?: (from: number, to: number) => number[]; price: number | null; quick: boolean; fresh?: number }): boolean {
     const { lo, hi } = this
     this.led = null
-    const h = Math.max(1, this.bh.to)
+    const h = this.high('to')
     const step = this.step.to
     const end = this.home() - this.pan.to
     const working = this.quiet.to < 0.5
     // What's fading out on the left doesn't count. What stands beyond now does, when you've gone back.
     const from = end - (this.width() - (this.phone ? 36 : 78)) / step
     const beyond = Math.max(0, this.bx.to + this.bw.to - (working ? this.col.to : 0) - this.right('to')) / step
-    const r = rangeOf(this.cs, from, end + beyond, { lines: o.lines, near: o.near, price: o.price, h, margin: Math.max(h * 0.05, 12), pin: this.phone ? 42 : 46, stretch: this.stretch.x })
+    const r = rangeOf(this.cs, from, end + beyond, { lines: o.lines, reach: o.reach, near: o.beside ? [...o.near, ...o.beside(from, end + beyond)] : o.near, price: o.price, h, margin: Math.max(h * 0.05, 12), pin: this.phone ? (o.rows ? 56 : 42) : 46, stretch: this.stretch.x })
     if (!r) {
       this.seeing = this.goal = null
       return false
@@ -417,7 +424,7 @@ export class Stand implements Subject {
   show([from, to]: [number, number], dt: number): boolean {
     const { lo, hi } = this
     this.stay()
-    const h = Math.max(1, this.bh.to)
+    const h = this.high('to')
     const room = ((to - from) * Math.max(h * 0.05, 12)) / h
     const [a, b] = [from - room, to + room]
     if (!this.led) this.led = { lo: lo.x, hi: hi.x, t: Math.min(hi.x, b) - Math.max(lo.x, a) > (b - a) * 0.5 ? 0 : 1 }
@@ -434,17 +441,17 @@ export class Stand implements Subject {
     hi.set(hi.x)
     const span = hi.x - lo.x
     if (y == null || span > most) return false
-    const o = opening(y, { x: this.bx.x, y: this.by.x, w: this.bw.x, h: this.bh.x }, dt)
+    const o = opening(y, { x: this.bx.x, y: this.by.x, w: this.bw.x, h: this.high() }, dt)
     if (o.under <= 0 && o.over <= 0) return false
     lo.set(Math.max(lo.x * 0.5, lo.x - span * o.under))
     hi.set(hi.x + span * o.over)
     return true
   }
 
-  /** The candles it needs next: you've gone back far enough to see where these end. */
-  needs(now: number): { from: number; to: number } | null {
+  /** The candles it needs next: you've gone back far enough to see where these end. `reach`: a line on it is worked out from so many before each candle. */
+  needs(now: number, reach = 0): { from: number; to: number } | null {
     if (!this.cs.length || this.at != null) return null
-    const left = this.see().at(this.bx.x)
+    const left = this.see().at(this.bx.x) - reach
     if (this.pan.to < 1 && left > 4) return null
     return olderThan(this.cs[0].ts, left, this.bw.x / this.step.x, this.tf, now)
   }

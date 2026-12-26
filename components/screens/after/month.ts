@@ -1,4 +1,5 @@
 import type { OnChart } from '@/components/stage/chart'
+import type { PastTrade } from '@/lib/agent/backtest'
 import type { FirstPast } from '@/lib/client/first'
 
 /** What trading one way did on the last 30 days: its trades as the chart draws them, and what they add up to. Pure. */
@@ -6,7 +7,7 @@ import type { FirstPast } from '@/lib/client/first'
 export type Sum = { n: number; won: number; pnl: number }
 
 /** Its trades, oldest first. One that hadn't ended when the 30 days did isn't counted, so it isn't drawn either. */
-export const monthOf = (r: Pick<FirstPast, 'list'>): OnChart[] =>
+export const monthOf = (r: { list: Pick<PastTrade, 'symbol' | 'side' | 'at' | 'entry' | 'stop' | 'target' | 'exitAt' | 'exit' | 'pnl'>[] }): OnChart[] =>
   r.list
     .filter(t => t.exitAt != null && t.exit != null && t.pnl != null)
     .map((t): OnChart => ({ kind: 'past', by: 'agent', id: `${t.symbol}:${t.side}:${t.at}`, side: t.side, entry: t.entry, stop: t.stop, target: t.target, exit: t.exit!, openedAt: t.at * 1000, closedAt: t.exitAt! * 1000, made: t.pnl! }))

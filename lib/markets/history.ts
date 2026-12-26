@@ -1,5 +1,6 @@
 import { db, keeps } from '@/lib/db'
 import { hoursOf } from './charts'
+import { daysOf, stretch, type Day } from './days'
 import { costOf, mayCall, waitTurn, type Priority } from './pacbudget'
 import { MarketDataError, pacCandlesBetween } from './pacifica'
 import type { Candle } from './types'
@@ -104,6 +105,31 @@ export function keptCandles(symbol: string, now = Date.now()): Candle[] {
 }
 
 export { hoursOf }
+
+/** The last thirty whole days of a pair, held until the next one is over. */
+const month = new Map<string, { to: number; days: Day[] }>()
+/** Them, out of what's kept here. Null when that doesn't reach today yet: then somebody has to read it first. */
+export function daysHere(symbol: string, now = Date.now()): Day[] | null {
+  const [from, to] = stretch(now)
+  const hit = month.get(symbol)
+  if (hit?.to === to) return hit.days
+  table()
+  const upto = (db().prepare('SELECT upto FROM pac_m15_upto WHERE symbol = ?').get(symbol) as { upto: number } | undefined)?.upto ?? 0
+  if (upto < to) return null
+  const rows = db().prepare('SELECT ts, o, h, l, c, v FROM pac_m15 WHERE symbol = ? AND ts >= ? AND ts < ? ORDER BY ts').all(symbol, from, to) as Candle[]
+  const days = daysOf(hoursOf(rows), now)
+  month.set(symbol, { to, days })
+  return days
+}
+/** The same, read from the exchange when it has to be: one page at most, which the pair's practice and its tests then have too. */
+export async function lastDays(symbol: string, o: { now?: number; kind?: Priority } = {}): Promise<Day[]> {
+  const now = o.now ?? Date.now()
+  const here = daysHere(symbol, now)
+  if (here) return here
+  const rows = await closedCandles(symbol, o)
+  // Right after midnight its last candle can still be on its way: the day is whole enough without it, and it's read again.
+  return daysHere(symbol, now) ?? daysOf(hoursOf(rows), now)
+}
 
 /** The candles a look reads now: the closed ones, and the one forming drawn from the live price. */
 export function liveCandles(closed: Candle[], price: number, nowMs: number): { m15: Candle[]; h1: Candle[] } {
@@ -242,4 +268,5 @@ export function forgetHistory() {
   none.clear()
   olderMem.clear()
   asked.clear()
+  month.clear()
 }

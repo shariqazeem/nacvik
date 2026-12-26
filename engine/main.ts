@@ -6,6 +6,7 @@ import { announceAll } from '@/lib/agent/gates'
 import { leavePractice } from '@/lib/agent/leaving'
 import { busyPairs } from '@/lib/agent/pairs'
 import { driftAll, pastAll, pastDeps } from '@/lib/agent/past'
+import { setupsRound } from '@/lib/agent/readymade'
 import { beat, LOOK_SEC } from '@/lib/agent/steps'
 import { now } from '@/lib/db'
 import { reconcileOrders, watchReal } from '@/lib/live/closes'
@@ -132,6 +133,7 @@ let testing = false
 /**
  * Rules tested on past prices, for up to two agents that are due. When rules lose, it tries up to 90 changes to them,
  * half a minute's work on five pairs, one run at a time with everything else let in between: beside the looks, never in one.
+ * Then one of the setups it comes with, for the page that shows what each would have done.
  */
 async function testRound() {
   if (testing) return
@@ -143,6 +145,12 @@ async function testRound() {
     driftAll()
   } catch (e) {
     log('past prices failed', e instanceof Error ? e.message : e)
+  }
+  try {
+    const setup = await setupsRound()
+    if (setup) log(`setup tried: ${setup}`)
+  } catch (e) {
+    log('setups failed', e instanceof Error ? e.message : e)
   }
   try {
     // One page a minute of the busiest pairs' longer charts, until they're all kept: a strategy that looks far back is tested at once.

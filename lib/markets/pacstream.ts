@@ -1,5 +1,6 @@
-import { chartPrices } from './charts'
+import { chartCandle, chartPrices } from './charts'
 import type { PacPrice } from './pacifica'
+import { TF_MS, type Tf } from './types'
 
 /**
  * Pacifica's live stream (wss://ws.pacifica.fi/ws), so screens and the engine stop polling an API that
@@ -9,6 +10,8 @@ import type { PacPrice } from './pacifica'
  * - Each account someone has open gets its own connection, because Pacifica's account messages don't
  *   name the account. It carries the balance, the positions as complete snapshots (an empty list means
  *   flat, never a read that failed) and each fill the moment it happens, with its fee and PnL.
+ *
+ * - One more carries the candles of the charts somebody looks at, about once a second each, high, low and volume included.
  *
  * Read only: nothing goes out but subscriptions and pings. An account nobody has asked about for three
  * minutes is let go. Off in tests, or with PAC_STREAM=off, and then every caller asks the API as before.
@@ -60,13 +63,15 @@ type Account = Conn & {
 }
 type State = {
   prices: Conn & { map: Map<string, PacPrice> | null; at: number }
+  /** The charts looked at, each until when. `at`: when a candle last came. */
+  candles: Conn & { want: Map<string, { symbol: string; tf: Tf; until: number }>; at: number }
   accounts: Map<string, Account>
   listeners: Set<(wallet: string, fills: StreamFill[]) => void>
   sweep: ReturnType<typeof setInterval> | null
 }
 
 const g = globalThis as unknown as { __pacStream?: State }
-const st: State = (g.__pacStream ??= { prices: { ws: null, open: false, since: 0, heard: 0, retries: 0, ping: null, retry: null, map: null, at: 0 }, accounts: new Map(), listeners: new Set(), sweep: null })
+const st: State = (g.__pacStream ??= { prices: { ws: null, open: false, since: 0, heard: 0, retries: 0, ping: null, retry: null, map: null, at: 0 }, candles: { ws: null, open: false, since: 0, heard: 0, retries: 0, ping: null, retry: null, want: new Map(), at: 0 }, accounts: new Map(), listeners: new Set(), sweep: null })
 
 const unref = <T>(t: T): T => {
   ;(t as { unref?: () => void }).unref?.()
@@ -186,6 +191,54 @@ export function streamPrices(): Map<string, PacPrice> | null {
   return p.open && p.map && Date.now() - p.at < PRICES_FRESH_MS ? p.map : null
 }
 
+// ---- candles ----
+
+/** So many charts at once: Pacifica takes 200 subscriptions a minute, and after a drop they're all made again at once. */
+const CHARTS = 180
+/** Nobody has looked at a chart for this long: its candles stop. */
+const LOOKED_MS = 3 * 60_000
+const candleSub = (method: 'subscribe' | 'unsubscribe', q: { symbol: string; tf: Tf }) => ({ method, params: { source: 'mark_price_candle', symbol: q.symbol, interval: q.tf } })
+
+function onCandle(m: { channel?: string; data?: unknown }) {
+  if (m.channel !== 'mark_price_candle' || !m.data || typeof m.data !== 'object') return
+  const d = m.data as Record<string, unknown>
+  const x = { ts: Number(d.t), o: num(d.o), h: num(d.h), l: num(d.l), c: num(d.c), v: num(d.v ?? 0) }
+  if (!(d.i as string in TF_MS) || !(x.ts > 0) || ![x.o, x.h, x.l, x.c].every(p => p > 0)) return
+  st.candles.at = Date.now()
+  // Its close is the mark price, sooner than with every market's; the last word on one that's over isn't.
+  const p = x.ts + TF_MS[d.i as Tf] > Date.now() ? st.prices.map?.get(String(d.s)) : null
+  if (p) st.prices.map!.set(p.symbol, { ...p, mark: x.c, at: Date.now() })
+  chartCandle(String(d.s), d.i as Tf, { ...x, v: x.v >= 0 ? x.v : 0 })
+}
+
+/** Somebody looks at this chart: Pacifica sends its newest candle, for as long as somebody does. */
+export function followCandles(symbol: string, tf: Tf) {
+  if (!enabled()) return
+  const c = st.candles
+  const key = `${symbol}:${tf}`
+  const until = Date.now() + LOOKED_MS
+  const had = c.want.get(key)
+  if (had) had.until = until
+  else if (c.want.size < CHARTS) {
+    c.want.set(key, { symbol, tf, until })
+    if (c.open && c.ws) send(c.ws, candleSub('subscribe', { symbol, tf }))
+  }
+  st.sweep ??= unref(setInterval(sweep, 30_000))
+  if (c.ws && Date.now() - Math.max(c.since, c.at) > SILENT_MS) drop(c)
+  connect(c, ws => c.want.forEach(q => send(ws, candleSub('subscribe', q))), onCandle, () => c.want.size > 0)
+}
+
+/** Charts nobody looks at any more, and the connection once there are none. */
+function sweepCandles(t: number) {
+  const c = st.candles
+  for (const [key, q] of c.want) {
+    if (t < q.until) continue
+    c.want.delete(key)
+    if (c.open && c.ws) send(c.ws, candleSub('unsubscribe', q))
+  }
+  if (!c.want.size) drop(c)
+}
+
 // ---- accounts ----
 
 function onAccount(a: Account, m: { channel?: string; data?: unknown; li?: number }) {
@@ -269,6 +322,7 @@ function onAccount(a: Account, m: { channel?: string; data?: unknown; li?: numbe
 
 function sweep() {
   const t = Date.now()
+  sweepCandles(t)
   for (const [w, a] of st.accounts) {
     if (t - a.wanted < IDLE_MS || t < a.pinnedUntil) continue
     a.gone = true
@@ -360,10 +414,11 @@ export function onStreamFills(fn: (wallet: string, fills: StreamFill[]) => void)
 }
 
 /** For the health line. */
-export function streamStatus(): { prices: boolean; pricesAgeMs: number | null; accounts: number; open: number } {
+export function streamStatus(): { prices: boolean; pricesAgeMs: number | null; charts: number; accounts: number; open: number } {
   return {
     prices: st.prices.open,
     pricesAgeMs: st.prices.at ? Date.now() - st.prices.at : null,
+    charts: st.candles.open ? st.candles.want.size : 0,
     accounts: st.accounts.size,
     open: [...st.accounts.values()].filter(a => a.open).length,
   }

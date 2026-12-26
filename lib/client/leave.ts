@@ -2,15 +2,15 @@ import { post } from './hooks'
 
 /**
  * Signing out, as far as this browser goes: whoever sits down here next begins with nothing of yours. Not what you
- * answered or practised, which went to your account as you connected and would go to theirs too; not what you were typing;
- * and your agent's notifications don't come to this screen any more.
+ * answered, practised or drew, which went to your account as you connected and would go to theirs too; not what you were
+ * typing; and your agent's notifications don't come to this screen any more.
  *
- * What belongs to the browser stays: night, the candles' colour, the wallet used last, prices. So does what's kept under
+ * What belongs to the browser stays: night, the candles' colour, the indicators, the wallet used last, prices. So does what's kept under
  * your own address, for when you come back.
  */
 export const YOURS = {
-  localStorage: ['nacvik.start.v1', 'nacvik.first.v1'],
-  sessionStorage: ['nv-words', 'nv-carried'],
+  localStorage: ['nacvik.start.v1', 'nacvik.first.v1', 'nacvik:marks'],
+  sessionStorage: ['nv-words'],
 } as const
 
 export function forgetYou() {

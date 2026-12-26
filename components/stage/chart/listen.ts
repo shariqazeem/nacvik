@@ -4,10 +4,10 @@ import type { Chart, Hit, Press } from './types'
 
 /** A pointer in the chart's own pixels, counted from the corner of the box it's painted in. */
 export function pressOf(e: PointerEvent, box: { left: number; top: number }, on?: string): Press {
-  return { id: e.pointerId, x: e.clientX - box.left, y: e.clientY - box.top, kind: e.pointerType === 'touch' || e.pointerType === 'pen' ? e.pointerType : 'mouse', t: e.timeStamp, on }
+  return { id: e.pointerId, x: e.clientX - box.left, y: e.clientY - box.top, kind: e.pointerType === 'touch' || e.pointerType === 'pen' ? e.pointerType : 'mouse', t: e.timeStamp, on, shift: e.shiftKey }
 }
 
-const CURSOR: Record<Hit['on'], string> = { dot: 'grab', line: 'ns-resize', mark: 'pointer', level: 'crosshair', candle: 'crosshair', prices: 'ns-resize', times: 'ew-resize' }
+const CURSOR: Record<Hit['on'], string> = { dot: 'grab', line: 'ns-resize', mark: 'pointer', level: 'crosshair', candle: 'crosshair', study: 'pointer', prices: 'ns-resize', times: 'ew-resize' }
 
 /** Safari on a Mac tells a trackpad's pinch in its own way. */
 type Gesture = Event & { scale: number; clientX: number; clientY: number }

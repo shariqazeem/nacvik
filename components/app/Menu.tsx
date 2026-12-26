@@ -9,17 +9,16 @@ import { PLACES, useAccount } from './Bar'
 
 const STATE = { learning: 'Learning', ready: 'Ready', trading: 'Trading' } as const
 
-/** What isn't in the bar. On a laptop these are at the foot of Learn and Account. */
-const also = (symbol: string): [href: string, words: string][] => [
+/** What isn't in the bar. On a laptop these are at the foot of the front page and of Account. */
+const ALSO = [
   ['/read', 'Read any trader'],
   ['/agents', 'Agents in public'],
-  ['/learn/moves', `How ${symbol} moves`],
   ['/how', 'How it works'],
   ['/risks', 'Risks'],
   ['/privacy', 'Privacy'],
-]
+] as const
 
-/** The phone's menu: the four places, large, then the rest. It closes when you arrive. */
+/** The phone's menu: Trade, Agent and your account, large, then the rest. It closes when you arrive. */
 export function Menu({ gone, onShut }: { gone: boolean; onShut: () => void }) {
   const h = useHx()
   const { v } = h
@@ -46,7 +45,7 @@ export function Menu({ gone, onShut }: { gone: boolean; onShut: () => void }) {
         )}
       </nav>
       <nav className="also" aria-label="More">
-        {also(v.marketId.startsWith('pac-') ? v.marketId.slice(4) : 'SOL').map(([href, words]) => (
+        {ALSO.map(([href, words]) => (
           <Go key={href} href={href} onClick={shut(href)}>
             {words}
           </Go>

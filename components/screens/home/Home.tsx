@@ -21,6 +21,8 @@ import { Head } from '../trade/Head'
  */
 const RING = ringOfStrands('example', { ...exampleRing, real: [] }, LUCK_ODDS)
 const ALL: [number, number] = [exampleRing.you.length, exampleRing.agent.length]
+/** All of it: its climb, its rules and its trades. */
+const ITS = '/agent?demo=ready'
 
 export function Home() {
   const v = useVenue()
@@ -40,8 +42,8 @@ export function Home() {
         tf,
         since,
         story: true,
-        to: { href: '/agent', words: 'An example agent' },
-        you: { href: '/trade', words: 'You. Make a trade' },
+        to: { href: ITS, words: 'An example agent' },
+        you: { href: '/trade', words: 'You. Open the chart' },
         tell: (x: Id) => {
           const t = (String(x)[0] === 'y' ? exampleRing.you : exampleRing.agent)[Number(String(x).slice(1)) - 1]
           return t ? { words: `${sideWords(t.symbol, t.side)}, ${usd(t.pnl, { sign: true })}` } : null
@@ -59,14 +61,20 @@ export function Home() {
           <br />
           that trades for you.
         </h1>
-        <p className="promise">It learns from your trades. It can’t use your money until its practice beats luck and you unlock it.</p>
+        <p className="promise">It learns from your trades and your chart. It can’t use your money until its practice beats luck and you unlock it.</p>
+        <nav className="ends wide" aria-label="More">
+          <Go href="/read">Read any trader</Go>
+          <Go href="/agents">Agents in public</Go>
+          <Go href="/risks">Risks</Go>
+          <Go href="/privacy">Privacy</Go>
+        </nav>
       </Say>
       <Beside at="you">
         <b>You</b>
       </Beside>
       <Beside at="ring">
         <b>Your agent</b>
-        <Go className="link" href="/agent">
+        <Go className="link" href={ITS}>
           <Told />
         </Go>
       </Beside>
@@ -74,7 +82,9 @@ export function Home() {
         <Do>
           {tryIt && <p className="aside left">Practice money, yesterday’s real prices. No wallet.</p>}
           <Main>
-            <Btn href="/trade">Make a trade</Btn>
+            <Btn href="/trade" under={v.wallet ? undefined : 'Free, no wallet needed'}>
+              Open the chart
+            </Btn>
           </Main>
         </Do>
       </Side>
@@ -82,7 +92,7 @@ export function Home() {
   )
 }
 
-const wide = ([you, its]: [number, number]) => (you ? `An example, from ${count(you, 'trade')}${its ? ` and ${its} in practice` : ''}` : 'An example')
+const wide = ([you, its]: [number, number]) => (you ? `An example: ${count(you, 'trade')}${its ? `, ${its} in practice` : ''}` : 'An example')
 const tall = ([you, its]: [number, number]) => (you ? `An example: ${count(you + its, 'trade')}` : 'An example')
 
 /** What the ring is wound from so far. It counts along while the trades wind in, and a screen reader hears only the whole. */

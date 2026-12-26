@@ -9,7 +9,7 @@ export type StyleTool = 'level' | 'zone' | 'trend'
 export type MarkStyle = {
   /** The tool you draw most: at least 2 marks of it, and more than of any other. */
   tool: StyleTool | null
-  counts: Record<StyleTool | 'note', number>
+  counts: Record<StyleTool | 'fib' | 'note', number>
   /** Half your usual zone's width, as a share of its price (0.003 is a zone 0.6% wide). Null without zones. */
   zoneHalf: number | null
   symbols: string[]
@@ -21,7 +21,7 @@ export const SLIP_MS = 3_600_000
 export const ZONE_HALF_MIN = 0.001
 export const ZONE_HALF_MAX = 0.015
 
-type StyleMark = { symbol: string; kind: StyleTool | 'note'; price: number; price2: number | null; at: number; gone?: number | null }
+type StyleMark = { symbol: string; kind: StyleTool | 'fib' | 'note'; price: number; price2: number | null; at: number; gone?: number | null }
 
 const median = (xs: number[]) => {
   const s = [...xs].sort((a, b) => a - b)
@@ -31,7 +31,7 @@ const median = (xs: number[]) => {
 
 export function styleOf(marks: StyleMark[]): MarkStyle {
   const kept = marks.filter(m => m.gone == null || m.gone - m.at >= SLIP_MS)
-  const counts = { level: 0, zone: 0, trend: 0, note: 0 }
+  const counts = { level: 0, zone: 0, trend: 0, fib: 0, note: 0 }
   for (const m of kept) counts[m.kind]++
   const tools: StyleTool[] = ['zone', 'level', 'trend']
   const top = tools.reduce((a, b) => (counts[b] > counts[a] ? b : a))

@@ -29,6 +29,8 @@ export type Line = {
   left?: string
   /** It asks about the market you're on, and on a phone the chart starts under all of it. 'said': you've said yes, so what you decided by keeps its place, unseen, and nothing moves under your finger. */
   asks?: 'now' | 'said'
+  /** On a phone the chart starts under it, for another reason: it says what you're putting there. */
+  room?: boolean
   /** Where it leads, when that isn't your agent's page. `market`: another market, which opens on the chart that's there. */
   href?: string
   market?: string
@@ -80,16 +82,19 @@ export function aboutElsewhere(p: Asked, now: number, others?: string[]): Line {
 export const askWaits = (p: Asked, now: number) => ({ words: `${wants(p)}, ${leftOf(p.expiresAt, now)}`, ...placeOf(p) })
 
 /** With nothing else going on: what it said to your last answer, what's new since you were here, or what comes next. */
-export function aboutNow(o: { ready: Ready; readiness: Readiness | null; news: News | null; said?: Said | null; stranger: boolean; /** Your account or your trades haven't come, and still may in a moment: it says something once, when both have. */ wait?: boolean; /** Your trades and what it made of them haven't come: they may be none, or hundreds. */ unread?: boolean; /** Your past ones are being read, for the first time: nobody knows how many there are. */ reading?: boolean; /** Its own day has ended, or there's no USDC in your account: then it doesn't trade, whatever it's set to. */ ended?: boolean; empty?: boolean; address: (t: { by: 'you' | 'agent'; id: number }) => string }): Line {
+export function aboutNow(o: { ready: Ready; readiness: Readiness | null; news: News | null; said?: Said | null; stranger: boolean; /** Your account or your trades haven't come, and still may in a moment: it says something once, when both have. */ wait?: boolean; /** Your trades and what it made of them haven't come: they may be none, or hundreds. */ unread?: boolean; /** Your past ones are being read, for the first time: nobody knows how many there are. */ reading?: boolean; /** Its own day has ended, or there's no USDC in your account: then it doesn't trade, whatever it's set to. */ ended?: boolean; empty?: boolean; /** Its practice trade on this very market, and what it makes now. */ practice?: { side: Side; symbol: string; pnl: number } | null; /** What it waits for on this market (lib/agent/nearest.ts). `soon`: that's still being worked out, and until then it says nothing. */ waits?: string | null; soon?: boolean; address: (t: { by: 'you' | 'agent'; id: number }) => string }): Line {
   const { ready: r, news } = o
   if (o.said && o.said.id == null) return { title: r.mode, why: o.said.why, more: o.said.more }
   if (o.wait) return { title: 'Your agent' }
-  if (o.stranger && r.state !== 'trading') return { title: 'Your agent', why: 'It learns from your trades' }
+  if (o.stranger && r.state !== 'trading') return { title: 'Your agent', why: 'Pick how it trades' }
+  if (o.practice) return { title: `It ${o.practice.side === 'long' ? 'bought' : 'shorted'} ${o.practice.symbol}`, made: o.practice.pnl, why: 'in practice money' }
   if (news?.kind === 'closed') return { title: r.mode, why: news.words, href: o.address({ by: news.by, id: news.trade.id }), news: true }
   if (news?.kind === 'practised') return { title: r.mode, why: news.words }
-  if (r.state === 'trading') return { title: r.mode, why: o.empty ? 'There’s no USDC for it to trade with' : o.ended ? 'Its day ended at its loss limit. It trades again at 00:00 UTC' : r.asks ? 'It asks you before each trade' : 'It trades on its own' }
+  if (r.state === 'trading') return { title: r.mode, why: o.empty ? 'There’s no USDC for it to trade with' : o.ended ? 'Its day ended at its loss limit. It trades again at 00:00 UTC' : (o.waits ?? (r.asks ? 'It asks you before each trade' : 'It trades on its own')) }
   if (o.unread) return { title: 'Your agent' }
   if (r.state === 'ready') return { title: r.mode, why: 'Its practice beat luck' }
+  if (o.waits) return { title: r.mode, why: o.waits }
+  if (o.soon) return { title: r.mode }
   const open = o.readiness?.checks.find(c => !c.ok)?.key
   if (open === 'practised') return { title: r.mode, why: `${Math.min(o.readiness!.practice.n, PRACTICE_TO_READY)} of ${PRACTICE_TO_READY} practice trades` }
   if (open === 'holds') return { title: r.mode, why: 'Practising until it beats luck' }
@@ -100,7 +105,7 @@ export function aboutNow(o: { ready: Ready; readiness: Readiness | null; news: N
 }
 
 /** What your own trades say about the order you're setting up; then a rule you made; then what its rules say. */
-export function aboutOrder(o: { side: Side; symbol: string; check: Check | null; lastLoss: number | null; strategy: Strategy | null; read: MarketRead | null; address: (id: number) => string }): Line {
+export function aboutOrder(o: { side: Side; symbol: string; check: Check | null; lastLoss: number | null; strategy: Strategy | null; read: MarketRead | null; /** Its practice trade on this market. */ practice?: { side: Side; pnl: number } | null; address: (id: number) => string }): Line {
   const { side, symbol, check: c, strategy: s, read: r } = o
   const long = side === 'long'
   if (c && (c.like || c.rule || (c.kind === 'after-loss' && o.lastLoss != null))) {
@@ -117,6 +122,8 @@ export function aboutOrder(o: { side: Side; symbol: string; check: Check | null;
     const why = c.like ? plain(sentences(c.line).find(x => /^Your (one|\d+) trades?/.test(x)) ?? '') : c.rule ? plain(c.rule.text) : `Your last trade lost $${o.lastLoss!.toFixed(2)}`
     if (why) return { title: title[c.kind], why, watch: c.watch && c.like ? { href: o.address(c.watch.id), words: c.like.n > 1 ? 'Watch one' : 'Watch it' } : undefined, wait: c.key }
   }
+  // It has gone in itself: that says more than what its rules make of the market a while later.
+  if (o.practice) return o.practice.side === side ? { title: 'It’s in too', made: o.practice.pnl, why: 'in practice money' } : { title: `It’s ${o.practice.side} here`, made: o.practice.pnl, why: 'in practice money' }
   if (!s) return { title: 'Your agent', why: 'It learns from this one' }
   if (!r) return { title: 'Your agent', why: 'It’s reading the chart' }
   const no = waitsFor(s, r, side, symbol)

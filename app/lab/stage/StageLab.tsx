@@ -11,7 +11,7 @@ import { exampleRing } from '@/lib/example/ring'
 /**
  * Every place of the stage with the example agent, and the ways between them. This stands in for the pages.
  *
- * /lab/stage?place=first|trade|after|answer|agent|learn|past|account|corner&demo=learning|ready|trading&show=draft|open|its
+ * /lab/stage?place=first|trade|after|answer|agent|setup|past|account|corner&demo=learning|ready|trading&show=draft|open|its
  */
 type Q = Record<string, string | undefined>
 const HOUR = 3_600_000
@@ -59,7 +59,7 @@ export function StageLab({ q }: { q: Q }) {
       case 'share':
         return { ...at, climb, inside: given }
       default:
-        return { ...at, market: place === 'learn' || place === 'words' ? SOL : null, tf: '1h' }
+        return { ...at, market: place === 'setup' ? SOL : null, tf: '1h' }
     }
   }, [place, own, climb, trades, draft, more, given, show, q.story])
   useStage(scene)
@@ -72,7 +72,7 @@ export function StageLab({ q }: { q: Q }) {
   const go = (p: Place) => () => setPlace(p)
   const jump = (
     <Doors>
-      {(['first', 'trade', 'after', 'answer', 'agent', 'learn', 'past', 'account'] as Place[]).map(p => (
+      {(['first', 'trade', 'after', 'answer', 'agent', 'setup', 'past', 'account'] as Place[]).map(p => (
         <Door key={p} onPress={go(p)}>
           {p}
         </Door>
@@ -130,7 +130,7 @@ export function StageLab({ q }: { q: Q }) {
               usd(1.98, { sign: true })
             )}
           </h1>
-          <p className="promise">{place === 'first' ? 'It learns from your trades. It can’t use your money until its practice beats luck and you unlock it.' : 'Your trade closed.'}</p>
+          <p className="promise">{place === 'first' ? 'It learns from your trades and your chart. It can’t use your money until its practice beats luck and you unlock it.' : 'Your trade closed.'}</p>
         </Say>
         <Beside at="you">
           <b>You</b>

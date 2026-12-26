@@ -264,6 +264,113 @@ test('web-push signs with keys in the form scripts/vapid-keys.cjs writes them', 
 
 const strategy = { markets: [{ id: 'pac-SOL', symbol: 'SOL', maxLeverage: 20 }], sides: ['long'], withTrendOnly: false, entry: 'trend', maxMove1h: 0.03, leverage: 5, marginPct: 0.1, stopPct: 0.02, targetPct: 0.04, cooldownMin: 30, maxPerDay: 3, rules: [], by: 'claude' }
 
+test('its practice trades reach your phone only when you asked to hear of them: your setup came up, with all you need to take it too', async () => {
+  const w = 'SetupPush11111111111111111111111111111111111'
+  ensureUser(w)
+  db().prepare("UPDATE agents SET status = 'trading', learned = ?, updated_at = ? WHERE wallet = ?").run(JSON.stringify({ trades: 5, wins: 3, pnl: 4, best: [], mistakes: [], strategy, needed: 0 }), nowSec(), w)
+  accounts.set(w, { balance: '500', account_equity: '500', available_to_spend: '500', available_to_withdraw: '500', taker_fee: '0.0004', positions_count: 0 })
+  // What it waits for right now, before its next look: the same rules on the same candles say this one fits.
+  const { watchingNow } = await import('../lib/agent/watching')
+  assert.deepEqual(await watchingNow(w), { near: { id: 'pac-SOL', symbol: 'SOL', side: 'long', words: 'SOL fits its rules right now.' }, held: null })
+
+  assert.equal(push.tellsPractice(w), false)
+  push.tellPractice(w, true)
+  push.tellPractice(w, true)
+  assert.equal(push.tellsPractice(w), true)
+  push.subscribe(w, browser(71))
+  assert.equal(outbox(w)[0].body, 'You’ll hear when your setup comes up, when your agent asks, and when a stop or take profit fills.')
+  assert.equal(await trader.agentTick(w), 1)
+  const [p] = positionsOf(w, 'agent', 'open')
+  const [, n, ...more] = outbox(w)
+  assert.equal(more.length, 0)
+  assert.deepEqual({ kind: n.kind, key: n.key, title: n.title, url: n.url, tag: n.tag }, { kind: 'setup', key: `setup:${p.id}`, title: 'Your setup: long SOL at $70.85', url: '/trade?m=pac-SOL', tag: `trade-practice-${p.id}` })
+  assert.match(n.body, /^The 1-hour trend is up, and price dipped to its recent average and held\. Stop \$69\.\d\d, target \$7\d\.\d\d\. Your agent is in with practice money\.$/)
+  assert.ok(n.until - nowSec() <= 1_800, 'half an hour on, price is somewhere else')
+  // How it ended is on the page. Nobody asked to be told.
+  trader.afterClose(tick(p, 69, null)!)
+  assert.equal(outbox(w).length, 2)
+  push.tellPractice(w, false)
+  assert.equal(push.tellsPractice(w), false)
+})
+
+test('what holds it back is said with its time: a loss it waits after, a day whose practice trades are used up', async () => {
+  const { watchingNow } = await import('../lib/agent/watching')
+  const make = (w: string, over: object = {}) => {
+    ensureUser(w)
+    db().prepare("UPDATE agents SET status = 'trading', learned = ?, updated_at = ? WHERE wallet = ?").run(JSON.stringify({ trades: 5, wins: 3, pnl: 4, best: [], mistakes: [], strategy: { ...strategy, ...over }, needed: 0 }), nowSec(), w)
+    accounts.set(w, { balance: '500', account_equity: '500', available_to_spend: '500', available_to_withdraw: '500', taker_fee: '0.0004', positions_count: 0 })
+    return w
+  }
+  const lost = (at: number) => `${new Date(at * 1000).toISOString().slice(11, 16)} UTC.`
+  const a = make('SetupHeldA1111111111111111111111111111111111')
+  assert.equal(await trader.agentTick(a), 1)
+  trader.afterClose(tick(positionsOf(a, 'agent', 'open')[0], 69, null)!)
+  const at = positionsOf(a, 'agent', 'closed')[0].closed_at!
+  const its = await watchingNow(a)
+  assert.equal(its.held, `It waits 30 minutes after a loss, until ${lost(at + 1_800)}`)
+  assert.equal(its.near?.symbol, 'SOL', 'and what it would wait for besides')
+  assert.equal(await trader.agentTick(a), 0, 'which is so')
+  // A page asks every half a minute, and a second page of the same account gets the same answer.
+  assert.equal(await watchingNow(a), its)
+
+  // On the pairs you named its day is your own: one trade, and it won.
+  const b = make('SetupHeldB1111111111111111111111111111111111', { only: true, maxPerDay: 1 })
+  assert.equal(await trader.agentTick(b), 1)
+  trader.afterClose(tick(positionsOf(b, 'agent', 'open')[0], 74, null)!)
+  assert.equal((await watchingNow(b)).held, 'It has made its one practice trade for today. It goes on at 00:00 UTC.')
+  assert.equal(await trader.agentTick(b), 0)
+  // Before it has a strategy there's nothing to say.
+  ensureUser('SetupHeldC1111111111111111111111111111111111')
+  assert.deepEqual(await watchingNow('SetupHeldC1111111111111111111111111111111111'), { near: null, held: null })
+})
+
+test('the page asks what it waits for, and whether you hear of it: only for the wallet that’s signed in', async () => {
+  const nacl = (await import('tweetnacl')).default
+  const bs58 = (await import('bs58')).default
+  const { NextRequest } = await import('next/server')
+  const { COOKIE, newChallenge, verifyChallenge } = await import('../lib/session')
+  const [watch, route] = [await import('../app/api/agent/watch/route'), await import('../app/api/push/route')]
+  const kp = nacl.sign.keyPair()
+  const w = bs58.encode(kp.publicKey)
+  const { nonce, message } = newChallenge(w, 'nacvik.test')
+  const cookie = `${COOKIE}=${verifyChallenge(w, nonce, bs58.encode(nacl.sign.detached(new TextEncoder().encode(message), kp.secretKey)))}`
+  const ask = (url: string, body?: object, who: string | null = cookie) => new NextRequest(`http://localhost${url}`, { ...(body ? { method: 'POST', body: JSON.stringify(body) } : {}), headers: { 'content-type': 'application/json', ...(who ? { cookie: who } : {}) } })
+  const post = async (body: object, who?: null) => {
+    const r = await route.POST(ask('/api/push', body, who))
+    return { status: r.status, ...((await r.json()) as { ok?: boolean; practice?: boolean; error?: string }) }
+  }
+  const get = async (who?: null) => (await (await route.GET(ask('/api/push', undefined, who))).json()) as { practice: boolean; browsers: number }
+
+  assert.equal((await watch.GET(ask('/api/agent/watch', undefined, null))).status, 401)
+  assert.deepEqual(await (await watch.GET(ask('/api/agent/watch'))).json(), { near: null, held: null })
+
+  assert.equal((await post({ action: 'practice', on: true }, null)).status, 401)
+  assert.equal((await post({ action: 'practice', on: 'yes' })).status, 400)
+  assert.equal((await get()).practice, false)
+  assert.deepEqual(await post({ action: 'practice', on: true }), { status: 200, ok: true, practice: true })
+  assert.equal((await get()).practice, true)
+  assert.equal((await get(null)).practice, false)
+  await post({ action: 'practice', on: false })
+
+  // With the subscription itself: the first notice already says what you'll hear of. One that's refused changes nothing.
+  assert.equal((await post({ action: 'subscribe', subscription: { endpoint: 'https://example.com/push', keys: {} }, practice: true })).status, 400)
+  assert.deepEqual(await get(), { ...(await get()), practice: false, browsers: 0 })
+  assert.equal((await post({ action: 'subscribe', subscription: browser(72), practice: true })).status, 200)
+  assert.deepEqual([(await get()).practice, (await get()).browsers], [true, 1])
+  assert.match(outbox(w)[0].body, /^You’ll hear when your setup comes up/)
+  // A browser that only wanted the rest never turned the rest of them on, and doesn't turn it off.
+  assert.equal((await post({ action: 'subscribe', subscription: browser(73) })).status, 200)
+  assert.equal((await get()).practice, true)
+})
+
+test('the notice names the setup it came with, and says only what’s so', () => {
+  const o = { id: 9, name: 'Breakout', symbol: 'SOL', side: 'long', entry: 60.14, stop: 59.24, target: 62.55, why: 'Price closed above its 24-hour high, $60.10.' }
+  const n = push.setupNotice(o)
+  assert.deepEqual([n.title, n.body], ['Breakout: long SOL at $60.14', 'Price closed above its 24-hour high, $60.10. Stop $59.24, target $62.55. Your agent is in with practice money.'])
+  // One that leaves by a rule of yours has no target.
+  assert.equal(push.setupNotice({ ...o, target: null }).body, 'Price closed above its 24-hour high, $60.10. Stop $59.24. Your agent is in with practice money.')
+})
+
 test('calls send no notices: no money moves, so nothing reaches your phone; they are sized like its real trades', async () => {
   const w = 'PracticePush1111111111111111111111111111111'
   ensureUser(w)

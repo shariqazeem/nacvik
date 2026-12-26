@@ -1,17 +1,19 @@
 import { usd } from '@/lib/client/format'
+import { FIB, FIB_AT, fibAt } from '@/lib/agent/fib'
 import type { Candle } from '@/lib/markets/types'
 import { fading, placeOf, type View } from './camera'
 import type { Column, Label } from './column'
+import type { Over } from './overlay'
 import { across, candles, disc, dotted, endMark, figures, further, ringlet, roomFor, slanted, upright, wide, wire, words, type Pen } from './paint'
-import { clamp, mix, momentWords, priceWords, smooth, zoneOf } from './scale'
+import { clamp, decimals, mix, momentWords, priceWords, smooth, zoneOf } from './scale'
 import type { Shown } from './spring'
 import { OVER } from './touch'
 import type { Band, Level, Mark, OnChart, Part, Size } from './types'
 
 /**
  * One frame of the chart, from numbers that are already settled (chart.ts). From the back to the front: bands, zones,
- * candles, levels, what you drew, trades, the crosshair; then the numbers beside and under them. The dot isn't here:
- * it belongs to the stage, which draws it after this.
+ * candles, your indicators, levels, what you drew, trades, the crosshair; then the numbers beside and under them. The dot
+ * isn't here: it belongs to the stage, which draws it after this.
  */
 
 export type Frame = {
@@ -53,16 +55,23 @@ export type Frame = {
   atOnce: boolean
   /** `open`: 0 while it's being set up, 1 once it runs. `entry`: where it went in. `held`: how much a hand has hold of a line. `covered`: a finger is on it, and its words stand over that. */
   trade: { t: OnChart; a: number; open: number; grow: number; entry: number; lines: { part: Part; price: number; a: number; held: number; covered: boolean }[] } | null
+  /** How high the words of its handles stand, each row of them: nothing else is written there. */
+  taken: readonly number[]
   /** How much a trade that has only just ended still runs into the dot, as it did while it was open. */
   into: number
   /** The dot is being pulled and it isn't a trade yet: a thread back to the price. */
   thread: number
   cross: { x: number; y: number; a: number; i: number | null } | null
+  /** What you're measuring: where it begins and ends, how long it is, and how far its words keep from a finger. */
+  ruler: { x0: number; x1: number; from: number; to: number; ms: number; a: number; over: number } | null
   /** The level that says what it is. */
   told: { key: string; a: number } | null
   chosen: string | null
   tol: number
   older: string | null
+  /** Your indicators with what paints them, and the bottom of the chart when some of them are under the candles. */
+  over: (Over & { ink: typeof import('./overlay') }) | null
+  floor: number
 }
 
 /** A price at a moment inside the candles: between a candle's open and its close, or from the trade's own readings. */
@@ -193,11 +202,11 @@ export function clearOf(w: ArrayLike<number>, x0: number, y0: number, x1: number
 /** A number goes no further aside than this: its line has to stay one. */
 const ASIDE = 84
 
-const levelName = (l: Level) => `${l.role === 'resistance' ? 'Resistance' : l.role === 'support' ? 'Support' : 'Level'}${l.half ? ' zone' : ''}`
+const levelName = (l: Level) => l.name ?? `${l.role === 'resistance' ? 'Resistance' : l.role === 'support' ? 'Support' : 'Level'}${l.half ? ' zone' : ''}`
 /** `Support, 3 touches, 1 further back`: what a level is, for whoever asks. */
 export function levelWords(l: Level, back: number): string {
   const n = l.touches ?? l.at.length
-  return `${levelName(l)}, ${n} ${n === 1 ? 'touch' : 'touches'}${back > 0 ? (back >= n ? ', all further back' : `, ${back} further back`) : ''}`
+  return l.name ?? `${levelName(l)}, ${n} ${n === 1 ? 'touch' : 'touches'}${back > 0 ? (back >= n ? ', all further back' : `, ${back} further back`) : ''}`
 }
 
 /** What it would have done, as a trade of its own: its grey way. */
@@ -211,7 +220,7 @@ export function draw(f: Frame) {
   const left = box.x
   const top = box.y
   const bottom = top + box.h
-  const { xe, xr, axis } = f
+  const { xe, xr, axis, over, floor } = f
   const n = cs.length
   const near = fading(box, xe, axis, phone)
   const first = left + (phone ? 16 : 24)
@@ -219,12 +228,15 @@ export function draw(f: Frame) {
   const last = n ? cs[n - 1].ts + ms : 0
   const away = clamp(1 - dot.a) * clamp(dot.r / 4)
 
-  g.save()
-  g.beginPath()
   // While there's a scale, nothing drawn on the chart runs into its prices or its dates.
   const own = smooth(axis * 4)
-  g.rect(left, top - 40, mix(xr + 40, xe, own) - left, box.h + 40 + mix(20, phone ? 5 : 12, own))
-  g.clip()
+  const within = (from: number, to: number) => {
+    g.save()
+    g.beginPath()
+    g.rect(left, from, mix(xr + 40, xe, own) - left, to - from + mix(20, phone ? 5 : 12, own))
+    g.clip()
+  }
+  within(top - 40, bottom)
 
   // ---- bands, for a lesson ----
   for (const { v: b, a } of f.bands.all.values()) {
@@ -257,7 +269,22 @@ export function draw(f: Frame) {
       g.fillStyle = C.ink
       g.fillRect(first, y0, xe - first, y1 - y0)
       g.globalAlpha = 1
+    } else if (m.kind === 'fib' && m.price2 != null && m.t1 != null && m.t2 != null) {
+      // Where most of a pullback is over: between the two your agent trades at.
+      const x0 = Math.max(left, v.middle(Math.min(m.t1, m.t2) * 1000))
+      const [y0, y1] = FIB_AT.map(k => v.y(fibAt(m, k))).sort((p, q) => p - q)
+      g.globalAlpha = a.x * axis * 0.06 * night
+      g.fillStyle = C.ink
+      g.fillRect(x0, y0, Math.max(0, xe - x0), y1 - y0)
+      g.globalAlpha = 1
     }
+
+  // ---- the insides of your bands ----
+  if (over) {
+    within(top - 10, bottom)
+    over.ink.behind(over)
+    g.restore()
+  }
 
   // ---- candles, and the ones they come from when you change their size ----
   const from = v.at(left) - 1
@@ -281,6 +308,13 @@ export function draw(f: Frame) {
   }
   candles(p, v, cs, { from, to, a: f.tone * f.fresh, edge: near, tip: f.tip ? f.price : null, dim: past || under.length ? dim : undefined })
 
+  // ---- your lines on the price ----
+  if (over) {
+    within(top - 10, bottom)
+    over.ink.overlaid(over)
+    g.restore()
+  }
+
   // ---- what your agent sees: prices the market turned at ----
   const drawnOn = (l: Level) => [...f.marks.all.values()].some(q => q.v.kind === 'level' && !q.v.pending && Math.abs(q.v.price - l.price) / l.price <= f.tol)
   for (const { v: l, a } of f.levels.all.values()) {
@@ -291,6 +325,14 @@ export function draw(f: Frame) {
   }
 
   // ---- what you drew, in ink ----
+  // A trade's lines have words of their own at their end, a stop and a target on their far side: a Fib's names make room for them.
+  const theirs = (T?.lines ?? []).flatMap(l => {
+    const y = v.y(l.price)
+    return l.part === 'entry' ? [{ y, far: 9 }] : [{ y, far: 9 }, { y: y + (y > v.y(T!.entry) ? 25 : -25), far: 18 }]
+  })
+  const clearAt = (y: number) => mix(1, theirs.reduce((m, q) => Math.min(m, smooth((Math.abs(y - q.y) - q.far) / 1.5)), 1), T?.a ?? 0)
+  /** Where they begin, for the line of the price itself. */
+  const names: { y: number; x: number }[] = []
   for (const [key, { v: m, a }] of f.marks.all) {
     const al = a.x * axis * f.fresh
     const w = f.chosen === key ? 2.25 : 1.75
@@ -304,6 +346,35 @@ export function draw(f: Frame) {
         const [a0, b0, a1, b1] = x1 <= x2 ? [x1, y1, x2, y2] : [x2, y2, x1, y1]
         const lean = (b1 - b0) / (a1 - a0 || 1)
         slanted(p, a0, b0, xe + 4, b0 + lean * (xe + 4 - a0), C.ink, w, al, m.pending)
+        point(p, x2, y2, al, !!m.pending)
+      }
+      point(p, x1, y1, al, !!m.pending)
+      continue
+    }
+    if (m.kind === 'fib') {
+      if (m.t1 == null) continue
+      const x1 = v.middle(m.t1 * 1000)
+      const y1 = v.y(m.price)
+      if (m.t2 != null && m.price2 != null) {
+        const x2 = v.middle(m.t2 * 1000)
+        const y2 = v.y(m.price2)
+        const x0 = Math.max(left, Math.min(x1, x2))
+        slanted(p, x1, y1, x2, y2, C.ink, 1, al * 0.4, true)
+        const high = Math.abs(y2 - y1)
+        const small = phone ? 11.5 : 12
+        for (const k of FIB) {
+          const y = v.y(fibAt(m, k))
+          const s = String(k)
+          const its = k === 0.5 || k === 0.618
+          // Its name stands at the end of its line, beside its price. Too close together, only the ones that matter most have one.
+          const named = high * 0.118 > small + 1 || (its ? high * 0.118 > small - 1 || k === 0.618 : k === 0 || k === 1)
+          const there = named ? clearAt(y) : 0
+          const end = xe - (wide(p, s, small, its ? 600 : 450) + 7) * there
+          const strong = its || k === 0 || k === 1
+          across(p, x0, end, y, C.ink, f.chosen === key ? 1.75 : 1, al * (strong ? 0.75 : 0.32))
+          if (named) words(p, s, xe, y, { size: small, weight: its ? 600 : 450, color: its ? C.ink : C.grey, align: 'right', a: al * there, halo: 4 })
+          if (there * al > 0.4) names.push({ y, x: end })
+        }
         point(p, x2, y2, al, !!m.pending)
       }
       point(p, x1, y1, al, !!m.pending)
@@ -447,16 +518,26 @@ export function draw(f: Frame) {
   // ---- the live price: a thin line from the dot to its number ----
   const live = clamp(dot.r / 4)
   if (f.price != null && live > 0) {
-    if (!T || T.a < 1) across(p, dot.x + dot.r + 8, xe, f.home, C.ink, 1, 0.2 * axis * live * dot.a * (1 - (T?.a ?? 0)))
+    const to = names.reduce((m, q) => (Math.abs(q.y - f.home) < 8 ? Math.min(m, q.x) : m), xe)
+    if (!T || T.a < 1) across(p, dot.x + dot.r + 8, to, f.home, C.ink, 1, 0.2 * axis * live * dot.a * (1 - (T?.a ?? 0)))
     if (away > 0.01) dotted(p, first, xe, f.home, C.ink, 1.25, 0.4 * axis * away, 5)
     label('live', f.price, C.ink, live, { fixed: true }, f.said ?? f.price)
   }
+
+  // ---- what's under the candles ----
+  if (over) {
+    g.restore()
+    over.ink.strips(over)
+    within(top - 40, floor)
+  }
+
+  if (f.ruler) measured(f, f.ruler)
 
   // ---- the crosshair ----
   const X = f.cross && f.cross.a > 0.004 ? f.cross : null
   if (X) {
     const cx = X.i != null ? v.x(X.i + 0.5) : X.x
-    upright(p, cx, top - 12, bottom + 8, C.ink, 1, 0.24 * X.a)
+    upright(p, cx, top - 12, floor + 8, C.ink, 1, 0.24 * X.a)
     across(p, left, xe, X.y, C.ink, 1, 0.24 * X.a)
   }
 
@@ -495,6 +576,8 @@ export function draw(f: Frame) {
     }
   }
 
+  over?.ink.named(over)
+
   // ---- words for the bands, beside the candles and never over them ----
   const beside = dot.x + dot.r + 12
   for (const { v: b, a } of f.bands.all.values()) {
@@ -528,9 +611,11 @@ export function draw(f: Frame) {
       if (m.kind === 'level' || m.kind === 'zone') also(`${k} p`, m.price, C.ink, a.x, 1, 620)
       if (m.kind === 'zone' && m.price2 != null) also(`${k} q`, m.price2, C.ink, a.x, 1, 620)
       // A line has another price every hour. Only the one you chose says where it is now.
+      if (m.kind === 'fib' && m.price2 != null) for (const q of FIB) also(`${k} ${q}`, fibAt(m, q), q === 0.5 || q === 0.618 ? C.ink : C.grey, a.x, q === 0.5 || q === 0.618 ? 1 : 2, q === 0.5 || q === 0.618 ? 600 : 450)
       const now = m.kind === 'trend' ? lineNow(m, f.now / 1000) : null
       if (now != null && now > 0) also(`${k} now`, now, C.ink, a.x, 1, 620, { from: v.when(f.now), out: f.chosen !== k })
     }
+    if (over) labels.push(...over.ink.numbers(over))
     for (const [k, { v: l, a }] of f.levels.all) if (!drawnOn(l)) also(k, l.price, C.agent, a.x * f.fresh, 2)
     for (const [k, { v: q, a }] of f.ticks.all) {
       const y = v.y(q.price)
@@ -544,11 +629,11 @@ export function draw(f: Frame) {
       else words(p, q.s, x, q.at, { ...o, align: 'right' })
       if (q.off) further(p, x - roomFor(p, q.s, q.size, q.weight) - 10, q.at, q.off < 0, q.color, o.a)
     }
-    if (X) figures(p, priceWords(v.price(X.y)), xr, X.y, { size: 13.5, weight: 620, color: C.ink, a: X.a * axis })
+    if (X) figures(p, over ? over.ink.heightWords(over, X.y) : priceWords(v.price(X.y)), xr, X.y, { size: 13.5, weight: 620, color: C.ink, a: X.a * axis })
 
     // ---- time, underneath ----
     const zone = zoneOf(f.tf)
-    const row = bottom + (phone ? 16 : 26)
+    const row = floor + (phone ? 16 : 26)
     const end = Math.min(v.x(n) + 4, xe - 8)
     const when = X && X.i != null ? momentWords(cs[X.i].ts, f.tf, zone) : ''
     const half = when ? wide(p, when, 13, 620) / 2 : 0
@@ -562,6 +647,48 @@ export function draw(f: Frame) {
     if (X && when) words(p, when, cx, row, { weight: 620, color: C.ink, align: 'center', a: X.a * axis })
     if (X && X.i != null) reading(f, cs[X.i], X.a * axis, top - (phone ? 15 : 16))
   }
+}
+
+/** "18 h", "90 min", "3 days". */
+export function spanWords(ms: number): string {
+  const min = Math.round(ms / 60_000)
+  if (min < 120) return `${min} min`
+  const h = min / 60
+  if (h < 48) return `${Number(h.toFixed(h < 10 ? 1 : 0))} h`
+  return `${Number((h / 24).toFixed(h < 240 ? 1 : 0))} days`
+}
+
+/** From here to there: how far, and how long it took. Only for you to look at. */
+function measured(f: Frame, r: NonNullable<Frame['ruler']>) {
+  const { p, v, xe } = f
+  const { g, look: C } = p
+  const [y0, y1] = [v.y(r.from), v.y(r.to)]
+  const [x0, x1] = [Math.min(r.x0, r.x1), Math.max(r.x0, r.x1)]
+  const up = r.to >= r.from
+  g.globalAlpha = r.a * 0.07 * (f.dark ? 1.7 : 1)
+  g.fillStyle = C.ink
+  g.fillRect(x0, Math.min(y0, y1), x1 - x0, Math.abs(y1 - y0))
+  g.globalAlpha = 1
+  for (const y of [y0, y1]) across(p, x0, x1, y, C.ink, 1, r.a * 0.5)
+  const by = r.to / r.from - 1
+  const far = `${by < 0 ? '−' : '+'}${Math.abs(by * 100).toFixed(2)}%`
+  const rest = `${priceWords(Math.abs(r.to - r.from), decimals(r.from))}${r.ms ? ` in ${spanWords(r.ms)}` : ''}`
+  // Past its end, clear of a finger. Where there's no room for them there, they stand before it, and the arrow ends at them.
+  const { y: top, h } = v.box
+  const need = 42 + r.over
+  const above = up ? y1 - need > top - 8 : y1 + need > top + h
+  const inside = above !== up
+  const [a, b] = above ? [y1 - 30 - r.over, y1 - 13 - r.over] : [y1 + 15 + r.over, y1 + 32 + r.over]
+  const x = (x0 + x1) / 2
+  const back = up ? 1 : -1
+  const tip = inside ? y1 + back * (46 + r.over) : y1
+  const long = (y0 - tip) * back
+  if (long > 0) upright(p, x, y0, tip, C.ink, 1.5, r.a)
+  if (long > 14) for (const side of [-1, 1]) slanted(p, x, tip, x + side * 5, tip + back * 6, C.ink, 1.5, r.a)
+  const half = Math.max(wide(p, far, 14.5, 650), wide(p, rest, 13, 450)) / 2
+  const at = clamp(x, v.box.x + half + 8, xe - half - 4)
+  words(p, far, at, a, { size: 14.5, weight: 650, color: by < 0 ? C.down : C.up, align: 'center', a: r.a, halo: 4 })
+  words(p, rest, at, b, { size: 13, weight: 450, color: C.ink, align: 'center', a: r.a, halo: 4 })
 }
 
 /** The dot where a trade went in stands aside while the live one is on top of it. */
@@ -594,16 +721,20 @@ function liquidation(f: Frame, price: number, side: OnChart['side'], a: number, 
   const far = Math.max(box.y - y, y - (box.y + box.h))
   if (far > box.h) return
   label('liquidation', price, C.down, a, { weight: 450, size: 13 })
+  // What your own lines say goes first: without room beside that, its price in red says enough.
+  const free = (...rows: number[]) => a * rows.reduce((m, r) => f.taken.reduce((m, q) => Math.min(m, smooth((Math.abs(r - q) - 15) / 5)), m), 1)
   if (far <= 8) {
     dotted(p, dot.x + dot.r + 10, xe, y, C.down, 1.5, a * 0.9)
-    words(p, 'Liquidation', xe, long ? y + 13 : y - 12, { size: 13, color: C.down, align: 'right', a, halo: 4 })
+    const at = long ? y + 13 : y - 12
+    words(p, 'Liquidation', xe, at, { size: 13, color: C.down, align: 'right', a: free(at), halo: 4 })
   } else if (f.price != null) {
     const share = `${(Math.abs(price / f.price - 1) * 100).toFixed(1)}% away`
     const at = long ? box.y + box.h + 4 : box.y - 4
     if (p.phone) {
-      words(p, 'Liquidation', xe, long ? at - 16 : at, { size: 12.5, color: C.down, align: 'right', a })
-      words(p, share, xe, long ? at : at + 16, { size: 12.5, color: C.down, align: 'right', a })
-    } else words(p, `Liquidation, ${share}`, xe - 4, at, { size: 13, color: C.down, align: 'right', a })
+      const [one, two] = long ? [at - 16, at] : [at, at + 16]
+      words(p, 'Liquidation', xe, one, { size: 12.5, color: C.down, align: 'right', a: free(one, two) })
+      words(p, share, xe, two, { size: 12.5, color: C.down, align: 'right', a: free(one, two) })
+    } else words(p, `Liquidation, ${share}`, xe - 4, at, { size: 13, color: C.down, align: 'right', a: free(at) })
   }
 }
 

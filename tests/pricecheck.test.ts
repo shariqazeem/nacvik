@@ -11,11 +11,10 @@ import assert from 'node:assert/strict'
 
 process.env.COINGECKO_API_KEY = 'test-only-not-a-key'
 let asked: string[] = []
-/** The other two addresses of CoinGecko's asked for, and whether they answer. */
+/** The other address of CoinGecko's asked for, and whether it answers. */
 let looks: string[] = []
 let works = true
 let answer: Record<string, { usd: number }> | 'hang' | 'error' = {}
-const DAY = 86_400_000
 globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
   const url = String(input instanceof Request ? input.url : input)
   const at = new URL(url)
@@ -23,10 +22,6 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
   if (at.pathname !== '/api/v3/simple/price') {
     looks.push(at.pathname.replace('/api/v3/coins/', ''))
     if (!works) return new Response('{}', { status: 500 })
-    if (at.pathname.endsWith('/market_chart')) {
-      const from = Math.floor(Date.now() / DAY) * DAY - 365 * DAY
-      return new Response(JSON.stringify({ prices: [...Array.from({ length: 366 }, (_, i) => [from + i * DAY, 100 + (i % 2)]), [Date.now(), 7]] }))
-    }
     const row = (id: string, rank: number) => ({ id, market_cap_rank: rank, market_cap: 1e9, total_volume: 1e8, price_change_percentage_24h_in_currency: 1.5, price_change_percentage_7d_in_currency: -4, ath_change_percentage: -60 })
     return new Response(JSON.stringify([row('bonk', 90), row('solana', 6)]))
   }
@@ -42,7 +37,6 @@ const { spotPrice, forgetSpotPrices, unitsOf } = await import('../lib/coingecko'
 const { checkPrice, passes, gapText, refusal, checkStep } = await import('../lib/live/pricecheck')
 const { NextRequest } = await import('next/server')
 const context = await import('../app/api/market/context/route')
-const moves = await import('../app/api/moves/route')
 const get = async <T>(route: { GET: (r: InstanceType<typeof NextRequest>) => Promise<Response> }, symbol: string) => (await (await route.GET(new NextRequest(`http://localhost/x?symbol=${encodeURIComponent(symbol)}`))).json()) as T
 
 test('CoinGecko’s price per market unit, kept at most a minute; a "k" market is a thousand coins', async () => {
@@ -101,26 +95,17 @@ test('anyone may look, as often as they like: a few of CoinGecko’s calls, what
   }
   assert.deepEqual([asked.length, looks], [1, ['markets']])
   // A name that isn't a market's asks nothing, also one every object has.
-  for (const s of ['constructor', '__proto__', 'toString', 'zebra', '']) {
-    assert.equal((await get<Ctx>(context, s)).context, null)
-    assert.deepEqual(await get(moves, s), { symbol: s, none: true })
-  }
-  const year = await Promise.all(Array.from({ length: 10 }, () => get<{ days: number; normal: number }>(moves, 'SOL')))
-  assert.ok(year.every(y => y.days === 365 && y.normal > 0.0098 && y.normal < 0.0101), 'today isn’t over, so it isn’t in it')
-  assert.deepEqual([asked.length, looks], [1, ['markets', 'solana/market_chart']])
+  for (const s of ['constructor', '__proto__', 'toString', 'zebra', '']) assert.equal((await get<Ctx>(context, s)).context, null)
+  assert.deepEqual([asked.length, looks], [1, ['markets']])
 
-  // It stops answering. Each is asked for once, then left alone for a while, and what it said last stands in.
+  // It stops answering. It's asked once, then left alone for a while.
   const realNow = Date.now
   const later = (ms: number) => void (Date.now = () => realNow() + ms)
   try {
     later(13 * 3_600_000)
     ;[asked, looks, works, answer] = [[], [], false, 'error']
-    for (let i = 0; i < 20; i++) {
-      assert.equal((await get<Ctx>(context, 'SOL')).context, null)
-      assert.equal((await get<{ days: number }>(moves, 'SOL')).days, 365)
-      assert.deepEqual(await get(moves, 'BTC'), { symbol: 'BTC', error: true })
-    }
-    assert.deepEqual(looks, ['markets', 'solana/market_chart', 'bitcoin/market_chart'])
+    for (let i = 0; i < 20; i++) assert.equal((await get<Ctx>(context, 'SOL')).context, null)
+    assert.deepEqual(looks, ['markets'])
     // The price beside it is only asked for with a place to show. An order's check insists each time.
     assert.equal(asked.length, 0)
     assert.equal(await spotPrice('SOL', true), null)

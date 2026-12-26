@@ -1,19 +1,23 @@
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
+import { before, test } from 'node:test'
 import { cleaned, fading, flick, giving, join, momentOf, olderThan, placeOf, rangeOf, speedOf, stepToSee, ungiving, View, withPrice } from '../components/stage/chart/camera'
 import { folded } from '../components/stage/candles'
-import { createChart } from '../components/stage/chart/chart'
+import { bringIndicators, createChart } from '../components/stage/chart/chart'
 import { decimals, priceTicks, priceWords, spread, timeTicks } from '../components/stage/chart/scale'
 import { bounce, Shown, Spring } from '../components/stage/chart/spring'
 import { Column, type Label } from '../components/stage/chart/column'
-import { clearOf, sums, through, upTo } from '../components/stage/chart/draw'
+import { clearOf, spanWords, sums, through, upTo } from '../components/stage/chart/draw'
 import { candles, measures, type Pen } from '../components/stage/chart/paint'
 import { Stand, type Subject } from '../components/stage/chart/stand'
+import type { Study } from '../components/stage/chart/kinds'
+import type { Studies } from '../components/stage/chart/studies'
 import { boundsOf, drawn, hitOf, movedTo, onStep, OVER, pulled, spotAt, whole } from '../components/stage/chart/touch'
 import { SIZE_MS, type ChartEvent, type ChartIn, type Level, type OnChart, type Press } from '../components/stage/chart/types'
 import type { Candle } from '../lib/markets/types'
 
 /** The chart: its sums, where it stands, and what a hand does to it. No browser: the canvas here only listens. */
+
+before(bringIndicators)
 
 const HOUR = 3_600_000
 const near = (a: number, b: number, by = 1e-6, what = '') => assert.ok(Math.abs(a - b) <= by, `${what} ${a} is ${Math.abs(a - b)} from ${b}`)
@@ -725,7 +729,7 @@ test('it needs older candles once you see where these end', () => {
 function listening() {
   const calls: string[] = []
   const g = new Proxy({ font: '', globalAlpha: 1 } as Record<string, unknown>, {
-    get: (o, k) => (k in o ? o[k as string] : k === 'measureText' ? (s: string) => ({ width: s.length * 7 }) : k === 'getTransform' ? () => ({ a: 2 }) : (...a: unknown[]) => void calls.push(`${String(k)} ${a.join(' ')}`)),
+    get: (o, k) => (k in o ? o[k as string] : k === 'measureText' ? (s: string) => ({ width: s.length * 7 }) : k === 'getTransform' ? () => ({ a: 2 }) : k === 'createLinearGradient' ? () => ({ addColorStop() {} }) : (...a: unknown[]) => void calls.push(`${String(k)} ${a.join(' ')}`)),
     set: (o, k, v) => ((o[k as string] = v), true),
   })
   return { g: g as unknown as CanvasRenderingContext2D, calls }
@@ -1089,6 +1093,57 @@ test('further than a stop can go, the dot gives way and the stop stays at its li
   near((said.at(-1) as { stop: number }).stop, LAST * 0.98)
   const limit = chart.y(LAST * 0.98)
   assert.ok(chart.dot().y > limit && chart.dot().y < limit + 26)
+  // What it would lose is said clear of the dot in your hand, not of the line it stopped at.
+  near(chart.handles().find(h => h.key === 'stop')!.y, chart.dot().y)
+})
+
+test('what runs from your price has its room: as far as the page says, and on a phone for a second row of words', () => {
+  const short: OnChart = { kind: 'draft', by: 'you', side: 'short', entry: LAST, stop: LAST * 1.01, target: null, moves: ['stop'] }
+  const { chart, set, rest } = working({ trade: short, pull: false })
+  rest()
+  const { xe, y0, y1, times } = chart.ends()
+  assert.ok(xe > 900 && xe < 1000 && y0 >= 100 && y1 <= 500 && times > y1, JSON.stringify(chart.ends()))
+  const low = chart.price(y1) * 0.97
+  set({ reach: low })
+  rest()
+  assert.ok(chart.y(low) < y1 - 12 && chart.y(short.stop!) > y0, `${chart.y(low)} of ${y1}`)
+  // Without a trade there's nothing on its way there.
+  set({ trade: null })
+  rest()
+  assert.ok(chart.y(low) > y1)
+
+  const phone = (rows: boolean) => {
+    const w = working({ pull: false, rows })
+    w.chart.place({ x: 0, y: 176, w: 370, h: 300 }, { room: 130, dot: 8, step: 5, instant: true })
+    w.rest()
+    const stop = w.chart.price(w.chart.ends().y1) * 0.98
+    w.set({ trade: { ...short, side: 'long', stop } })
+    w.rest()
+    return w.chart.ends().y1 - w.chart.y(stop)
+  }
+  near(phone(false), 42, 1.5)
+  near(phone(true), 56, 1.5)
+})
+
+test('where leverage closes you out is said in words only clear of what your stop would lose; its price is there all the same', () => {
+  const at = (stop: number, side: 'long' | 'short', phone: boolean, h: number) => {
+    const k = side === 'long' ? 1 : -1
+    const trade: OnChart = { kind: 'draft', by: 'you', side, entry: LAST, stop: LAST * (1 - k * stop), target: null, liq: LAST * (1 - k * 0.07), moves: ['stop'] }
+    const w = working({ pull: false, rows: true, trade })
+    if (phone) w.chart.place({ x: 0, y: 176, w: 370, h }, { room: 130, dot: 8, step: 5, instant: true })
+    else w.chart.place({ ...BOX, h }, { room: 200, dot: 10, step: 8, instant: true })
+    w.rest()
+    w.calls.length = 0
+    w.paint()
+    const q = w.chart.handles().find(h => h.key === 'stop')!
+    const said = w.calls.filter(c => /^fillText (Liquidation|[\d.]+% away)/.test(c)).map(c => Number(c.split(' ').at(-1)))
+    const [one, two] = [q.y + (q.below ? 25 : -25), q.y + (q.below ? 44 : -44)]
+    for (const y of said) assert.ok(Math.min(Math.abs(y - one), Math.abs(y - two)) > 15, `${side} ${stop} ${phone ? 'phone' : 'laptop'} ${h}: ${y} beside ${one} and ${two}`)
+    return said.length > 0
+  }
+  const seen = new Set<boolean>()
+  for (const side of ['long', 'short'] as const) for (const [phone, h] of [[true, 90], [true, 300], [false, 160], [false, 400]] as const) for (const stop of [0.004, 0.01, 0.02, 0.04, 0.055, 0.065]) seen.add(at(stop, side, phone, h))
+  assert.deepEqual([...seen].sort(), [false, true], 'there when there is room, and only then')
 })
 
 test('a trade that is open has its lines, and only the ones named can be moved', () => {
@@ -1564,6 +1619,21 @@ test('on a trade you can change every level says what it is, out of the way of t
   assert.deepEqual(said([level('support', half)]), [])
 })
 
+test('a level says how often price turned there, and one that’s something else says what it is', () => {
+  const at = [CS[340].ts, CS[350].ts]
+  const { chart, calls, paint, hand, rest } = working({ levels: [{ price: LAST * 1.01, at, role: 'resistance' }, { price: LAST * 0.99, at: [at[1]], role: 'support', name: 'Its 24-hour low' }] })
+  rest()
+  const said = (price: number) => {
+    chart.move(hand(500, chart.y(price)))
+    paint(40)
+    calls.length = 0
+    paint()
+    return wordsIn(calls).filter(w => /touch|24-hour|Support|Resistance/.test(w))
+  }
+  assert.deepEqual(said(LAST * 1.01), ['Resistance, 2 touches'])
+  assert.deepEqual(said(LAST * 0.99), ['Its 24-hour low'])
+})
+
 test('older candles are asked for once, and never on a clock of its own', () => {
   const { chart, paint, hand, said, rest } = working()
   rest()
@@ -1628,4 +1698,248 @@ test('the page moves it: chart and dot are where they were put, in the same fram
   }
   assert.equal(chart.dot().a, 1)
   assert.equal(chart.hit(300, 300), null, 'behind the home it takes no hands')
+})
+
+// ================================================================ your indicators
+
+const STUDIED: Study[] = [{ id: 'fast', kind: 'ema', n: 9 }, { id: 'slow', kind: 'ema', n: 50 }, { id: 'strong', kind: 'rsi' }]
+const partsOfIt = (c: unknown) => c as { studies: Studies; floor: number; beneath: (y: number) => boolean }
+
+test('a strip takes its room from the candles, and gives it back', () => {
+  const { chart, set, rest } = working()
+  rest()
+  const low = Math.min(...CS.slice(300).map(c => c.l))
+  const was = chart.y(low)
+  set({ studies: STUDIED })
+  assert.equal(rest(), false, 'it comes to rest with them on')
+  const [strip] = partsOfIt(chart).studies.lie(partsOfIt(chart).floor)
+  assert.equal(strip.strip.kind, 'rsi')
+  assert.ok(chart.y(low) < strip.top && chart.y(low) < was - 40, `${chart.y(low)} ${strip.top} ${was}`)
+  near(strip.top + strip.h, partsOfIt(chart).floor, 1e-6)
+  set({ studies: [] })
+  rest()
+  near(chart.y(low), was, 0.5)
+})
+
+test('a tap on a name says which one it is, and a strip has no price in it', () => {
+  const { chart, hand, said, rest, paint } = working({ studies: STUDIED })
+  rest()
+  const { studies, floor } = partsOfIt(chart)
+  assert.deepEqual([...studies.names.keys()], ['fast', 'slow', 'strong'])
+  for (const [id, b] of studies.names) {
+    const [x, y] = [b.x + b.w / 2, b.y + b.h / 2]
+    assert.deepEqual(chart.hit(x, y), { on: 'study', id })
+    said.length = 0
+    chart.down(hand(x, y))
+    chart.up(hand(x, y))
+    assert.deepEqual(said.filter(e => e.what !== 'read'), [{ what: 'study', id }])
+  }
+  // The crosshair goes on reading candles down there. What it stands on isn't a level of anything.
+  const [strip] = studies.lie(floor)
+  said.length = 0
+  chart.move(hand(400, strip.top + strip.h / 2))
+  paint(3)
+  const read = said.filter(e => e.what === 'read').at(-1)
+  assert.ok(read && read.what === 'read' && read.candle && read.level == null)
+  assert.equal(chart.hit(400, strip.top + strip.h / 2)?.on, 'candle')
+  assert.equal(partsOfIt(chart).beneath(strip.top + 4), true)
+  assert.equal(partsOfIt(chart).beneath(chart.y(LAST)), false)
+})
+
+test('on a very low chart the names of your indicators step aside for a trade, and are back without it', () => {
+  const trade: OnChart = { kind: 'draft', by: 'you', side: 'long', entry: LAST, stop: LAST * 0.98, target: null, moves: ['stop'] }
+  const names = (h: number, given: Partial<ChartIn>) => {
+    const w = working({ studies: STUDIED, ...given })
+    w.chart.place({ x: 0, y: 176, w: 370, h }, { room: 130, dot: 8, step: 5, instant: true })
+    w.rest()
+    w.calls.length = 0
+    w.paint()
+    const said = [...partsOfIt(w.chart).studies.names.keys()]
+    // What isn't there to be tapped isn't painted either.
+    assert.deepEqual([wordsIn(w.calls).includes('EMA 9'), wordsIn(w.calls).includes('RSI 14')], [said.includes('fast'), said.includes('strong')])
+    return said
+  }
+  for (const h of [90, 140, 320]) assert.deepEqual(names(h, {}), ['fast', 'slow', 'strong'], `${h}`)
+  assert.deepEqual([90, 140, 320].map(h => names(h, { trade })), [[], ['fast', 'slow'], ['fast', 'slow', 'strong']])
+})
+
+test('nothing is drawn in a strip, or with a tap on a name', () => {
+  const { chart, hand, said, rest } = working({ studies: STUDIED, tool: 'level' })
+  rest()
+  const { studies, floor } = partsOfIt(chart)
+  const [strip] = studies.lie(floor)
+  const name = studies.names.get('fast')!
+  for (const [x, y] of [[400, strip.top + 10], [name.x + 5, name.y + 5]]) {
+    chart.down(hand(x, y))
+    chart.up(hand(x, y))
+  }
+  assert.equal(said.filter(e => e.what === 'draw').length, 0)
+  chart.down(hand(400, chart.y(LAST)))
+  chart.up(hand(400, chart.y(LAST)))
+  assert.equal(said.filter(e => e.what === 'draw').at(-1)?.what, 'draw')
+})
+
+test('with an average that looks far back, it asks for the candles before the first you see', () => {
+  const some = (studies: Study[]) => {
+    const { said, rest } = working({ candles: CS.slice(200), studies })
+    rest()
+    return said.filter(e => e.what === 'older').length
+  }
+  assert.equal(some([]), 0)
+  assert.equal(some([{ id: 'a', kind: 'ema', n: 9 }]), 0)
+  assert.equal(some([{ id: 'a', kind: 'sma', n: 200 }]), 1)
+})
+
+// ================================================================ a Fib, and measuring
+
+/** The words painted: `fillText <the words> <x> <y>`. */
+const wordsIn = (calls: string[]) => calls.filter(c => c.startsWith('fillText ')).map(c => c.split(' ').slice(1, -2).join(' '))
+
+test('a Fib: a drag or two taps, from where a move began to where it ended, and it can be taken by any of its lines', () => {
+  const { chart, hand, set, said, rest } = working({ tool: 'fib' })
+  rest()
+  const [x1, x2] = [chart.x(CS[340].ts) + 4, chart.x(CS[365].ts) + 4]
+  const marks = () => said.filter(e => e.what === 'draw' && e.phase === 'end') as { mark: { kind: string; price: number; price2: number; t1: number; t2: number } }[]
+  chart.down(hand(x1, 330))
+  chart.move(hand(x2, 200))
+  chart.up(hand(x2, 200))
+  assert.equal(marks().length, 1)
+  const { mark } = marks()[0]
+  assert.deepEqual([mark.kind, mark.t1, mark.t2], ['fib', CS[340].ts / 1000, CS[365].ts / 1000])
+  assert.ok(mark.price < mark.price2)
+  // From right to left it's the other way round: where it ends is where you let go.
+  chart.down(hand(x2, 200))
+  chart.up(hand(x2, 200))
+  assert.equal(marks().length, 1, 'one tap is its first point')
+  chart.down(hand(x1, 330))
+  chart.up(hand(x1, 330))
+  assert.deepEqual([marks()[1].mark.t1, marks()[1].mark.t2], [CS[365].ts / 1000, CS[340].ts / 1000])
+  // Across, without a way up or down, there is nothing to take back.
+  chart.down(hand(x1, 260))
+  chart.move(hand(x2, 260))
+  chart.up(hand(x2, 260))
+  assert.equal(marks().length, 2)
+
+  set({ tool: null, marks: [{ id: 5, kind: 'fib', price: mark.price, price2: mark.price2, t1: mark.t1, t2: mark.t2 }] })
+  rest()
+  const y = chart.y(mark.price2 + (mark.price - mark.price2) * 0.618)
+  const on = chart.hit(x2 + 60, y)
+  assert.ok(on?.on === 'mark' && on.id === 5 && on.part === null)
+  assert.notEqual(chart.hit(x1 - 60, y)?.on, 'mark', 'its lines begin where it does')
+  set({ chosen: 5 })
+  rest()
+  assert.deepEqual(chart.handles().filter(h => h.mark).map(h => h.key), ['mark:5:a', 'mark:5:b'])
+})
+
+test('the lines of a Fib say how much is taken back, and at which price', () => {
+  const { chart, set, calls, paint, rest } = working()
+  rest()
+  const [lo, hi] = [chart.price(330), chart.price(130)]
+  set({ marks: [{ id: 5, kind: 'fib', price: lo, price2: hi, t1: CS[340].ts / 1000, t2: CS[365].ts / 1000 }] })
+  rest()
+  calls.length = 0
+  paint()
+  const said = wordsIn(calls)
+  for (const k of ['0', '0.236', '0.382', '0.5', '0.618', '0.786', '1']) assert.ok(said.includes(k), k)
+  for (const k of [0.5, 0.618]) assert.ok(said.includes(priceWords(hi + (lo - hi) * k)), `the price at ${k}`)
+  // Squeezed, only the ones that matter most keep their names.
+  set({ marks: [{ id: 5, kind: 'fib', price: chart.price(240), price2: chart.price(200), t1: CS[340].ts / 1000, t2: CS[365].ts / 1000 }] })
+  rest()
+  calls.length = 0
+  paint()
+  const few = wordsIn(calls)
+  assert.ok(few.includes('0.618') && !few.includes('0.382') && !few.includes('0.5'))
+})
+
+test('the names of a Fib make room for the words of a trade, and the line of the price stops before them', () => {
+  const { chart, set, calls, paint, rest } = working()
+  rest()
+  const [lo, hi] = [chart.price(330), chart.price(130)]
+  const fib = { id: 5, kind: 'fib' as const, price: lo, price2: hi, t1: CS[340].ts / 1000, t2: CS[365].ts / 1000 }
+  const at = (k: number) => hi + (lo - hi) * k
+  const names = () => {
+    calls.length = 0
+    paint()
+    return wordsIn(calls).filter(s => /^0\.\d+$/.test(s))
+  }
+  set({ marks: [fib] })
+  rest()
+  assert.deepEqual(names(), ['0.236', '0.382', '0.5', '0.618', '0.786'])
+  // Its stop on the 0.618, its target on the 0.236, and it goes in between: those two lines speak for themselves.
+  set({ price: at(0.45), trade: { kind: 'draft', by: 'you', side: 'long', entry: at(0.45), stop: at(0.618), target: at(0.236), moves: ['stop', 'target'] } })
+  rest()
+  const left = names()
+  assert.ok(!left.includes('0.618') && !left.includes('0.236'), left.join())
+  assert.ok(left.includes('0.382'), left.join())
+  // Without a trade, right at the price: its thin line ends before the name.
+  set({ trade: null, price: at(0.5) })
+  rest()
+  calls.length = 0
+  paint()
+  const Y = chart.y(at(0.5))
+  const dot = calls.filter(c => c.startsWith('fillRect')).map(c => c.split(' ').slice(1).map(Number)).filter(([x, top, w, h]) => h <= 1.5 && Math.abs(top - Y) < 2 && x > chart.x(CS[CS.length - 1].ts) && w > 4)
+  assert.equal(dot.length, 1)
+  const name = calls.filter(c => c.startsWith('fillText 0.5 ')).map(c => Number(c.split(' ')[2]))[0]
+  assert.ok(dot[0][0] + dot[0][2] < name - 7 * 3, `${dot[0]} ${name}`)
+})
+
+test('measuring: how far and how long, until you press again; nothing is kept of it', () => {
+  const { chart, hand, said, calls, set, paint, rest } = working({ tool: 'measure' })
+  rest()
+  const texts = () => {
+    calls.length = 0
+    paint()
+    return wordsIn(calls)
+  }
+  const [x1, x2] = [chart.x(CS[350].ts) + 4, chart.x(CS[368].ts) + 4]
+  const wick = (y: number, i: number) => {
+    const c = CS[i]
+    return Math.min(Math.abs(chart.y(c.h) - y), Math.abs(chart.y(c.l) - y)) <= 10 ? (Math.abs(chart.y(c.h) - y) <= Math.abs(chart.y(c.l) - y) ? c.h : c.l) : chart.price(y)
+  }
+  chart.down(hand(x1, 330))
+  assert.ok(!texts().some(s => s.endsWith('%') && /18 h/.test(s)))
+  chart.move(hand(x2, 210))
+  rest()
+  const by = wick(210, 368) / wick(330, 350) - 1
+  const words = `+${(by * 100).toFixed(2)}%`
+  assert.ok(texts().includes(words), words)
+  assert.ok(texts().some(s => s.endsWith(' in 18 h')))
+  chart.up(hand(x2, 210))
+  rest()
+  assert.ok(texts().includes(words), 'it stays when you let go')
+  assert.ok(!said.some(e => e.what === 'draw'), 'and it is no mark')
+  chart.down(hand(200, 300))
+  chart.up(hand(200, 300))
+  rest()
+  assert.ok(!texts().includes(words), 'the next press puts it away')
+  // Without the tool, a mouse with Shift down measures. Without Shift it moves the chart.
+  set({ tool: null })
+  rest()
+  chart.down(hand(x1, 210, { kind: 'mouse', shift: true }))
+  chart.move(hand(x2, 330, { kind: 'mouse', shift: true }))
+  chart.up(hand(x2, 330, { kind: 'mouse', shift: true }))
+  rest()
+  assert.ok(texts().some(s => s.startsWith('−') && s.endsWith('%')))
+  assert.equal(chart.key({ key: 'Escape', shiftKey: false }), true)
+  rest()
+  assert.ok(!texts().some(s => s.endsWith(' in 18 h')))
+  // A finger with Shift is only a finger.
+  chart.down(hand(x1, 210, { kind: 'touch', shift: true }))
+  chart.move(hand(x1 + 60, 212, { kind: 'touch', shift: true }))
+  chart.up(hand(x1 + 60, 212, { kind: 'touch', shift: true }))
+  rest()
+  assert.ok(!texts().some(s => / in \d+ (h|min|days)$/.test(s)))
+})
+
+test('how long it took, in words', () => {
+  const H = 3_600_000
+  assert.deepEqual([H / 4, 1.5 * H, 2 * H, 5.25 * H, 18 * H, 47 * H, 48 * H, 100 * H, 260 * H].map(spanWords), ['15 min', '90 min', '2 h', '5.3 h', '18 h', '47 h', '2 days', '4.2 days', '11 days'])
+})
+
+test('while you draw, a mouse says which price it is at', () => {
+  const { chart, hand, said, rest } = working({ tool: 'level' })
+  rest()
+  chart.move(hand(300, 200, { kind: 'mouse' }))
+  rest()
+  assert.equal(said.filter(e => e.what === 'read' && e.candle).length, 1)
 })

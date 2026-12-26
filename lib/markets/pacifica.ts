@@ -1,7 +1,7 @@
 import { chartCandles, chartNow, chartPrices, hoursOf } from './charts'
 import { deadline } from '@/lib/deadline'
 import { costOf, countCall, mayCall, noteRate, priorityNow, waitTurn, type Priority } from './pacbudget'
-import { streamPrices } from './pacstream'
+import { followCandles, streamPrices } from './pacstream'
 import { FRAME_MS, TF_MS, type Candle, type Category, type Frame, type Tf } from './types'
 
 /**
@@ -155,7 +155,7 @@ export async function pacPrices(maxAgeMs = 2_000): Promise<Map<string, PacPrice>
   }
 }
 
-const TF_PAC: Record<Tf, string> = { '5m': '5m', '15m': '15m', '1h': '1h', '4h': '4h', '1d': '1d' }
+const TF_PAC: Record<Tf, string> = { '1m': '1m', '5m': '5m', '15m': '15m', '1h': '1h', '4h': '4h', '1d': '1d' }
 
 type KRow = { t: number; o: string; h: string; l: string; c: string; v: string }
 
@@ -214,10 +214,12 @@ const readCandles = async (symbol: string, tf: Tf, n: number) => {
 }
 
 /** The last `limit` candles of a market, oldest first: read once, and kept running by the live prices (lib/markets/charts.ts). */
-export const pacCandles = (symbol: string, tf: Tf, limit = 200): Promise<Candle[]> => chartCandles(symbol, tf, limit, readCandles)
+export const pacCandles = (symbol: string, tf: Tf, limit = 200): Promise<Candle[]> => (looked(symbol, tf), chartCandles(symbol, tf, limit, readCandles))
+/** Not when it's only kept ready behind everybody's screens: that's nobody looking. */
+const looked = (symbol: string, tf: Tf) => priorityNow() !== 'background' && followCandles(symbol, tf)
 
 /** The same without waiting for anyone; null when they have to be read first. */
-export const pacCandlesNow = (symbol: string, tf: Tf, limit = 200): Candle[] | null => chartNow(symbol, tf, limit, readCandles)
+export const pacCandlesNow = (symbol: string, tf: Tf, limit = 200): Candle[] | null => (looked(symbol, tf), chartNow(symbol, tf, limit, readCandles))
 
 // ---- a replay's candles: a past window never changes, so it's asked for once and kept ----------------
 const windows = new Map<string, { at: number; keep: number; candles: Candle[] }>()
@@ -274,7 +276,7 @@ function readWindow(symbol: string, tf: Frame, { from, to, key }: { from: number
 
 /** A market's candles between two times, oldest first: the chart as it stood when an old trade opened. */
 export async function pacCandlesBetween(symbol: string, tf: Frame, startMs: number, endMs: number, kind: Priority = priorityNow() ?? 'view'): Promise<Candle[]> {
-  const rows = await klines(symbol, tf === '1m' ? '1m' : TF_PAC[tf], startMs, endMs, kind)
+  const rows = await klines(symbol, TF_PAC[tf], startMs, endMs, kind)
   return candlesOf(rows ?? [])
 }
 

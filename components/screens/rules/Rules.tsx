@@ -238,7 +238,9 @@ export function Rules() {
               <X label="Put it back" onPress={() => (undo(), setKept(null))} />
             </>
           ) : (
-            <Btn href="/agent/words">{r.whose === 'words' ? 'Change your words' : 'Tell it how you trade'}</Btn>
+            <Btn href={h.demo || r.whose === 'words' ? '/agent/words' : `/agent?setup=${r.whose === 'basics' ? '' : r.whose}`}>
+              {r.whose === 'words' ? (r.taught?.setup ? 'Change it' : 'Change your words') : h.demo ? 'Tell it how you trade' : r.whose === 'basics' || r.example ? 'Pick a setup' : 'Pick another setup'}
+            </Btn>
           )}
         </Main>
       </Do>

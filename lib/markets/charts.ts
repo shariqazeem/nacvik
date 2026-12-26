@@ -8,6 +8,10 @@ import { TF_MS, type Candle, type Tf } from './types'
  * read when somebody opens its chart, and again once a candle has closed: behind what's shown, one after the other, and
  * after everybody else's reads. One read serves every length, every screen and everybody.
  *
+ * A chart somebody looks at has more than that: Pacifica's own candle of it, about once a second (./pacstream.ts), with
+ * its true high and low and what was traded. The last word on a candle comes just after its end and is what a read of it
+ * would bring (measured 26 Dec), so a chart that's followed is read once.
+ *
  * What happened while no prices came in isn't known, so after a hole in them the candles are read again, as they are
  * with no live prices at all: every 20 seconds at most for short candles, every minute for the others.
  */
@@ -26,7 +30,9 @@ const STILL_GOOD = 5 * 60_000
 /** Nobody has looked at it for this long: let go. */
 const IDLE = 3_600_000
 /** How long a read is good for when no prices keep it running. */
-const alone = (tf: Tf) => (tf === '5m' || tf === '15m' ? 20_000 : 60_000)
+const alone = (tf: Tf) => (tf === '1m' || tf === '5m' || tf === '15m' ? 20_000 : 60_000)
+/** A chart Pacifica sends the candle of hears of it every second. This long without a word, and the prices move it again. */
+const FED = 6_000
 
 /** Reads the last `n` candles of a market, oldest first, the one forming last. */
 export type ReadCandles = (symbol: string, tf: Tf, n: number) => Promise<Candle[]>
@@ -48,12 +54,16 @@ type Chart = {
   pricedAt: number
   whole: boolean
   usedAt: number
+  /** When Pacifica last sent its candle of this chart. */
+  fedAt: number
 }
+/** Whoever wants to hear of a chart's newest candle as it moves. */
+type Ear = (c: Candle) => void
 
-type Shared = { charts: Map<string, Chart>; loading: Map<string, Promise<Chart>>; behind: Set<string>; queue: Promise<unknown> }
+type Shared = { charts: Map<string, Chart>; loading: Map<string, Promise<Chart>>; behind: Set<string>; queue: Promise<unknown>; ears: Map<string, Set<Ear>> }
 // One set per process: Next compiles the start-up warm-up apart from the routes, so this module can load more than once.
 const g = globalThis as typeof globalThis & { __nacvikCharts?: Shared }
-const st: Shared = (g.__nacvikCharts ??= { charts: new Map(), loading: new Map(), behind: new Set(), queue: Promise.resolve() })
+const st: Shared = (g.__nacvikCharts ??= { charts: new Map(), loading: new Map(), behind: new Set(), queue: Promise.resolve(), ears: new Map() })
 
 const keyOf = (symbol: string, tf: Tf) => `${symbol}:${tf}`
 
@@ -78,9 +88,51 @@ export function chartPrices(prices: Map<string, { mark: number; at?: number }>) 
     if (now - c.pricedAt > HOLE) c.whole = false
     c.price = p.mark
     c.pricedAt = now
+    if (now - c.fedAt < FED) continue
     // The price's own time says which candle it's in, unless that clock is off.
     move(c.rows, p.mark, p.at != null && Math.abs(now - p.at) < HOLE ? p.at : now, TF_MS[c.tf])
-    if (c.rows.length > c.asked + 60) c.rows.splice(0, c.rows.length - c.asked)
+    trim(c)
+    const last = c.rows[c.rows.length - 1]
+    if (last) tell(key, last)
+  }
+}
+const trim = (c: Chart) => void (c.rows.length > c.asked + 60 && c.rows.splice(0, c.rows.length - c.asked))
+
+/** Pacifica's own candle of a chart, whole, as it stands now. */
+export function chartCandle(symbol: string, tf: Tf, x: Candle) {
+  const key = keyOf(symbol, tf)
+  const c = st.charts.get(key)
+  if (c) feed(c, x)
+  tell(key, x)
+}
+function feed(c: Chart, x: Candle) {
+  const now = Date.now()
+  const ms = TF_MS[c.tf]
+  let i = c.rows.length - 1
+  while (i >= 0 && c.rows[i].ts > x.ts) i--
+  const last = c.rows[i]
+  const newest = i === c.rows.length - 1
+  if (last?.ts === x.ts) c.rows[i] = x
+  else if (last && newest) {
+    // Of one in between, nobody has heard a word.
+    if (x.ts > last.ts + ms) c.whole = false
+    c.rows.push(x)
+    trim(c)
+  }
+  if (c.open === x.ts && now >= x.ts + ms) c.open = x.ts + ms
+  c.fedAt = c.pricedAt = now
+  if (newest) c.price = x.c
+}
+
+const tell = (key: string, x: Candle) => st.ears.get(key)?.forEach(fn => fn(x))
+/** Calls `fn` with a chart's newest candle each time it moves, until what it gives back is called. */
+export function hearChart(symbol: string, tf: Tf, fn: Ear): () => void {
+  const key = keyOf(symbol, tf)
+  const all = st.ears.get(key) ?? new Set<Ear>()
+  st.ears.set(key, all.add(fn))
+  return () => {
+    all.delete(fn)
+    if (!all.size && st.ears.get(key) === all) st.ears.delete(key)
   }
 }
 
@@ -113,6 +165,7 @@ async function load(symbol: string, tf: Tf, n: number, read: ReadCandles): Promi
     pricedAt: live ? had.pricedAt : now,
     whole: true,
     usedAt: now,
+    fedAt: had?.fedAt ?? 0,
   }
   st.charts.set(key, chart)
   return chart

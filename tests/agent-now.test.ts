@@ -1,15 +1,14 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { earnedOf, sizeOut } from '../lib/live/earned'
-import { aboutLearning, aboutNew, aboutReady, aboutTrading, each, firstOf, luckWords, sidesOf, sizeWhy, termsOf, wasReady } from '../components/screens/agent/now'
+import { aboutLearning, aboutNew, aboutReady, aboutTrading, doingNow, each, firstOf, luckWords, sidesOf, sizeWhy, termsOf, wasReady } from '../components/screens/agent/now'
 import { example } from '../lib/example'
 import { PAST_TO_JUDGE, type Readiness } from '../lib/agent/readiness'
 
 /** What the agent's page says in each state (components/screens/agent/now.ts). */
 
-const sum = { won: 24, lost: 16, win: 1.62, loss: 1.23 } as Parameters<typeof aboutReady>[0]['sum']
 const at = example('learning').me.readiness!
-const learning = (r: Partial<Readiness> = {}, o: Partial<Parameters<typeof aboutLearning>[0]> = {}) => aboutLearning({ r: { ...at, ...r }, sum, given: false, visitor: false, pausedUntil: null, wasReady: null, ...o })
+const learning = (r: Partial<Readiness> = {}, o: Partial<Parameters<typeof aboutLearning>[0]> = {}) => aboutLearning({ r: { ...at, ...r }, given: false, pausedUntil: null, wasReady: null, ...o })
 const luck = (pot: number, o = {}) => ({ luck: { ...at.luck, pot, ...o } })
 
 test('before it has rules it says how many more trades it needs', () => {
@@ -24,16 +23,42 @@ test('before it has rules it says how many more trades it needs', () => {
   assert.equal(aboutNew({ ...o, held: true, reading: true }), 'It’s reading your past trades.')
 })
 
-test('learning: how often luck does as well, and under it the one thing worth knowing', () => {
-  assert.deepEqual(learning(), { words: 'Luck does as well', odds: '1 time in 6', sub: '24 won $1.62 each, 16 lost $1.23 each', record: true })
-  // Under 1 in 2 there's nothing to say about luck yet.
-  assert.equal(learning(luck(1.6)).words, 'Luck still does as well.')
-  assert.equal(learning({ ...luck(1), practice: { ...at.practice, n: 0 } }).words, 'It has your rules. It practises by them from now on.')
-  assert.equal(learning({ ...luck(1), practice: { ...at.practice, n: 0 } }, { given: true }).words, 'It practises your words from now on.')
-  assert.equal(learning({ ...luck(1), practice: { ...at.practice, n: 0 } }, { visitor: true }).words, 'It has your rules. With a wallet it practises by them.')
+test('learning: how it does against luck, and when it could use your money', () => {
+  assert.deepEqual(learning(), { words: 'Its results could still be luck.', odds: '1 time in 6', sub: 'Luck does as well 1 time in 6. It can use your money at 1 in 20.' })
+  // Under 1 in 2 there's no number to say about luck yet.
+  assert.deepEqual(learning(luck(1.6)), { words: 'No better than luck yet.', sub: 'It can use your money once luck does as well only 1 time in 20.' })
+  assert.deepEqual(learning({ ...luck(1), practice: { ...at.practice, n: 0 } }), { words: 'It practises this from now on.', sub: 'Practice money, live prices. It can use yours once its results beat luck.' })
   // Its share of Claude is used up: said before anything else, whatever its odds.
   assert.equal(learning({}, { pausedUntil: 1 }).sub, 'It practises again at 00:00 UTC. Today’s share of Claude is used up.')
   assert.equal(learning({}, { wasReady: Date.UTC(2026, 11, 22, 9) / 1000 }).sub, 'It was ready on 22 December.')
+})
+
+test('what it does right now comes first, and under it why it can’t use your money yet', () => {
+  const doing = 'It waits for SOL to close over 62.41, 1.2% from here.'
+  const past = { from: 0, to: 0, days: 30, trades: PAST_TO_JUDGE + 7, wins: 5, pnl: -4.1, worstDay: -2, curve: [], list: [] } as unknown as NonNullable<Readiness['past']>
+  assert.deepEqual(learning({}, { doing }), { words: doing, sub: 'Luck does as well 1 time in 6. It can use your money at 1 in 20.', odds: '1 time in 6' })
+  assert.equal(learning(luck(1.6), { doing }).sub, 'Its results don’t beat luck yet. Once they do, it can use your money.')
+  assert.equal(learning({ ...luck(1), practice: { ...at.practice, n: 0 } }, { doing }).sub, 'It practises this from now on. It can use your money once its results beat luck.')
+  assert.equal(learning({ past }, { doing }).sub, 'It can’t use your money yet: its rules lost $4.10 on the last 30 days.')
+  assert.equal(learning(luck(20.7, { liquidated: 1 }), { doing }).sub, 'It can’t use your money yet: leverage closed out one of its practice trades.')
+  assert.equal(learning({ ...luck(20.7), practice: { ...at.practice, n: 6 } }, { doing }).sub, 'It can use your money after 4 more practice trades at the soonest.')
+  const not = (sv: string) => ({ ...luck(20.7), past: null, checks: at.checks.map(c => (c.key === 'past' ? { ...c, ok: false, sv } : c)) })
+  assert.equal(learning(not('testing'), { doing }).sub, 'It can’t use your money yet: it’s trying its rules on the last 30 days.')
+  assert.equal(learning(not('couldn’t test'), { doing }).sub, 'It can’t use your money yet: it couldn’t try its rules on the last 30 days.')
+  assert.equal(learning({}, { doing, pausedUntil: 1 }).sub, 'It opens no more today: its share of Claude is used up.')
+  assert.equal(learning({}, { doing: null }).words, 'Its results could still be luck.', 'nobody can say: then where it stands')
+})
+
+test('what it does right now: a trade it has open, what keeps it, or what it waits for', () => {
+  const t = (symbol: string, side: 'long' | 'short', entry: number, pnl: number) => ({ symbol, side, entry, pnl })
+  const o = { open: [], held: null, near: 'It waits for SOL to close over 62.41, 1.2% from here.' }
+  assert.equal(doingNow(o), o.near)
+  assert.equal(doingNow({ ...o, held: 'It waits an hour after a loss, until 14:20 UTC.' }), 'It waits an hour after a loss, until 14:20 UTC.')
+  assert.equal(doingNow({ ...o, open: [t('SOL', 'long', 60.14, 0.42)] }), 'It bought SOL at 60.14, +$0.42 so far.')
+  assert.equal(doingNow({ ...o, open: [t('SOL', 'short', 60.14, -0.4)] }), 'It shorted SOL at 60.14, −$0.40 so far.')
+  assert.equal(doingNow({ ...o, open: [t('SOL', 'long', 60.14, 0.42), t('ETH', 'long', 3020, -0.12)] }), 'It’s in SOL and ETH, +$0.30 so far.')
+  assert.equal(doingNow({ ...o, open: [t('SOL', 'long', 60.14, 1), t('ETH', 'long', 3020, 1), t('BTC', 'short', 88000, 1)] }), 'It has 3 practice trades open, +$3.00 so far.')
+  assert.equal(doingNow({ open: [], held: null, near: null }), null)
 })
 
 test('past the line and still not ready: it says what holds it back, never that luck does', () => {
@@ -44,15 +69,16 @@ test('past the line and still not ready: it says what holds it back, never that 
   const not = (sv: string) => ({ ...luck(20.7), past: null, checks: at.checks.map(c => (c.key === 'past' ? { ...c, ok: false, sv } : c)) })
   assert.equal(learning(not('testing')).words, 'It’s trying its rules on the last 30 days.')
   assert.equal(learning(not('couldn’t test')).words, 'It couldn’t try its rules on the last 30 days.')
-  // On its way there, a loss on past prices is already said, under its odds.
-  assert.deepEqual([learning({ past }).odds, learning({ past }).sub], ['1 time in 6', 'Its rules lost $4.10 on the last 30 days.'])
+  // On its way there, a loss on past prices is already said, in place of its odds.
+  assert.deepEqual(learning({ past }), { words: 'Its results could still be luck.', sub: 'Its rules lost $4.10 on the last 30 days.' })
 })
 
 test('ready: the odds are rounded down, so they never promise more than it has', () => {
-  assert.equal(aboutReady({ pot: 20.71, sum }).odds, '1 time in 20')
-  assert.equal(aboutReady({ pot: 1999.9, sum }).odds, '1 time in 1,999')
+  assert.deepEqual(aboutReady({ pot: 20.71 }), { words: 'Its results beat luck.', odds: '1 time in 20', sub: 'Luck does as well only 1 time in 20.' })
+  assert.deepEqual([each({ won: 24, lost: 16, win: 1.62, loss: 1.23 }), each({ won: 3, lost: 0, win: 1, loss: 0 })], ['24 won $1.62 each, 16 lost $1.23 each', null])
+  // The page finds them in the line they stand in.
+  assert.ok(aboutReady({ pot: 1999.9 }).sub!.includes('1 time in 1,999'))
   assert.equal(luckWords(20.71), 'If every trade were a coin flip, at most 1 agent in 20 would get this far.')
-  assert.equal(each({ won: 3, lost: 0, win: 1, loss: 0 }), null)
 })
 
 test('it was ready once: only when it said so and stopped', () => {
@@ -78,6 +104,11 @@ test('trading: what it does now, and what it waits for', () => {
   assert.deepEqual(aboutTrading({ ...o, stopped: true }), { words: 'Its day has ended at its loss limit.', sub: 'It trades again at 00:00 UTC.' })
   assert.match(aboutTrading(o).words, /\w.*\.$/)
   assert.deepEqual([aboutTrading(o).sub, aboutTrading({ ...o, asks: true }).sub], ['Nothing fits yet.', 'Nothing fits yet. It asks you when one does.'])
+  // It knows what it waits for: that, and nothing about what isn't there.
+  const near = 'It waits for SOL to close over 62.41, 1.2% from here.'
+  assert.deepEqual(aboutTrading({ ...o, near }), { words: near, sub: null })
+  assert.deepEqual(aboutTrading({ ...o, near, asks: true }), { words: near, sub: 'It asks you before it goes in.' })
+  assert.equal(aboutTrading({ ...o, near, open: [sol] }).words, 'It shorted SOL at 57.61.')
 })
 
 test('what it may do with your money: its size, or what your own limit makes of it', () => {

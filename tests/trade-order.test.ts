@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { broughtAt } from '../components/screens/trade/brought'
+import { broughtAt, takeable } from '../components/screens/trade/brought'
 import { doesOf } from '../components/screens/trade/gate'
 import { atStop } from '../components/screens/trade/open'
 import { amountSteps, away, cameDown, DAY, fitted, keeps, onTick, orderOf, specOf, START, startAmount, type Draft, type Purse } from '../components/screens/trade/order'
@@ -306,46 +306,36 @@ test('a market with no perp can’t be ordered here', () => {
   assert.equal(specOf({ id: 'x', kind: 'token', symbol: 'X', name: 'X', category: 'x', maxLeverage: 5, price: 1, change24h: null } as never), null)
 })
 
-test('one you set up in the lessons comes along as it was: its stop as far away, and as much in it as loses what you said', () => {
+test('your agent’s trade as an order of yours: its stop and its target, and your own amount', () => {
   const at = (c: Parameters<typeof broughtAt>[0], o: Partial<Parameters<typeof broughtAt>[1]> = {}) => {
     const price = o.price ?? 57.66
     const levels = o.levels ?? []
-    return broughtAt(c, { price, spec: SOL, purse: purse(200), start: START, maxLev: 5, usual: startAt(c.side, price, levels), levels, ...o })
+    return broughtAt(c, { price, spec: SOL, start: START, maxLev: 5, usual: startAt(c.side, price, levels), levels, ...o })
   }
-  // 1% of $200, with a stop 2% away.
-  const d = at({ side: 'long', stopPct: 0.02, targetPct: 0.04, lev: 3, riskPct: 0.01 })
-  assert.equal(d.stop, 57.66 * 0.98)
-  assert.equal(d.target, 57.66 * 1.04)
-  assert.equal(d.lev, 3)
-  assert.equal(d.own, true)
-  assert.equal(d.amount, Math.floor(d.amount), 'whole dollars')
-  const loses = orderOf(d, 57.66, SOL, purse(200)).loses
-  assert.ok(loses <= 2 && loses > 1.85, `it loses ${loses}`)
-  assert.equal(server(d, 57.66, SOL, purse(200)).side, 'long')
-  assert.equal(at({ side: 'short', stopPct: 0.02, targetPct: 0.04, lev: 3, riskPct: 0.01 }).stop, 57.66 * 1.02)
-
-  // A stop you tried on a market's days: the usual amount, and the target that goes with that stop.
-  const tried = at({ side: 'long', stopPct: 0.015 }, { levels: [59.4] })
-  assert.deepEqual({ ...tried, stop: 0 }, { side: 'long', stop: 0, target: 59.4, lev: 3, amount: 20, own: false })
   // A stop at a price the market has gone past since: it starts where any other one does.
   assert.equal(at({ side: 'long', stop: 58 }).stop, startAt('long', 57.66, []).stop)
+  // A target that's as good as reached isn't one.
+  const its = at({ side: 'long', stop: 56.8, target: 59.96 })
+  assert.deepEqual(its, { side: 'long', stop: 56.8, target: 59.96, lev: 3, amount: 20, own: false })
+  assert.equal(at({ side: 'long', stop: 56.8, target: 57.7 }, { levels: [59.4] }).target, 59.4)
+  assert.equal(at({ side: 'short', stop: 58.5, target: 56.1 }).target, 56.1)
+  assert.deepEqual([takeable({ side: 'long', stop: 56.8, target: 59.96 }, 57.66), takeable({ side: 'long', stop: 56.8, target: null }, 57.66), takeable({ side: 'short', stop: 58.5, target: 56.1 }, 57.66)], [true, true, true])
+  assert.deepEqual([takeable({ side: 'long', stop: 57.6, target: 59.96 }, 57.66), takeable({ side: 'long', stop: 56.8, target: 57.8 }, 57.66), takeable({ side: 'long', stop: null, target: 59.96 }, 57.66), takeable({ side: 'long', stop: 58, target: 59.96 }, 57.66)], [false, false, false, false])
   // More leverage than its stop can have: the stop stays, the leverage comes down.
-  const high = at({ side: 'long', stopPct: 0.12, lev: 10, riskPct: 0.02 }, { maxLev: 20 })
+  const high = at({ side: 'long', stop: 57.66 * 0.88 }, { start: { amount: 20, lev: 10 }, maxLev: 20 })
   assert.equal(high.stop, 57.66 * 0.88)
   assert.ok(high.lev < 8 && orderOf(high, 57.66, SOL, purse(200)).problem?.at !== 'lev', `${high.lev}×`)
-  // Too little in the account for that share of it: the smallest order. Nothing in it yet: the usual amount.
-  assert.equal(server(at({ side: 'long', stopPct: 0.02, lev: 3, riskPct: 0.005 }, { purse: purse(25) }), 57.66, SOL, purse(25)).symbol, 'SOL')
-  assert.equal(at({ side: 'long', stopPct: 0.02, riskPct: 0.01 }, { purse: { equity: 0, free: Infinity, fee: 0.0007, mine: null } }).amount, 20)
 
-  // Whatever the lessons made, it can go, or its button says what puts it right.
+  // Whatever your agent has, it can go, or its button says what puts it right.
   const next = dice(5)
   for (let i = 0; i < 2_000; i++) {
     const [m, price] = MARKETS[Math.floor(next() * MARKETS.length)]
     const p = purse(30 + next() * 2_000)
     const side = next() < 0.5 ? ('long' as const) : ('short' as const)
-    const c = { side, stopPct: 0.003 + next() * 0.12, targetPct: next() < 0.5 ? undefined : 0.004 + next() * 0.2, lev: 1 + Math.floor(next() * 20), riskPct: 0.002 + next() * 0.03 }
+    const to = side === 'long' ? 1 : -1
+    const c = { side, stop: price * (1 - to * (0.003 + next() * 0.12)), target: next() < 0.5 ? undefined : price * (1 + to * (0.004 + next() * 0.2)) }
     const maxLev = Math.min(5, m.maxLeverage)
-    const one = broughtAt(c, { price, spec: m, purse: p, start: START, maxLev, usual: startAt(side, price, []), levels: [] })
+    const one = broughtAt(c, { price, spec: m, start: { amount: 5 + Math.floor(next() * 200), lev: 1 + Math.floor(next() * 20) }, maxLev, usual: startAt(side, price, []), levels: [] })
     const { problem } = orderOf(one, price, m, p)
     if (!problem) assert.ok(server(one, price, m, p))
     else assert.ok(problem.fix || problem.raise || problem.add, `${JSON.stringify(one)}: ${problem.words}`)

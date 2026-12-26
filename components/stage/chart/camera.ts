@@ -139,9 +139,9 @@ export type Range = { lo: number; hi: number }
  * The prices to show: what the candles in view did, the lines of a trade, and a level when it's near. Lines far away
  * never press the candles flat: past a point they wait at the edge. `price` (when there's a dot to pull) always has
  * some chart above and below it. `margin`: pixels left free at both ends. `pin`: the same for a trade's lines, which
- * have words on them.
+ * have words on them. `reach`: a price that counts like one of its lines, without the words.
  */
-export function rangeOf(cs: Candle[], from: number, to: number, o: { lines?: number[]; near?: number[]; price?: number | null; h: number; margin?: number; pin?: number; stretch?: number }): Range | null {
+export function rangeOf(cs: Candle[], from: number, to: number, o: { lines?: number[]; reach?: number | null; near?: number[]; price?: number | null; h: number; margin?: number; pin?: number; stretch?: number }): Range | null {
   let lo = Infinity
   let hi = -Infinity
   for (let i = Math.max(0, Math.floor(from)); i < Math.min(cs.length, Math.ceil(to)); i++) {
@@ -165,8 +165,9 @@ export function rangeOf(cs: Candle[], from: number, to: number, o: { lines?: num
   span = hi - lo
   // The lines of a trade, as long as the candles keep a quarter of the height.
   const lines = (o.lines ?? []).filter(p => p > 0)
-  const under = Math.max(0, lo - Math.min(lo, ...lines))
-  const over = Math.max(0, Math.max(hi, ...lines) - hi)
+  const all = o.reach != null && o.reach > 0 ? [...lines, o.reach] : lines
+  const under = Math.max(0, lo - Math.min(lo, ...all))
+  const over = Math.max(0, Math.max(hi, ...all) - hi)
   if (under + over > 0) {
     const fit = Math.min(1, (span * 3) / (under + over))
     lo -= under * fit

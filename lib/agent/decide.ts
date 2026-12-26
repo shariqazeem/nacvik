@@ -101,7 +101,7 @@ export function waitsFor(s: Strategy, r: MarketRead, side: Side, symbol: string)
 }
 
 /** A price in a sentence, the way the chart's scale writes it: 46,998, 1,510.5, 58.40, 0.002582. */
-const bare = (p: number) => (p >= 10 && p < 1000 ? p.toFixed(2) : Number(p.toPrecision(5)).toLocaleString('en-US', { maximumFractionDigits: 10 }))
+export const bare = (p: number) => (p >= 10 && p < 1000 ? p.toFixed(2) : Number(p.toPrecision(5)).toLocaleString('en-US', { maximumFractionDigits: 10 }))
 
-const fmt = (p: number) => (p >= 1000 ? `$${p.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : p >= 1 ? `$${p.toFixed(p >= 100 ? 2 : 3)}` : `$${Number(p.toPrecision(4))}`)
+const fmt = (p: number) => (p >= 1000 ? `$${p.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : p >= 1 ? `$${p.toFixed(p >= 10 ? 2 : 3)}` : `$${Number(p.toPrecision(4))}`)
 

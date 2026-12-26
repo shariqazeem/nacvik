@@ -10,7 +10,7 @@ import assert from 'node:assert/strict'
 
 process.env.PAC_STREAM = 'on'
 
-type Sent = { method: string; params?: { source: string; account?: string } }
+type Sent = { method: string; params?: { source: string; account?: string; symbol?: string; interval?: string } }
 class FakeSocket {
   static all: FakeSocket[] = []
   readyState = 0
@@ -39,7 +39,7 @@ class FakeSocket {
 }
 ;(globalThis as unknown as { WebSocket: unknown }).WebSocket = FakeSocket
 
-const { streamPrices, watchAccount, streamAccount, noteOpened, needsOpened, onStreamFills } = await import('../lib/markets/pacstream')
+const { streamPrices, streamStatus, watchAccount, streamAccount, noteOpened, needsOpened, onStreamFills, followCandles } = await import('../lib/markets/pacstream')
 
 test('prices: one connection subscribes to every market; nothing counts until it flows', () => {
   assert.equal(streamPrices(), null)
@@ -299,5 +299,78 @@ test('a read before the first snapshot already says when what it finds had opene
     assert.equal(needsOpened(wallet), true)
   } finally {
     Date.now = clock
+  }
+})
+
+test('candles: the charts somebody looks at share a connection, each once, and stop a while after the last look', async () => {
+  const { chartCandles, forgetCharts } = await import('../lib/markets/charts')
+  const realNow = Date.now
+  const M = 60_000
+  let t = Math.floor(realNow() / M) * M + 10_000
+  Date.now = () => t
+  try {
+    forgetCharts()
+    const before = FakeSocket.all.length
+    followCandles('SOL', '1m')
+    followCandles('SOL', '1m')
+    followCandles('SOL', '1h')
+    assert.equal(FakeSocket.all.length, before + 1)
+    const ws = FakeSocket.all.at(-1)!
+    ws.open()
+    const of = (s: { params?: unknown }) => s.params
+    assert.deepEqual(ws.sent.map(of), [
+      { source: 'mark_price_candle', symbol: 'SOL', interval: '1m' },
+      { source: 'mark_price_candle', symbol: 'SOL', interval: '1h' },
+    ])
+    followCandles('BTC', '15m')
+    assert.equal(ws.sent.length, 3)
+    assert.equal(streamStatus().charts, 3)
+
+    // Its candle runs the chart, whole; what isn't a candle is nothing.
+    const minute = Math.floor(t / M) * M
+    const read = async (_s: string, _t: string, n: number) => Array.from({ length: n }, (_, i) => ({ ts: minute - (n - 1 - i) * M, o: 60, h: 61, l: 59, c: 60, v: 1 }))
+    await chartCandles('SOL', '1m', 200, read)
+    ws.push({ channel: 'mark_price_candle', data: { t: minute, T: minute + M, s: 'SOL', i: '1m', o: '61.29', c: '61.25', h: '61.31', l: '61.2', v: '94.46', n: 4 } })
+    for (const bad of [null, {}, { t: minute, s: 'SOL', i: '1m', o: '0', c: 'x', h: '1', l: '1' }, { t: minute, s: 'SOL', i: '7m', o: '1', c: '1', h: '1', l: '1' }]) ws.push({ channel: 'mark_price_candle', data: bad })
+    assert.deepEqual((await chartCandles('SOL', '1m', 1, read))[0], { ts: minute, o: 61.29, h: 61.31, l: 61.2, c: 61.25, v: 94.46 })
+
+    // Dropped: made again by itself, with all of them. (Its own wait is a second; here the next look makes it.)
+    t += 2 * M
+    followCandles('SOL', '1m')
+    assert.equal(FakeSocket.all.length, before + 2, 'silent for two minutes, so it’s let go')
+    const next = FakeSocket.all.at(-1)!
+    next.open()
+    assert.equal(next.sent.length, 3)
+  } finally {
+    Date.now = realNow
+    forgetCharts()
+  }
+})
+
+test('candles: their close is the live price, but not the last word on one that’s over', () => {
+  const realNow = Date.now
+  const M = 60_000
+  const minute = Math.floor(realNow() / M) * M
+  let t = minute + 30_000
+  Date.now = () => t
+  try {
+    const had = FakeSocket.all.length
+    streamPrices()
+    const sock = FakeSocket.all.length > had ? FakeSocket.all.at(-1)! : FakeSocket.all.filter(w => w.onmessage && w.sent.some(s => s.params?.source === 'prices')).at(-1)!
+    if (sock.readyState === 0) sock.open()
+    const rows = Array.from({ length: 25 }, (_, i) => ({ symbol: i ? `X${i}` : 'SOL', mark: '61', mid: '61', oracle: '61', funding: '0', open_interest: '1', volume_24h: '2', yesterday_price: '56', timestamp: t }))
+    sock.push({ channel: 'prices', data: rows })
+    followCandles('SOL', '1m')
+    const ws = FakeSocket.all.filter(w => w.sent.some(s => s.params?.source === 'mark_price_candle')).at(-1)!
+    const say = (at: number, c: string) => ws.push({ channel: 'mark_price_candle', data: { t: at, T: at + M, s: 'SOL', i: '1m', o: '61', c, h: '70', l: '50', v: '1', n: 1 } })
+    say(minute, '61.4')
+    assert.equal(streamPrices()?.get('SOL')?.mark, 61.4)
+    assert.equal(streamPrices()?.get('SOL')?.yesterday, 56)
+    t = minute + M + 650
+    sock.push({ channel: 'prices', data: rows.map(r => ({ ...r, mark: '61.9', timestamp: t })) })
+    say(minute, '61.7')
+    assert.equal(streamPrices()?.get('SOL')?.mark, 61.9)
+  } finally {
+    Date.now = realNow
   }
 })

@@ -146,7 +146,7 @@ export function Test() {
           ) : needs === 'approve' ? (
             <Btn onPress={() => col.show('approve')}>Let it place orders</Btn>
           ) : needs === 'rules' ? (
-            <Btn href="/agent/words">Tell it how you trade</Btn>
+            <Btn href="/agent">Pick a setup</Btn>
           ) : needs ? (
             <Btn href="/agent">Your agent</Btn>
           ) : refused ? (

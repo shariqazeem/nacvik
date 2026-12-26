@@ -1,7 +1,9 @@
 import type { NextRequest } from 'next/server'
 import { clientIp, fail, json, perHour, signedIn } from '@/lib/api'
 import { ClaudeBudgetError, claudeOn } from '@/lib/agent/claude'
-import { draftReading, giveStrategy, keepStrategy, readStrategy, shownRules, testDraft } from '@/lib/agent/teach'
+import type { PastRun } from '@/lib/agent/backtest'
+import { setupBy } from '@/lib/agent/setups'
+import { draftReading, giveSetup, giveStrategy, keepStrategy, readStrategy, shownRules, testDraft, testOther } from '@/lib/agent/teach'
 import { claimTry } from '@/lib/agent/tryout'
 import { taughtOf, type Taught } from '@/lib/agent/taught'
 import { isGuest } from '@/lib/session'
@@ -13,6 +15,9 @@ const reads = perHour(15)
 const readsFrom = perHour(40)
 /** A test is ours alone: past prices already kept, run on this server. */
 const tests = perHour(60)
+
+/** What a test sends: its totals, its curve, and its newest trades. */
+const short = ({ trades, wins, pnl, days, markets, from, to, worstDay, curve, marginUsd, leverage, list }: PastRun) => ({ trades, wins, pnl, days, markets, from, to, worstDay, curve, marginUsd, leverage, list: list.slice(0, 200) })
 
 /** What the screen shows of one: your words, and every rule it trades by, with the rules you already made laid over them. */
 const shown = (wallet: string, t: Taught) => ({ id: t.id, words: t.words, headline: t.strategy.headline ?? '', rules: shownRules(wallet, t), leftOut: t.leftOut, at: t.at, keep: t.keep })
@@ -30,13 +35,15 @@ export async function GET(req: NextRequest) {
  * - { words }: reads them. `draft` is every rule it would trade by; `ask` is the one thing to add.
  * - { claim: id }: what you tried before you connected (app/api/try) becomes your draft.
  * - { test: id }: what that draft did on the last 30 days, after fees; `reading` while it needs prices from further back first.
+ * - { test: 'trades' | 'theirs' }: the same for the strategy from your trades, or the one passed on to you, while it trades by another.
  * - { give: id }: it trades by it from now, practice first.
+ * - { setup: key }: one of the setups it comes with, given the same way. Nothing has to be read.
  * - { keep: 'given' | 'trades' }: your words, or the strategy from your trades.
  */
 export async function POST(req: NextRequest) {
   const wallet = signedIn(req)
   if (!wallet || isGuest(wallet)) return fail('Connect your Solana wallet to give your agent a strategy.', 401)
-  const b = (await req.json().catch(() => null)) as { words?: unknown; claim?: unknown; test?: unknown; give?: unknown; keep?: unknown } | null
+  const b = (await req.json().catch(() => null)) as { words?: unknown; claim?: unknown; test?: unknown; give?: unknown; setup?: unknown; keep?: unknown } | null
   try {
     if (typeof b?.words === 'string') {
       if (!claudeOn()) return fail('Your agent can’t read words just now. Try again later.', 503)
@@ -49,9 +56,17 @@ export async function POST(req: NextRequest) {
       if (draftReading(wallet, b!.test as number)) return json({ run: null, reading: true })
       if (!tests(wallet)) return fail('That’s a lot of tests for one hour. Try again in a while.', 429)
       const run = await testDraft(wallet, b!.test as number)
-      if (!run) return json({ run: null })
-      const { trades, wins, pnl, days, markets, from, to, worstDay, curve, marginUsd, leverage, list } = run
-      return json({ run: { trades, wins, pnl, days, markets, from, to, worstDay, curve, marginUsd, leverage, list: list.slice(0, 200) } })
+      return json({ run: run && short(run) })
+    }
+    if (b?.test === 'trades' || b?.test === 'theirs') {
+      if (!tests(wallet)) return fail('That’s a lot of tests for one hour. Try again in a while.', 429)
+      const r = await testOther(wallet, b.test)
+      return json({ run: r?.run ? short(r.run) : null, says: r?.says ?? null })
+    }
+    if (b?.setup !== undefined) {
+      const s = setupBy(b.setup)
+      if (!s) return fail('There’s no setup by that name.')
+      return json({ taught: shown(wallet, await giveSetup(wallet, s.key)) })
     }
     if (Number.isInteger(b?.give)) return json({ taught: shown(wallet, giveStrategy(wallet, b!.give as number)) })
     if (b?.keep === 'given' || b?.keep === 'trades') return json({ ok: true, said: keepStrategy(wallet, b.keep) })

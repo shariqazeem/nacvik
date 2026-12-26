@@ -107,11 +107,14 @@ export function opening(y: number, box: Box, dt: number): { under: number; over:
 
 export type Drawn = { kind: MarkKind; price: number; price2: number | null; t1: number | null; t2: number | null }
 const secs = (ms: number) => Math.round(ms / 1000)
-const best = (s: Spot) => s.wick ?? s.price
+/** The end of a wick when it's on one. */
+export const best = (s: Spot) => s.wick ?? s.price
+/** These have two points, for a drag or for two taps. */
+export const twoPoints = (k: MarkKind) => k === 'trend' || k === 'fib'
 
 /**
  * What a touch from one place to another draws. A level is where the finger is. A zone runs between the two, and a tap
- * makes one a little either side. A line and a note take the wick they're on.
+ * makes one a little either side. A line, a Fib and a note take the wick they're on.
  */
 export function drawn(kind: MarkKind, from: Spot, at: Spot, tol: number): Drawn {
   if (kind === 'level') return { kind, price: at.price, price2: null, t1: null, t2: null }
@@ -126,15 +129,15 @@ export function drawn(kind: MarkKind, from: Spot, at: Spot, tol: number): Drawn 
 /** Whether it can be kept as it is. */
 export function whole(d: Drawn): boolean {
   if (d.kind === 'zone') return d.price2 != null && Math.abs(d.price2 - d.price) / Math.min(d.price, d.price2) >= 0.0005
-  if (d.kind === 'trend') return d.price2 != null && d.t1 != null && d.t2 != null && d.t1 !== d.t2
+  if (twoPoints(d.kind)) return d.price2 != null && d.t1 != null && d.t2 != null && d.t1 !== d.t2 && (d.kind === 'trend' || Math.abs(d.price2 / d.price - 1) >= 0.0005)
   return true
 }
 
-export const partsOf = (m: Pick<Mark, 'kind'>): MarkPart[] => (m.kind === 'zone' ? ['hi', 'lo'] : m.kind === 'trend' ? ['a', 'b'] : m.kind === 'note' ? ['n'] : ['p'])
+export const partsOf = (m: Pick<Mark, 'kind'>): MarkPart[] => (m.kind === 'zone' ? ['hi', 'lo'] : twoPoints(m.kind) ? ['a', 'b'] : m.kind === 'note' ? ['n'] : ['p'])
 /** Where a part of a mark is: its price, and its moment (seconds) when it sits on a candle. */
 export const partAt = (m: Mark, part: MarkPart): { price: number; t: number | null } =>
   part === 'hi' || part === 'b' ? { price: m.price2 ?? m.price, t: part === 'b' ? (m.t2 ?? null) : null } : { price: m.price, t: part === 'a' || part === 'n' ? (m.t1 ?? null) : null }
-/** What changes when a part of a mark goes somewhere else. The two points of a line stay on different candles. */
+/** What changes when a part of a mark goes somewhere else. The two points of a line or a Fib stay on different candles. */
 export function movedTo(m: Mark, part: MarkPart, at: Spot): MarkMove {
   const t = secs(at.t)
   if (part === 'hi') return { price2: at.price }

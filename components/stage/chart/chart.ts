@@ -1,3 +1,4 @@
+import { FIB, fibAt } from '@/lib/agent/fib'
 import type { MarkMove } from '@/lib/client/marks'
 import type { Candle } from '@/lib/markets/types'
 import { isCalm } from './calm'
@@ -9,7 +10,8 @@ import { remeasure, roomFor, type Pen } from './paint'
 import { clamp, mix, priceTicks, priceWords, smooth, timeTicks } from './scale'
 import { bounce, Shown, Spring } from './spring'
 import { sameSpan, Stand } from './stand'
-import { boundsOf, drawn, HOLD, hitOf, markKey, movedTo, onStep, OVER, partAt, partsOf, pulled, SLOP, spotAt, TAP, TWICE, under, whole, type Drawn, type Grip, type Rail } from './touch'
+import type { Studies } from './studies'
+import { best, boundsOf, drawn, HOLD, hitOf, markKey, movedTo, onStep, OVER, partAt, partsOf, pulled, SLOP, spotAt, TAP, TWICE, twoPoints, under, whole, type Drawn, type Grip, type Rail } from './touch'
 import { SIZE_MS, type Band, type Box, type Chart, type ChartEvent, type ChartIn, type Handle, type Hit, type How, type Level, type Look, type Mark, type MarkPart, type OnChart, type Part, type Phase, type Press, type Side, type Size, type Spot, type Turn } from './types'
 
 /**
@@ -25,6 +27,16 @@ const TELLING = 2600
 /** How long the chart takes to open out to a month. */
 const OPENS = 900
 
+/** Their sums and their paint are a good part of all the chart's code, so they come once there's an indicator to show. */
+let kit: typeof import('./indicators') | null = null
+let coming: Promise<void> | null = null
+export const bringIndicators = () =>
+  (coming ??= import('./indicators').then(
+    k => void (kit = k),
+    // They didn't come: the next change asks again.
+    () => void (coming = null),
+  ))
+
 type Down = { id: number; kind: Press['kind']; x: number; y: number; x0: number; y0: number; t0: number }
 /** What a hand is doing. One thing at a time. */
 type Hand = Down &
@@ -39,6 +51,7 @@ type Hand = Down &
     | { what: 'line'; part: Part; off: number; began: boolean; was: number }
     | { what: 'mark'; mark: Mark; part: MarkPart; dx: number; dy: number; began: boolean; to: MarkMove }
     | { what: 'draw'; from: Spot; shape: Drawn }
+    | { what: 'measure' }
     | { what: 'prices'; stretch: number }
     | { what: 'times'; step: number }
   )
@@ -53,6 +66,7 @@ const tradeKey = (t: OnChart) => String(t.id ?? `${t.by} ${t.openedAt}`)
 /** Whether these two draw the same picture. A new `aim` or `catch` alone doesn't change it. */
 const same = (a: ChartIn, b: ChartIn) =>
   (Object.keys({ ...a, ...b }) as (keyof ChartIn)[]).every(k => k === 'aim' || k === 'catch' || (a[k] ?? null) === (b[k] ?? null) || (k === 'window' && sameSpan(a.window, b.window)))
+const NONE: never[] = []
 const isDark = (paper: string) => {
   const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(paper.trim())
   return !!m && parseInt(m[1], 16) + parseInt(m[2], 16) + parseInt(m[3], 16) < 300
@@ -125,6 +139,7 @@ class StageChart implements Chart {
   private times = new Shown<{ t: number; s: string }>(16)
   private column = new Column()
   private names = 0
+  private studies: Studies | null = null
 
   // ---- hands ----
   private hand: Hand | null = null
@@ -147,10 +162,13 @@ class StageChart implements Chart {
   private pending: Drawn | null = null
   private pendingTill = Infinity
   private half: Spot | null = null
+  /** What you measured, from here to there. It stays until you press somewhere else. */
+  private ruler: { from: Spot; to: Spot } | null = null
+  private readonly rulerA = new Spring(0, 18, 0.01)
   /** How many prices were in view when a hand took hold, so the chart can't open for ever. */
   private opened = 1
 
-  private readonly glides = [this.live, this.fresh, this.leap, this.stands, this.crossA, this.toldA]
+  private readonly glides = [this.live, this.fresh, this.leap, this.stands, this.crossA, this.toldA, this.rulerA]
   private readonly shows = [this.levels, this.marks, this.others, this.bands, this.ticks, this.times]
 
   // ================================================================ what it's given
@@ -234,6 +252,7 @@ class StageChart implements Chart {
     this.fresh.go(1)
 
     const atOnce = !this.painted || other
+    this.indicate(cs, tf, atOnce || isCalm())
     this.levels.sync(this.named(next.levels ?? []), atOnce)
     const others = (next.others ?? []).map((t): [string, OnChart] => [t.id ?? `${t.by}:${t.openedAt ?? 0}`, t])
     this.others.sync(others, atOnce)
@@ -241,6 +260,7 @@ class StageChart implements Chart {
     this.bands.sync((next.bands ?? []).map((b, i) => [`${i} ${b.tone}`, b]), atOnce)
     if (next.tool !== was?.tool) {
       this.half = null
+      this.rulerA.go(0)
       // What's whole already is on its way to being saved.
       if (this.pendingTill === Infinity) this.pending = null
     }
@@ -252,6 +272,25 @@ class StageChart implements Chart {
     this.syncMarks(atOnce)
     this.takeTrade(atOnce)
     this.wake()
+  }
+
+  /** What you put on it. The first one brings the rest of the code, and fades in when that's here. */
+  private indicate(cs: Candle[], tf: number, atOnce: boolean) {
+    const list = this.given?.studies ?? NONE
+    if (!this.studies) {
+      if (!list.length) return
+      if (!kit) {
+        void bringIndicators().then(() => {
+          if (!kit || this.studies) return
+          this.indicate(this.s.cs, this.s.tf, isCalm())
+          this.wake()
+        })
+        return
+      }
+      this.studies = new kit.Studies()
+    }
+    this.studies.take(list, atOnce)
+    this.studies.feed(cs, tf, this.given?.quarters)
   }
 
   /** Trades over past prices come one after another, once the chart has opened out to them. */
@@ -290,7 +329,8 @@ class StageChart implements Chart {
   private clear() {
     this.stopHold()
     clearTimeout(this.again)
-    this.raw = this.ghost = this.hand = this.back = this.nudging = this.cross = this.told = this.moved = this.pending = this.half = this.row = null
+    this.raw = this.ghost = this.hand = this.back = this.nudging = this.cross = this.told = this.moved = this.pending = this.half = this.row = this.ruler = null
+    this.rulerA.set(0)
     this.pendingTill = Infinity
     this.toldTill = 0
     this.live.set(NaN)
@@ -301,6 +341,7 @@ class StageChart implements Chart {
     this.times.clear()
     this.column.clear()
     this.lines.clear()
+    this.studies?.clear()
     this.s.clear()
   }
 
@@ -368,6 +409,10 @@ class StageChart implements Chart {
   dot() {
     return { ...this.at }
   }
+  ends() {
+    const { box } = this.shown
+    return { xe: this.xe, y0: box.y, y1: box.y + box.h, times: this.floor + (this.s.phone ? 16 : 26) }
+  }
   over(wires: readonly ArrayLike<number>[]) {
     if (wires.length !== this.wires.length) this.wake()
     this.wires = wires
@@ -385,7 +430,7 @@ class StageChart implements Chart {
   /** Which prices are in view. They stand still while you hold something against them. */
   private range(dt: number): boolean {
     const { s, hand: h, lines, given: g } = this
-    if (h && (h.what === 'pull' || h.what === 'line' || h.what === 'mark' || h.what === 'draw') && Number.isFinite(s.lo.x)) {
+    if (h && (h.what === 'pull' || h.what === 'line' || h.what === 'mark' || h.what === 'draw' || h.what === 'measure') && Number.isFinite(s.lo.x)) {
       const reaching = (h.what === 'pull' && h.side != null) || (h.what === 'line' && h.began)
       if (!s.against(reaching ? h.y : null, dt, this.opened * 8)) return false
       // The finger is still, and the prices under it aren't.
@@ -399,7 +444,10 @@ class StageChart implements Chart {
     const atNow = s.here && !s.elsewhere
     return s.follow(dt, {
       lines: working && (atNow || lines.t?.kind === 'past') ? lines.prices() : [],
+      reach: working && atNow && lines.on ? g?.reach : null,
+      rows: g?.rows,
       near: working ? [...(g?.levels ?? []).map(l => l.price), ...this.saved.filter(m => m.kind === 'level' || m.kind === 'zone').map(m => m.price)] : [],
+      beside: working && this.studies ? (from, to) => this.studies!.beside(from, to) : undefined,
       price: working && atNow && g?.pull ? g.price : null,
       quick: h?.what === 'prices',
       fresh: this.fresh.x,
@@ -486,10 +534,15 @@ class StageChart implements Chart {
     s.density(dpr, !this.painted)
     this.expire(now)
     const dt = isCalm() ? 30 : real
+    // What's under the candles takes its part of the height. A picture without scales has none of it.
+    const low = (s.working && this.studies?.settle(s.bh.to, s.phone)) || 0
+    this.painted ? s.under.go(low) : s.under.set(low)
     let busy = this.tick(dt, real)
 
     const v = (this.v = s.see())
+    const floor = s.by.x + s.bh.x
     const { box, cs } = v
+    if (this.studies?.tick(dt, v)) busy = true
     const n = cs.length
     const p: Pen = { g, dpr, look: this.C, phone: s.phone }
     const price = Number.isFinite(this.live.x) ? this.live.x : null
@@ -583,13 +636,17 @@ class StageChart implements Chart {
         entry: t.kind === 'draft' ? (price ?? t.entry) : t.kind !== 'past' && lines.has('entry') ? lines.of.entry.p.x : t.entry,
         lines: PARTS.map(k => ({ part: k, price: lines.of[k].p.x, a: lines.of[k].a.x, held: lines.of[k].held.x, covered: this.covered(k) })),
       },
+      taken: this.wordsAt(),
       into: this.joined,
       thread: h?.what === 'pull' ? (h.side ? 0 : 1) : !lines.on && (this.back || this.nudging) ? 1 : 0,
       cross: this.crossA.x > 0 ? { ...this.crossAt, a: this.crossA.x } : null,
+      ruler: this.ruler && this.rulerA.x > 0 ? { x0: v.middle(this.ruler.from.t), x1: v.middle(this.ruler.to.t), from: best(this.ruler.from), to: best(this.ruler.to), ms: Math.abs(this.ruler.to.t - this.ruler.from.t), a: this.rulerA.x, over: h?.what === 'measure' && h.kind === 'touch' ? OVER : 0 } : null,
       told: this.told && this.toldA.x > 0 ? { key: this.told, a: this.toldA.x } : null,
       chosen: this.given?.chosen != null ? String(this.given.chosen) : null,
       tol: this.given?.tol ?? 0.005,
       older: this.given?.older ?? null,
+      over: kit && this.studies?.on.size && price != null ? { ink: kit.ink, p, dark: this.dark, v, st: this.studies, lies: this.studies.lie(floor), xe: this.xe, axis, fresh: this.fresh.x, edge: this.edge ?? (s.phone ? 20 : 48), names: lines.on || h?.what === 'pull' ? this.at.x - 14 : this.xe - (s.phone ? 6 : 60), trade: t ? lines.a.x : 0, price, read: this.cross && this.crossAt.i != null ? { i: this.crossAt.i, a: this.crossA.x } : null } : null,
+      floor,
     })
     this.painted = true
     if (this.row) {
@@ -604,14 +661,14 @@ class StageChart implements Chart {
   private after(v: View) {
     const { here } = this.s
     if (here !== this.here) this.say({ what: 'now', here: (this.here = here) })
-    const q = this.s.needs(Date.now())
+    const q = this.s.needs(Date.now(), this.studies?.reach ?? 0)
     if (q && !this.wanted.has(String(q.from))) {
       this.wanted.add(String(q.from))
       this.say({ what: 'older', ...q })
     }
     // Who's reading what: the candle under the crosshair, and the level it's on.
     const c = this.cross && this.crossAt.i != null ? v.cs[this.crossAt.i] : null
-    const level = this.cross ? this.levelAt(this.crossAt.y, 7) : null
+    const level = this.cross && !this.beneath(this.crossAt.y) ? this.levelAt(this.crossAt.y, 7) : null
     if (level && !this.toldTill) this.told = level
     if (this.onLevel !== !!level) {
       this.onLevel = !!level
@@ -674,7 +731,8 @@ class StageChart implements Chart {
         out.push({
           key: k,
           x,
-          y: clamp(v.y(l.p.x), top - 6, bottom + 6),
+          // The dot under your hand is the stop, and it can be further than its line goes: its words stay clear of it.
+          y: pulling && k === 'stop' ? this.at.y : clamp(v.y(l.p.x), top - 6, bottom + 6),
           a: there * lines.a.x * l.a.x * smooth(lines.grow.x * 1.4 - 0.4) * left,
           price: l.p.x,
           aim: l.p.to,
@@ -716,6 +774,12 @@ class StageChart implements Chart {
     return out
   }
 
+  /** How high the words of your trade's lines stand: what each would make or lose, and the row beyond it. As Handles.tsx puts them. */
+  private wordsAt(): number[] {
+    const rows = this.given?.rows ? [0, 19] : [0]
+    return this.handles().flatMap(q => (q.trade && q.key !== 'entry' && q.a > 0.1 ? rows.map(more => q.y + (q.below ? 1 : -1) * ((q.covered ? OVER : 25) + more)) : []))
+  }
+
   /** A finger is on this line, so its words stand over that. */
   private covered(k: Part): boolean {
     const h = this.hand
@@ -732,7 +796,8 @@ class StageChart implements Chart {
     const got = under(grips, [], x, y)
     if (got) return got
     if (x > this.xe + 6 && x < this.xr + 24 && y > box.y - 20 && y < bottom + 12) return { on: 'prices' }
-    if (x > box.x && x < this.xe && y > bottom + 6 && y < bottom + (this.s.phone ? 30 : 42)) return { on: 'times' }
+    if (x > box.x && x < this.xe && y > this.floor + 6 && y < this.floor + (this.s.phone ? 30 : 42)) return { on: 'times' }
+    for (const [id, q] of this.studies?.names ?? NONE) if (x >= q.x && x <= q.x + q.w && y >= q.y && y <= q.y + q.h) return { on: 'study', id }
     if (!this.inside(x, y)) return null
 
     // A mouse is exact: it can take a trade's line anywhere along it. A finger takes its handle.
@@ -762,17 +827,31 @@ class StageChart implements Chart {
       const x2 = v.middle(m.t2 * 1000)
       const lean = (v.y(m.price2) - y1) / (x2 - x1 || 1)
       const x0 = Math.min(x1, x2)
+      if (m.kind === 'fib') {
+        for (const k of FIB) rails.push({ hit: on, x0, y0: v.y(fibAt(m, k)), x1: this.xe, y1: v.y(fibAt(m, k)), r })
+        rails.push({ hit: on, x0: x1, y0: y1, x1: x2, y1: v.y(m.price2), r })
+        continue
+      }
       rails.push({ hit: on, x0, y0: y1 + lean * (x0 - x1), x1: this.xe, y1: y1 + lean * (this.xe - x1), r })
     }
     this.given?.levels?.forEach((l, i) => rails.push({ hit: { on: 'level', i }, x0: box.x, y0: v.y(l.price), x1: this.xe, y1: v.y(l.price), r: fine ? 5 : 11 }))
-    const on = under([], rails, x, y)
+    // Under the candles none of these is there, however far down its price would be.
+    const on = this.beneath(y) ? null : under([], rails, x, y)
     if (on) return on
     const i = Math.floor(v.at(x))
     return v.cs[i] ? { on: 'candle', i, candle: v.cs[i] } : null
   }
   private inside(x: number, y: number) {
     const { v } = this
-    return !!v && x >= v.box.x && x <= this.xe + 6 && y >= v.box.y - 12 && y <= v.box.y + v.box.h + 6
+    return !!v && x >= v.box.x && x <= this.xe + 6 && y >= v.box.y - 12 && y <= this.floor + 6
+  }
+  /** The bottom of all of it, under the strips. */
+  private get floor() {
+    return this.s.by.x + this.s.bh.x
+  }
+  /** Down among the strips, where there's no price. */
+  private beneath(y: number) {
+    return this.s.under.x > 1 && !!this.v && y > this.v.box.y + this.v.box.h + 8
   }
 
   // ================================================================ hands
@@ -787,6 +866,10 @@ class StageChart implements Chart {
     if (this.timer) clearTimeout(this.timer)
     this.timer = null
   }
+  private unmeasure() {
+    this.rulerA.go(0)
+    this.wake()
+  }
   private stopReading() {
     this.cross = null
     this.crossA.go(0)
@@ -799,10 +882,11 @@ class StageChart implements Chart {
     if (h) {
       if (h.id === e.id) return true
       // A second finger: both have the chart now.
-      if (e.on || !(h.what === 'press' || h.what === 'pan' || h.what === 'read' || h.what === 'draw')) return false
+      if (e.on || !(h.what === 'press' || h.what === 'pan' || h.what === 'read' || h.what === 'draw' || h.what === 'measure')) return false
       this.stopHold()
       this.stopReading()
       if (h.what === 'draw') this.undraw()
+      else if (h.what === 'measure') this.unmeasure()
       s.grip((h.x + e.x) / 2, Math.hypot(h.x - e.x, h.y - e.y))
       this.hand = { id: h.id, kind: h.kind, x: h.x, y: h.y, x0: h.x0, y0: h.y0, t0: h.t0, what: 'pinch', b: { id: e.id, x: e.x, y: e.y } }
       this.wake()
@@ -815,11 +899,19 @@ class StageChart implements Chart {
     if (!e.on && !scale && !hit && !this.inside(e.x, e.y)) return false
     const base: Down = { id: e.id, kind: e.kind, x: e.x, y: e.y, x0: e.x, y0: e.y, t0: e.t }
     this.opened = s.hi.x - s.lo.x
-    if (this.given.tool && !own && !scale) {
+    const { tool } = this.given
+    const free = !own && !scale && hit?.on !== 'study' && !this.beneath(e.y)
+    if (this.rulerA.to) this.unmeasure()
+    if (free && (tool === 'measure' || (!tool && e.shift && e.kind === 'mouse' && this.inside(e.x, e.y)))) {
+      const at = spotAt(v, e.x, e.y)
+      this.ruler = { from: at, to: at }
+      this.rulerA.set(0)
+      this.hand = { ...base, what: 'measure' }
+    } else if (free && tool && tool !== 'measure') {
       // While you mark, a touch on the chart draws.
       const at = spotAt(v, e.x, e.y)
       const from = this.half ?? at
-      this.hand = { ...base, what: 'draw', from, shape: drawn(this.given.tool, from, at, this.given.tol ?? 0.005) }
+      this.hand = { ...base, what: 'draw', from, shape: drawn(tool, from, at, this.given.tol ?? 0.005) }
       this.sketch('start')
     } else if (hit?.on === 'dot') {
       if (!this.canPull()) return false
@@ -919,6 +1011,10 @@ class StageChart implements Chart {
     } else if (h.what === 'draw') {
       h.shape = drawn(h.shape.kind, h.from, spotAt(v, e.x, e.y), this.given?.tol ?? 0.005)
       this.sketch('move')
+    } else if (h.what === 'measure') {
+      if (far < SLOP[h.kind] || !this.ruler) return
+      this.ruler = { ...this.ruler, to: spotAt(v, e.x, e.y) }
+      this.rulerA.go(1)
     } else if (h.what === 'prices') s.stretch.set(clamp(h.stretch * Math.exp((e.y - h.y0) / 190), 0.25, 8))
     else if (h.what === 'times') {
       // The moment you took hold of stays under the finger, and the newest candle where it is.
@@ -932,15 +1028,17 @@ class StageChart implements Chart {
     const { v } = this
     // You're there: it comes to your hand.
     if (e.on === 'dot') this.nudge(0)
-    if (this.given?.tool) {
+    const tool = this.given?.tool
+    if (tool && tool !== 'measure' && this.half && v && this.inside(e.x, e.y)) {
       // The line you began goes along to where its second point would be.
-      if (!this.half || !v || !this.inside(e.x, e.y)) return
-      this.pending = drawn('trend', this.half, spotAt(v, e.x, e.y), this.given.tol ?? 0.005)
+      this.pending = drawn(tool, this.half, spotAt(v, e.x, e.y), this.given!.tol ?? 0.005)
       this.syncMarks()
+      this.stopReading()
       return this.wake()
     }
     const on = e.on ? null : this.hit(e.x, e.y)
-    const reads = on?.on === 'candle' || on?.on === 'level' || (on?.on === 'mark' && !on.part)
+    // While you draw it reads everywhere: that's how you see which price you're at.
+    const reads = on?.on === 'candle' || on?.on === 'level' || (on?.on === 'mark' && !on.part) || (!!tool && !e.on && on?.on !== 'study' && this.inside(e.x, e.y))
     if (!reads && !this.cross) return
     if (reads) {
       this.cross = { x: e.x, y: e.y }
@@ -1039,9 +1137,9 @@ class StageChart implements Chart {
         this.pendingTill = this.clock() + SAVING
         this.wakeIn(SAVING)
         this.say({ what: 'draw', phase: 'end', mark: h.shape })
-      } else if (h.shape.kind === 'trend') this.half = h.from
+      } else if (twoPoints(h.shape.kind) && h.shape.t2 == null) this.half = h.from
       else this.undraw()
-    }
+    } else if (h.what === 'measure' && (lost || !this.rulerA.to)) this.unmeasure()
     this.wake()
   }
   /** The dot springs back. What it made stays until the page has it. */
@@ -1063,6 +1161,7 @@ class StageChart implements Chart {
     }
     this.tapped = { t: e.t, x: e.x, y: e.y }
     const { hit } = h
+    if (hit?.on === 'study') return this.say({ what: 'study', id: hit.id })
     const chosen = this.given?.chosen ?? null
     if (hit?.on === 'mark') this.say({ what: 'choose', id: chosen === hit.id ? null : hit.id })
     else if (chosen != null) this.say({ what: 'choose', id: null })
@@ -1104,20 +1203,25 @@ class StageChart implements Chart {
         this.up({ id: h.id, x: h.x, y: h.y, kind: h.kind, t: h.t0, lost: true })
         return true
       }
+      if (this.rulerA.to) {
+        this.unmeasure()
+        return true
+      }
       if (!this.half) return false
       this.undraw()
       this.wake()
       return true
     }
     if (!this.works || !s.cs.length) return false
-    if (e.key === 'Enter' && this.given?.tool) {
+    if (e.key === 'Enter' && this.given?.tool && this.given.tool !== 'measure') {
       // Without a pointer it's drawn where the price is, and its handles take it from there.
       const at = (back: number): Spot => {
         const c = s.cs[Math.max(0, s.cs.length - 1 - back)]
         return { price: c.c, t: c.ts, wick: null }
       }
       const { tool, tol = 0.005 } = this.given
-      this.say({ what: 'draw', phase: 'end', mark: drawn(tool, at(tool === 'trend' ? 24 : 0), at(0), tol) })
+      const mark = drawn(tool, at(twoPoints(tool) ? 24 : 0), at(0), tol)
+      if (whole(mark)) this.say({ what: 'draw', phase: 'end', mark })
       return true
     }
     const middle = s.here ? null : (s.bx.x + s.right()) / 2

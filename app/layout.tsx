@@ -15,8 +15,8 @@ const archivo = Archivo({ subsets: ['latin'], axes: ['wdth'], variable: '--font-
 // Night colours are set before the first paint, so the page never flashes the wrong paper.
 const NIGHT = `try{var q=new URLSearchParams(location.search).get('demo');if(q==='night'||(!q&&localStorage.getItem('nv-night')==='1'))document.documentElement.dataset.night='1'}catch(e){}`
 
-// One story, everywhere a link to Nacvik shows: you trade, it learns, it proves itself, you unlock it.
-const description = 'Trade perps on Solana and an AI agent learns how you trade. It practises on live prices with practice money, and it can’t use your USDC until its practice beats luck and you unlock it.'
+// One story, everywhere a link to Nacvik shows: you chart and trade, your agent takes your setup over, it proves itself, you unlock it.
+const description = 'Chart and trade perps on Solana, and your AI agent trades your setup when you can’t. It practises on live prices first, and it can’t use your USDC until its practice beats luck and you unlock it.'
 const headline = 'Nacvik: train the agent that trades for you'
 
 export const metadata: Metadata = {

@@ -1,21 +1,22 @@
 import { db, event, now } from '@/lib/db'
 import { lockAgent } from '@/lib/live/livetestof'
 import { lessonsOf } from '@/lib/live/realtrades'
-import { pacMarkets } from '@/lib/markets/pacifica'
 import { isGuest } from '@/lib/session'
 import type { PastRun } from './backtest'
 import { dropChange } from './change'
 import { readWords } from './claude'
 import { coached } from './coach'
-import { inheritedOf, setKeep, tradesBy } from './inherit'
+import { inheritedOf, inheritedSnapshot, setKeep, tradesBy } from './inherit'
 import { learn, type Strategy } from './learn'
 import { timeOnly } from './own'
 import { stillReading, testPastSoon, tryStrategy } from './past'
 import { busyPairs } from './pairs'
 import { scrub } from './public'
+import { pairsFor, readySetup, setupDeps } from './readymade'
+import { setupOf, type SetupKey } from './setups'
 import { step } from './steps'
-import { draftOf, giveDraft, saveDraft, setTaughtKeep, strategyOf, taughtOf, WORDS_MAX, type Taught, type TaughtRule } from './taught'
-import { agentOf, relearn } from './trader'
+import { draftOf, giveDraft, givenOf, saveDraft, setTaughtKeep, strategyOf, taughtOf, WORDS_MAX, type Taught, type TaughtRule } from './taught'
+import { agentOf, fromTrades, relearn } from './trader'
 import { forgetVerdicts } from './verdict'
 
 /**
@@ -28,7 +29,7 @@ import { forgetVerdicts } from './verdict'
 /** Where it reads words, pairs and past prices from; tests swap them. */
 export const teachDeps = {
   readWords,
-  pairs: async () => (await pacMarkets()).filter(m => !m.symbol.includes('-')).map(m => ({ id: `pac-${m.symbol}`, symbol: m.symbol, maxLeverage: m.maxLeverage })),
+  pairs: () => setupDeps.all(),
   busy: busyPairs as () => Promise<Strategy['markets']>,
   test: tryStrategy,
 }
@@ -88,6 +89,27 @@ export function draftReading(wallet: string, id: number): boolean {
   return d != null && stillReading(coached(wallet, d.strategy, 'practice', { taken: false }).strategy)
 }
 
+/**
+ * What one it doesn't trade by now did there, and what it says of itself: the strategy from your trades, or the one passed
+ * on to you. Null while there's none; its run is null when it couldn't be tried.
+ */
+export async function testOther(wallet: string, of: 'trades' | 'theirs'): Promise<{ run: PastRun | null; says: string | null } | null> {
+  const s = of === 'trades' ? fromTrades(wallet) : (inheritedSnapshot(wallet)?.strategy ?? null)
+  return s && { run: await teachDeps.test(wallet, s).catch(() => null), says: s.headline ?? null }
+}
+
+/** You pick one of the setups it comes with, or one from your chart (./readymade.ts): its words, on the pairs it was tried on, given as if you had typed them. */
+export async function giveSetup(wallet: string, key: SetupKey): Promise<Taught> {
+  if (isGuest(wallet)) throw new Error('Connect your Solana wallet to give your agent a setup.')
+  // It's on already: its practice goes on from where it stands.
+  const on = givenOf(wallet)
+  if (on && setupOf(on.words)?.key === key) return on
+  const pairs = await pairsFor(key)
+  if (!pairs.length) throw new Error('Pacifica didn’t answer with its pairs. Try again in a minute.')
+  const { words, read } = readySetup(key, pairs)
+  return giveStrategy(wallet, saveDraft(wallet, words, read).id)
+}
+
 /** You give it: it trades by your words from now, starting with its practice. */
 export function giveStrategy(wallet: string, id: number): Taught {
   if (isGuest(wallet)) throw new Error('Connect your Solana wallet to give your agent a strategy.')
@@ -103,8 +125,9 @@ export function giveStrategy(wallet: string, id: number): Taught {
     })
     .immediate()
   forgetVerdicts(wallet)
-  const ev = event(wallet, 'agent_taught', `You gave your agent a strategy in your own words. It practises it now: practice money, live prices.${locked ? ' It trades none of your money until it’s ready on it.' : ''}`)
-  step(wallet, 'practice', 'learn', `You gave me a strategy in your own words. I practise it now: practice money, live prices. I tell you when I’m ready on it.${locked ? ' Until then I trade none of your money.' : ''}`, { key: `e:${ev}` })
+  const its = setupOf(given.words)
+  const ev = event(wallet, 'agent_taught', `${its ? `You picked ${its.name} for your agent.` : 'You gave your agent a strategy in your own words.'} It practises it now: practice money, live prices.${locked ? ' It trades none of your money until it’s ready on it.' : ''}`)
+  step(wallet, 'practice', 'learn', `${its ? `You picked ${its.name} for me.` : 'You gave me a strategy in your own words.'} I practise it now: practice money, live prices. I tell you when I’m ready on it.${locked ? ' Until then I trade none of your money.' : ''}`, { key: `e:${ev}` })
   relearn(wallet)
   testPastSoon(wallet)
   return given
@@ -112,7 +135,10 @@ export function giveStrategy(wallet: string, id: number): Taught {
 
 /** Trade by your words, or by the strategy from your trades. Its practice counts from the switch. */
 export function keepStrategy(wallet: string, keep: Taught['keep']): string {
-  if (!taughtOf(wallet)) throw new Error('You haven’t given it a strategy yet.')
+  const taught = taughtOf(wallet)
+  if (!taught) throw new Error('You haven’t given it a strategy yet.')
+  /** "Breakout" for one it comes with, "your words" for one you typed. */
+  const its = setupOf(taught.words)?.name
   const t = now()
   // It trades by one passed on to you, and your own trades haven't written a strategy yet: there's nothing to go to.
   if (keep === 'trades' && tradesBy(wallet) === 'theirs') {
@@ -130,14 +156,14 @@ export function keepStrategy(wallet: string, keep: Taught['keep']): string {
       return { moved: true, locked: lockAgent(wallet, t) }
     })
     .immediate()
-  if (!moved) return keep === 'given' ? 'It trades by your words already.' : 'It trades by what it learned already.'
+  if (!moved) return keep === 'given' ? `It trades ${its ?? 'by your words'} already.` : 'It trades by what it learned already.'
   forgetVerdicts(wallet)
   relearn(wallet)
   testPastSoon(wallet)
   const has = Boolean(agentOf(wallet)?.learned?.strategy)
   const text =
-    (keep === 'given' ? 'Back to the strategy you gave me. I practise it again.' : has ? 'Back to the strategy from your trades. I practise it again.' : 'I learn your strategy from your trades again. Until I have five of them, I practise the basics.') +
+    (keep === 'given' ? `Back to ${its ?? 'the strategy you gave me'}. I practise it again.` : has ? 'Back to the strategy from your trades. I practise it again.' : 'I learn your strategy from your trades again. Until I have five of them, I practise the basics.') +
     (locked ? ' Until I’m ready on it I trade none of your money.' : '')
   step(wallet, 'practice', 'learn', text, { key: `taught:${keep}:${t}` })
-  return keep === 'given' ? 'It trades by your words.' : has ? 'It trades by the strategy from your trades.' : 'It learns from your trades again.'
+  return keep === 'given' ? (its ? `It practises ${its} again.` : 'It trades by your words.') : has ? 'It trades by the strategy from your trades.' : 'It learns from your trades again.'
 }
