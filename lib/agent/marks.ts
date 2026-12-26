@@ -70,6 +70,8 @@ function table() {
 }
 
 const COLS = 'id, symbol, kind, price, price2, t1, t2, text, at'
+/** A mark of a kind only a newer version draws stays where it is: not shown, and not read as a level. */
+const KNOWN = `kind IN (${MARK_KINDS.map(k => `'${k}'`).join(', ')})`
 const symbolOf = (s: string) => s.trim().toUpperCase()
 const priced = (p: unknown): p is number => typeof p === 'number' && Number.isFinite(p) && p > 0
 const moment = (t: unknown): t is number => typeof t === 'number' && Number.isInteger(t) && t > 1_000_000_000 && t < 10_000_000_000
@@ -106,7 +108,7 @@ function shapeOf(m: MarkInput): Omit<Mark, 'id' | 'symbol' | 'at'> {
 export function marksOf(wallet: string, symbol: string): Mark[] {
   table()
   return db()
-    .prepare(`SELECT ${COLS} FROM chart_marks WHERE wallet = ? AND symbol = ? AND gone IS NULL ORDER BY price DESC`)
+    .prepare(`SELECT ${COLS} FROM chart_marks WHERE wallet = ? AND symbol = ? AND gone IS NULL AND ${KNOWN} ORDER BY price DESC`)
     .all(wallet, symbolOf(symbol)) as Mark[]
 }
 
@@ -211,7 +213,7 @@ export function styleNews(wallet: string) {
 /** Every mark you ever made, live or gone: for reading many trades at once. */
 export function allMarks(wallet: string): MarkRow[] {
   table()
-  return db().prepare(`SELECT ${COLS}, gone FROM chart_marks WHERE wallet = ? ORDER BY at`).all(wallet) as MarkRow[]
+  return db().prepare(`SELECT ${COLS}, gone FROM chart_marks WHERE wallet = ? AND ${KNOWN} ORDER BY at`).all(wallet) as MarkRow[]
 }
 
 /** A line's price at a moment (seconds), on and past its two points. */

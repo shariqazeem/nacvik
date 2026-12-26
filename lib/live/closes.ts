@@ -125,6 +125,12 @@ async function itsOwn(o: OrderRow, p: PacPosition): Promise<boolean> {
  * tap of yours, also when the exchange's window is nearly spent: a stop that's gone has to be seen then too.
  */
 export const watchReal = (): Promise<number> => withPriority('user', watch)
+/** A trade a newer version opened, with a way out of its trader's own that this one can't follow: said once, and its stop stands. */
+function onlyItsStop(o: OrderRow) {
+  const text = `My ${o.symbol} ${o.side} should close by its rule, and I can’t follow that right now. Its stop is on the exchange, and you can close it on the Trade page.`
+  step(o.wallet, 'real', 'close', text, { key: `noway:${o.id}`, ref: { orderId: o.id, symbol: o.symbol } })
+  notify(o.wallet, { kind: 'close', key: `noway:${o.id}`, title: `Your agent’s ${o.symbol} trade needs you`, body: text, url: '/' })
+}
 async function watch(): Promise<number> {
   if (watching) return 0
   watching = true
@@ -158,6 +164,7 @@ async function watch(): Promise<number> {
           })
           for (const o of held) {
             asked.delete(o.id)
+            if ((o as { leave_by?: string | null }).leave_by) onlyItsStop(o)
             if (t - (o.open_seen ?? 0) > 600) db().prepare('UPDATE live_orders SET open_seen = ? WHERE id = ?').run(t, o.id)
             // Every trade it makes keeps its stop: checked on each look while the trade is open, not only after the
             // fill. A read that fails proves nothing: the next look checks again.

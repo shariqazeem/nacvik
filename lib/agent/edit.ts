@@ -101,7 +101,7 @@ const pc = (x: number) => `${Number((x * 100).toFixed(2))}%`
 const way = (s: Change['sides']) => (s.length > 1 ? 'both ways' : s[0] === 'short' ? 'short only' : 'long only')
 /** A setting as the editor names it: "stop 1%", "long only", "at a level", "only with the 1-hour trend". */
 const said = (f: DriftField, c: Change): string =>
-  f === 'sides' ? way(c.sides) : f === 'entry' ? WAY_CHIP[c.entry].toLowerCase().replace('rsi', 'RSI') : f === 'trend' ? (c.withTrendOnly ? 'only with the 1-hour trend' : 'with or against the 1-hour trend') : f === 'stop' ? `stop ${pc(c.stopPct)}` : `take profit ${pc(c.targetPct)}`
+  f === 'sides' ? way(c.sides) : f === 'entry' ? (WAY_CHIP[c.entry] ?? 'On its signal').toLowerCase().replace('rsi', 'RSI') : f === 'trend' ? (c.withTrendOnly ? 'only with the 1-hour trend' : 'with or against the 1-hour trend') : f === 'stop' ? `stop ${pc(c.stopPct)}` : `take profit ${pc(c.targetPct)}`
 
 /**
  * `since` is your trades opened after your edit (or after you last kept it), oldest first; `learned` is what it

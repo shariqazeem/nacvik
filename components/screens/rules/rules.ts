@@ -47,6 +47,7 @@ const waits = (min: number) => (min === 60 ? 'an hour' : min > 60 && min % 60 ==
 
 function entrySaid(s: WayOf & Pick<Numbers, 'sides'>): Said {
   const [long, both] = [s.sides[0] === 'long', s.sides.length > 1]
+  if (!WAYS.includes(s.entry)) return ['It goes in ', 'on the signal you gave it', '.']
   if (s.entry === 'level') return ['It goes in at ', both ? 'a level that has held' : long ? 'a level price has held' : 'a level price turned down from', '.']
   if (s.entry === 'trend') return both ? ['It goes in ', 'with the trend, after a pause', '.'] : ['It goes in on ', long ? 'a dip in an uptrend' : 'a bounce in a downtrend', '.']
   if (s.entry === 'breakout') return both ? ['It goes in on ', `a ${s.rangeH ?? RANGE_H}-hour breakout`, '.'] : ['It goes in ', long ? `above the ${s.rangeH ?? RANGE_H}-hour high` : `below the ${s.rangeH ?? RANGE_H}-hour low`, '.']
@@ -259,7 +260,7 @@ export const sameIn = (f: Field, a: Change, b: Change) => same[f](a, b)
 
 /** One rule of a change in a few words: "1.5%", "short only". */
 export function nameOf(field: Field, c: Change): string {
-  const n = valuesOf(field, c, []).find(v => same[field](v.change, c))!.name
+  const n = valuesOf(field, c, []).find(v => same[field](v.change, c))?.name ?? 'On its signal'
   return /^\d/.test(n) ? n : n[0].toLowerCase() + n.slice(1).replace('rsi', 'RSI')
 }
 
@@ -301,7 +302,7 @@ export const YOURS: Partial<Record<Key, string>> = { entry: 'level', trend: 'tre
 /** What a setting was, as a sentence of its own: "It was 1.5%." */
 const WAS: Record<Field, (c: Change) => string> = {
   sides: c => (c.sides.length > 1 ? 'It went both ways.' : `It only went ${c.sides[0]}.`),
-  entry: c => `It went in ${({ level: 'at a level', trend: 'with the trend', breakout: 'on a breakout', reversal: 'when RSI turned' } as const)[c.entry]}.`,
+  entry: c => `It went in ${({ level: 'at a level', trend: 'with the trend', breakout: 'on a breakout', reversal: 'when RSI turned' } as const)[c.entry] ?? 'on its signal'}.`,
   trend: c => (c.withTrendOnly ? 'It only went with the trend.' : 'It went with or against the trend.'),
   stop: c => `It was ${share(c.stopPct)}.`,
   target: c => `It was ${share(c.targetPct)}.`,

@@ -1491,6 +1491,8 @@ export async function answerProposal(wallet: string, id: number, answer: 'place'
     return null
   }
   if (answer !== 'place') throw new Error('Place it or skip this one.')
+  // Asked by a newer version, with a rule of yours that would close its trade: this one can't close by it.
+  if ((p as { leave_by?: string | null }).leave_by) throw new Error('This trade would close by your own rule, and that can’t be followed right now. Your agent asks again when it can.')
   // Claim it first, so two taps can't place it twice.
   if (db().prepare("UPDATE live_proposals SET status = 'placing', answered_at = ? WHERE id = ? AND status = 'pending'").run(t, id).changes !== 1) throw new Error('You already answered this one.')
   try {

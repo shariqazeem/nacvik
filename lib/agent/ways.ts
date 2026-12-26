@@ -24,7 +24,7 @@ export type WayOf = { entry: Way; rsi?: number; rangeH?: number }
 export const WAY_CHIP: Record<Way, string> = { level: 'At a level', trend: 'With the trend', breakout: 'On a breakout', reversal: 'When RSI turns' }
 
 /** In a list of what changed: "in at a level". */
-export const wayIn = (w: Way) => ({ level: 'in at a level', trend: 'in with the trend', breakout: 'in on a breakout', reversal: 'in when RSI turns' })[w]
+export const wayIn = (w: Way) => ({ level: 'in at a level', trend: 'in with the trend', breakout: 'in on a breakout', reversal: 'in when RSI turns' })[w] ?? 'in on its signal'
 
 /** The same with its own RSI or hours, for a change of only that: "in when RSI turns at 25", "in on a 24-hour breakout". */
 export const wayOwn = (w: WayOf) => (w.entry === 'reversal' ? `in when RSI turns at ${w.rsi ?? RSI_LOW}` : w.entry === 'breakout' ? `in on a ${w.rangeH ?? RANGE_H}-hour breakout` : wayIn(w.entry))
@@ -41,6 +41,7 @@ export const WAY_LINE: Record<Way, string> = {
 export function wayWords(w: WayOf, side: 'long' | 'short', m: string): string {
   const long = side === 'long'
   const go = long ? `buy ${m}` : `short ${m}`
+  if (!isWay(w.entry)) return `${go} on the signal you gave it`
   if (w.entry === 'level') return `${go} at a level it has ${long ? 'held' : 'turned down from'}`
   if (w.entry === 'trend') return long ? `${go} on a dip in an uptrend` : `${go} on a bounce in a downtrend`
   if (w.entry === 'breakout') return `${go} when it closes ${long ? 'above' : 'below'} its ${w.rangeH ?? RANGE_H}-hour ${long ? 'high' : 'low'}`

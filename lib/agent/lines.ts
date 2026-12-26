@@ -48,7 +48,7 @@ export function about(text: string, s: Pick<Strategy, 'sides' | 'entry' | 'withT
   const out: Key[] = []
   if (s.sides.length === 1 && has(new RegExp(`\\b(only (go |goes |trade |take )?${s.sides[0]}|${s.sides[0]}s? only)\\b`, 'i'))) out.push('sides')
   const way = { level: /level|support|resistance/i, trend: /trend|pullback|\bdip|bounce/i, breakout: /break(s|out|ing)?\b/i, reversal: /\bRSI\b/ }[s.entry]
-  if (has(way)) out.push('entry')
+  if (way && has(way)) out.push('entry')
   else if (s.withTrendOnly && has(/1-hour trend|with the trend/i)) out.push(s.entry === 'trend' ? 'entry' : 'trend')
   if (has(/\bstop/i) && !has(/wider|widen|further|move/i) && close(pct, s.stopPct * 100)) out.push('stop')
   if (has(/take profit|target|profit at/i) && close(pct, s.targetPct * 100)) out.push('target')

@@ -8,8 +8,12 @@ import { RANGE_H, RSI_LOW } from './ways'
  * The agent's one decision rule, kept pure so the same strategy trades live practice, replays a Hard
  * Day, and sits the Five on exactly the same logic.
  */
+/** Conditions of its own, written by a newer version: this one can't read them, so it waits rather than trade without them. */
+const newer = (s: Strategy) => Boolean((s as { own?: unknown }).own)
+
 /** Which way the strategy would trade this market now, with the reason in words; null to wait. */
 export function decide(s: Strategy, r: MarketRead): { side: Side; why: string } | null {
+  if (newer(s)) return null
   // It acts on moments, not states: a candle that just bounced off a level, or a pullback that just held.
   for (const side of s.sides) {
     const trendOk = !s.withTrendOnly || r.trend === (side === 'long' ? 'up' : 'down')
@@ -57,6 +61,7 @@ export function waitsFor(s: Strategy, r: MarketRead, side: Side, symbol: string)
   if (decide({ ...s, sides: s.sides.filter(x => x === side) }, r)) return null
   const long = side === 'long'
   if (!s.sides.includes(side)) return `your rules only go ${long ? 'short' : 'long'}`
+  if (newer(s)) return 'your conditions can’t be read right now'
   if (s.only && !s.markets.some(m => m.symbol === symbol)) return `your rules only trade ${s.markets.map(m => m.symbol).join(' and ')}`
   if (s.withTrendOnly && r.trend !== (long ? 'up' : 'down')) return r.trend === 'up' || r.trend === 'down' ? `the 1-hour trend is ${r.trend}` : 'there’s no clear 1-hour trend'
   const move = r.move1h ?? 0
