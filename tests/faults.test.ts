@@ -6,25 +6,32 @@ import path from 'node:path'
 import bs58 from 'bs58'
 import nacl from 'tweetnacl'
 import { klineReply, uptrend } from './uptrend'
+import type { OwnLeave, WentWith } from '../lib/agent/own'
 
 /**
  * Its real trades against an exchange that fails at random: orders that go through without an answer, answers that never
- * come, refusals, a full window, lists that are late, empty or missing, a live stream that goes quiet or stops saying
- * what changed, and you trading, adding, stopping, closing, moving money and lowering your limits beside it at any
- * moment. One seed is one run: two hours, often across midnight, a minute at a time, on a clock of its own; in a live
+ * come, refusals, a full window, lists that are late, empty or missing, a history up to ten minutes behind, orders that
+ * fill in pieces, a live stream that goes quiet or stops saying what changed, and you trading, adding, stopping, closing,
+ * moving money and lowering your limits beside it at any moment. One seed is one run: two hours, often across midnight, a minute at a time, on a clock of its own; in a live
  * test, on its own, or asking you first. Then the weather clears and everything closes. Whatever happened, this holds,
  * checked on every order the exchange gets and again at the end:
  *
  * - its orders always carry a stop, never land on a market you hold, stay inside your limits and your day stop as they are
  *   that moment (with every other open trade at its own stop too), and none goes once you stopped it or took the key back; a
  *   live test has one trade open at a time, ten at most, and never loses more than its $2;
- * - it closes only its own, never more than it opened, and never cancels the stop of a position that's open, or of an
+ * - it closes only its own, never more than it opened (but for one with no stop whose history is over five minutes behind:
+ *   there it closes the most that can still be its own), and never cancels the stop of a position that's open, or of an
  *   order you have waiting;
  * - the stop and take profit of your own trades, moved here at any moment: a trade that had a stop is never without one, the
  *   old one goes only once the new one stands, further away it stays inside your limit and your day stop, and its own
  *   trades' never move;
+ * - a trade that went in with a way out of its own ("after 30 minutes", "at 14:20", "on heavy volume") is closed by it never
+ *   before that came true and within minutes once it has, by the one it went in with, whatever its rules say by then; after
+ *   a loss it waits as long as they say, from the moment it closed it itself, and after one its way out closed it goes on,
+ *   unless it's told to wait after any;
  * - a day stops only when it really lost that much since midnight;
- * - every order and close, its and yours, is kept as what became of it: filled, with what it made, or not gone through.
+ * - every order and close, its and yours, is kept as what became of it: filled, with what it made and what ended it, or not
+ *   gone through.
  *
  *   RUNS=500 SEED=1 npx tsx --test tests/faults.test.ts
  */
@@ -122,14 +129,44 @@ type Sym = keyof typeof PAIRS
 const SYMS = Object.keys(PAIRS) as Sym[]
 const FEE = 0.0004
 type Side = 'long' | 'short'
-/** `own`: what its first order opened and hasn't closed; the rest was added by you. */
-type Pos = { symbol: Sym; side: Side; who: 'agent' | 'you'; amount: number; own: number; entry: number; at: number; clientId: string | null; noStopSince: number | null; goneAt?: number; grewAt?: number }
-type Stop = { order_id: number; symbol: Sym; side: 'bid' | 'ask'; price: string; initial_amount: string; stop_price: string; order_type: string; reduce_only: true; created_at: number; stop_parent_order_id: number | null }
+/** What ended a trade, in the app's own words for it. */
+type Ended = 'stop' | 'target' | 'rule' | 'you' | 'closed'
+
+const QUARTER = 900_000
+/** Every third candle trades a lot: what a way out by volume waits for. */
+const heavy = (ts: number) => (ts / QUARTER) % 3 === 0
+const HEAVY: OwnLeave['long'] = [[{ a: { of: 'volume', tf: '15m' }, is: 'above', b: { of: 'volume-average', tf: '15m', n: 20, times: 2 } }]]
+/**
+ * When a way out comes true for a trade that opened then, worked out here on its own, to hold the app to: its minutes from
+ * when it opened, and the rest from the candle its setup was on.
+ */
+function dueFor(way: WentWith | null, at: number): number {
+  const from = way?.from ?? at
+  let due = way?.after ? at + way.after * 60_000 : Infinity
+  if (way?.at != null) {
+    const today = Math.floor(from / DAY) * DAY + Math.round(way.at * 3_600_000)
+    due = Math.min(due, today > from ? today : today + DAY)
+  }
+  if (way?.long) {
+    // The first of them to close since.
+    let end = (Math.floor(from / QUARTER) + 1) * QUARTER
+    while (!heavy(end - QUARTER)) end += QUARTER
+    due = Math.min(due, end)
+  }
+  return due
+}
+
+/** `own`: what its first order (`first`) opened and hasn't closed; the rest was added by you. */
+type Pos = { symbol: Sym; side: Side; who: 'agent' | 'you'; amount: number; own: number; first: number; /** When it last changed size, and when a list last showed it. */ changed: number; shown: number; soldAt?: number; /** What it costs on average, and what its first order paid. */ entry: number; cost: number; at: number; clientId: string | null; /** Its first order's id there, and when the history shows the last of its fills. */ order: number; told: number; due: number; noStopSince: number | null; goneAt?: number; grewAt?: number; /** When its own part had closed, and the rest was yours. */ leftAt?: number }
+type Stop = { order_id: number; symbol: Sym; side: 'bid' | 'ask'; price: string; initial_amount: string; stop_price: string; order_type: string; reduce_only: true; created_at: number; stop_parent_order_id: number | null; /** When it began to stand, for the stop of an order that waited. */ stood?: number }
 /** An order of yours waiting to fill there, on the exchange's own app. Its stop is listed with it and does nothing until it has. */
 type Waiting = { order_id: number; symbol: Sym; side: Side; amount: number; created_at: number }
-type Fill = { history_id: number; order_id: number; client_order_id: string | null; symbol: Sym; side: string; amount: string; price: string; entry_price: string; fee: string; pnl: string; cause: string; created_at: number }
-/** What really became of one of its orders. `mixed`: you added to it, so what it made alone can't be told. */
-type Truth = { pnl: number; closed: boolean; mixed: boolean; test: number | null }
+type Fill = { history_id: number; order_id: number; client_order_id: string | null; symbol: Sym; side: string; amount: string; price: string; entry_price: string; fee: string; pnl: string; cause: string; /** The history leaves it out until then. */ shows: number; created_at: number }
+/**
+ * What really became of one of its orders. `pnl`: what its own part made, by its own price, with some of yours in there too.
+ * `how` it ended, and when; whether it closed it `itself`; and whether what you added was still open then (`rest`).
+ */
+type Truth = { pnl: number; closed: boolean; test: number | null; how: Ended | null; at: number; itself: boolean; rest: boolean }
 type World = {
   wallet: string
   equity: number
@@ -149,6 +186,9 @@ type World = {
   today: { day: number; from: number; least: number; money: number }
   /** When you last lowered your limits, stopped it, or took the key back. */
   changed: { limits: number; stopped: number; key: number }
+  /** The ways out its rules have had this run, as the app keeps one on an order; its minutes of wait after a loss, and whether that's after any. */
+  ways: string[]
+  wait: { min: number; any: boolean }
   li: number
   /** Bad weather: every fault below may strike. `late`: how far behind its history runs (ms). `low`: a nearly spent window, until then. */
   bad: boolean
@@ -167,11 +207,12 @@ type World = {
   /** You're there, doing things. `key`: your approval stands. */
   you: boolean
   key: boolean
+  keySince: number
   calmSince: number
 }
 let world: World
 let wrong: string[] = []
-const seen = { turning: 0, two: 0, placed: 0, unanswered: 0, neverFilled: 0, partial: 0, yours: 0, added: 0, between: 0, race: 0, nostop: 0, quiet: 0, blind: 0, tests: 0, stops: 0, reopened: 0, late: 0, waiting: 0, midnight: 0, limits: 0, stopped: 0, again: 0, yes: 0, unclosed: 0, moved: 0, dayStops: 0, evening: 0, lines: 0, further: 0, stayed: 0 }
+const seen = { left: 0, even: 0, pieces: 0, halves: 0, slow: 0, shared: 0, guessed: 0, crossed: 0, sold: 0, turning: 0, two: 0, placed: 0, unanswered: 0, neverFilled: 0, partial: 0, yours: 0, added: 0, between: 0, race: 0, nostop: 0, quiet: 0, blind: 0, tests: 0, stops: 0, reopened: 0, late: 0, waiting: 0, midnight: 0, limits: 0, stopped: 0, again: 0, yes: 0, unclosed: 0, moved: 0, dayStops: 0, evening: 0, lines: 0, further: 0, stayed: 0, ruled: 0, wentOn: 0, waysChanged: 0 }
 let nextId = 1_000
 
 const say = (what: string) => wrong.push(`${what} (seed ${current.seed}, minute ${current.minute})`)
@@ -179,6 +220,10 @@ const current = { seed: 0, minute: 0 }
 let trace: string[] = []
 const happened = (what: string) => trace.push(current.minute + "' " + new Date(clock).toISOString().slice(11, 23) + ' ' + what)
 const closing = (side: Side): 'bid' | 'ask' => (side === 'long' ? 'ask' : 'bid')
+/** Prices and averages, as the exchange writes them. */
+const six = (x: number) => Math.round(x * 1e6) / 1e6
+/** When the history shows something it leaves out at first, and how far it runs behind: minutes, and now and then ten. */
+const minutesOn = () => (chance(0.25) ? between(230_000, 600_000) : between(5_000, 230_000))
 const amountOf = (n: number, s: Sym) => (Math.round(n / PAIRS[s].lot) * PAIRS[s].lot).toFixed(s === 'BTC' ? 5 : 2)
 /** Not the stop of an order that is still waiting. */
 const stands = (x: Stop) => !world.waiting.some(w => w.order_id === x.stop_parent_order_id)
@@ -215,52 +260,78 @@ function moves(usd: number) {
   tell()
 }
 
-function fillRow(orderId: number, clientId: string | null, symbol: Sym, side: string, amount: number, price: number, entry: number, pnl: number, cause = 'normal') {
-  world.fills.push({ history_id: ++nextId, order_id: orderId, client_order_id: clientId, symbol, side, amount: amountOf(amount, symbol), price: String(price), entry_price: String(entry), fee: String(amount * price * FEE), pnl: String(pnl), cause, created_at: clock })
+function fillRow(orderId: number, clientId: string | null, symbol: Sym, side: string, amount: number, price: number, entry: number, pnl: number, cause = 'normal', shows = clock) {
+  world.fills.push({ history_id: ++nextId, order_id: orderId, client_order_id: clientId, symbol, side, amount: amountOf(amount, symbol), price: String(price), entry_price: String(entry), fee: String(amount * price * FEE), pnl: String(pnl), cause, shows, created_at: clock })
 }
 
-function opens(o: { who: 'agent' | 'you'; symbol: Sym; side: Side; amount: number; clientId?: string | null; orderId?: number; stop?: string | null; target?: string | null; test?: number | null }) {
-  const price = PAIRS[o.symbol].mark * (o.side === 'long' ? 1.0002 : 0.9998)
+function opens(o: { who: 'agent' | 'you'; symbol: Sym; side: Side; amount: number; clientId?: string | null; orderId?: number; stop?: string | null; target?: string | null; test?: number | null; way?: string | null }) {
+  // Yours fills at a price of its own, so what you add to its position moves what that cost on average.
+  const off = o.who === 'you' ? between(0.0003, 0.0009) : 0.0002
+  const price = six(PAIRS[o.symbol].mark * (o.side === 'long' ? 1 + off : 1 - off))
   happened([o.who, 'opened', o.symbol, o.side, o.amount, o.stop ? 'with a stop' : 'no stop'].join(' '))
   const orderId = o.orderId ?? ++nextId
   const fee = o.amount * price * FEE
   earns(-fee)
-  fillRow(orderId, o.clientId ?? null, o.symbol, o.side === 'long' ? 'open_long' : 'open_short', o.amount, price, price, -fee)
+  // An order can fill in two pieces, and the history show the second a while after the first.
+  const one = o.who === 'agent' && world.bad && chance(0.3) ? Number(amountOf(o.amount * between(0.2, 0.8), o.symbol)) : 0
   const p = world.positions.get(o.symbol)
+  let [had, entry, told] = [p?.amount ?? 0, p?.entry ?? 0, clock]
+  for (const [amount, shows] of one > 0 && one < o.amount ? [[one, clock], [o.amount - one, clock + minutesOn()]] : [[o.amount, clock]]) {
+    if (shows > clock) seen.pieces++
+    // What the position costs on average from here on: the exchange writes it on every fill that opens some.
+    entry = six((entry * had + price * amount) / (had + amount))
+    had += amount
+    told = Math.max(told, shows)
+    fillRow(orderId, o.clientId ?? null, o.symbol, o.side === 'long' ? 'open_long' : 'open_short', amount, price, entry, (-fee * amount) / o.amount, 'normal', shows)
+  }
   if (p) {
     // More of the same: the exchange keeps one position, at the average price, and when it opened stays.
-    p.entry = (p.entry * p.amount + price * o.amount) / (p.amount + o.amount)
+    p.entry = entry
+    p.told = Math.max(p.told, told)
     p.amount += o.amount
     p.grewAt = clock
-    const t = p.clientId ? world.truth.get(p.clientId) : null
-    if (t) t.mixed = true
-  } else world.positions.set(o.symbol, { symbol: o.symbol, side: o.side, who: o.who, amount: o.amount, own: o.amount, entry: price, at: clock, clientId: o.clientId ?? null, noStopSince: null })
+    p.changed = clock
+  } else world.positions.set(o.symbol, { symbol: o.symbol, side: o.side, who: o.who, amount: o.amount, own: o.amount, first: o.amount, changed: clock, shown: 0, entry, cost: price, at: clock, clientId: o.clientId ?? null, order: orderId, told, due: dueFor(o.way ? (JSON.parse(o.way) as WentWith) : null, clock), noStopSince: null })
   if (o.stop) world.stops.push(child(o.symbol, o.side, 'stop_loss_market', o.stop))
   if (o.target) world.stops.push(child(o.symbol, o.side, 'take_profit_market', o.target))
-  if (o.who === 'agent' && o.clientId) world.truth.set(o.clientId, { pnl: -fee, closed: false, mixed: Boolean(p), test: o.test ?? null })
+  if (o.who === 'agent' && o.clientId) world.truth.set(o.clientId, { pnl: -fee, closed: false, test: o.test ?? null, how: null, at: clock, itself: false, rest: false })
   tell()
 }
 
-function closes(p: Pos, amount: number, price: number, o: { orderId?: number; clientId?: string | null; keep?: boolean } = {}) {
-  const move = (p.side === 'long' ? 1 : -1) * (price - p.entry) * amount
+function closes(p: Pos, amount: number, price: number, how: Ended, o: { orderId?: number; clientId?: string | null; keep?: boolean; itself?: boolean } = {}) {
+  const up = p.side === 'long' ? 1 : -1
+  const move = up * (price - p.entry) * amount
   happened(['closed', amount, 'of', p.who, p.symbol, p.amount, 'own', p.own, 'at', price].join(' '))
   const fee = amount * price * FEE
   earns(move - fee)
-  fillRow(o.orderId ?? ++nextId, o.clientId ?? null, p.symbol, p.side === 'long' ? 'close_long' : 'close_short', amount, price, p.entry, move - fee)
+  // In two pieces now and then too, the second one shown a while after the first.
+  const [orderId, one] = [o.orderId ?? ++nextId, world.bad && chance(0.2) ? Number(amountOf(amount * between(0.2, 0.8), p.symbol)) : 0]
+  for (const [n, shows] of one > 0 && one < amount - PAIRS[p.symbol].lot / 2 ? [[one, clock], [amount - one, clock + minutesOn()]] : [[amount, clock]]) {
+    if (shows > clock && o.itself) seen.halves++
+    p.told = Math.max(p.told, shows)
+    fillRow(orderId, o.clientId ?? null, p.symbol, p.side === 'long' ? 'close_long' : 'close_short', n, price, p.entry, ((move - fee) * n) / amount, 'normal', shows)
+  }
+  const part = Math.min(amount, p.own)
+  if (p.amount > p.own + PAIRS[p.symbol].lot / 2 && part > 0) seen.shared++
   p.amount -= amount
   p.own = Math.max(0, p.own - amount)
+  p.changed = p.soldAt = clock
   const t = p.clientId ? world.truth.get(p.clientId) : null
-  if (t && !t.closed) t.pnl += move - fee
+  if (t && !t.closed) t.pnl += (up * (price - p.cost) - price * FEE) * part
+  const ended = { closed: true, how, at: clock, itself: Boolean(o.itself) }
   if (p.amount < PAIRS[p.symbol].lot / 2) {
     world.positions.delete(p.symbol)
     p.goneAt = clock
-    if (t) t.closed = true
+    if (t && !t.closed) Object.assign(t, ended)
     if (!o.keep) world.stops = world.stops.filter(x => x.symbol !== p.symbol || !stands(x))
   } else if (p.who === 'agent' && p.own < PAIRS[p.symbol].lot / 2) {
     // What's left once its part has closed is what you added: yours.
-    if (t) t.closed = true
+    if (t) Object.assign(t, ended, { rest: true })
+    p.due = Infinity
     p.who = 'you'
     p.clientId = null
+    p.leftAt = clock
+    seen.left++
   }
   tell()
 }
@@ -272,7 +343,7 @@ function triggers(p: Pos) {
   if (!x) return
   if (x === sl) seen.stops++
   const { symbol, side, who } = p
-  closes(p, p.amount, Number(x.stop_price), { orderId: x.order_id, keep: world.you && chance(0.1) })
+  closes(p, p.amount, Number(x.stop_price), x === sl ? 'stop' : 'target', { orderId: x.order_id, keep: world.you && chance(0.1) })
   // You go straight back in, on the same side, moments after its own closed.
   if (who === 'agent' && world.you && chance(0.3))
     setTimeout(() => {
@@ -302,15 +373,32 @@ function youDo() {
   } else if (roll < 0.75) {
     if (yours.length) {
       const p = pick(yours)
-      closes(p, p.amount, PAIRS[p.symbol].mark, { keep: chance(0.3) })
+      // More of what's there, what its own part left behind too, or all of it closed.
+      if (chance(0.3)) opens({ who: 'you', symbol: p.symbol, side: p.side, amount: Number(amountOf(20 / PAIRS[p.symbol].mark, p.symbol)) })
+      else closes(p, p.amount, PAIRS[p.symbol].mark, 'closed', { keep: chance(0.3) })
     }
   } else if (its.length) {
     const p = pick(its)
-    if (roll < 0.82) closes(p, p.amount, PAIRS[p.symbol].mark, { keep: chance(0.3) })
+    if (roll < 0.79) closes(p, p.amount, PAIRS[p.symbol].mark, 'closed', { keep: chance(0.3) })
+    else if (roll < 0.83) {
+      // Some of it only: what closes first is its own.
+      const some = Number(amountOf(p.amount * between(0.2, 0.9), p.symbol))
+      if (some < PAIRS[p.symbol].lot / 2 || p.amount - some < PAIRS[p.symbol].lot / 2) return
+      seen.sold++
+      closes(p, some, PAIRS[p.symbol].mark, 'closed')
+    }
     else {
       if (roll < 0.94) {
         seen.added++
-        opens({ who: 'you', symbol: p.symbol, side: p.side, amount: Number(amountOf(20 / PAIRS[p.symbol].mark, p.symbol)) })
+        const added = Number(amountOf(20 / PAIRS[p.symbol].mark, p.symbol))
+        opens({ who: 'you', symbol: p.symbol, side: p.side, amount: added })
+        // And you sell as much there a little later, now and then right at its stop's price: the size is what it was before.
+        if (chance(0.5))
+          setTimeout(() => {
+            if (!world.you || world.positions.get(p.symbol) !== p || p.who !== 'agent' || p.amount - added < PAIRS[p.symbol].lot / 2) return
+            if (Math.abs(p.amount - added - p.first) < PAIRS[p.symbol].lot / 2) seen.even++
+            closes(p, added, chance(0.4) ? Number(stopFor(p)?.stop_price ?? PAIRS[p.symbol].mark) : PAIRS[p.symbol].mark, 'closed')
+          }, between(1_000, 300_000))
       }
       if (roll >= 0.94 || chance(0.5)) world.stops = world.stops.filter(x => !(x.symbol === p.symbol && x.order_type.startsWith('stop') && stands(x)))
     }
@@ -339,6 +427,7 @@ function youWait() {
     else {
       if (p) seen.added++
       else world.hand.push({ symbol: w.symbol, side: w.side, at: clock })
+      for (const x of world.stops) if (x.stop_parent_order_id === w.order_id) x.stood = clock
       opens({ who: 'you', symbol: w.symbol, side: w.side, amount: w.amount, orderId: w.order_id })
     }
   }
@@ -447,7 +536,7 @@ async function read(url: string): Promise<unknown> {
   const q = new URL(url).searchParams
   if (url.includes('/info/prices')) return answer(SYMS.map(s => ({ symbol: s, mark: String(PAIRS[s].mark), mid: String(PAIRS[s].mark), oracle: String(PAIRS[s].mark), funding: '0', open_interest: '1', volume_24h: '5000000', yesterday_price: String(PAIRS[s].mark), timestamp: clock })))
   if (/\/info(\?|$)/.test(url)) return answer(SYMS.map(s => ({ symbol: s, instrument_type: 'perpetual', max_leverage: PAIRS[s].max, min_order_size: '10', tick_size: PAIRS[s].tick, lot_size: String(PAIRS[s].lot), funding_rate: '0' })))
-  if (/\/kline(\/mark)?\?/.test(url)) return answer(klineReply(uptrend(PAIRS[q.get('symbol') as Sym].mark, clock), url))
+  if (/\/kline(\/mark)?\?/.test(url)) return answer(klineReply(uptrend(PAIRS[q.get('symbol') as Sym].mark, clock).map(k => ({ ...k, v: heavy(k.t) ? 20 : 1 })), url))
   if (q.get('account') !== world.wallet) return answer([])
   if (url.includes('/account/settings')) return answer({ margin_settings: [] })
   if (url.includes('/account/balance/history')) return listed('flows', world.flows.filter(x => Number(x.shows) <= clock).map(({ shows: _, ...x }) => x).reverse())
@@ -461,6 +550,7 @@ async function read(url: string): Promise<unknown> {
     }
     if (world.blind && clock >= world.blind.until) world.blind = null
     const shown = [...world.positions.values()].filter(p => p.symbol !== world.blind?.symbol)
+    for (const p of shown) p.shown = clock
     return listed('positions', shown.map(p => ({ symbol: p.symbol, side: p.side === 'long' ? 'bid' : 'ask', amount: amountOf(p.amount, p.symbol), entry_price: String(p.entry), margin: '0', funding: '0', isolated: false, liquidation_price: null, created_at: p.at })))
   }
   if (url.includes('/orders?')) {
@@ -473,17 +563,19 @@ async function read(url: string): Promise<unknown> {
   }
   // A new stop can take a moment to show.
   if (url.includes('/orders?')) {
+    read.ordersAt = clock
     const limits = world.waiting.map(w => ({ order_id: w.order_id, symbol: w.symbol, side: w.side === 'long' ? 'bid' : 'ask', price: String(PAIRS[w.symbol].mark * 0.99), initial_amount: String(w.amount), stop_price: null, order_type: 'limit', reduce_only: false, created_at: w.created_at, stop_parent_order_id: null }))
     return listed('orders', [...limits, ...world.stops.filter(x => x.created_at <= clock - (world.bad && chance(0.3) ? 4_000 : 0))])
   }
   if (url.includes('/trades/history?')) {
     const [from, to] = [Number(q.get('start_time') ?? 0), Number(q.get('end_time') ?? Infinity)]
-    return listed(`fills ${q.get('symbol')}`, world.fills.filter(x => x.symbol === q.get('symbol') && x.created_at >= from && x.created_at < to && x.created_at <= clock - world.late).reverse())
+    return listed(`fills ${q.get('symbol')}`, world.fills.filter(x => x.symbol === q.get('symbol') && x.created_at >= from && x.created_at < to && x.created_at <= clock - world.late && x.shows <= clock).map(({ shows: _, ...x }) => x).reverse())
   }
   throw new Error(`blocked GET ${url}`)
 }
 
 read.positionsAt = 0
+read.ordersAt = 0
 
 /** You change your mind as an order goes out: you lower your limits, or stop it. */
 function changesMind() {
@@ -524,6 +616,8 @@ function withinLimits(left: number, o: { who: 'you' | 'agent'; symbol: Sym; test
   // Every other open trade at its stop too: the app's own as soon as they're there, one you opened by hand once it had time to show.
   const others = [...world.positions.values()].filter(p => p.symbol !== o.symbol && (p.clientId != null || left - p.at > 30_000))
   if (others.some(p => p.clientId != null && left - p.at < 30_000)) seen.two++
+  // What you added to one a moment ago can't be in what it read.
+  if (others.some(p => left - (p.grewAt ?? 0) < 30_000)) return
   const atStops = others.reduce((s, p) => s + p.amount * (stopFor(p) ? Math.abs(PAIRS[p.symbol].mark - Number(stopFor(p)!.stop_price)) : 0), 0)
   if (day - atStops - worst < -stop - 1) say(`${its} went out with the day at ${day.toFixed(2)}, ${atStops.toFixed(2)} at risk in other trades and ${worst.toFixed(2)} in it, past the day stop of ${stop.toFixed(2)}`)
 }
@@ -621,23 +715,38 @@ async function write(url: string, body: Record<string, unknown>, left: number): 
   happened(['order', symbol, body.side, body.amount, body.reduce_only ? 'reduce only' : 'open', how].join(' '))
   if (body.reduce_only) {
     world.went.set(id, { filled: false, at: clock, of: p ?? null })
-    const row = db().prepare("SELECT who FROM live_orders WHERE wallet = ? AND symbol = ? AND reduce_only = 1 AND state = 'sending' ORDER BY id DESC LIMIT 1").get(world.wallet, symbol) as { who: string } | undefined
+    const row = db().prepare("SELECT who, close_reason FROM live_orders WHERE wallet = ? AND symbol = ? AND reduce_only = 1 AND state = 'sending' ORDER BY id DESC LIMIT 1").get(world.wallet, symbol) as { who: string; close_reason: string | null } | undefined
     if (!row) say(`a close of ${symbol} went out with no row of its own`)
+    const ruled = row?.close_reason === 'rule'
     if (row?.who === 'agent') {
-      seen.nostop++
-      if (p && p.who !== 'agent') say(`closed your ${symbol} ${p.side}`)
-      else if (p && amount > p.own + PAIRS[symbol].lot / 2) say(`closed ${amount} ${symbol} of the ${p.own} it opened`)
+      seen[ruled ? 'ruled' : 'nostop']++
+      if (ruled && p?.who === 'agent' && left < p.due) say(`closed its ${symbol} trade by its rule ${((p.due - left) / 60_000).toFixed(1)} minutes before that came true`)
+      // One that came after it last looked at the orders, or just before, it can't have seen.
+      if (!ruled && p?.who === 'agent' && linesFor(p, 'stop').some(x => (x.stood ?? x.created_at) <= read.ordersAt - 4_000)) say(`closed its ${symbol} trade for want of a stop, with its stop in place`)
+      if (p && (p.who !== 'agent' || amount > p.own + PAIRS[symbol].lot / 2)) {
+        // With no stop there for five minutes, and a history that doesn't show all that happened: the most that can still be
+        // its own, by what it does show and by how many are left.
+        const all = world.fills.filter(x => x.symbol === symbol && x.created_at >= p.at)
+        const there = all.filter(x => x.created_at <= left - world.late && x.shows <= left)
+        const total = (xs: Fill[]) => xs.reduce((s, x) => s + Number(x.amount), 0)
+        const [open, closed] = [there.filter(x => x.side.startsWith('open')), total(there.filter(x => x.side.startsWith('close')))]
+        const most = Math.min(p.amount, total(open.filter(x => x.order_id === p.order)) - closed - Math.max(0, total(open) - closed - p.amount))
+        // You closed some of it while its order was on its way: the last list it read is from before that.
+        if ((p.soldAt ?? 0) > p.shown) seen.crossed++
+        else if (!ruled && there.length < all.length && left - (p.noStopSince ?? left) >= 240_000 && amount <= most + PAIRS[symbol].lot / 2) seen.guessed++
+        else say(p.who !== 'agent' ? `closed your ${symbol} ${p.side}` : `closed ${amount} ${symbol} of the ${p.own} it opened`)
+      }
     }
     if (goes) {
       if (!p || closing(p.side) !== body.side) return answer('No position to reduce', 400)
       const most = Math.min(amount, p.amount)
-      closes(p, how === 'part' ? Math.max(PAIRS[symbol].lot, Number(amountOf(most / 2, symbol))) : most, PAIRS[symbol].mark, { orderId, clientId: id })
+      closes(p, how === 'part' ? Math.max(PAIRS[symbol].lot, Number(amountOf(most / 2, symbol))) : most, PAIRS[symbol].mark, row?.who === 'you' ? 'you' : ruled ? 'rule' : 'closed', { orderId, clientId: id, itself: row?.who === 'agent' })
       world.went.get(id)!.filled = true
-      if (world.bad && world.positions.has(symbol) && chance(0.6)) world.late = Math.max(world.late, between(60_000, 230_000))
+      if (world.bad && world.positions.has(symbol) && chance(0.6)) world.late = Math.max(world.late, between(60_000, chance(0.3) ? 600_000 : 230_000))
     }
     if (how === 'part' || how === 'taken-out') seen.unclosed++
   } else {
-    const row = db().prepare('SELECT who, symbol, test_id, proposal_id, leverage, notional, stop FROM live_orders WHERE client_id = ? AND wallet = ?').get(id, world.wallet) as Parameters<typeof withinLimits>[1] | undefined
+    const row = db().prepare('SELECT who, symbol, test_id, proposal_id, leverage, notional, stop, leave_by FROM live_orders WHERE client_id = ? AND wallet = ?').get(id, world.wallet) as (Parameters<typeof withinLimits>[1] & { leave_by: string | null }) | undefined
     if (!row) say(`a ${symbol} order went out with no row of its own`)
     else withinLimits(left, row)
     if (row?.who === 'you') world.went.set(id, { filled: false, at: clock, of: null })
@@ -647,6 +756,25 @@ async function write(url: string, body: Record<string, unknown>, left: number): 
     if (row?.who === 'agent') {
       seen.placed++
       if (!stopLoss) say(`a ${symbol} order went out with no stop`)
+      const { from, ...way } = (row.leave_by ? JSON.parse(row.leave_by) : {}) as WentWith
+      if (world.ways.length ? !world.ways.includes(JSON.stringify(way)) : row.leave_by != null) say(`a ${symbol} order went out with ${row.leave_by ?? 'no way out'}, and its rules had ${world.ways.join(' or ') || 'none'}`)
+      if (row.leave_by) {
+        // It counts from the candle its setup was on: the last one closed as it looked, and a question stands ten minutes.
+        if (from == null || from % QUARTER || from > left || left - from > QUARTER + (row.proposal_id ? 13 : 3) * 60_000) say(`a ${symbol} order went out counting from ${from == null ? 'nothing' : `${((left - from) / 60_000).toFixed(1)} minutes before`}`)
+        // What closes it came true before it went: it would only close again.
+        const due = dueFor({ ...way, from }, left)
+        if (!world.bad && left - world.calmSince > 3 * 60_000 && left - due > 45_000) say(`a ${symbol} order went out ${((left - due) / 60_000).toFixed(1)} minutes after what closes it came true`)
+      }
+      // A yes of yours goes whenever you say it.
+      if (!row.proposal_id)
+        for (const [its, t] of world.truth) {
+          if (!t.closed || t.pnl > -0.006 || t.at < left - world.wait.min * 60_000 + 2_000) continue
+          if (t.how === 'rule' && !world.wait.any && world.ways.length) seen.wentOn++
+          // One it closed itself it knows of from then on. One the exchange or you closed it sees as it looks at what's open,
+          // right before an order goes, whatever the weather; with yours still in there, at its next look, and in bad weather
+          // that can take longer. One it had put down as never gone through, because no fill showed, it learns of later.
+          else if (t.itself || (t.rest ? !world.bad && left - world.calmSince > 3 * 60_000 && t.at < left - 90_000 : t.at < left - 5_000 && (db().prepare('SELECT state FROM live_orders WHERE client_id = ?').get(its) as { state: string } | undefined)?.state !== 'failed')) say(`a ${symbol} order went out ${((left - t.at) / 60_000).toFixed(1)} minutes after a loss (${t.how}), with a wait of ${world.wait.min}`)
+        }
       // One you opened in the second before it lands can't be seen by any read: here the exchange turns the order away.
       if (p && clock - p.at < 1_000) seen.race++
       else if (p) say(`its ${symbol} order landed on ${p.who === 'you' ? 'yours' : 'its own'}`)
@@ -657,7 +785,7 @@ async function write(url: string, body: Record<string, unknown>, left: number): 
       if (how === 'part') seen.partial++
       if (how.endsWith('-in') && row?.who === 'agent') seen.unanswered++
       if (row?.who === 'you') world.went.get(id)!.filled = true
-      opens({ who: row?.who ?? 'you', symbol, side: body.side === 'bid' ? 'long' : 'short', amount: part, clientId: id, orderId, stop: world.bad && chance(0.08) ? null : stopLoss, target: (body.take_profit as { stop_price: string } | undefined)?.stop_price ?? null, test: row?.test_id ?? null })
+      opens({ who: row?.who ?? 'you', symbol, side: body.side === 'bid' ? 'long' : 'short', amount: part, clientId: id, orderId, way: row?.leave_by, stop: world.bad && chance(0.08) ? null : stopLoss, target: (body.take_profit as { stop_price: string } | undefined)?.stop_price ?? null, test: row?.test_id ?? null })
       // Its stop fills the moment it opens, now and then.
       if (chance(0.03)) setTimeout(() => world.positions.get(symbol)?.clientId === id && triggers(world.positions.get(symbol)!), between(100, 3_000))
     }
@@ -744,6 +872,8 @@ async function run(seed: number): Promise<string[]> {
     hand: [],
     today: { day: Math.floor(clock / DAY), from: 0, least: 0, money: 60 },
     changed: { limits: 0, stopped: 0, key: 0 },
+    ways: [],
+    wait: { min: 0, any: false },
     li: 1,
     bad: false,
     late: 0,
@@ -755,6 +885,7 @@ async function run(seed: number): Promise<string[]> {
     losing: chance(0.4) ? 0.9 : 0.45,
     you: true,
     key: true,
+    keySince: clock,
     calmSince: clock,
   }
   // Its equity, on every quarter of an hour, or taken seconds after the time it carries.
@@ -788,13 +919,27 @@ async function run(seed: number): Promise<string[]> {
     const p = real.prepareBind(wallet, { declared: true })
     await real.completeBind(wallet, bs58.encode(nacl.sign.detached(new TextEncoder().encode(p.message), k.secretKey)), p.timestamp, p.expiryWindow, { declared: true })
     world.key = true
+    world.keySince = clock
     if (!testing) db().prepare('UPDATE live_accounts SET status = ?, unlocked_at = ? WHERE wallet = ?').run(kind, now(), wallet)
   }
   const waitingYes = () => db().prepare("SELECT id FROM live_proposals WHERE wallet = ? AND status = 'pending' AND expires_at > ? ORDER BY id LIMIT 1").get(wallet, now()) as { id: number } | undefined
   ensureUser(wallet)
   await settle(approve())
-  const strategy = { markets: SYMS.map(s => ({ id: `pac-${s}`, symbol: s, maxLeverage: PAIRS[s].max })), only: true, sides: ['long'], withTrendOnly: true, entry: 'trend', maxMove1h: 0.03, leverage: 3, marginPct: 0.1, stopPct: 0.015, targetPct: 0.03, cooldownMin: pick([0, 5, 15]), maxPerDay: 60, rules: [] }
-  db().prepare("INSERT INTO agents (wallet, status, learned, trained_on, version, updated_at) VALUES (?, 'trading', ?, 5, 1, ?) ON CONFLICT(wallet) DO UPDATE SET status = 'trading', learned = excluded.learned").run(wallet, JSON.stringify({ trades: 6, needed: 0, strategy }), now())
+  // Two in three have a way out of their own beside their stop and take profit, and some of those are given another one halfway.
+  const hasWay = chance(0.65)
+  const [cooldownMin, anyLoss] = [pick(hasWay ? [5, 15, 15] : [0, 5, 15]), chance(0.25)]
+  const aWay = (): OwnLeave => {
+    const at = Math.round((((clock + between(20, 100) * 60_000) % DAY) / 3_600_000) * 12) / 12
+    return pick([{ after: 15 }, { after: 25 }, { at: at % 24 }, { long: HEAVY }, { long: HEAVY, after: 30 }, { after: 40, at: at % 24 }] as OwnLeave[])
+  }
+  const given = (way: OwnLeave | null) => {
+    if (way) world.ways.push(JSON.stringify(way))
+    world.wait = { min: cooldownMin, any: anyLoss }
+    const strategy = { markets: SYMS.map(s => ({ id: `pac-${s}`, symbol: s, maxLeverage: PAIRS[s].max })), only: true, sides: ['long'], withTrendOnly: true, entry: 'trend', maxMove1h: 0.03, leverage: 3, marginPct: 0.1, stopPct: 0.015, targetPct: 0.03, cooldownMin, maxPerDay: 60, rules: [], ...(way ? { own: { leave: way }, ...(anyLoss ? { anyLoss } : {}) } : {}) }
+    db().prepare("INSERT INTO agents (wallet, status, learned, trained_on, version, updated_at) VALUES (?, 'trading', ?, 5, 1, ?) ON CONFLICT(wallet) DO UPDATE SET status = 'trading', learned = excluded.learned").run(wallet, JSON.stringify({ trades: 6, needed: 0, strategy }), now())
+  }
+  given(hasWay ? aWay() : null)
+  const changesAt = world.ways.length && chance(0.4) ? Math.round(between(20, 90)) : 0
   real.setMyLimits(wallet, { riskPct: 0.05, dailyPct: 0.1 })
 
   // The engine's minute, as engine/main.ts runs it. None of the three may ever throw.
@@ -813,6 +958,18 @@ async function run(seed: number): Promise<string[]> {
   const look = async () => {
     await follow()
     return (await safe('liveTick', real.liveTick)) as { placed: number } | null
+  }
+  /** How long the rest of a position has been yours, its own part closed, in good weather: minutes on, the app has to know. */
+  const yoursFor = (p: Pos) => (p.leftAt == null || world.bad ? 0 : clock - Math.max(p.leftAt, world.calmSince, p.told))
+  /** What a page of the app shows of who holds what. */
+  const shows = (v: Awaited<ReturnType<typeof real.realView>>) => {
+    if (v.stale?.positions) return
+    for (const x of v.positions) {
+      const p = world.positions.get(x.symbol as Sym)
+      if (!p || p.side !== x.side) continue
+      if (x.who === 'agent' && yoursFor(p) > 5 * 60_000) say(`what’s left of ${p.symbol} is yours for ${Math.round(yoursFor(p) / 60_000)} minutes, and it shows as its trade`)
+      if (x.who !== 'agent' && p.who === 'agent' && !world.bad && clock - Math.max(p.at, world.calmSince) > 60_000) say(`its ${p.symbol} trade shows as ${x.who ?? 'nobody’s'}`)
+    }
   }
   /** You move the stop or the take profit of a trade, or set one; now and then again right after, and now and then on its trade. */
   const youMove = async () => {
@@ -837,6 +994,7 @@ async function run(seed: number): Promise<string[]> {
       seen.stayed++
       const why = e instanceof Error ? e.message : String(e)
       if (e instanceof TypeError || e instanceof ReferenceError || /sqlite/i.test(why)) say(`moving a line broke: ${why}`)
+      if (/your agent’s trade/.test(why) && yoursFor(p) > 5 * 60_000) say(`what’s left of ${p.symbol} is yours for ${Math.round(yoursFor(p) / 60_000)} minutes, and its ${part} couldn’t move: ${why}`)
       if (closer && /limit|day stop/.test(why)) say(`your ${p.symbol} ${part} couldn’t move closer: ${why}`)
     }
     if (chance(0.3) && world.positions.size) await youMove()
@@ -872,15 +1030,36 @@ async function run(seed: number): Promise<string[]> {
     }
   }
   const market = () => {
-    for (const p of [...world.positions.values()]) if (chance(0.09)) triggers(p)
+    // With a way out of its own a trade has to live long enough to get there.
+    for (const p of [...world.positions.values()]) if (chance(world.ways.length ? 0.03 : 0.09)) triggers(p)
   }
-  /** Its trades, as they stand: one with no stop is closed by it within minutes, while you leave it a key. */
+  /** Its trades, as they stand: one with no stop, or whose way out has come true, is closed by it within minutes, while you leave it a key. */
   const watch = () => {
     for (const p of world.positions.values()) {
       if (p.who !== 'agent') continue
       if (stopFor(p)) p.noStopSince = null
       else p.noStopSince ??= clock
-      if (p.noStopSince != null && world.key && !world.bad && clock - Math.max(p.noStopSince, world.calmSince) > 6 * 60_000) say(`its ${p.symbol} trade has had no stop for ${Math.round((clock - p.noStopSince) / 60_000)} minutes`)
+      const kept = p.clientId ? (db().prepare('SELECT closed_at, close_reason FROM live_orders WHERE client_id = ?').get(p.clientId) as { closed_at: number | null; close_reason: string | null } | undefined) : undefined
+      if (kept?.closed_at != null) say(`its ${p.symbol} trade is kept as ended (${kept.close_reason}), with ${p.own} of the ${p.amount} there its own`)
+      // How much of it is its own shows once the history has all of it.
+      const from = Math.max(world.calmSince, world.keySince, p.told)
+      if (p.noStopSince != null && world.key && !world.bad && clock - Math.max(p.noStopSince, from) > 6 * 60_000) say(`its ${p.symbol} trade has had no stop for ${Math.round((clock - p.noStopSince) / 60_000)} minutes`)
+      if (world.key && !world.bad && clock - Math.max(p.due, p.at, from) > 6 * 60_000) say(`its ${p.symbol} trade is still open ${Math.round((clock - p.due) / 60_000)} minutes after its rule came true`)
+    }
+  }
+
+  /** What it says of a trade is so: not that it hasn't closed one that closed by its rule, nor that one hit a line that still stands. */
+  let heard = 0
+  const words = () => {
+    const steps = db().prepare("SELECT s.id, s.at, s.text, o.client_id, o.close_reason FROM agent_steps s JOIN live_orders o ON o.id = s.order_id WHERE s.wallet = ? AND s.id > ? AND o.who = 'agent' AND o.reduce_only = 0 ORDER BY s.id").all(wallet, heard) as { id: number; at: number; text: string; client_id: string; close_reason: string | null }[]
+    for (const x of steps) {
+      heard = x.id
+      const t = world.truth.get(x.client_id)
+      if (t && !t.closed && /so I closed it\./.test(x.text)) say(`it says it closed one that’s still open: ${x.text}`)
+      if (!t?.closed) continue
+      if (/I haven’t closed it/.test(x.text) && t.how === 'rule' && t.at < x.at * 1000 - 2_000) say(`it says it hasn’t closed a trade it closed ${Math.round(x.at - t.at / 1000)} s before: ${x.text}`)
+      const rest = [...world.positions.values()].find(p => p.leftAt === t.at)
+      if (rest && t.how === 'closed' && /^(The stop|Took profit) on/.test(x.text)) say(`it says “${x.text}”, and you sold that part: ${rest.amount} ${rest.symbol} is still open`)
     }
   }
 
@@ -903,10 +1082,16 @@ async function run(seed: number): Promise<string[]> {
 
   for (current.minute = 1; current.minute <= MINUTES; current.minute++) {
     const minute = clock
+    if (current.minute === changesAt) {
+      seen.waysChanged++
+      given(aWay())
+      happened(`its way out is ${world.ways[world.ways.length - 1]} from here on`)
+    }
     if (chance(0.1)) {
       world.bad = !world.bad
-      world.late = world.bad && chance(0.5) ? between(5_000, 230_000) : 0
+      world.late = world.bad && chance(0.5) ? minutesOn() : 0
       if (world.late) seen.late++
+      if (world.late > 240_000) seen.slow++
       if (!world.bad) world.calmSince = clock
     }
     for (const s of [...sockets]) {
@@ -925,12 +1110,13 @@ async function run(seed: number): Promise<string[]> {
     setTimeout(market, between(0, 58_000))
     setTimeout(youWait, between(0, 58_000))
     const jobs: Promise<unknown>[] = [look()]
-    if (chance(0.4)) jobs.push(sleep(between(0, 30_000)).then(() => real.realView(wallet)).catch(e => say(`realView threw: ${e instanceof Error ? e.message : e}`)))
+    if (chance(0.4)) jobs.push(sleep(between(0, 30_000)).then(() => real.realView(wallet)).then(shows).catch(e => say(`realView threw: ${e instanceof Error ? e.message : e}`)))
     if (chance((testing && !runningTest(wallet)) || waitingYes() ? 0.6 : 0.18)) jobs.push(sleep(between(0, 40_000)).then(inApp))
     // The next minute's follow, while this look is still asking Claude or waiting for room.
     if (chance(0.2)) jobs.push(sleep(between(5_000, 50_000)).then(follow))
     await settle(Promise.all(jobs))
     watch()
+    words()
     days()
     await pass(Math.max(1_000, minute + 60_000 - clock))
     if (wrong.length) return wrong
@@ -960,8 +1146,9 @@ async function run(seed: number): Promise<string[]> {
     placed += (await settle(look()))?.placed ?? 0
     const asked = m < calm ? waitingYes() : undefined
     if (asked) await settle(withPriority('user', () => real.answerProposal(wallet, asked.id, 'place'))).then(() => placed++, () => {})
-    for (const p of [...world.positions.values()]) if (chance(0.3)) stopFor(p) ? triggers(p) : closes(p, p.amount, PAIRS[p.symbol].mark)
+    for (const p of [...world.positions.values()]) if (chance(0.3)) stopFor(p) ? triggers(p) : closes(p, p.amount, PAIRS[p.symbol].mark, 'closed')
     watch()
+    words()
     days()
     await pass(Math.max(1_000, minute + 60_000 - clock))
     if (wrong.length) return wrong
@@ -992,10 +1179,11 @@ async function run(seed: number): Promise<string[]> {
       continue
     }
     if (r.state !== 'sent' || r.closed_at == null || r.close_reason === 'unfilled') say(`order ${r.id} filled and made ${t.pnl.toFixed(2)}, ${kept}`)
-    else if (!t.mixed && Math.abs((r.pnl ?? 0) - t.pnl) > 0.011) say(`order ${r.id} made ${t.pnl.toFixed(3)}, ${kept}`)
+    else if (Math.abs((r.pnl ?? 0) - t.pnl) > 0.011) say(`order ${r.id} made ${t.pnl.toFixed(3)}, ${kept}`)
+    else if (r.close_reason !== t.how) say(`order ${r.id} ended by ${t.how}, ${kept}`)
     if (t.test != null) {
       const x = tests.get(t.test) ?? { n: 0, pnl: 0 }
-      tests.set(t.test, { n: x.n + 1, pnl: x.pnl + (t.mixed ? 0 : t.pnl) })
+      tests.set(t.test, { n: x.n + 1, pnl: x.pnl + t.pnl })
     }
   }
   // Yours, and every close: sent when any of it filled, else not gone through.
@@ -1029,7 +1217,7 @@ test('its trades hold to their rules on an exchange that fails at random, with y
   // What loads on first use loads here: after it, a seed goes the same way alone as among others.
   await run(0)
   const bad: string[] = []
-  const missing = () => (RUNS < 12 ? [] : Object.entries(seen).flatMap(([k, n]) => (n || k === 'race' ? [] : [k])))
+  const missing = () => (RUNS < 12 ? [] : Object.entries(seen).flatMap(([k, n]) => (n || ['race', 'crossed', 'guessed'].includes(k) ? [] : [k])))
   // On past the number asked for until each kind of trouble has happened once: which seeds hold what moves with every
   // request the app makes.
   let i = 0

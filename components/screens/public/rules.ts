@@ -3,7 +3,7 @@ import type { CoachRule } from '@/lib/agent/coach'
 import { AGENT_LIMITS } from '@/lib/agent/limits'
 import type { PublicAgent, PublicStrategy } from '@/lib/client/agent'
 import { TAKER_FEE } from '@/lib/practice/math'
-import { rulesOf, YOURS, type Key } from '../rules/rules'
+import { inOrder, rulesOf, YOURS, type Key } from '../rules/rules'
 import { toAnyone, type Theirs } from './theirs'
 
 /** One rule as anyone reads it: a sentence, and the reason for it. */
@@ -36,13 +36,15 @@ export function toldOf(strategy: PublicStrategy | null, a: Pick<PublicAgent, 'pl
     return { rules, own: added.map(told), n: rules.length + added.length }
   }
   const { settings, extras } = rulesOf({ ...strategy, rules: [] }, 'theirs', { best: [], mistakes: [] }, [])
-  const rules = [
-    ...settings.map((s): Told => {
+  const rules = inOrder(
+    settings,
+    extras,
+    (s): Told => {
       const r = added.find(x => x.key === YOURS[s.key])
       return { key: s.key, words: s.said.join(''), why: r && set(s.key, r, strategy) ? from(r) : s.why }
-    }),
-    ...extras.map((x): Told => ({ key: x.key, words: x.text, why: x.why })),
-  ]
+    },
+    x => ({ key: x.key, words: x.text, why: x.why }),
+  )
   const said = new Set(settings.map(s => YOURS[s.key]))
   const own = added.filter(r => !said.has(r.key)).map(told)
   return { rules, own, n: rules.length + own.length }

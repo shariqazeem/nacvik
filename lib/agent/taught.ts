@@ -8,6 +8,8 @@ import type { SAID, WordsDraft } from './claude'
 import type { Learned, Rule, Strategy } from './learn'
 import { AGENT_LIMITS } from './limits'
 import { SAYS } from './lines'
+import { plainly } from './ownread'
+import { clock, LEAVE_AFTER, OWN_MOST, ownSides, problemOf, saysWhen, spanWords, SPEC, timeOnly, type Own, type OwnCond, type OwnHours, type OwnLeave, type OwnSide, type OwnValue } from './own'
 import { PRACTICE_PER_DAY } from './pairrecord'
 import { RANGE_H, RSI_LOW, rangeFrom, rsiFrom, type Way } from './ways'
 
@@ -47,6 +49,7 @@ type Market = Strategy['markets'][number]
 
 const clamp = (x: number, [lo, hi]: readonly [number, number]) => Math.min(hi, Math.max(lo, x))
 const pc = (x: number) => `${Number((x * 100).toFixed(2))}%`
+const n2 = (x: number) => Number(x.toFixed(2))
 const plural = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 /** Claude's text set the way the rest of the screen is: curly apostrophes, single spaces. */
@@ -54,6 +57,8 @@ const typed = (s: string) => s.replace(/(\w)'(\w)/g, '$1’$2').replace(/\s+/g, 
 
 /** The pairs an "any pair" strategy looks at first; the rest take their turns (lib/agent/pairrecord.ts). */
 export const FIRST_PAIRS = 5
+/** No move is too fast: what a strategy without that rule holds. */
+export const ANY_MOVE = 1
 /** The most pairs it keeps to when you name them. */
 const MOST_NAMED = 8
 
@@ -68,10 +73,161 @@ function pairOf(name: string, all: Market[]): Market | null {
   return null
 }
 
+type Read = WordsDraft['conditions'][number]
+/** What near means when you didn't say. */
+const NEAR = 0.5
+/** A value as Claude read it: its usual length, factor and moment go without saying. */
+function valueOf(v: Read['a'], by = 1): OwnValue | undefined {
+  if (v.of === 'nothing') return undefined
+  // Nothing is ever held against nought times something.
+  const times = by || 1
+  const s = SPEC[v.of]
+  if (v.of === 'number') return { of: 'number', tf: v.candles, n: v.length * times }
+  return {
+    of: v.of,
+    tf: v.candles,
+    ...(s.n && v.length !== 0 && v.length !== s.n[0] ? { n: v.length } : {}),
+    ...(s.k && v.factor !== 0 && v.factor !== s.k[0] ? { k: v.factor } : {}),
+    ...(v.ago !== 0 ? { ago: v.ago } : {}),
+    ...(times !== 1 ? { times } : {}),
+  }
+}
+
+/** The numbers a strategy holds one of, as a second one is named. */
+const ONE_OF: Record<(typeof SAID)[number], (x: number) => string> = {
+  stopPct: x => `A stop of ${n2(x)}%`,
+  takeProfitPct: x => `A take profit of ${n2(x)}%`,
+  leverage: x => `${n2(x)}× leverage`,
+  marginPct: x => `${n2(x)}% of the balance a trade`,
+  waitMinutes: x => (x > 0 ? `A wait of ${spanWords(x)}` : 'No wait'),
+  tradesADay: x => `${plural(n2(x), 'trade')} a day`,
+  rsi: x => `RSI ${n2(x)}`,
+  hours: x => `A range of ${plural(n2(x), 'hour')}`,
+  fastMovePct: x => `A fast move of ${n2(x)}%`,
+  closeAfterMinutes: x => `Closing after ${spanWords(x)}`,
+  closeAtHour: x => `Closing at ${clock(x % 24)} UTC`,
+}
+
+/** It looks each time a 15-minute candle closes: the look nearest to a time you gave, and whether there is one in a stretch. */
+const lookAt = (h: number) => (Math.round(h * 4) / 4) % 24
+const looksIn = (from: number, to: number) => Math.ceil(from * 4 - 1e-6) / 4 < (to > from ? to : to + 24) - 1e-6
 /**
- * The strategy your words make. `all` is every pair there is, `busy` the busiest now, `words` what you typed. Pure.
+ * The stretches of the day you named, from the hours Claude read. `moment`: the time is the signal itself, so each has to
+ * be one ("at 13:30"), and null says it isn't. A moment is the look nearest to it, and says so when that's another one.
  */
-export function strategyOf(d: WordsDraft, all: Market[], busy: Market[], words = ''): { strategy: Strategy; rules: TaughtRule[]; leftOut: LeftOut[] } {
+function hoursOf(read: number[], moment: boolean, out: LeftOut[]): { hours: OwnHours[] | null; note?: string } {
+  const hours: OwnHours[] = []
+  let note: string | undefined
+  let unread = read.length % 2 === 1
+  for (let i = 0; i + 1 < read.length; i += 2) {
+    const [from, to] = [read[i], read[i + 1]]
+    if (![from, to].every(h => h >= 0 && h <= 24)) {
+      unread = true
+      continue
+    }
+    const span = (to - from + 24) % 24
+    // The whole day is no rule.
+    if (!span && from !== to) return { hours: moment ? null : [] }
+    if (moment && span > 0.25 + 1e-6) return { hours: null }
+    if (moment || !span || !looksIn(from, to)) {
+      const at = lookAt(from)
+      if (Math.abs(at - (from % 24)) > 1e-6) note = `It looks every 15 minutes: ${clock(at)} is the nearest to ${clock(from)}.`
+      hours.push([at, (at + 0.25) % 24])
+    } else hours.push([from % 24, to % 24])
+  }
+  if (unread) out.push({ what: 'The hours', why: 'It couldn’t read them as hours of the day.' })
+  return { hours, note }
+}
+
+/**
+ * Your conditions from what Claude read, and the ones it can't trade by with the reason. What isn't in them never
+ * trades, so nothing is dropped without being said. Undefined when none are left: `no` is then why. `note`: a time of
+ * yours it had to move.
+ */
+export function ownOf(d: Pick<WordsDraft, 'entry' | 'conditions' | 'hours' | 'days' | 'sides' | 'numbers'>, onePair: boolean): { own: Own | undefined; out: LeftOut[]; nearby: boolean; no?: LeftOut; note?: string } {
+  const out: LeftOut[] = []
+  const own: Own = {}
+  let [n, nearby] = [0, false]
+  const called = (c: Read) => cap(typed(c.said).replace(/[.,]+$/, '')).slice(0, 80) || 'One of them'
+  const used = new Set<string>()
+  // The sides your words give. A signal of your own goes where it has one, whatever else they seem to say.
+  const both = ['long', 'short'] as const
+  const named = both.filter(x => d.sides.includes(x))
+  const [entering, leaving] = [d.conditions.filter(c => c.for !== 'leaving'), d.conditions.filter(c => c.for === 'leaving')]
+  const goes = named.length && (d.entry !== 'own' || entering.some(c => named.includes(c.side))) ? named : both
+  /** A side's conditions, either for going in or for leaving, by the lists your "or" made of them. */
+  const readFor = (from: Read[], side: 'long' | 'short'): OwnSide | undefined => {
+    const lists = new Map<number, OwnCond[]>()
+    for (const c of from.filter(x => x.side === side)) {
+      const what = called(c)
+      const turns = c.is === 'rising' || c.is === 'falling'
+      const a = valueOf(c.a)
+      const b = turns ? undefined : valueOf(c.b, c.times)
+      const near = c.is === 'near' && !(c.within > 0)
+      const cond: OwnCond | null = !a ? null : plainly({ a, is: c.is, ...(b ? { b } : {}), ...(c.is === 'near' ? { pct: near ? NEAR : c.within } : {}), ...(turns && c.run > 1 ? { run: c.run } : {}) })
+      const why = !cond ? 'It isn’t clear what to look at.' : n >= OWN_MOST ? `It holds ${OWN_MOST} conditions at most.` : problemOf(cond, { onePair })
+      if (why) {
+        if (!out.some(x => x.what === what)) out.push({ what, why })
+        continue
+      }
+      nearby ||= near
+      used.add(what)
+      const list = lists.get(c.either) ?? []
+      // Said twice, it's still one condition.
+      if (!list.some(x => JSON.stringify(x) === JSON.stringify(cond))) (list.push(cond!), n++)
+      lists.set(c.either, list)
+    }
+    return lists.size ? [...lists.entries()].sort((x, y) => x[0] - y[0]).map(([, l]) => l) : undefined
+  }
+  for (const side of goes) {
+    const lists = readFor(entering, side)
+    if (lists) own[side] = lists
+  }
+  const no = out[0]
+  // What closes a trade again, on the sides it takes: your conditions, and the clock. Only a signal of yours says which
+  // sides those are: something that has to be true beside another way in, for the long alone, leaves the short as it is.
+  const takes = d.entry === 'own' && (own.long || own.short) ? goes.filter(x => own[x]) : goes
+  const leave: OwnLeave = {}
+  for (const side of takes) {
+    const lists = readFor(leaving, side)
+    if (lists) leave[side] = lists
+  }
+  const [least, most] = LEAVE_AFTER
+  const number = (f: 'closeAfterMinutes' | 'closeAtHour') => d.numbers.find(n => n.field === f)?.value
+  const after = number('closeAfterMinutes')
+  if (after != null && after > 0) {
+    leave.after = Math.round(clamp(after, LEAVE_AFTER))
+    if (leave.after !== Math.round(after)) out.push({ what: 'How long it holds a trade', why: after < least ? `It looks every ${least} minutes, so that’s the shortest.` : `${most / 1_440} days is the longest it holds one by the clock.` })
+  }
+  const at = number('closeAtHour')
+  if (at != null && at >= 0 && at <= 24) {
+    leave.at = lookAt(at)
+    if (Math.abs(leave.at - (at % 24)) > 1e-6) out.push({ what: 'When it closes', why: `It looks every ${least} minutes: ${clock(leave.at)} is the nearest to ${clock(at % 24)}.` })
+  } else if (at != null) out.push({ what: 'When it closes', why: 'It couldn’t read that as a time of day.' })
+  if (leave.long || leave.short || leave.after || leave.at != null) own.leave = leave
+  // Said for a side it doesn't go, and for no side it does.
+  for (const what of new Set([...entering.filter(c => !goes.some(x => x === c.side)), ...leaving.filter(c => !takes.some(x => x === c.side))].map(called))) if (!used.has(what) && !out.some(x => x.what === what)) out.push({ what, why: `It only ${takes[0] === 'long' ? 'buys' : 'shorts'}, so this isn’t used.` })
+  // With no signal left, only a moment of the day can be one, and only when your words gave no other: the hours beside
+  // something it can't read say when it may go in, never when it does. Neither do days.
+  const bare = d.entry === 'own' && !own.long && !own.short
+  const { hours, note } = hoursOf(d.hours, bare, out)
+  if (hours?.length) own.hours = hours
+  const days = [...new Set(d.days.map(x => (x === 7 ? 0 : x)))]
+  const real = days.filter(x => Number.isInteger(x) && x >= 0 && x <= 6).sort()
+  if (real.length < days.length) out.push({ what: 'The days', why: 'It couldn’t read them as days of the week.' })
+  if (real.length && real.length < 7) own.days = real
+  if (bare && (entering.length || !own.hours)) return { own: undefined, out, nearby, no }
+  if (!own.long && !own.short && !own.hours && !own.days && !own.leave) return { own: undefined, out, nearby, no }
+  // Beside another way in only when they have a say in it: with a way out alone, how it goes in stays that way's own.
+  if (d.entry !== 'own' && saysWhen(own)) own.also = true
+  return { own, out, nearby, no, note }
+}
+
+/**
+ * The strategy your words make. `all` is every pair there is, `busy` the busiest now, `words` what you typed. `no`: the
+ * first condition it can't read. Pure.
+ */
+export function strategyOf(d: WordsDraft, all: Market[], busy: Market[], words = ''): { strategy: Strategy; rules: TaughtRule[]; leftOut: LeftOut[]; no?: LeftOut } {
   const rules: TaughtRule[] = []
   const leftOut: LeftOut[] = d.leftOut.slice(0, 6).map(x => ({ what: cap(typed(x.what).replace(/\.+$/, '')).slice(0, 80), why: cap(typed(x.why)).slice(0, 160) }))
   const add = (key: string, text: string, from: From, note?: string) => rules.push({ key, text, from, ...(note ? { note } : {}) })
@@ -79,6 +235,12 @@ export function strategyOf(d: WordsDraft, all: Market[], busy: Market[], words =
   const num = (f: (typeof SAID)[number]): number | null => {
     const x = d.numbers.find(n => n.field === f)?.value
     return typeof x === 'number' && Number.isFinite(x) && (x > 0 || (x === 0 && f === 'waitMinutes')) ? (f.endsWith('Pct') ? x / 100 : x) : null
+  }
+
+  // One of each number: a second one you gave is said, never dropped. An RSI of 30 and one of 70 are the same turn.
+  for (const [f, name] of Object.entries(ONE_OF) as [(typeof SAID)[number], (x: number) => string][]) {
+    const [first, ...more] = d.numbers.filter(n => n.field === f && Number.isFinite(n.value)).map(n => n.value)
+    for (const x of new Set(more)) if (x !== first && !(f === 'rsi' && x === 100 - first)) leftOut.push({ what: name(x), why: 'It holds one of these, so it uses the first you gave.' })
   }
 
   // Which pairs. Named, it keeps to them; not named, any pair, the busiest first.
@@ -94,7 +256,10 @@ export function strategyOf(d: WordsDraft, all: Market[], busy: Market[], words =
 
   // How it goes in.
   const entry: Way = d.entry
-  const sides = (['long', 'short'] as const).filter(x => d.sides.includes(x))
+  const { own, out: unread, nearby, no, note: moved } = ownOf(d, only && markets.length === 1)
+  leftOut.push(...unread)
+  // Conditions name their own side; with the time alone, your words do.
+  const sides = (['long', 'short'] as const).filter(x => (entry === 'own' && own && (own.long || own.short) ? ownSides(own) : d.sides).includes(x))
   const both = sides.length ? sides : (['long', 'short'] as const)
   const heard = entry === 'reversal' ? num('rsi') : entry === 'breakout' ? num('hours') : null
   const rsi = entry === 'reversal' && heard != null ? rsiFrom(heard) : undefined
@@ -102,7 +267,18 @@ export function strategyOf(d: WordsDraft, all: Market[], busy: Market[], words =
   const waysOwn = entry === 'reversal' ? rsi != null : entry === 'breakout' ? rangeH != null : true
   const kept = entry === 'reversal' ? heard == null || rsi === Math.round(heard) || rsi === 100 - Math.round(heard) : heard == null || rangeH === heard
   const closest = d.entryIs === 'the closest'
-  add('entry', SAYS.entry({ sides: [...both], entry, rsi, rangeH }), kept && !closest ? 'you' : 'limit', closest ? 'The closest it has to what you said.' : !kept ? (entry === 'breakout' ? 'It reads 4, 12 or 24 hours.' : `It reads an RSI low of 15 to 45.`) : !waysOwn ? (entry === 'reversal' ? `You didn’t say where RSI turns: ${RSI_LOW} is the usual.` : `You didn’t say how far back: ${RANGE_H} hours is its usual.`) : undefined)
+  const near = nearby ? `You didn’t say how near: ${NEAR}% is its usual.` : undefined
+  const atTime = entry === 'own' && own != null && timeOnly(own)
+  add('entry', SAYS.entry({ sides: [...both], entry, rsi, rangeH, own }), kept && !closest && !(atTime && moved) ? 'you' : 'limit', closest ? 'The closest it has to what you said.' : entry === 'own' ? (atTime ? moved : near) : !kept ? (entry === 'breakout' ? 'It reads 4, 12 or 24 hours.' : `It reads an RSI low of 15 to 45.`) : !waysOwn ? (entry === 'reversal' ? `You didn’t say where RSI turns: ${RSI_LOW} is the usual.` : `You didn’t say how far back: ${RANGE_H} hours is its usual.`) : undefined)
+
+  // What has to be true beside it, and when it may go in at all.
+  const beside = SAYS.beside({ sides: [...both], own })
+  if (beside) add('beside', beside, 'you', near)
+  const hours = SAYS.hours({ own })
+  if (hours) add('hours', hours, moved ? 'limit' : 'you', moved)
+  const leave = SAYS.leave({ sides: [...both], own })
+  const { after = 0 } = own?.leave ?? {}
+  if (leave) add('leave', leave, 'you', after % 15 ? `Past prices come in 15-minute candles, so there it leaves after ${spanWords(Math.ceil(after / 15) * 15)}.` : undefined)
 
   const saidAny = /\b(any|every|all)\s+(\w+\s+)?(pairs?|coins?|markets?|tokens?|perps?)\b/i.test(words)
   // Its real orders are checked against CoinGecko's price, so a pair without one (a stock, gold, oil) is practice only.
@@ -113,17 +289,20 @@ export function strategyOf(d: WordsDraft, all: Market[], busy: Market[], words =
   // The 1-hour trend. A level waits for the trend unless you say otherwise, as the basics do; a breakout and an RSI
   // turn say their own direction, so nothing is added to your words.
   const withTrendOnly = entry === 'trend' ? true : (d.trend === 'not said' ? (entry === 'level' ? BASICS.withTrendOnly : false) : d.trend === 'with')
-  if (entry !== 'trend') add('trend', SAYS.trend({ withTrendOnly }), d.trend !== 'not said' ? 'you' : 'basics')
+  // Conditions of your own are all there is to it: a trend you didn't mention isn't a rule of theirs.
+  if (entry !== 'trend' && !(entry === 'own' && d.trend === 'not said')) add('trend', SAYS.trend({ withTrendOnly }), d.trend !== 'not said' ? 'you' : 'basics')
 
   // The stop and the take profit: yours, or the basics' own; one given and not the other keeps the basics' two to one.
   const saidStop = num('stopPct')
   const saidTarget = num('takeProfitPct')
   const stopPct = clamp(saidStop ?? (saidTarget != null ? saidTarget / 2 : BASICS.stopPct), AGENT_LIMITS.stopPct)
-  const targetPct = clamp(saidTarget ?? (saidStop != null ? stopPct * 2 : BASICS.targetPct), AGENT_LIMITS.targetPct)
-  const near = (a: number, b: number) => Math.abs(a - b) < 1e-6
+  // With a way out of your own on every side it takes, and no take profit named, nothing closes it before that but the stop.
+  const itsWayOut = saidTarget == null && own?.leave != null && [...both].every(x => own.leave![x]?.length || own.leave!.after || own.leave!.at != null)
+  const targetPct = itsWayOut ? AGENT_LIMITS.targetPct[1] : clamp(saidTarget ?? (saidStop != null ? stopPct * 2 : BASICS.targetPct), AGENT_LIMITS.targetPct)
+  const alike = (a: number, b: number) => Math.abs(a - b) < 1e-6
   const bounds = ([lo, hi]: readonly [number, number]) => `${pc(lo)} to ${pc(hi)}`
-  add('stop', SAYS.stop({ stopPct }), saidStop == null ? 'basics' : near(saidStop, stopPct) ? 'you' : 'limit', saidStop != null && !near(saidStop, stopPct) ? `You said ${pc(saidStop)}. Its stops are ${bounds(AGENT_LIMITS.stopPct)}.` : saidStop == null && saidTarget != null ? 'Half your take profit.' : undefined)
-  add('target', SAYS.target({ targetPct }), saidTarget == null ? 'basics' : near(saidTarget, targetPct) ? 'you' : 'limit', saidTarget != null && !near(saidTarget, targetPct) ? `You said ${pc(saidTarget)}. Its take profits are ${bounds(AGENT_LIMITS.targetPct)}.` : saidTarget == null && saidStop != null ? 'Twice your stop.' : undefined)
+  add('stop', SAYS.stop({ stopPct }), saidStop == null ? 'basics' : alike(saidStop, stopPct) ? 'you' : 'limit', saidStop != null && !alike(saidStop, stopPct) ? `You said ${pc(saidStop)}. Its stops are ${bounds(AGENT_LIMITS.stopPct)}.` : saidStop == null && saidTarget != null ? 'Half your take profit.' : undefined)
+  add('target', SAYS.target({ targetPct }), saidTarget == null ? 'basics' : alike(saidTarget, targetPct) ? 'you' : 'limit', saidTarget != null && !alike(saidTarget, targetPct) ? `You said ${pc(saidTarget)}. Its take profits are ${bounds(AGENT_LIMITS.targetPct)}.` : itsWayOut ? 'You said how it closes, so this is as far as it goes.' : saidTarget == null && saidStop != null ? 'Twice your stop.' : undefined)
 
   // Leverage: inside what its trades use, practice and real (3×), and the pairs' own, and low enough that the stop fills
   // well before liquidation.
@@ -142,19 +321,23 @@ export function strategyOf(d: WordsDraft, all: Market[], busy: Market[], words =
 
   const saidMargin = num('marginPct')
   const marginPct = clamp(saidMargin ?? BASICS.marginPct, AGENT_LIMITS.marginPct)
-  add('size', `${pc(marginPct)} of the balance a trade, inside your limits.`, saidMargin == null ? 'basics' : near(saidMargin, marginPct) ? 'you' : 'limit', saidMargin != null && !near(saidMargin, marginPct) ? `You said ${pc(saidMargin)}. Its trades are ${bounds(AGENT_LIMITS.marginPct)}.` : undefined)
+  add('size', `${pc(marginPct)} of the balance a trade, inside your limits.`, saidMargin == null ? 'basics' : alike(saidMargin, marginPct) ? 'you' : 'limit', saidMargin != null && !alike(saidMargin, marginPct) ? `You said ${pc(saidMargin)}. Its trades are ${bounds(AGENT_LIMITS.marginPct)}.` : undefined)
 
   const saidWait = num('waitMinutes')
   const cooldownMin = Math.round(clamp(saidWait ?? BASICS.cooldownMin, AGENT_LIMITS.cooldownMin))
-  add('wait', SAYS.wait({ cooldownMin }), saidWait == null ? 'basics' : Math.round(saidWait) === cooldownMin ? 'you' : 'limit', saidWait != null && Math.round(saidWait) !== cooldownMin ? `Its wait is ${AGENT_LIMITS.cooldownMin[0]} to ${AGENT_LIMITS.cooldownMin[1]} minutes.` : undefined)
+  // Asked for, it's after any loss; with a way out of your own and none asked for, only after its stop.
+  const anyLoss = own?.leave != null && saidWait != null && saidWait > 0
+  add('wait', SAYS.wait({ cooldownMin, own, anyLoss }), saidWait == null ? 'basics' : Math.round(saidWait) === cooldownMin ? 'you' : 'limit', saidWait != null && Math.round(saidWait) !== cooldownMin ? `Its wait is ${AGENT_LIMITS.cooldownMin[0]} to ${AGENT_LIMITS.cooldownMin[1]} minutes.` : undefined)
 
   const saidDay = num('tradesADay')
   const maxPerDay = Math.round(clamp(saidDay ?? BASICS.maxPerDay, AGENT_LIMITS.maxPerDay))
   add('day', `${plural(maxPerDay, 'trade')} a day at most.`, saidDay == null ? 'basics' : Math.round(saidDay) === maxPerDay ? 'you' : 'limit', saidDay != null && Math.round(saidDay) !== maxPerDay ? `You said ${Math.round(saidDay)}. ${AGENT_LIMITS.maxPerDay[1]} is its most.` : !only && maxPerDay < PRACTICE_PER_DAY ? `With your money. Its practice takes up to ${PRACTICE_PER_DAY} a day.` : undefined)
 
+  // A fast move may be the very thing your own conditions look for: they're only held to one you named.
   const saidMove = num('fastMovePct')
-  const maxMove1h = clamp(saidMove ?? BASICS.maxMove1h, [0.005, 0.2])
-  add('chase', SAYS.chase({ maxMove1h }), saidMove == null ? 'basics' : near(saidMove, maxMove1h) ? 'you' : 'limit')
+  const anyMove = entry === 'own' && saidMove == null
+  const maxMove1h = anyMove ? ANY_MOVE : clamp(saidMove ?? BASICS.maxMove1h, [0.005, 0.2])
+  if (!anyMove) add('chase', SAYS.chase({ maxMove1h }), saidMove == null ? 'basics' : alike(saidMove, maxMove1h) ? 'you' : 'limit')
 
   const WHY: Record<From, string> = { you: '', basics: 'You didn’t say, so it’s from the basics.', limit: 'Inside its limits.' }
   const lines: Rule[] = rules.map(r => ({ key: `said-${r.key}`, text: r.text, why: r.note ?? WHY[r.from], ...(r.from === 'basics' ? {} : { from: 'from your words' }) }))
@@ -167,12 +350,14 @@ export function strategyOf(d: WordsDraft, all: Market[], busy: Market[], words =
       entry,
       ...(rsi != null ? { rsi } : {}),
       ...(rangeH != null ? { rangeH } : {}),
+      ...(own ? { own } : {}),
       maxMove1h,
       leverage,
       marginPct,
       stopPct,
       targetPct,
       cooldownMin,
+      ...(anyLoss ? { anyLoss } : {}),
       maxPerDay,
       rules: rules.map(r => r.text),
       lines,
@@ -181,6 +366,7 @@ export function strategyOf(d: WordsDraft, all: Market[], busy: Market[], words =
     },
     rules,
     leftOut,
+    ...(no ? { no } : {}),
   }
 }
 
@@ -231,7 +417,7 @@ export function draftOf(wallet: string, id: number): Taught | null {
 }
 
 /** Keeps what it read from your words until you give it, or read others (one waits at a time). */
-export function saveDraft(wallet: string, words: string, s: ReturnType<typeof strategyOf>): Taught {
+export function saveDraft(wallet: string, words: string, s: Pick<ReturnType<typeof strategyOf>, 'strategy' | 'rules' | 'leftOut'>): Taught {
   table()
   const strategy: Strategy = { ...s.strategy, at: now() }
   const id = db()

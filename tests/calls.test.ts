@@ -106,6 +106,30 @@ test('it goes in at the price there is once Claude has said yes, with its stop a
   await new Promise(r => setTimeout(r, 1_050))
 })
 
+test('after a loss its practice waits as its rules say: after one its way out closed only if that was asked for', async () => {
+  /** A practice trade of its own on another pair that lost two minutes ago, closed like this. */
+  const lost = (w: string, reason: 'rule' | 'stop') =>
+    db()
+      .prepare(
+        `INSERT INTO positions (wallet, who, market_id, symbol, kind, side, leverage, max_leverage, margin, size, qty, entry, liq, stop, target, fee_open, funded_at, status, opened_at, hi, lo, closed_at, exit, pnl, reason)
+         VALUES (?, 'agent', 'pac-ETH', 'ETH', 'major', 'long', 3, 20, 25, 75, 0.025, 3000, 2010, 2950, 3100, 0.03, ?, 'closed', ?, 3000, 2990, ?, 2990, -0.3, ?)`,
+      )
+      .run(w, nowSec() - 1_800, nowSec() - 1_800, nowSec() - 120, reason)
+  const rules = (w: string, o: object) => db().prepare('UPDATE agents SET learned = ? WHERE wallet = ?').run(JSON.stringify({ trades: 5, wins: 3, pnl: 4, best: [], mistakes: [], strategy: { ...strategy, ...o }, needed: 0 }), w)
+  const ways: [string, 'rule' | 'stop', object, number][] = [
+    ['WaitsRule11111111111111111111111111111111111', 'rule', { own: { leave: { after: 60 } } }, 1],
+    ['WaitsStop11111111111111111111111111111111111', 'stop', { own: { leave: { after: 60 } } }, 0],
+    ['WaitsAny111111111111111111111111111111111111', 'rule', { own: { leave: { after: 60 } }, anyLoss: true }, 0],
+    ['WaitsNone11111111111111111111111111111111111', 'rule', {}, 0],
+  ]
+  for (const [w, reason, o, takes] of ways) {
+    agent(w, 1000)
+    rules(w, o)
+    lost(w, reason)
+    assert.equal(await trader.agentTick(w), takes, `${reason} ${JSON.stringify(o)}`)
+  }
+})
+
 test('its practice money is never what holds it back: once it’s spent, or its trades outgrow it, there’s enough for the next one', async () => {
   const { balanceOf, coverPractice, takesToOpen } = await import('../lib/practice/book')
   const w = 'CallsSpent1111111111111111111111111111111111'

@@ -56,7 +56,7 @@ test('in words, one side at a time, with its own numbers when they aren’t the 
   assert.equal(wayWords({ entry: 'breakout', rangeH: 24 }, 'short', 'ETH'), 'short ETH when it closes below its 24-hour low')
   assert.equal(wayWords({ entry: 'reversal' }, 'long', 'SOL'), 'buy SOL when RSI turns up from under 30')
   assert.equal(wayWords({ entry: 'reversal', rsi: 25 }, 'short', 'SOL'), 'short SOL when RSI turns down from over 75')
-  assert.equal(Object.keys(WAY_CHIP).length, WAYS.length)
+  assert.deepEqual(Object.keys(WAY_CHIP), [...WAYS, 'own'], 'the four of its own, and yours')
   assert.deepEqual([rsiFrom(30), rsiFrom(70), rsiFrom(5), rsiFrom(48)], [30, 30, 15, 45])
   assert.deepEqual([rangeFrom(4), rangeFrom(10), rangeFrom(20), rangeFrom(168)], [4, 12, 24, 24])
 })

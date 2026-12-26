@@ -1,4 +1,5 @@
 import type { Note } from './agent/learn'
+import { shownTarget } from './agent/own'
 import type { TradeContext } from './agent/read'
 import { unrealised, type Position } from './practice/book'
 
@@ -21,5 +22,5 @@ export function view(p: Position, prices: Map<string, { price: number }>): Posit
   try {
     note = p.note ? JSON.parse(p.note) : null
   } catch {}
-  return { ...p, mark, upnl: mark != null ? unrealised(p, mark) : null, note, why: context?.why ?? null, context }
+  return { ...p, target: shownTarget(context?.leave, p.entry, p.target), mark, upnl: mark != null ? unrealised(p, mark) : null, note, why: context?.why ?? null, context }
 }

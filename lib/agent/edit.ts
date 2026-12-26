@@ -3,6 +3,7 @@ import type { PastRun } from './backtest'
 import type { Strategy } from './learn'
 import { andList } from '@/lib/client/format'
 import { AGENT_LIMITS } from './limits'
+import { endsOn, goesIn, ownSides, type Own } from './own'
 import type { Count, CountsFor } from './since'
 import { isWay, WAY_CHIP } from './ways'
 
@@ -19,16 +20,22 @@ const clamp = (x: number, [lo, hi]: readonly [number, number]) => Math.min(hi, M
 const r4 = (x: number) => Math.round(x * 10_000) / 10_000
 const num = (x: unknown) => (typeof x === 'number' && Number.isFinite(x) ? x : null)
 
-/** The edit as the screen sent it, inside the bounds; null when a part is missing. */
-export function cleanEdit(x: unknown): Change | null {
+/**
+ * The edit as the screen sent it, inside the bounds; null when a part is missing. `own`: the conditions you gave its
+ * strategy, which it can go in on again, on the sides they're for. `was`: what it trades by now. A side that nothing but
+ * its stop would end is left out, unless it trades it that way already.
+ */
+export function cleanEdit(x: unknown, own?: Own, was?: Pick<Change, 'sides' | 'targetPct'>): Change | null {
   if (!x || typeof x !== 'object') return null
   const o = x as Record<string, unknown>
   const raw = Array.isArray(o.sides) ? o.sides : []
-  const sides = (['long', 'short'] as const).filter(s => raw.includes(s))
-  const entry = isWay(o.entry) ? o.entry : null
+  const entry = isWay(o.entry) ? o.entry : o.entry === 'own' && goesIn(own) ? 'own' : null
   const stop = num(o.stopPct)
   const target = num(o.targetPct)
-  if (!sides.length || !entry || stop == null || target == null) return null
+  if (!entry || stop == null || target == null) return null
+  const ends = (s: 'long' | 'short') => endsOn(own, s, clamp(target, EDIT.target)) || Boolean(was?.sides.includes(s) && !endsOn(own, s, was.targetPct))
+  const sides = (entry === 'own' ? ownSides(own!) : (['long', 'short'] as const)).filter(s => raw.includes(s) && ends(s))
+  if (!sides.length) return null
   // Going in with the trend is with the trend: the way its changes are tried (lib/agent/adapt.ts) and said.
   return { sides: [...sides], entry, withTrendOnly: entry === 'trend' || o.withTrendOnly === true, stopPct: r4(clamp(stop, EDIT.stop)), targetPct: r4(clamp(target, EDIT.target)) }
 }
@@ -101,7 +108,7 @@ const pc = (x: number) => `${Number((x * 100).toFixed(2))}%`
 const way = (s: Change['sides']) => (s.length > 1 ? 'both ways' : s[0] === 'short' ? 'short only' : 'long only')
 /** A setting as the editor names it: "stop 1%", "long only", "at a level", "only with the 1-hour trend". */
 const said = (f: DriftField, c: Change): string =>
-  f === 'sides' ? way(c.sides) : f === 'entry' ? (WAY_CHIP[c.entry] ?? 'On its signal').toLowerCase().replace('rsi', 'RSI') : f === 'trend' ? (c.withTrendOnly ? 'only with the 1-hour trend' : 'with or against the 1-hour trend') : f === 'stop' ? `stop ${pc(c.stopPct)}` : `take profit ${pc(c.targetPct)}`
+  f === 'sides' ? way(c.sides) : f === 'entry' ? WAY_CHIP[c.entry].toLowerCase().replace('rsi', 'RSI') : f === 'trend' ? (c.withTrendOnly ? 'only with the 1-hour trend' : 'with or against the 1-hour trend') : f === 'stop' ? `stop ${pc(c.stopPct)}` : `take profit ${pc(c.targetPct)}`
 
 /**
  * `since` is your trades opened after your edit (or after you last kept it), oldest first; `learned` is what it

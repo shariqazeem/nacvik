@@ -24,7 +24,7 @@ import { asRule, ruleOf, type Made } from './rule'
 import { byOf, only, useTrades, type Trade, type Trades } from './trades'
 import { useDayTrades } from './useDayTrades'
 import { useWindow, type Lost } from './useWindow'
-import { address, count, ended, moneyOf, sideWords, within } from './words'
+import { address, count, ended, leftThen, moneyOf, sideWords, wholeWords, within } from './words'
 import './past.css'
 
 /**
@@ -549,6 +549,8 @@ function Result({ reel, lines, trade }: { reel: Reel; lines: Lines; trade: Trade
   const blank = on && !lines.way && 'blank'
   const fees = trade.view!.fee_open + (trade.view!.fee_close ?? 0)
   const from = alt?.from ?? ran.from
+  /** What of its way out came true. */
+  const left = trade.reason === 'rule' ? trade.view!.context?.left : null
   return (
     <>
       <h1 className={cx('num', last < 0 && 'lost', n > 0.004 && 'up', blank)}>{usd(n, { sign: true })}</h1>
@@ -561,7 +563,7 @@ function Result({ reel, lines, trade }: { reel: Reel; lines: Lines; trade: Trade
           <b>{lines.money}</b>, {alt ? 'the same as it was' : lines.theirs ? 'after fees' : <><span className="num">{usd(fees)}</span> in fees</>}
         </p>
       )}
-      <p className={cx('num', blank)}>{on && alt?.how !== 'skip' ? (at < from || !goesIn(alt) ? 'Waiting for its price' : at - from < 60_000 ? 'Just in' : `${forHow(at - from)} in`) : alt ? altWords(alt, lines, trade.by === 'you' && !lines.theirs) : `${ended(trade, lines.theirs)} after ${forHow(ran.to - ran.from)}.`}</p>
+      <p className={cx('num', blank)}>{on && alt?.how !== 'skip' ? (at < from || !goesIn(alt) ? 'Waiting for its price' : at - from < 60_000 ? 'Just in' : `${forHow(at - from)} in`) : alt ? altWords(alt, lines, trade.by === 'you' && !lines.theirs) : `${ended(trade, lines.theirs)} after ${forHow(ran.to - ran.from)}${wholeWords(leftThen(left))}.`}</p>
     </>
   )
 }

@@ -9,7 +9,8 @@ import { readWords } from './claude'
 import { coached } from './coach'
 import { inheritedOf, setKeep, tradesBy } from './inherit'
 import { learn, type Strategy } from './learn'
-import { testPastSoon, tryStrategy } from './past'
+import { timeOnly } from './own'
+import { stillReading, testPastSoon, tryStrategy } from './past'
 import { busyPairs } from './pairs'
 import { scrub } from './public'
 import { step } from './steps'
@@ -49,7 +50,15 @@ export async function readInto(text: string, wallet = ''): Promise<{ words: stri
   if (!all.length) throw new Error('Pacifica didn’t answer with its pairs. Try again in a minute.')
   const d = await teachDeps.readWords(words, all.map(m => m.symbol))
   if (!d.ok) return { ask: d.ask.trim().slice(0, 160) || 'Say when to go in: a level, a dip in a trend, a breakout, or a turn in RSI.' }
-  return { words, read: strategyOf(d, all, busy.length ? busy : all, words) }
+  const read = strategyOf(d, all, busy.length ? busy : all, words)
+  // Every condition it would go in on is one it can't read: there's nothing to give it yet, and it says why.
+  if (read.strategy.entry === 'own' && !read.strategy.own) {
+    const no = read.no ?? read.leftOut.find(x => x.why && x.what !== 'The hours' && x.what !== 'The days')
+    return { ask: no ? `It can’t go in on “${no.what}”. ${no.why}` : 'Say when to go in: what has to happen on the chart.' }
+  }
+  // A time of the day has no direction of its own: with both, it would only ever go one way.
+  if (read.strategy.entry === 'own' && timeOnly(read.strategy.own!) && read.strategy.sides.length > 1) return { ask: 'At a set time it goes one way: say if it buys or shorts.' }
+  return { words, read }
 }
 
 /**
@@ -57,10 +66,12 @@ export async function readInto(text: string, wallet = ''): Promise<{ words: stri
  * it trades. A number one of your rules changed says so.
  */
 export function shownRules(wallet: string, t: Pick<Taught, 'strategy' | 'rules'>): TaughtRule[] {
-  const now = new Map((coached(wallet, t.strategy, 'practice', { taken: false }).strategy.lines ?? []).map(l => [l.key, l.text]))
-  return t.rules.map(r => {
-    const text = now.get(`said-${r.key}`)
-    return text && text !== r.text ? { key: r.key, text, from: 'limit', note: 'From a rule you already made.' } : r
+  const lines = coached(wallet, t.strategy, 'practice', { taken: false }).strategy.lines ?? []
+  if (!lines.length) return t.rules
+  return lines.map(l => {
+    const key = l.key.replace(/^said-/, '')
+    const r = t.rules.find(x => x.key === key)
+    return r?.text === l.text ? r : { key, text: l.text, from: 'limit' as const, note: 'From a rule you already made.' }
   })
 }
 
@@ -69,6 +80,12 @@ export async function testDraft(wallet: string, id: number): Promise<PastRun | n
   const d = draftOf(wallet, id)
   if (!d) throw new Error('Read your words again first: this one is gone.')
   return teachDeps.test(wallet, d.strategy).catch(() => null)
+}
+
+/** Whether that test waits for prices from further back: they're being read, so the screen says so and asks again. */
+export function draftReading(wallet: string, id: number): boolean {
+  const d = draftOf(wallet, id)
+  return d != null && stillReading(coached(wallet, d.strategy, 'practice', { taken: false }).strategy)
 }
 
 /** You give it: it trades by your words from now, starting with its practice. */

@@ -31,7 +31,8 @@ export type ReplayTrade = {
   openedAt: number
   closedAt: number
   pnl: number
-  reason: 'manual' | 'stop' | 'target' | 'liquidated' | null
+  /** 'rule': the way out its strategy gave it (an agent's trade only). */
+  reason: 'manual' | 'stop' | 'target' | 'rule' | 'liquidated' | null
   hi: number
   lo: number
   fees: number
@@ -203,6 +204,7 @@ export function movesOf(t: ReplayTrade, candles: Candle[], tf: Frame): Move[] {
   if (t.reason === 'stop') moves.push({ key: 'exit', name: 'Exit', line: `The stop filled at ${ex}, ${after} in. The loss ${its ? 'it' : 'you'} chose.`, verdict: 'right', ms: close })
   else if (t.reason === 'target') moves.push({ key: 'exit', name: 'Exit', line: `Take profit filled at ${ex}, ${after} in.`, verdict: 'right', ms: close })
   else if (t.reason === 'liquidated') moves.push({ key: 'exit', name: 'Exit', line: `Liquidated at ${ex}, ${after} in.`, verdict: 'cost', ms: close })
+  else if (t.reason === 'rule') moves.push({ key: 'exit', name: 'Exit', line: `Its rule closed it at ${ex}, ${after} in.`, verdict: 'right', ms: close })
   else moves.push({ key: 'exit', name: 'Exit', line: t.pnl >= 0 ? (t.call ? `It closed at ${ex}, ${after} in, up.` : `${its ? 'It' : 'You'} closed at ${ex} for ${usd(t.pnl, { sign: true })}, ${after} in.`) : `${its ? 'It' : 'You'} closed at ${ex}, ${after} in, before the stop.`, verdict: t.pnl >= 0 ? 'right' : 'note', ms: close })
   return moves
 }

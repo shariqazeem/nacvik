@@ -1,7 +1,10 @@
 import './env'
 import { budgetNotice } from '@/lib/agent/budget'
+import { isWriting } from '@/lib/agent/mind'
 import { afterClose, agentsTick, relearnOlder } from '@/lib/agent/trader'
 import { announceAll } from '@/lib/agent/gates'
+import { leavePractice } from '@/lib/agent/leaving'
+import { busyPairs } from '@/lib/agent/pairs'
 import { driftAll, pastAll, pastDeps } from '@/lib/agent/past'
 import { beat, LOOK_SEC } from '@/lib/agent/steps'
 import { now } from '@/lib/db'
@@ -9,6 +12,7 @@ import { reconcileOrders, watchReal } from '@/lib/live/closes'
 import { historyRound } from '@/lib/live/learnreal'
 import { liveTick } from '@/lib/live/real'
 import { bePatient } from '@/lib/patient'
+import { olderAhead } from '@/lib/markets/history'
 import { withPriority } from '@/lib/markets/pacbudget'
 import { pricesFor } from '@/lib/markets/universe'
 import { allOpen, tick } from '@/lib/practice/book'
@@ -93,6 +97,13 @@ async function practiceLook() {
   practising = true
   try {
     try {
+      // The ways out you gave it, before it looks for another trade: a pair it leaves now is free again.
+      const left = await withPriority('background', () => leavePractice())
+      if (left) log(`practice trades closed by their rule: ${left}`)
+    } catch (e) {
+      log('leaving failed', e instanceof Error ? e.message : e)
+    }
+    try {
       // Practice reads wait for room in Pacifica's window, so the charts people are looking at come first. A busy
       // window skips one agent's look for a minute (each look is caught on its own).
       const n = await withPriority('background', () => agentsTick())
@@ -132,6 +143,13 @@ async function testRound() {
     driftAll()
   } catch (e) {
     log('past prices failed', e instanceof Error ? e.message : e)
+  }
+  try {
+    // One page a minute of the busiest pairs' longer charts, until they're all kept: a strategy that looks far back is tested at once.
+    const page = await olderAhead((await busyPairs()).map(p => p.symbol))
+    if (page) log(`older prices kept: ${page}`)
+  } catch (e) {
+    log('older prices failed', e instanceof Error ? e.message : e)
   } finally {
     testing = false
   }
@@ -157,8 +175,9 @@ async function loop() {
       if (!following) void follow().then(realLook)
       void testRound()
       try {
-        // Strategies from older writing rules, one a minute until none is left.
-        if (relearnOlder()) log('asked Claude to write a strategy from older writing rules again')
+        // Strategies from older writing rules, one a minute until none is left. An account with too few trades that count has nothing to write one from.
+        const again = relearnOlder()
+        if (again && isWriting(again)) log('asked Claude to write a strategy from older writing rules again')
       } catch (e) {
         log('relearn failed', e instanceof Error ? e.message : e)
       }

@@ -4,6 +4,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { kept } from './ledger'
 import { klineReply, uptrend } from './uptrend'
 import bs58 from 'bs58'
 import nacl from 'tweetnacl'
@@ -215,8 +216,10 @@ const { verdictDeps } = await import('../lib/agent/verdict')
 const { stepsOf } = await import('../lib/agent/steps')
 const { forgetSpotPrices } = await import('../lib/coingecko')
 const push = await import('../lib/push/notify')
+const { unread } = await import('../lib/live/store')
 const { fillsOf } = await import('../lib/live/history')
 const { utcDay } = await import('../lib/live/limits')
+const { closedCandles } = await import('../lib/markets/history')
 const { resetBudget } = await import('../lib/markets/pacbudget')
 
 const owner = nacl.sign.keyPair()
@@ -721,6 +724,12 @@ test('a close the exchange never confirmed is looked up: done, it says so; not t
     assert.deepEqual([lastRow().state, lastRow().order_id], ['unknown', null])
     halfOnce = true
     await assert.rejects(real.closePosition(wallet, 'SOL'), /^Error: Only part of your SOL long closed\. Look again in a moment, then close the rest\.$/)
+    // That half went, so it isn't put down as failed while the history takes its time, and once it's there the row says so.
+    later(400)
+    fills = []
+    assert.equal(await look(0), 'unknown')
+    fills = [{ ...filled({ side: 'close_long' }), amount: String(Number(sent.at(-1)!.body.amount) / 2) }]
+    assert.deepEqual([await look(120), lastRow().error], ['sent', 'Only part of it closed.'])
     // What's left closes on the next tap.
     await real.closePosition(wallet, 'SOL')
     assert.deepEqual([positions.length, lastRow().state], [0, 'sent'])
@@ -759,6 +768,11 @@ test('its close filled in part and you added to the position since: the next one
     positions = [position('1.63')]
     await real.closePosition(wallet, 'SOL', 'agent', its)
     assert.deepEqual([sent.at(-1)!.body.amount, sent.at(-1)!.body.reduce_only], ['0.29', true])
+    // Worked out for a position of another size: you changed it since, so nothing goes, and the next look works it out again.
+    positions = [position('1.10')]
+    const before = sent.length
+    await assert.rejects(real.closePosition(wallet, 'SOL', 'agent', { ...its, of: '1.34' }), real.ItChangedError)
+    assert.equal(sent.length, before)
     // Taken, and no read answered to see what it did; then the position changed: nothing goes until the history says.
     db().prepare("DELETE FROM live_orders WHERE wallet = ? AND who = 'agent' AND reduce_only = 1").run(wallet)
     positions = [position('0.58')]
@@ -800,6 +814,31 @@ test('an order of yours the exchange took and never filled isn’t kept as a tra
     assert.equal(lastRow().close_reason, 'unfilled')
     real.forgetReads(wallet)
     assert.equal((await real.realView(wallet)).orders[0].error, 'The exchange took it and never filled it.')
+
+    // Nor does it take its price from a position that isn't its: one of yours from before, which the live stream still
+    // shows, or one bigger than it ordered, opened at that moment.
+    aMinuteLater()
+    for (const p of [{ amount: '0.20', created_at: clock() - 600_000 }, { amount: '3.00', created_at: clock() + 500 }]) {
+      positions = []
+      neverFillsOnce = true
+      onLeverage = () => (positions = [{ symbol: 'SOL', side: 'bid', entry_price: '71.20', margin: '0', funding: '0', isolated: false, liquidation_price: null, ...p }])
+      const no = await real.placeOrder(wallet, 'you', { symbol: 'SOL', side: 'long', marginUsd: 6, leverage: 3, stopPct: 0.02 }, { waitFill: true })
+      assert.deepEqual([no.fill, lastRow().fill, lastRow().order_id], [null, null, no.orderId])
+      db().prepare('DELETE FROM live_orders WHERE order_id = ?').run(no.orderId)
+    }
+    // One that fills in pieces gets the price of all of it, not the first piece's.
+    aMinuteLater()
+    const filling = (amount: string, entry_price: string) => [{ symbol: 'SOL', side: 'bid', amount, entry_price, margin: '0', funding: '0', isolated: false, liquidation_price: null, created_at: clock() }]
+    positions = []
+    neverFillsOnce = true
+    onLeverage = () => {
+      positions = filling('0.10', '70.90')
+      setTimeout(() => (positions = filling(String(sent.at(-1)!.body.amount), '70.95')), 600)
+    }
+    const whole = await real.placeOrder(wallet, 'you', { symbol: 'SOL', side: 'long', marginUsd: 6, leverage: 3, stopPct: 0.02 }, { waitFill: true })
+    assert.deepEqual([whole.fill, lastRow().fill], [70.95, 70.95])
+    db().prepare('DELETE FROM live_orders WHERE order_id = ?').run(whole.orderId)
+    positions = []
 
     // One that did fill, and whose position took too long to show, gets its price.
     aMinuteLater()
@@ -1102,6 +1141,203 @@ test('the engine: off does nothing; ask writes one proposal and never orders; au
   real.setAgentMode(wallet, 'off')
   // Claude's yes stands for ten minutes; the next test asks afresh.
   db().prepare('DELETE FROM agent_verdicts WHERE wallet = ?').run(wallet)
+})
+
+test('a strategy of your own conditions: it goes in when they come true, once for that moment, whatever became of the trade', async () => {
+  const first = (db().prepare('SELECT COALESCE(MAX(id), 0) AS n FROM live_orders').get() as { n: number }).n
+  // Something that became true on the last candle that closed: its close passed the price between the last two.
+  const [was, last] = (await closedCandles('SOL')).slice(-2)
+  const up = last.c > was.c
+  const own = { long: [[{ a: { of: 'close', tf: '15m' }, is: up ? 'crosses-above' : 'crosses-below', b: { of: 'number', tf: '15m', n: (was.c + last.c) / 2 } }]] }
+  const strategy = { by: 'you', markets: [{ id: 'pac-SOL', symbol: 'SOL', maxLeverage: 20 }], only: true, sides: ['long'], withTrendOnly: false, entry: 'own', own, maxMove1h: 1, leverage: 3, marginPct: 0.1, stopPct: 0.02, targetPct: 0.04, cooldownMin: 30, maxPerDay: 6, rules: [] }
+  const { learned } = db().prepare('SELECT learned FROM agents WHERE wallet = ?').get(wallet) as { learned: string }
+  db().prepare('UPDATE agents SET learned = ? WHERE wallet = ?').run(JSON.stringify({ strategy }), wallet)
+  // The orders of the tests before this one were an earlier moment's.
+  const hourBack = (by: number) => db().prepare('UPDATE live_orders SET at = at + ?, closed_at = closed_at + ? WHERE wallet = ? AND id <= ?').run(by, by, wallet, first)
+  hourBack(-3600)
+  let given: { myConditions?: { condition: string; holds: boolean }[]; read?: { own?: unknown } } = {}
+  const callTrade = verdictDeps.callTrade
+  process.env.ANTHROPIC_API_KEY = 'test-only-not-a-key'
+  verdictDeps.callTrade = async setup => ((given = setup as typeof given), { take: true, why: 'Your conditions came true.' })
+  try {
+    unlock('auto')
+    aMinuteLater()
+    assert.deepEqual(await real.liveTick(), { placed: 1, proposed: 0 })
+    assert.equal((sent.at(-1)!.body.stop_loss as { stop_price: string }).stop_price, '69.42')
+    // Claude was told which condition, and that it holds; the raw values beside it aren't given twice.
+    assert.equal(given.myConditions?.length, 1)
+    assert.match(given.myConditions![0].condition, up ? /^price crosses above \$/ : /^price crosses below \$/)
+    assert.equal(given.myConditions![0].holds, true)
+    assert.equal(given.read?.own, undefined)
+    // Closed a minute later, with the same candle still the last one: that moment has had its trade.
+    await real.closePosition(wallet, 'SOL')
+    db().prepare("UPDATE live_orders SET closed_at = at + 60, exit = 0, pnl = 0, close_reason = 'closed' WHERE wallet = ? AND id > ? AND reduce_only = 0").run(wallet, first)
+    aMinuteLater()
+    assert.deepEqual(await real.liveTick(), { placed: 0, proposed: 0 })
+    // Had that order been an earlier moment's, this one would have its own.
+    db().prepare('UPDATE live_orders SET at = at - 3600, closed_at = closed_at - 3600 WHERE wallet = ? AND id > ?').run(wallet, first)
+    aMinuteLater()
+    assert.deepEqual(await real.liveTick(), { placed: 1, proposed: 0 })
+    await real.closePosition(wallet, 'SOL')
+  } finally {
+    delete process.env.ANTHROPIC_API_KEY
+    verdictDeps.callTrade = callTrade
+    real.setAgentMode(wallet, 'off')
+    db().prepare('DELETE FROM agent_verdicts WHERE wallet = ?').run(wallet)
+    db().prepare('DELETE FROM live_orders WHERE id > ?').run(first)
+    hourBack(3600)
+    db().prepare('UPDATE agents SET learned = ? WHERE wallet = ?').run(learned, wallet)
+  }
+})
+
+test('a way out of your own goes in with the trade: it closes by the one you said yes to, whatever its rules say by then, and its end says so', async () => {
+  const first = (db().prepare('SELECT COALESCE(MAX(id), 0) AS n FROM live_orders').get() as { n: number }).n
+  const strategy = { by: 'you', markets: [{ id: 'pac-SOL', symbol: 'SOL', maxLeverage: 20 }], only: true, sides: ['long'], withTrendOnly: false, entry: 'trend', own: { leave: { after: 60 } }, maxMove1h: 1, leverage: 3, marginPct: 0.1, stopPct: 0.02, targetPct: 0.3, cooldownMin: 30, maxPerDay: 6, rules: [] }
+  const { learned } = db().prepare('SELECT learned FROM agents WHERE wallet = ?').get(wallet) as { learned: string }
+  const rules = (own: unknown) => db().prepare('UPDATE agents SET learned = ? WHERE wallet = ?').run(JSON.stringify({ strategy: { ...strategy, own } }), wallet)
+  const its = () => db().prepare("SELECT * FROM live_orders WHERE wallet = ? AND who = 'agent' AND reduce_only = 0 ORDER BY id DESC LIMIT 1").get(wallet) as Parameters<typeof closes.keepStop>[0]
+  const clock = Date.now
+  /** The engine's look at its open trades, that many minutes from now. */
+  const look = async (min: number) => {
+    Date.now = () => clock() + min * 60_000
+    real.forgetReads(wallet)
+    try {
+      return await closes.watchReal()
+    } finally {
+      Date.now = clock
+    }
+  }
+  const fill = (order: number, side: string, price: number, at: number, pnl = 0) => ({ order_id: order, client_order_id: null, symbol: 'SOL', side, amount: its().amount, price: String(price), entry_price: '70.9', fee: '0', pnl: String(pnl), cause: 'normal', created_at: at })
+  const callTrade = verdictDeps.callTrade
+  process.env.ANTHROPIC_API_KEY = 'test-only-not-a-key'
+  let told: string[] = []
+  verdictDeps.callTrade = async setup => ((told = (setup as { rules?: string[] }).rules ?? []), { take: true, why: 'The trend holds.' })
+  positions = []
+  openOrders = []
+  fills = []
+  db().prepare('DELETE FROM live_proposals WHERE wallet = ?').run(wallet)
+  try {
+    rules({ leave: { after: 60 } })
+    unlock('ask')
+    assert.deepEqual(await real.liveTick(), { placed: 0, proposed: 1 })
+    const [p] = (await real.realView(wallet)).proposals
+    // The question says how it would close, and nothing of a take profit that's only as far as one goes.
+    const [q] = real.realProposals(wallet)
+    assert.deepEqual([q.id, q.closes, q.target, q.bestUsd, p.target != null], [p.id, 'after 1 hour', null, null, true])
+    // Its rules change while the question stands.
+    rules({ leave: { after: 600 } })
+    const { leave_by } = db().prepare('SELECT leave_by FROM live_proposals WHERE id = ?').get(p.id) as { leave_by: string }
+    await real.answerProposal(wallet, p.id, 'place')
+    // As the question had it, with the candle its setup was on.
+    const kept = JSON.parse(its().leave_by!) as { after: number; from: number }
+    assert.deepEqual([its().leave_by, kept.after, kept.from % 900_000], [leave_by, 60, 0])
+    assert.ok(nowSec() * 1000 - kept.from < 900_000 + 20_000)
+    assert.equal(its().leave_now, null)
+    // Its open trade says the same, from its first second on; its take profit went out with the order.
+    const shown = async () => ((real.forgetReads(wallet), await real.realView(wallet)).positions.map(x => [x.who, x.closes, x.closing, x.target, x.stop != null]))
+    assert.deepEqual(await shown(), [['agent', 'after 1 hour', undefined, null, true]])
+    assert.ok(Number(its().target) > 90)
+    db().prepare('UPDATE live_orders SET leave_now = ? WHERE id = ?').run(JSON.stringify({ at: 1, words: '1 hour has passed' }), its().id)
+    assert.deepEqual(await shown(), [['agent', 'after 1 hour', '1 hour has passed', null, true]])
+    db().prepare('UPDATE live_orders SET leave_now = NULL WHERE id = ?').run(its().id)
+    const opened = Date.now()
+    fills = [fill(its().order_id!, 'open_long', 70.9, opened)]
+    const n = sent.length
+    assert.equal(await look(59), 0)
+    assert.deepEqual([sent.length, positions.length], [n, 1], 'not yet')
+    // You switch it off meanwhile: no new trades, and the one that's open still closes as you said.
+    real.setAgentMode(wallet, 'off')
+    // An hour on it sends one reduce-only close, for what's its own.
+    await look(61)
+    assert.equal(sent.length, n + 1)
+    assert.deepEqual([sent.at(-1)!.body.reduce_only, sent.at(-1)!.body.side, sent.at(-1)!.body.amount], [true, 'ask', its().amount])
+    assert.equal(positions.length, 0)
+    assert.equal((JSON.parse(its().leave_now!) as { words: string }).words, '1 hour has passed')
+    const close = db().prepare("SELECT who, why, close_reason, order_id FROM live_orders WHERE wallet = ? AND reduce_only = 1 ORDER BY id DESC LIMIT 1").get(wallet) as { who: string; why: string; close_reason: string; order_id: number }
+    assert.deepEqual([close.who, close.why, close.close_reason], ['agent', 'Closed by its rule: 1 hour has passed.', 'rule'])
+    // How it ended is in the fills. Its price is past the stop by then: still its rule, it was that order.
+    fills = [...fills, fill(close.order_id, 'close_long', 69.3, clock() + 61 * 60_000, -0.24)]
+    assert.equal(await look(63), 1)
+    assert.deepEqual([its().close_reason, its().pnl], ['rule', -0.24])
+    assert.ok(stepsOf(wallet, { account: 'real' }).some(x => x.text === 'I closed my SOL long by its rule (1 hour has passed) at $69.30: −$0.24 after fees.'), stepsOf(wallet, { account: 'real' }).slice(0, 3).map(x => x.text).join(' | '))
+    const { title, body } = notices('close').at(-1)!
+    assert.deepEqual([title, body], ['Your agent’s SOL long closed by its rule', 'Real money: closed at $69.30, −$0.24 after fees. 1 hour has passed.'])
+    assert.deepEqual((await real.realView(wallet)).orders.find(o => o.id === its().id)?.closed?.how, 'rule')
+    assert.equal(await look(64), 0, 'read once')
+    assert.equal(sent.length, n + 1)
+    assert.ok(Array.isArray(told))
+  } finally {
+    Date.now = clock
+    delete process.env.ANTHROPIC_API_KEY
+    verdictDeps.callTrade = callTrade
+    real.setAgentMode(wallet, 'off')
+    positions = []
+    openOrders = []
+    fills = []
+    db().prepare('DELETE FROM agent_verdicts WHERE wallet = ?').run(wallet)
+    db().prepare('DELETE FROM live_proposals WHERE wallet = ?').run(wallet)
+    db().prepare('DELETE FROM live_orders WHERE id > ?').run(first)
+    db().prepare('UPDATE agents SET learned = ? WHERE wallet = ?').run(learned, wallet)
+    real.forgetReads(wallet)
+    resetBudget()
+  }
+})
+
+test('what closes a trade has come true before it goes in: not opened by itself, and a yes that comes too late sends nothing', async () => {
+  const strategy = { by: 'you', markets: [{ id: 'pac-SOL', symbol: 'SOL', maxLeverage: 20 }], only: true, sides: ['long'], withTrendOnly: false, entry: 'trend', maxMove1h: 1, leverage: 3, marginPct: 0.1, stopPct: 0.02, targetPct: 0.3, cooldownMin: 30, maxPerDay: 6, rules: [] }
+  const { learned } = db().prepare('SELECT learned FROM agents WHERE wallet = ?').get(wallet) as { learned: string }
+  const first = (db().prepare('SELECT COALESCE(MAX(id), 0) AS n FROM live_orders').get() as { n: number }).n
+  const hourOf = (ms: number) => (ms % 86_400_000) / 3_600_000
+  const clock = Date.now
+  const next = (Math.floor(clock() / 900_000) + 1) * 900_000
+  const callTrade = verdictDeps.callTrade
+  process.env.ANTHROPIC_API_KEY = 'test-only-not-a-key'
+  const last = (db().prepare('SELECT COALESCE(MAX(id), 0) AS n FROM agent_steps').get() as { n: number }).n
+  const steps = () => (db().prepare('SELECT text FROM agent_steps WHERE wallet = ? AND id > ? ORDER BY id DESC').all(wallet, last) as { text: string }[]).map(x => x.text)
+  positions = []
+  openOrders = []
+  fills = []
+  db().prepare('DELETE FROM live_proposals WHERE wallet = ?').run(wallet)
+  db().prepare('UPDATE agents SET learned = ? WHERE wallet = ?').run(JSON.stringify({ strategy: { ...strategy, own: { leave: { at: hourOf(next) } } } }), wallet)
+  try {
+    // On its own, with Claude taking until just after the moment it would have been closed.
+    unlock('auto')
+    aMinuteLater()
+    const n = sent.length
+    verdictDeps.callTrade = async () => ((Date.now = () => next + 1_000), { take: true, why: 'The trend holds.' })
+    const look = await real.liveTick()
+    Date.now = clock
+    assert.deepEqual([look, sent.length], [{ placed: 0, proposed: 0 }, n])
+    assert.match(steps()[0], /^I passed on SOL: what closes that trade came true already \(it’s \d\d:(00|15|30|45) UTC\)\.$/)
+    // Asked in time, and answered after that moment.
+    db().prepare('DELETE FROM agent_verdicts WHERE wallet = ?').run(wallet)
+    verdictDeps.callTrade = async () => ({ take: true, why: 'The trend holds.' })
+    unlock('ask')
+    real.forgetReads(wallet)
+    assert.deepEqual(await real.liveTick(), { placed: 0, proposed: 1 })
+    const [q] = real.realProposals(wallet)
+    const past = Date.now() - 60_000
+    db().prepare('UPDATE live_proposals SET leave_by = ? WHERE id = ?').run(JSON.stringify({ at: hourOf(past), from: past - 60_000 }), q.id)
+    await assert.rejects(real.answerProposal(wallet, q.id, 'place'), /^Error: What closes this trade came true already \(it’s \d\d:\d\d UTC\), so nothing was sent\. Your agent asks again if the setup comes back\.$/)
+    assert.equal(sent.length, n)
+    assert.equal((db().prepare('SELECT status FROM live_proposals WHERE id = ?').get(q.id) as { status: string }).status, 'expired')
+    assert.deepEqual(real.realProposals(wallet), [])
+    assert.match(steps()[0], /^I passed on SOL: what closes that trade came true already/)
+    // It isn't taken for a no of yours: it's free to ask again.
+    await assert.rejects(real.answerProposal(wallet, q.id, 'place'), /That question ran out/)
+  } finally {
+    Date.now = clock
+    delete process.env.ANTHROPIC_API_KEY
+    verdictDeps.callTrade = callTrade
+    real.setAgentMode(wallet, 'off')
+    db().prepare('DELETE FROM agent_verdicts WHERE wallet = ?').run(wallet)
+    db().prepare('DELETE FROM agent_steps WHERE wallet = ? AND id > ?').run(wallet, last)
+    db().prepare('DELETE FROM live_proposals WHERE wallet = ?').run(wallet)
+    db().prepare('DELETE FROM live_orders WHERE id > ?').run(first)
+    db().prepare('UPDATE agents SET learned = ? WHERE wallet = ?').run(learned, wallet)
+    real.forgetReads(wallet)
+    resetBudget()
+  }
 })
 
 test('switching your agent while its look is still asking Claude: to ask first, nothing is sent; to off, nothing is proposed', async () => {
@@ -1541,10 +1777,108 @@ test('with real money it waits after a loss as its rules say, waits for a close 
     fresh()
     assert.deepEqual(await real.liveTick(), { placed: 0, proposed: 1 })
 
+    // With a way out of your own, one that rule closed at a loss starts no wait, unless you asked for one after any loss.
+    const rules = (o: object) => (db().prepare('UPDATE agents SET learned = ? WHERE wallet = ?').run(JSON.stringify({ strategy: { ...strategy, ...o } }), wallet), unlock('ask'), fresh())
+    db().prepare("UPDATE live_orders SET closed_at = ?, close_reason = 'rule' WHERE id = ?").run(t - 60, sol)
+    rules({ own: { leave: { after: 240 } } })
+    assert.deepEqual(await real.liveTick(), { placed: 0, proposed: 1 })
+    rules({ own: { leave: { after: 240 } }, anyLoss: true })
+    assert.deepEqual(await real.liveTick(), { placed: 0, proposed: 0 })
+    rules({})
+    assert.deepEqual(await real.liveTick(), { placed: 0, proposed: 0 }, 'without a way out every loss is waited after')
+    // Stopped out, it waits, and a win on another pair since doesn't end that.
+    db().prepare("UPDATE live_orders SET closed_at = ?, close_reason = 'stop' WHERE id = ?").run(t - 120, sol)
+    db().prepare("INSERT INTO live_orders (wallet, who, symbol, side, amount, notional, leverage, stop, state, order_id, at, closed_at, exit, pnl, close_reason) VALUES (?, 'agent', 'ETH', 'long', '0.01', 30, 3, '2900', 'sent', 777002, ?, ?, 3100, 0.6, 'target')").run(wallet, t - 4_000, t - 60)
+    rules({ own: { leave: { after: 240 } } })
+    assert.deepEqual(await real.liveTick(), { placed: 0, proposed: 0 })
+    db().prepare('DELETE FROM live_orders WHERE order_id = 777002').run()
+    db().prepare('UPDATE live_orders SET closed_at = ? WHERE id = ?').run(t - 31 * 60, sol)
+    rules({})
+    assert.deepEqual(await real.liveTick(), { placed: 0, proposed: 1 })
+
     // A trade of its own whose position is gone, its close not read yet: it waits for the close before the next one.
     db().prepare("INSERT INTO live_orders (wallet, who, symbol, side, amount, notional, leverage, stop, state, order_id, at) VALUES (?, 'agent', 'ETH', 'long', '0.01', 30, 3, '2900', 'sent', 777002, ?)").run(wallet, t - 300)
     fresh()
     assert.deepEqual(await real.liveTick(), { placed: 0, proposed: 0 })
+    // The same while what you added to it is still open: once it has sent its own close, whatever became of that, and while
+    // something changed there that the history doesn't explain. One the exchange refused closed nothing.
+    positions = [{ symbol: 'ETH', side: 'bid', amount: '0.03', entry_price: '3000', margin: '0', funding: '0', isolated: false, liquidation_price: null, created_at: (t - 300) * 1000 }]
+    openOrders = [{ order_id: 7, symbol: 'ETH', side: 'ask', price: '0', initial_amount: '0', stop_price: '2990', order_type: 'stop_loss_market', reduce_only: true, created_at: (t - 300) * 1000 }]
+    const ways = { asIs: 1, refused: 1, sent: 0, unknown: 0, unread: 0 }
+    const eth = (db().prepare('SELECT id FROM live_orders WHERE order_id = 777002').get() as { id: number }).id
+    const its = db().prepare("INSERT INTO live_orders (wallet, who, symbol, side, amount, notional, leverage, reduce_only, state, held, client_id, at) VALUES (?, 'agent', 'ETH', 'long', '0.01', 30, 3, 1, ?, '0.04', '777003', ?)")
+    for (const [way, proposed] of Object.entries(ways)) {
+      db().prepare("DELETE FROM live_orders WHERE client_id = '777003'").run()
+      if (way === 'unread') unread.add(eth)
+      else if (way !== 'asIs') its.run(wallet, way === 'refused' ? 'failed' : way, t - 60)
+      fresh()
+      assert.deepEqual(await real.liveTick(), { placed: 0, proposed }, way)
+    }
+    unread.delete(eth)
+    db().prepare("DELETE FROM live_orders WHERE client_id = '777003'").run()
+    // Nobody knows what became of an order of its own: it can have filled and stopped out already, so the next one waits.
+    const lost = Number(db().prepare("INSERT INTO live_orders (wallet, who, symbol, side, amount, notional, leverage, stop, state, client_id, at) VALUES (?, 'agent', 'BTC', 'long', '0.001', 98, 3, '96000', 'unknown', '777004', ?)").run(wallet, t - 5).lastInsertRowid)
+    for (const [state, proposed] of [['unknown', 0], ['sending', 0], ['sent', 0], ['failed', 1]] as const) {
+      db().prepare('UPDATE live_orders SET state = ? WHERE id = ?').run(state, lost)
+      fresh()
+      assert.deepEqual(await real.liveTick(), { placed: 0, proposed }, state)
+    }
+    // Put down as not filled, it holds the next one until the history can't be late any more: it may have stopped out within minutes.
+    for (const [ago, proposed] of [[310, 0], [970, 0], [1_000, 1]] as const) {
+      db().prepare("UPDATE live_orders SET state = 'failed', error = 'It didn’t go through: the exchange shows no fill for it.', at = ? WHERE id = ?").run(t - ago, lost)
+      fresh()
+      assert.deepEqual(await real.liveTick(), { placed: 0, proposed }, `${ago} s`)
+    }
+    db().prepare('UPDATE live_orders SET error = NULL WHERE id = ?').run(lost)
+    // An end the exchange never shows holds the next one for as long as the longest wait after a loss, and no longer.
+    db().prepare('UPDATE live_orders SET at = at - 86400 WHERE id = ?').run(sol)
+    for (const [hours, proposed] of [[4, 0], [4.5, 1]] as const) {
+      db().prepare("UPDATE live_orders SET state = 'sent', at = ? WHERE id = ?").run(t - hours * 3_600, lost)
+      fresh()
+      assert.deepEqual(await real.liveTick(), { placed: 0, proposed }, `${hours} hours`)
+    }
+    db().prepare('UPDATE live_orders SET at = ? WHERE id = ?').run(t - 5, lost)
+    unlock('auto')
+    db().prepare("UPDATE live_orders SET state = 'unknown' WHERE id = ?").run(lost)
+    db().prepare('UPDATE live_orders SET closed_at = NULL, exit = NULL, pnl = NULL, close_reason = NULL WHERE id IN (?, ?)').run(eth, lost)
+    fresh()
+    await assert.rejects(real.placeOrder(wallet, 'agent', { symbol: 'SOL', side: 'long', marginUsd: 4, leverage: 3, stopPct: 0.02 }), /^Error: My last order isn’t confirmed yet, and I find out what became of it before I make another\. Nothing was sent\.$/)
+    db().prepare('DELETE FROM live_orders WHERE id = ?').run(lost)
+    // Its own order waited long for its turn at the exchange: it doesn't hold itself up.
+    const clock = Date.now
+    const [there, lines] = [positions, openOrders]
+    onLeverage = () => (Date.now = () => clock() + 30_000)
+    try {
+      await real.placeOrder(wallet, 'agent', { symbol: 'SOL', side: 'long', marginUsd: 4, leverage: 3, stopPct: 0.02 })
+    } finally {
+      Date.now = clock
+      onLeverage = null
+    }
+    assert.deepEqual([lastRow().state, lastRow().close_reason], ['sent', null])
+    db().prepare('DELETE FROM live_orders WHERE id = ?').run(lastRow().id)
+    positions = there
+    openOrders = lines
+    // Closed only as its next order was about to go: that one doesn't.
+    unlock('auto')
+    db().prepare('UPDATE live_orders SET closed_at = NULL, exit = NULL, pnl = NULL, close_reason = NULL WHERE id = ?').run(eth)
+    fresh()
+    const n = sent.length
+    // Still there, with something changed in it that nobody has read yet: that's what it says.
+    unread.add(eth)
+    await assert.rejects(real.placeOrder(wallet, 'agent', { symbol: 'SOL', side: 'long', marginUsd: 4, leverage: 3, stopPct: 0.02 }), /^Error: Something changed in a trade I have open, and I find out what before I make another\. Nothing was sent\.$/)
+    unread.delete(eth)
+    onLeverage = () => unread.add(eth)
+    await assert.rejects(real.placeOrder(wallet, 'agent', { symbol: 'SOL', side: 'long', marginUsd: 4, leverage: 3, stopPct: 0.02 }), /^Error: Something changed in a trade I have open/)
+    db().prepare('DELETE FROM live_orders WHERE id = ?').run(lastRow().id)
+    unread.delete(eth)
+    onLeverage = () => (positions = [])
+    await assert.rejects(real.placeOrder(wallet, 'agent', { symbol: 'SOL', side: 'long', marginUsd: 4, leverage: 3, stopPct: 0.02 }), /^Error: Another trade of mine closed just before my SOL order went, and I read how it went before I make the next one\. Nothing was sent\.$/)
+    assert.equal(sent.slice(n).filter(x => x.url.endsWith('/orders/create_market')).length, 0)
+    assert.equal(lastRow().state, 'failed')
+    db().prepare('DELETE FROM live_orders WHERE id = ?').run(lastRow().id)
+    unlock('ask')
+    positions = []
+    openOrders = []
     db().prepare("UPDATE live_orders SET closed_at = ?, exit = 3000, pnl = 0.2, close_reason = 'target' WHERE order_id = 777002").run(t - 3_600)
     fresh()
     assert.deepEqual(await real.liveTick(), { placed: 0, proposed: 1 })
@@ -1556,6 +1890,7 @@ test('with real money it waits after a loss as its rules say, waits for a close 
     assert.ok(stepsOf(wallet, { account: 'real' }).some(x => x.text === 'I couldn’t read today’s result, so I can’t check my day stop. I’m waiting until I can.'))
   } finally {
     balanceDown = false
+    onLeverage = null
     verdictDeps.callTrade = callTrade
     delete process.env.ANTHROPIC_API_KEY
     db().prepare('DELETE FROM live_orders WHERE wallet = ? AND order_id IN (777001, 777002)').run(wallet)
@@ -1597,7 +1932,11 @@ test('an order nobody has confirmed yet counts in its trades for the day', async
   positions = []
   openOrders = []
   unlock('ask')
-  const id = Number(db().prepare("INSERT INTO live_orders (wallet, who, symbol, side, amount, notional, leverage, stop, state, client_id, at) VALUES (?, 'agent', 'ETH', 'long', '0.01', 30, 3, '2900', 'unknown', 'x', ?)").run(wallet, Math.max(dayStart, nowSec() - 200)).lastInsertRowid)
+  const at = Math.max(dayStart, nowSec() - 200)
+  const id = Number(db().prepare("INSERT INTO live_orders (wallet, who, symbol, side, amount, notional, leverage, stop, state, client_id, at) VALUES (?, 'agent', 'ETH', 'long', '0.01', 30, 3, '2900', 'unknown', 'x', ?)").run(wallet, at).lastInsertRowid)
+  // Its position is there, with its stop: what it could have closed at doesn't hold the next one.
+  positions = [{ symbol: 'ETH', side: 'bid', amount: '0.01', entry_price: '3000', margin: '0', funding: '0', isolated: false, liquidation_price: null, created_at: at * 1000 }]
+  openOrders = [{ order_id: 7, symbol: 'ETH', side: 'ask', price: '0', initial_amount: '0', stop_price: '2990', order_type: 'stop_loss_market', reduce_only: true, created_at: at * 1000 }]
   try {
     real.forgetReads(wallet)
     assert.deepEqual(await real.liveTick(), { placed: 0, proposed: 0 }, 'its last one for today may have gone through')
@@ -2038,7 +2377,7 @@ test('your agent’s open trade is its own from the first look: the live stream 
   Object.assign(globalThis, { WebSocket: Line })
   process.env.PAC_STREAM = 'on'
   const at = nowSec() - 2 * 86_400
-  const wallets = [0, 1, 2].map(() => bs58.encode(nacl.sign.keyPair().publicKey))
+  const wallets = [0, 1, 2, 3].map(() => bs58.encode(nacl.sign.keyPair().publicKey))
   /** What the stream says of an open long as soon as it's there: with the time of the message, as Pacifica sends it. */
   const found = (w: string) => {
     watchAccount(w)
@@ -2069,6 +2408,11 @@ test('your agent’s open trade is its own from the first look: the live stream 
     found(wallets[2])
     const [r] = (await real.realView(wallets[2])).positions
     assert.deepEqual([r.who, r.openedAt], [null, null])
+    // Nor when its own closed only seconds ago: with no word of when this one opened, it can be anyone's.
+    order(wallets[3], 'agent', at, nowSec() - 5)
+    found(wallets[3])
+    const [s] = (await real.realView(wallets[3])).positions
+    assert.deepEqual([s.who, s.openedAt], [null, null])
   } finally {
     Object.assign(globalThis, { WebSocket: was.socket })
     if (was.stream == null) delete process.env.PAC_STREAM
@@ -2077,6 +2421,319 @@ test('your agent’s open trade is its own from the first look: the live stream 
     positionsDown = false
     positionsTake = 0
     for (const w of wallets) db().prepare('DELETE FROM live_orders WHERE wallet = ?').run(w)
+  }
+})
+
+test('you add to your agent’s position on the exchange’s own app and sell its part there: its trade has ended, and what’s left is yours', async () => {
+  const at = nowSec() - 600
+  const [was, deps] = [{ positions, openOrders, fills }, { ...closes.watchDeps }]
+  const open = (amount: string) => (positions = [{ symbol: 'SOL', side: 'bid', amount, entry_price: '70.90', margin: '0', funding: '0', isolated: false, liquidation_price: null, created_at: at * 1000 + 300 }])
+  const fill = (order: number, side: string, amount: string, price: number, sec: number, pnl = 0) => ({ order_id: order, client_order_id: null, symbol: 'SOL', side, amount, price: String(price), entry_price: '70.9', fee: '0', pnl: String(pnl), cause: 'normal', created_at: (at + sec) * 1000 + 300 })
+  let [reads, down] = [0, false]
+  closes.watchDeps.fills = async o => {
+    reads++
+    if (down) throw new Error('Pacifica is busy')
+    return deps.fills(o)
+  }
+  const row = () => db().prepare('SELECT closed_at, close_reason, exit, pnl FROM live_orders WHERE wallet = ? AND order_id = 9960').get(wallet)
+  const clock = Date.now
+  /** A look of the engine's, that many minutes from now. */
+  const look = async (min = 0) => {
+    Date.now = () => clock() + min * 60_000
+    real.forgetReads(wallet)
+    resetBudget()
+    try {
+      return await closes.watchReal()
+    } finally {
+      Date.now = clock
+    }
+  }
+  try {
+    db().prepare("UPDATE live_orders SET closed_at = at + 60, exit = 0, pnl = 0, close_reason = 'closed' WHERE wallet = ? AND who = 'agent' AND reduce_only = 0 AND closed_at IS NULL").run(wallet)
+    db().prepare("INSERT INTO live_orders (wallet, who, symbol, side, amount, notional, leverage, stop, target, state, order_id, at) VALUES (?, 'agent', 'SOL', 'long', '0.25', 17.7, 3, '69.42', '80', 'sent', 9_960, ?)").run(wallet, at)
+    openOrders = [{ order_id: 99_601, symbol: 'SOL', side: 'ask', price: '0', initial_amount: '0', stop_price: '69.42', order_type: 'stop_loss_market', reduce_only: true, created_at: at * 1000 }]
+    // You add one to its quarter of a SOL.
+    open('1.25')
+    fills = [fill(9_960, 'open_long', '0.25', 70.9, 0), fill(1, 'open_long', '1', 71, 60)]
+    assert.equal(await look(), 0)
+    const n = reads
+    for (const min of [0, 1, 40]) assert.equal(await look(min), 0)
+    assert.equal(reads, n, 'the same size asks nothing again')
+    // And sell half of one. Its history doesn't answer, then runs late: asked less and less often, and never given up.
+    open('0.75')
+    down = true
+    for (const min of [41, 42, 44]) assert.equal(await look(min), 0)
+    down = false
+    for (const min of [48, 56, 72, 102]) assert.equal(await look(min), 0)
+    assert.equal(reads, n + 7)
+    for (const min of [103, 110, 125]) assert.equal(await look(min), 0)
+    assert.equal(reads, n + 7, 'half an hour apart by now')
+    assert.deepEqual(row(), { closed_at: null, close_reason: null, exit: null, pnl: null })
+    fills = [...fills, fill(2, 'close_long', '0.5', 72, 300, 0.55)]
+    assert.equal(await look(133), 1)
+    assert.deepEqual(row(), { closed_at: at + 300, close_reason: 'closed', exit: 72, pnl: 0.28 })
+    assert.deepEqual((await real.realView(wallet)).positions.map(p => [p.who, p.amount, p.stop]), [[null, 0.75, 69.42]])
+    assert.equal(await look(134), 0)
+    assert.equal(positions.length, 1, 'nothing of yours was closed')
+  } finally {
+    Object.assign(closes.watchDeps, deps)
+    ;({ positions, openOrders, fills } = was)
+    db().prepare('DELETE FROM live_orders WHERE wallet = ? AND order_id = 9960').run(wallet)
+    real.forgetReads(wallet)
+    resetBudget()
+  }
+})
+
+test('you add to your agent’s position and sell as much there: the size is its order’s again, and what’s left is yours all the same', async () => {
+  const w = bs58.encode(nacl.sign.keyPair().publicKey)
+  const at = nowSec() - 600
+  const was = { positions, openOrders, fills }
+  const deps = { ...closes.watchDeps }
+  let reads = 0
+  closes.watchDeps.fills = async o => (reads++, deps.fills(o))
+  const open = (amount: string, entry: string) => (positions = [{ symbol: 'SOL', side: 'bid', amount, entry_price: entry, margin: '0', funding: '0', isolated: false, liquidation_price: null, created_at: at * 1000 + 300 }])
+  const fill = (order: number, side: string, amount: string, price: number, sec: number, pnl = 0) => ({ order_id: order, client_order_id: null, symbol: 'SOL', side, amount, price: String(price), entry_price: '70.9', fee: '0', pnl: String(pnl), cause: 'normal', created_at: at * 1000 + 300 + sec * 1000 })
+  const row = () => db().prepare('SELECT closed_at, close_reason, exit FROM live_orders WHERE wallet = ? AND order_id = 9970').get(w)
+  const look = async () => {
+    real.forgetReads(w)
+    resetBudget()
+    return closes.watchReal()
+  }
+  try {
+    db().prepare("INSERT INTO live_orders (wallet, who, symbol, side, amount, notional, leverage, stop, target, fill, state, order_id, at) VALUES (?, 'agent', 'SOL', 'long', '0.25', 17.7, 3, '69.42', '80', 70.9, 'sent', 9_970, ?)").run(w, at)
+    openOrders = [
+      { order_id: 99_701, symbol: 'SOL', side: 'ask', price: '0', initial_amount: '0', stop_price: '69.42', order_type: 'stop_loss_market', reduce_only: true, created_at: at * 1000 },
+      { order_id: 99_702, symbol: 'SOL', side: 'ask', price: '0', initial_amount: '0', stop_price: '80', order_type: 'take_profit_market', reduce_only: true, created_at: at * 1000 },
+    ]
+    open('0.25', '70.90')
+    fills = kept([fill(9_970, 'open_long', '0.25', 70.9, 0)])
+    assert.equal(await look(), 0)
+    assert.equal(reads, 0, 'as its order left it, there is nothing to read')
+    // You add a quarter and sell a quarter between two looks, a hair above its stop: the size is what it was.
+    open('0.25', '71.45')
+    fills = kept([...(fills as ReturnType<typeof fill>[]), fill(1, 'open_long', '0.25', 72, 60), fill(2, 'close_long', '0.25', 69.5, 120, -0.49)])
+    push.subscribe(w, { endpoint: 'https://fcm.googleapis.com/fcm/send/shared', keys: { p256dh: Buffer.alloc(65, 4).toString('base64url'), auth: Buffer.alloc(16, 1).toString('base64url') } })
+    assert.equal(await look(), 1)
+    // Its stop closes all of a position, and this one still stands with both its lines: you sold that part.
+    assert.deepEqual(row(), { closed_at: at + 120, close_reason: 'closed', exit: 69.5 })
+    assert.deepEqual(db().prepare("SELECT title FROM push_outbox WHERE wallet = ? AND kind = 'close'").all(w), [], 'and nothing says it hit its stop')
+    assert.deepEqual((await real.realView(w)).positions.map(p => [p.who, p.amount, p.stop, p.target]), [[null, 0.25, 69.42, 80]])
+    assert.equal(await look(), 0)
+    assert.equal(positions.length, 1)
+  } finally {
+    Object.assign(closes.watchDeps, deps)
+    ;({ positions, openOrders, fills } = was)
+    db().prepare('DELETE FROM live_orders WHERE wallet = ?').run(w)
+    real.forgetReads(w)
+    resetBudget()
+  }
+})
+
+test('its order filled in two pieces and the history shows only one yet: selling that much there doesn’t end its trade, and its rule closes just the rest', async () => {
+  const w = bs58.encode(nacl.sign.keyPair().publicKey)
+  const at = nowSec() - 3_000
+  const was = { positions, openOrders, fills }
+  const deps = { ...closes.watchDeps }
+  const sent: string[] = []
+  closes.watchDeps.close = async (_o, amount, why) => (sent.push(`${amount} ${why.rule}`), { orderId: 9_982 })
+  closes.watchDeps.positions = async () => positions as never
+  closes.watchDeps.leaves = async () => ({ at: nowSec() * 1000, rows: [] })
+  const fill = (order: number, side: string, amount: string, price: number, ms: number) => ({ order_id: order, client_order_id: null, symbol: 'SOL', side, amount, price: String(price), entry_price: '70.9', fee: '0', pnl: '0', cause: 'normal', created_at: at * 1000 + 300 + ms })
+  const row = () => db().prepare('SELECT closed_at, close_reason FROM live_orders WHERE wallet = ? AND order_id = 9980').get(w)
+  const clock = Date.now
+  const look = async (min: number) => {
+    Date.now = () => clock() + min * 60_000
+    real.forgetReads(w)
+    resetBudget()
+    try {
+      return await closes.watchReal()
+    } finally {
+      Date.now = clock
+    }
+  }
+  try {
+    db().prepare("INSERT INTO live_orders (wallet, who, symbol, side, amount, notional, leverage, stop, target, fill, state, order_id, leave_by, at) VALUES (?, 'agent', 'SOL', 'long', '0.50', 35.4, 3, '69.42', '92', 70.9, 'sent', 9_980, ?, ?)").run(w, JSON.stringify({ after: 45 }), at)
+    openOrders = [{ order_id: 99_801, symbol: 'SOL', side: 'ask', price: '0', initial_amount: '0', stop_price: '69.42', order_type: 'stop_loss_market', reduce_only: true, created_at: at * 1000 }]
+    positions = [{ symbol: 'SOL', side: 'bid', amount: '0.20', entry_price: '70.90', margin: '0', funding: '0', isolated: false, liquidation_price: null, created_at: at * 1000 + 300 }]
+    const [one, two, sold] = [fill(9_980, 'open_long', '0.30', 70.9, 0), fill(9_980, 'open_long', '0.20', 70.9, 4), fill(1, 'close_long', '0.30', 72, 60_000)]
+    fills = [one, sold]
+    assert.equal(await look(0), 0)
+    assert.deepEqual([row(), sent], [{ closed_at: null, close_reason: null }, []])
+    // Some of it can still be its own, so it's watched all the while: its rule has come true, and it says what it waits for.
+    assert.equal(await look(1), 0)
+    assert.deepEqual(stepsOf(w).filter(s => s.job === 'close').map(s => s.text), ['My SOL long should close by its rule now (45 minutes have passed). The exchange doesn’t show yet how much of that position is mine, so I haven’t closed it. I keep looking.'])
+    fills = [one, two, sold]
+    assert.equal(await look(3), 0)
+    assert.deepEqual([row(), sent], [{ closed_at: null, close_reason: null }, ['0.20 true']])
+  } finally {
+    Date.now = clock
+    Object.assign(closes.watchDeps, deps)
+    ;({ positions, openOrders, fills } = was)
+    db().prepare('DELETE FROM live_orders WHERE wallet = ?').run(w)
+    real.forgetReads(w)
+    resetBudget()
+  }
+})
+
+test('how a trade ended is written down once the history explains what’s there now: whole, whatever came in pieces, and in the end with what it shows', async () => {
+  const at = nowSec() - 3_000
+  const was = { positions, openOrders, fills }
+  const deps = { ...closes.watchDeps }
+  closes.watchDeps.positions = async () => positions as never
+  const fill = (order: number, side: string, amount: string, price: number, sec: number, pnl = 0) => ({ order_id: order, client_order_id: null, symbol: 'SOL', side, amount, price: String(price), entry_price: '70.9', fee: '0', pnl: String(pnl), cause: 'normal', created_at: at * 1000 + 300 + sec * 1000 })
+  const clock = Date.now
+  const wallets: string[] = []
+  const trade = (orderId: number, wallet = bs58.encode(nacl.sign.keyPair().publicKey)) => {
+    wallets.push(wallet)
+    db().prepare("INSERT INTO live_orders (wallet, who, symbol, side, amount, notional, leverage, stop, target, fill, state, order_id, at) VALUES (?, 'agent', 'SOL', 'long', '0.50', 35.4, 3, '69.42', '80', 70.9, 'sent', ?, ?)").run(wallet, orderId, at)
+    push.subscribe(wallet, { endpoint: `https://fcm.googleapis.com/fcm/send/end-${orderId}`, keys: { p256dh: Buffer.alloc(65, 4).toString('base64url'), auth: Buffer.alloc(16, 1).toString('base64url') } })
+    const row = () => db().prepare('SELECT close_reason, exit, pnl FROM live_orders WHERE order_id = ? AND wallet = ?').get(orderId, wallet)
+    const look = async (min: number) => {
+      Date.now = () => clock() + min * 60_000
+      real.forgetReads(wallet)
+      resetBudget()
+      try {
+        return await closes.watchReal()
+      } finally {
+        Date.now = clock
+      }
+    }
+    const notices = () => db().prepare("SELECT title, url FROM push_outbox WHERE wallet = ? AND kind = 'close' ORDER BY id").all(wallet)
+    return { wallet, row, look, notices }
+  }
+  const nothing = { close_reason: null, exit: null, pnl: null }
+  try {
+    openOrders = []
+    // Its stop closed all of it, and one of its two pieces doesn't show yet: half its loss isn't what it lost.
+    const a = trade(9_990)
+    positions = []
+    const [one, two, stopped] = [fill(9_990, 'open_long', '0.30', 70.9, 0, -0.01), fill(9_990, 'open_long', '0.20', 70.9, 1, -0.01), fill(1, 'close_long', '0.50', 69.42, 600, -0.75)]
+    fills = kept([one, stopped])
+    for (const min of [0, 1]) assert.equal(await a.look(min), 0)
+    assert.deepEqual(a.row(), nothing)
+    fills = kept([one, two, stopped])
+    assert.equal(await a.look(3), 1)
+    assert.deepEqual(a.row(), { close_reason: 'stop', exit: 69.42, pnl: -0.77 })
+    // Never explained: yours had gone in seconds before its own, so more closed there than the history has since. After a quarter of an hour it's what it shows.
+    const b = trade(9_991)
+    fills = kept([fill(2, 'open_long', '1.00', 70.8, -3), fill(9_991, 'open_long', '0.50', 70.9, 0, -0.02), fill(3, 'close_long', '1.50', 72, 600, 1.6)])
+    for (const min of [0, 1, 3, 7]) assert.equal(await b.look(min), 0)
+    assert.deepEqual(b.row(), nothing)
+    assert.equal(await b.look(15), 1)
+    assert.deepEqual(b.row(), { close_reason: 'closed', exit: 72, pnl: 0.51 })
+    // Its take profit came within seconds, and you went back in on the same side. The history doesn't answer at first, so whose
+    // that one is isn't known; then it says, and its own hit its take profit.
+    const c = trade(9_992)
+    positions = [{ symbol: 'SOL', side: 'bid', amount: '0.90', entry_price: '80.10', margin: '0', funding: '0', isolated: false, liquidation_price: null, created_at: at * 1000 + 47_000 }]
+    openOrders = [{ order_id: 99_901, symbol: 'SOL', side: 'ask', price: '0', initial_amount: '0', stop_price: '75', order_type: 'stop_loss_market', reduce_only: true, created_at: at * 1000 }]
+    fills = kept([fill(9_992, 'open_long', '0.50', 70.9, 0, -0.02), fill(4, 'close_long', '0.50', 80, 3, 4.5), fill(5, 'open_long', '0.90', 80.1, 47)])
+    let times = 0
+    closes.watchDeps.fills = async o => {
+      if (++times === 1) throw new Error('Pacifica is busy')
+      return deps.fills(o)
+    }
+    assert.equal(await c.look(0), 0)
+    assert.equal(await c.look(1), 1)
+    assert.deepEqual(c.row(), { close_reason: 'target', exit: 80, pnl: 4.48 })
+    assert.deepEqual((c.notices() as { title: string }[]).map(x => x.title), ['Your agent’s SOL long hit its take profit'])
+    closes.watchDeps.fills = deps.fills
+    // Its rule closed its part, and what you added is still open: the notice opens the market, since the trade joins the list with the rest.
+    const d = trade(9_993)
+    db().prepare("INSERT INTO live_orders (wallet, who, symbol, side, amount, notional, leverage, close_reason, reduce_only, state, held, rest, order_id, client_id, at) VALUES (?, 'agent', 'SOL', 'long', '0.50', 36, 3, 'rule', 1, 'sent', '0.70', 0, 9994, 'its-own-close', ?)").run(d.wallet, at + 900)
+    positions = [{ symbol: 'SOL', side: 'bid', amount: '0.20', entry_price: '71.00', margin: '0', funding: '0', isolated: false, liquidation_price: null, created_at: at * 1000 + 300 }]
+    fills = kept([fill(9_993, 'open_long', '0.50', 70.9, 0, -0.02), fill(6, 'open_long', '0.20', 71.25, 60)])
+    assert.equal(await d.look(0), 0, 'the history runs late')
+    assert.deepEqual((await real.realView(d.wallet)).positions.map(p => [p.who, p.amount]), [[null, 0.2]], 'and what’s left shows as yours already')
+    // Its close went through at its stop's price: it's still its rule that closed it.
+    fills = kept([...(fills as ReturnType<typeof fill>[]), fill(9_994, 'close_long', '0.50', 69.42, 900, -0.8)])
+    assert.equal(await d.look(3), 1)
+    assert.deepEqual(d.row(), { close_reason: 'rule', exit: 69.42, pnl: -0.77 })
+    assert.deepEqual(d.notices(), [{ title: 'Your agent’s SOL long closed by its rule', url: '/trade?m=pac-SOL' }])
+    // The same, sent for want of a stop: it closed it, and no stop of its did.
+    const e = trade(9_995)
+    db().prepare("INSERT INTO live_orders (wallet, who, symbol, side, amount, notional, leverage, reduce_only, state, held, rest, order_id, client_id, at) VALUES (?, 'agent', 'SOL', 'long', '0.50', 36, 3, 1, 'sent', '0.50', 0, 9996, 'its-other-close', ?)").run(e.wallet, at + 900)
+    positions = []
+    fills = kept([fill(9_995, 'open_long', '0.50', 70.9, 0, -0.02), fill(9_996, 'close_long', '0.50', 69.1, 900, -0.9)])
+    assert.equal(await e.look(0), 1)
+    assert.deepEqual([e.row(), e.notices()], [{ close_reason: 'closed', exit: 69.1, pnl: -0.92 }, []])
+    // Its take profit came within seconds and you went back in at once, with the same size: by its size and its time that one
+    // looks like its own. What it cost doesn't, and the history says it isn't.
+    const f = trade(9_997)
+    positions = [{ symbol: 'SOL', side: 'bid', amount: '0.50', entry_price: '80.10', margin: '0', funding: '0', isolated: false, liquidation_price: null, created_at: at * 1000 + 12_000 }]
+    fills = kept([fill(9_997, 'open_long', '0.50', 70.9, 0, -0.02), fill(7, 'close_long', '0.50', 80, 5, 4.5), fill(8, 'open_long', '0.50', 80.1, 11.7)])
+    assert.equal(await f.look(0), 1)
+    assert.deepEqual(f.row(), { close_reason: 'target', exit: 80, pnl: 4.48 })
+    // You sold its part with what you added still open, and the exchange doesn't answer as it looks: the next look reads its end.
+    const g = trade(9_998)
+    positions = [{ symbol: 'SOL', side: 'bid', amount: '0.20', entry_price: '71.00', margin: '0', funding: '0', isolated: false, liquidation_price: null, created_at: at * 1000 + 300 }]
+    fills = kept([fill(9_998, 'open_long', '0.50', 70.9, 0, -0.02), fill(9, 'open_long', '0.20', 71.25, 60), fill(10, 'close_long', '0.50', 72, 900, 0.5)])
+    times = 0
+    closes.watchDeps.fills = async o => {
+      if (++times === 1) throw new Error('Pacifica is busy')
+      return deps.fills(o)
+    }
+    assert.equal(await g.look(0), 0)
+    assert.equal(await g.look(1), 1)
+    assert.deepEqual(g.row(), { close_reason: 'closed', exit: 72, pnl: 0.53 })
+    closes.watchDeps.fills = deps.fills
+    // Its stop closed it and you went in again as it looked: the list it had doesn't show yours, so it asks for a new one.
+    const h = trade(9_999)
+    positions = []
+    fills = kept([fill(9_999, 'open_long', '0.50', 70.9, 0, -0.02), fill(11, 'close_long', '0.50', 69.42, 600, -0.75), fill(12, 'open_long', '0.30', 69.5, 2_990)])
+    closes.watchDeps.positions = async () => [{ symbol: 'SOL', side: 'bid', amount: '0.30', entry_price: '69.50', created_at: at * 1000 + 300 + 2_990_000 }] as never
+    assert.equal(await h.look(0), 1)
+    assert.deepEqual(h.row(), { close_reason: 'stop', exit: 69.42, pnl: -0.77 })
+    // Its rule came true, and by a fresh read it's gone already, while the list it goes by still shows it at every look. The history
+    // never explains it either: that's written down after a quarter of an hour all the same.
+    const i = trade(10_001)
+    db().prepare('UPDATE live_orders SET leave_by = ? WHERE wallet = ?').run(JSON.stringify({ after: 45 }), i.wallet)
+    positions = [{ symbol: 'SOL', side: 'bid', amount: '0.50', entry_price: '70.90', margin: '0', funding: '0', isolated: false, liquidation_price: null, created_at: at * 1000 + 300 }]
+    fills = kept([fill(2, 'open_long', '1.00', 70.8, -3), fill(10_001, 'open_long', '0.50', 70.9, 0, -0.02), fill(3, 'close_long', '1.50', 72, 600, 1.6)])
+    closes.watchDeps.positions = async () => []
+    closes.watchDeps.leaves = async () => ({ at: nowSec() * 1000, rows: [] })
+    for (const min of [0, 1, 3, 7]) assert.equal(await i.look(min), 0)
+    assert.equal(await i.look(15), 1)
+    assert.deepEqual(i.row(), { close_reason: 'closed', exit: 72, pnl: 0.51 })
+    // Its stop closed it within a second, and you were back in five seconds later with more: by the clock that could be what you
+    // had added to it. The history says nothing was left, so it was its stop, and you hear about that.
+    const j = trade(10_002)
+    positions = [{ symbol: 'SOL', side: 'bid', amount: '1.10', entry_price: '69.50', margin: '0', funding: '0', isolated: false, liquidation_price: null, created_at: at * 1000 + 5_100 }]
+    fills = kept([fill(10_002, 'open_long', '0.50', 70.9, 0, -0.02), fill(13, 'close_long', '0.50', 69.42, 1, -0.75), fill(14, 'open_long', '1.10', 69.5, 4.8)])
+    closes.watchDeps.positions = async () => positions as never
+    assert.equal(await j.look(0), 1)
+    assert.deepEqual(j.row(), { close_reason: 'stop', exit: 69.42, pnl: -0.77 })
+    assert.deepEqual((j.notices() as { title: string }[]).map(x => x.title), ['Your agent’s SOL long hit its stop'])
+  } finally {
+    Date.now = clock
+    Object.assign(closes.watchDeps, deps)
+    ;({ positions, openOrders, fills } = was)
+    for (const w of wallets) {
+      db().prepare('DELETE FROM live_orders WHERE wallet = ?').run(w)
+      real.forgetReads(w)
+    }
+    resetBudget()
+  }
+})
+
+test('while the exchange doesn’t answer, the list kept from before your agent’s close still shows its trade as its own; the next one that comes says what’s left is yours', async () => {
+  const w = bs58.encode(nacl.sign.keyPair().publicKey)
+  const at = nowSec() - 3_600
+  const was = positions
+  const who = async () => ((real.forgetReads(w), await real.realView(w)).positions.map(p => p.who))
+  try {
+    positions = [{ symbol: 'SOL', side: 'bid', amount: '1.25', entry_price: '70.90', margin: '0', funding: '0', isolated: false, liquidation_price: null, created_at: at * 1000 + 300 }]
+    db().prepare("INSERT INTO live_orders (wallet, who, symbol, side, amount, notional, leverage, state, order_id, at) VALUES (?, 'agent', 'SOL', 'long', '0.25', 17.7, 3, 'sent', 9_950, ?)").run(w, at)
+    assert.deepEqual(await who(), ['agent'])
+    db().prepare("UPDATE live_orders SET closed_at = ?, close_reason = 'rule', exit = 72, pnl = 0.2 WHERE wallet = ?").run(nowSec() - 60, w)
+    positionsDown = true
+    assert.deepEqual(await who(), ['agent'])
+    positionsDown = false
+    positions = [{ ...positions[0], amount: '1.00' }]
+    assert.deepEqual(await who(), [null])
+  } finally {
+    positions = was
+    positionsDown = false
+    db().prepare('DELETE FROM live_orders WHERE wallet = ?').run(w)
   }
 })
 
@@ -2130,7 +2787,7 @@ test('take the key back: our only copy is deleted, the agent is off, a new appro
   assert.deepEqual(v.key, { bound: false, boundAt: null, agentWallet: null })
   assert.equal(v.agentMode, 'off')
   const before = writes()
-  await assert.rejects(real.closePosition(wallet, 'SOL'), /Approve trading again/)
+  await assert.rejects(real.closePosition(wallet, 'SOL'), (e: Error) => e instanceof real.NoKeyError && e.message === 'Approve trading again to close it here.')
   assert.equal(writes(), before)
   assert.deepEqual(real.takeKeyBack(wallet), { took: false })
   assert.notEqual(real.prepareBind(wallet).agentWallet, agentWallet)

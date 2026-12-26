@@ -5,7 +5,7 @@ import { useHx } from '@/components/app/state'
 import { wrong as wrongOf } from '@/components/ui/kit'
 import { useStrangersTry } from '@/components/venue/lib'
 import type { LeftOut, TaughtRule } from '@/lib/agent/taught'
-import { useGiveWords, useReadWords, useTaught, useTestWords, type WordsRun } from '@/lib/client/agent'
+import { useGiveWords, useReadWords, useTaught, useTestWords } from '@/lib/client/agent'
 import { useClaimTry, useTryRun, useTryWords } from '@/lib/client/try'
 
 /** As much as it reads (lib/agent/taught.ts, WORDS_MAX). */
@@ -16,6 +16,7 @@ export const STARTS = [
   { name: 'A breakout', words: 'Buy when price closes above the last 24 hours’ high, and short when it closes below the low. Stop 1.5%, take profit 4%. Any pair.' },
   { name: 'A dip in a trend', words: 'Buy a dip while the 1-hour trend is up, and short a bounce while it’s down. Stop 1.5%, take profit 3%. After a loss, wait an hour.' },
   { name: 'An RSI turn', words: 'Buy when RSI falls under 30 and turns back up. Long only. Stop 2%, take profit 4%, at most two trades a day.' },
+  { name: 'Two averages', words: 'Buy when the 9 EMA crosses above the 21 EMA on the 1-hour chart, while price is above the 200 EMA. Stop 1.5%, take profit 3%.' },
   { name: 'A level', words: 'Buy at a level price has held before, only while the 1-hour trend is up. 2×, stop 1%, take profit 3%.' },
 ]
 
@@ -155,7 +156,9 @@ export function useWords() {
     coming,
     reading: readIt.isPending || tryIt.isPending,
     /** Undefined while it's being tried, null when it couldn't be. */
-    run: read ? (test.data as WordsRun | null | undefined) : undefined,
+    run: read && !test.data?.reading ? test.data?.run : undefined,
+    /** It needs prices from further back first, and is reading them. */
+    older: Boolean(read && test.data?.reading),
     failed: test.isError,
     send,
     give,

@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery, type UseMutationResult, type UseQueryResult } from '@tanstack/react-query'
 import type { Tried } from '@/lib/agent/tryout'
-import type { Given, WordsRun } from './agent'
+import { askAgain, type Given, type Trying } from './agent'
 import { post } from './hooks'
 
 /**
@@ -14,12 +14,13 @@ export function useTryWords(): UseMutationResult<{ tried: Tried } | { ask: strin
 }
 
 /** What they did there. Null when there are no prices to try them on. */
-export function useTryRun(id: string | null): UseQueryResult<WordsRun | null> {
+export function useTryRun(id: string | null): UseQueryResult<Trying> {
   return useQuery({
     queryKey: ['try', id],
-    queryFn: () => post<{ run: WordsRun | null }>('/api/try', { run: id }).then(r => r.run),
+    queryFn: () => post<Trying>('/api/try', { run: id }),
     enabled: id != null,
     staleTime: Infinity,
+    refetchInterval: askAgain,
     refetchOnWindowFocus: false,
     retry: false,
   })

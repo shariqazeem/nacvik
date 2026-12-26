@@ -3,6 +3,7 @@ import type { Position } from '@/lib/practice/book'
 import { maintenanceRate, type Side } from '@/lib/practice/math'
 import type { TradeContext } from './read'
 import { MIN_TRADES } from './least'
+import type { Own } from './own'
 import type { Way } from './ways'
 import { BECAUSE, type Because } from '@/lib/practice/draft'
 
@@ -42,6 +43,8 @@ export type Strategy = {
   /** An RSI strategy's own low, and a breakout's own hours, when they aren't the usual ones. */
   rsi?: number
   rangeH?: number
+  /** Your own conditions (./own.ts): how it goes in, or what has to be true beside another way in, and the hours and days it goes in at all. */
+  own?: Own
   /** Skips a market that moved more than this in the last hour (as a fraction). */
   maxMove1h: number
   leverage: number
@@ -50,6 +53,8 @@ export type Strategy = {
   stopPct: number
   targetPct: number
   cooldownMin: number
+  /** With a way out of your own (./own.ts, onlyStops): you asked for its wait after any loss, one its rule closed too. */
+  anyLoss?: boolean
   maxPerDay: number
   /** The strategy in plain sentences. */
   rules: string[]
@@ -766,6 +771,8 @@ export function noteFor(p: Position): Note {
     good.push(`Your stop did its job: you lost ${pct(Math.abs(pnl) / p.margin, 0)} of the margin, not all of it.`)
   } else if (p.reason === 'target') {
     good.push('Took profit at your target, as planned.')
+  } else if (p.reason === 'rule' && ctx?.left) {
+    good.push(`Closed by its rule: ${ctx.left}.`)
   } else if (pnl < 0 && p.stop == null) {
     bad.push(worst >= 0.002 ? `No stop loss. At worst it was ${pct(worst)} against you${p.leverage > 1 ? `, ${pct(worst * p.leverage, 0)} of the margin at ${p.leverage}×` : ''}.` : 'No stop loss: only liquidation would have closed it.')
   }

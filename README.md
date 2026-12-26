@@ -11,7 +11,7 @@ Trade perps on Solana with your own USDC, and an AI agent learns how you trade. 
 ## How it works
 
 1. **You trade.** 80 markets, from $10, with a stop on every order. Paste an address you already trade with on Pacifica and it starts from that history.
-2. **It learns.** Your closed trades, the levels you draw and what you do in the middle of a trade become its rules. Each rule shows the trades it came from. Or type how you trade in your own words, and see that run on the last 30 days before you keep it.
+2. **It learns.** Your closed trades, the levels you draw and what you do in the middle of a trade become its rules. Each rule shows the trades it came from. Or type how you trade in your own words, down to the signals you go in and out on, and see that run on the last 30 days before you keep it.
 3. **It practises.** Practice money, live prices, any pair, all day. Claude says yes or no to every setup, with its reason.
 4. **It says when it's ready.** Only when luck alone would do as well at most 1 time in 20.
 5. **You unlock it.** Hold a button and it trades your balance: $25 a trade and 3× to start, and its day ends at your daily loss limit. One tap takes it back.
@@ -61,7 +61,7 @@ Next.js 15 and React 19, an always-on engine in TypeScript, and SQLite. Claude w
 | `lib/markets` | Prices and candles from Pacifica and CoinGecko |
 | `lib/course` | Replays, "what if" and the lessons |
 | `engine` | The loop that marks practice trades, looks for setups and looks after real ones |
-| `tests` | 891 tests in 91 files, with a made-up exchange that loses, delays and empties its answers |
+| `tests` | 1,002 tests in 98 files, with a made-up exchange that loses, delays and empties its answers |
 
 Everything in detail, from the readiness maths to what happens when an order gets no answer: [`docs/ENGINEERING.md`](docs/ENGINEERING.md).
 

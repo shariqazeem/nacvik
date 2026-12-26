@@ -190,6 +190,27 @@ test('two looks at once (the engine and the web app) open one trade, and propose
   assert.equal(proposalRows(ask).length, 1)
 })
 
+test('a setup found while candles have used up most of Pacifica’s minute is sized at once, not a look later', async () => {
+  const { noteRate, resetBudget, withPriority } = await import('../lib/markets/pacbudget')
+  const { callSize } = await import('../lib/live/callsize')
+  const sized = (w: string) => withPriority('background', () => callSize(w, { symbol: 'SOL', marginPct: 0.1, leverage: 3, stopPct: 0.02 }))
+  const left = (credits: number) => {
+    resetBudget()
+    noteRate(new Headers({ ratelimit: `"credits";r=${credits * 10};t=50` }), 200)
+  }
+  try {
+    left(20)
+    const began = Date.now()
+    assert.deepEqual(await sized('AskWindow1111111111111111111111111111111111'), { marginUsd: 25, leverage: 3 })
+    assert.ok(Date.now() - began < 5_000, 'it waited for the next minute')
+    // The last of the minute stays for what you tap: then it does wait for its next look.
+    left(5)
+    assert.equal(await sized('AskWindow2222222222222222222222222222222222'), null)
+  } finally {
+    resetBudget()
+  }
+})
+
 test('changing the mode ends what was waiting; the mode reads back as off, ask or auto', async () => {
   const w = 'RaceAskWallet111111111111111111111111111111'
   assert.equal(inbox.proposalsFor(w).length, 1)

@@ -223,3 +223,17 @@ test('the newest public agents: on ones only, newest first, no wallet', async ()
   const body = JSON.stringify(await (await list.GET()).json())
   assert.ok(body.includes('first-agent') && !body.includes(a.wallet))
 })
+
+test('a trade with a way out of its trader’s own: its page says it was closed by its rule, and nothing of a take profit that’s only as far as one goes', () => {
+  const you = signIn()
+  pub.setPublic(you.wallet, { on: true, name: 'way-out' })
+  const id = closed(you.wallet, 'agent', 1.2, t - 500)
+  db().prepare('UPDATE positions SET target = 91, reason = ?, context = ? WHERE id = ?').run('rule', JSON.stringify({ why: 'It crossed.', leave: { after: 60 }, left: '1 hour has passed' }), id)
+  realOrder(you.wallet, { who: 'agent', pnl: 0.4, at: t - 400, orderId: 9_901 })
+  realOrder(you.wallet, { who: 'agent', pnl: 0.5, at: t - 300, orderId: 9_902 })
+  db().prepare("UPDATE live_orders SET target = '92.17', close_reason = 'rule', leave_by = ? WHERE order_id = 9901").run(JSON.stringify({ after: 60 }))
+  const page = pub.publicAgent('way-out')!
+  assert.deepEqual(page.practice.map(o => [o.how, o.target, o.stop]), [['rule', null, 68.6]])
+  assert.deepEqual(page.orders.map(o => [o.how, o.target, o.stop]).sort(), [['rule', null, 69.42], ['target', 73.67, 69.42]])
+  pub.setPublic(you.wallet, { on: false })
+})

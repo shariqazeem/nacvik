@@ -228,10 +228,11 @@ test('the agents’ practice candles read in the background lane; a chart’s re
   const { pacCandles } = await import('../lib/markets/pacifica')
   const kline = () => asked.filter(a => a.path.endsWith('/kline/mark')).length
 
-  // 45 left: a screen's read goes; the practice look's read waits for the next window.
+  // 45 left: a screen's read goes; the practice look's read waits for the next window. (A market no test here has read:
+  // what came for one chart is shared for a few seconds.)
   fresh()
   noteRate(new Headers({ ratelimit: '"credits";r=450;t=30' }), 200)
-  await pacCandles('SOL', '15m', 121)
+  await pacCandles('HYPE', '15m', 121)
   assert.equal(kline(), 1, 'a chart on screen reads at once')
 
   fresh()

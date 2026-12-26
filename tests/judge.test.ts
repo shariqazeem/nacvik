@@ -98,6 +98,9 @@ test('a proposal names the rule of yours it keeps: rules you made first, the set
 test('a rule in words keeps proper nouns and numbers as they are', () => {
   assert.equal(lowerFirst('Buy SOL at a level it has held.'), 'buy SOL at a level it has held.')
   assert.equal(lowerFirst('SOL only.'), 'SOL only.')
+  assert.equal(lowerFirst('RSI went over 68.'), 'RSI went over 68.')
+  assert.equal(lowerFirst('I wait for a level.'), 'I wait for a level.')
+  assert.equal(lowerFirst('It was with the trend.'), 'it was with the trend.')
   assert.equal(lowerFirst('3× at most.'), '3× at most.')
   assert.equal(ruleWords({ text: 'Trade with the 1-hour trend.', source: 'trades', fromTrade: null }), 'Your rule, from your trades: trade with the 1-hour trend.')
 })

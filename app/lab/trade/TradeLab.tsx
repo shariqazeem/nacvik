@@ -26,7 +26,7 @@ const SAYS: Record<string, string> = {
   key: 'Approve trading first: one signature in your wallet.',
   unsure: 'The exchange didn’t answer in time, so the order may or may not have gone through. Check your positions before trying again.',
   close: 'It didn’t close: the exchange was busy. Try again.',
-  nokey: 'Approve trading again to close it here. Its stop is still in place.',
+  nokey: 'Approve trading again to close it here.',
   part: 'Only part of your SOL long closed. Look again in a moment, then close the rest.',
   move: 'Your stop didn’t move: the exchange was busy. Try again.',
   yes: 'The price moved since your agent asked, so this trade could now lose more than it said. Skip this one; it asks again if the setup comes back.',

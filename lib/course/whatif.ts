@@ -61,8 +61,8 @@ export function whatIfsOf(t: ReplayTrade, cs: Candle[], f: Frame, o: { feeRate?:
   const lv = levelsAt(cs, iIn, t.entry, t.example?.level ?? null)
   const behind = lv.find(l => (long ? l.price <= t.entry : l.price >= t.entry)) ?? null
   const ahead = lv.find(l => (long ? l.price > t.entry : l.price < t.entry)) ?? null
-  // Your close by hand stands in its versions too: they leave when you left, unless their own exit came first.
-  const close: Pt | null = t.reason === 'manual' || t.reason == null ? { ms: t.closedAt * 1000, p: exitP } : null
+  // Your close by hand stands in its versions too, and so does its own by a rule: they leave when it was left, unless their own exit came first.
+  const close: Pt | null = t.reason === 'manual' || t.reason === 'rule' || t.reason == null ? { ms: t.closedAt * 1000, p: exitP } : null
   const until = Math.max(t.closedAt * 1000, open + 3_600_000)
   const stopPct = t.stop != null ? Math.abs(t.entry - t.stop) / t.entry : null
   const side = long ? 'above' : 'below'

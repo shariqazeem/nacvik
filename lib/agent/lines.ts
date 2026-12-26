@@ -1,5 +1,6 @@
 import { andList } from '@/lib/client/format'
 import type { Rule, Strategy } from './learn'
+import { besideWords, hoursWords, leaveWords, onlyStops } from './own'
 import { wayWords } from './ways'
 
 /**
@@ -21,12 +22,19 @@ const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
  * the Agent page, on your public page and in a link is this.
  */
 export const SAYS = {
-  entry: (s: Pick<Strategy, 'sides' | 'entry' | 'rsi' | 'rangeH'>) => `${cap((['long', 'short'] as const).filter(x => s.sides.includes(x)).map(side => wayWords(s, side, '').replace(/ {2,}/g, ' ').trim()).join(', and '))}.`,
+  entry: (s: Pick<Strategy, 'sides' | 'entry' | 'rsi' | 'rangeH' | 'own'>) => {
+    const ways = (['long', 'short'] as const).filter(x => s.sides.includes(x)).map(side => wayWords(s, side, '').replace(/ {2,}/g, ' ').trim())
+    // Conditions of your own can be long: a sentence for each side.
+    return s.entry === 'own' ? ways.map(w => `${cap(w)}.`).join(' ') : `${cap(ways.join(', and '))}.`
+  },
+  beside: (s: Pick<Strategy, 'sides' | 'own'>) => besideWords(s.own ?? {}, s.sides) ?? '',
+  hours: (s: Pick<Strategy, 'own'>) => hoursWords(s.own ?? {}) ?? '',
+  leave: (s: Pick<Strategy, 'sides' | 'own'>) => leaveWords(s.own ?? {}, s.sides) ?? '',
   trend: (s: Pick<Strategy, 'withTrendOnly'>) => (s.withTrendOnly ? 'Only with the 1-hour trend.' : 'With or against the 1-hour trend.'),
   stop: (s: Pick<Strategy, 'stopPct'>) => `Stop ${pc(s.stopPct)} away, on every trade.`,
   target: (s: Pick<Strategy, 'targetPct'>) => `Take profit ${pc(s.targetPct)} away.`,
   leverage: (s: Pick<Strategy, 'leverage'>) => `${s.leverage}× leverage.`,
-  wait: (s: Pick<Strategy, 'cooldownMin'>) => `After a loss, wait ${plural(s.cooldownMin, 'minute')}.`,
+  wait: (s: Pick<Strategy, 'cooldownMin' | 'own' | 'anyLoss'>) => `After a ${onlyStops(s) ? 'stop' : 'loss'}, wait ${plural(s.cooldownMin, 'minute')}.`,
   chase: (s: Pick<Strategy, 'maxMove1h'>) => `Skip a pair that already moved ${pc(s.maxMove1h)} that way in the last hour.`,
 }
 type Says = keyof typeof SAYS
@@ -47,7 +55,7 @@ export function about(text: string, s: Pick<Strategy, 'sides' | 'entry' | 'withT
   const pct = numbers(text, '%')
   const out: Key[] = []
   if (s.sides.length === 1 && has(new RegExp(`\\b(only (go |goes |trade |take )?${s.sides[0]}|${s.sides[0]}s? only)\\b`, 'i'))) out.push('sides')
-  const way = { level: /level|support|resistance/i, trend: /trend|pullback|\bdip|bounce/i, breakout: /break(s|out|ing)?\b/i, reversal: /\bRSI\b/ }[s.entry]
+  const way = { level: /level|support|resistance/i, trend: /trend|pullback|\bdip|bounce/i, breakout: /break(s|out|ing)?\b/i, reversal: /\bRSI\b/, own: null }[s.entry]
   if (way && has(way)) out.push('entry')
   else if (s.withTrendOnly && has(/1-hour trend|with the trend/i)) out.push(s.entry === 'trend' ? 'entry' : 'trend')
   if (has(/\bstop/i) && !has(/wider|widen|further|move/i) && close(pct, s.stopPct * 100)) out.push('stop')
@@ -60,13 +68,13 @@ export function about(text: string, s: Pick<Strategy, 'sides' | 'entry' | 'withT
 
 /** The arithmetic's own lines, by the setting they're about. The ones that are a rule of their own are said as one. */
 export const LINE_OF: Record<string, Key> = { sides: 'sides', trend: 'trend', entry: 'entry', stop: 'stop', take: 'target', leverage: 'leverage', wait: 'wait', where: 'where', pairs: 'pairs', day: 'day', target: 'target', size: 'size', chase: 'chase' }
-/** Its lines on habits of yours, which no setting changes (lib/agent/learn.ts). */
-const HABITS = ['marks', 'exits', 'stop-hold']
+/** Its lines no setting changes: on habits of yours (lib/agent/learn.ts), what you said has to be true, when, and what closes a trade. */
+const HABITS = ['marks', 'exits', 'stop-hold', 'beside', 'hours', 'leave']
 /** "Never chase a big move" is the arithmetic's line on how it goes in, and about the move. */
 export const isChase = (l: Pick<Rule, 'key' | 'text'>) => l.key === 'entry' && /\bchase\b/i.test(l.text)
 
 /** Words that say a sentence bears on a setting, whatever it says about it. */
-const BEARS: Record<Exclude<Says, never> | 'sides', RegExp> = {
+const BEARS: Record<Exclude<Says, 'beside' | 'hours' | 'leave'> | 'sides', RegExp> = {
   sides: /\b(long|short|buy|sell|fade)(s|ing)?\b/i,
   entry: /\b(levels?|support|resistance|break(s|out|outs|ing)?|RSI|pullbacks?|dips?|bounces?|retests?|range)\b/i,
   trend: /\btrends?\b/i,
@@ -104,7 +112,7 @@ export function movedIn(a: Strategy, b: Strategy): (keyof typeof BEARS)[] {
   if (!near(a.stopPct, b.stopPct)) out.push('stop')
   if (!near(a.targetPct, b.targetPct)) out.push('target')
   if (a.leverage !== b.leverage) out.push('leverage')
-  if (a.cooldownMin !== b.cooldownMin) out.push('wait')
+  if (a.cooldownMin !== b.cooldownMin || onlyStops(a) !== onlyStops(b)) out.push('wait')
   if (!near(a.maxMove1h, b.maxMove1h)) out.push('chase')
   return out
 }
@@ -154,24 +162,29 @@ export function rewritten(was: Strategy, steps: readonly Step[]): Pick<Strategy,
 
 /**
  * The lines of a strategy given in words, as it trades them now: each one your own rules or your edit changed is said
- * again from its number, and says whose it is.
+ * again from its number, and says whose it is. One they add gets its line; one that no longer holds for the side it
+ * goes loses it.
  */
 export function restated(given: Strategy, steps: readonly Step[]): Pick<Strategy, 'lines' | 'rules'> {
   let lines = given.lines ?? []
   let was = given
+  const says = (l: Rule) => SAYS[l.key.replace(/^said-/, '') as Says]
+  const missing = (k: Says) => lines.length > 0 && !lines.some(l => l.key === `said-${k}`)
   for (const { to, by } of steps) {
     lines = lines.map(l => {
-      const say = SAYS[l.key.replace(/^said-/, '') as Says]
-      const text = say?.(to)
-      return !text || text === say(was) ? l : { key: l.key, text, from: CHANGED_BY[by] }
+      const text = says(l)?.(to)
+      return !text || text === says(l)(was) ? l : { key: l.key, text, from: CHANGED_BY[by] }
     })
-    // Going in with the trend has no line for it; any other way in says whether it waits for the trend.
-    if (to.entry !== 'trend' && lines.length && !lines.some(l => l.key === 'said-trend')) {
-      const at = lines.findIndex(l => l.key === 'said-pairs') + 1
-      lines = [...lines.slice(0, at), { key: 'said-trend', text: SAYS.trend(to), from: CHANGED_BY[by] }, ...lines.slice(at)]
-    }
+    const add = (k: Says, at: number) => (lines = [...lines.slice(0, at), { key: `said-${k}`, text: SAYS[k](to), from: CHANGED_BY[by] }, ...lines.slice(at)])
+    // Going in with the trend has no line for it, and neither has a signal of your own while you said nothing of a trend:
+    // another way in says whether it waits for one, and so does this one once that changed.
+    if (to.entry !== 'trend' && missing('trend') && (to.entry !== was.entry || to.withTrendOnly !== was.withTrendOnly)) add('trend', lines.findIndex(l => l.key === 'said-pairs') + 1)
+    // A signal of your own is held to no move, until a rule of yours is.
+    if (missing('chase') && !near(to.maxMove1h, was.maxMove1h)) add('chase', lines.length)
     was = to
   }
+  // Something you named for one side says nothing once it only goes the other.
+  lines = lines.filter(l => says(l)?.(was) !== '')
   return { lines, rules: lines.map(l => l.text) }
 }
 

@@ -1,10 +1,15 @@
 import { example, type ExampleState } from '@/lib/example'
+import { SAYS } from '@/lib/agent/lines'
+import type { Own } from '@/lib/agent/own'
 import type { PublicAgent, PublicOrder, Step } from '@/lib/client/agent'
 import type { PositionView } from '@/lib/views'
 
 /** The example agent as if its trader had made it public, for looking at the public pages while they're built. Development only. */
 
-export const STATES: Record<string, ExampleState> = { example: 'trading', ready: 'ready', learning: 'learning', little: 'learning', test: 'learning', none: 'learning', wallet: 'trading' }
+export const STATES: Record<string, ExampleState> = { example: 'trading', ready: 'ready', learning: 'learning', little: 'learning', test: 'learning', none: 'learning', wallet: 'trading', own: 'trading' }
+
+/** A way in of its trader's own, in the words our code gives it. */
+const OWN: Own = { long: [[{ a: { of: 'ema', tf: '1h', n: 9 }, is: 'crosses-above', b: { of: 'ema', tf: '1h', n: 21 } }, { a: { of: 'close', tf: '1h' }, is: 'above', b: { of: 'ema', tf: '1h', n: 200 } }]] }
 
 const order = (p: PositionView, who: 'you' | 'agent', test = false): PublicOrder => ({
   who, symbol: p.symbol, side: p.side, marginUsd: p.margin, leverage: p.leverage, stop: p.stop, target: p.target, fill: p.entry, exit: p.exit, pnl: p.pnl,
@@ -31,7 +36,9 @@ export function madeOf(name: string): PublicAgent {
   const old = <T,>(l: T[]) => [...l].reverse()
   // As the server gives them: its orders stand as they went in, its practice as it ended (lib/agent/public.ts).
   const asIn = (l: PositionView[]) => [...l].sort((a, b) => a.opened_at - b.opened_at)
-  const s = none ? null : (me.agent.learned?.strategy ?? null)
+  const was = none ? null : (me.agent.learned?.strategy ?? null)
+  const s = was && name === 'own' ? { ...was, by: 'you' as const, entry: 'own' as const, own: OWN, sides: ['long' as const], withTrendOnly: false, markets: [], only: undefined, lines: undefined } : was
+  const said = s?.own ? [{ key: 'said-entry', text: SAYS.entry(s) }, { key: 'said-stop', text: SAYS.stop(s) }, { key: 'said-target', text: SAYS.target(s) }, { key: 'said-leverage', text: SAYS.leverage(s) }] : null
   const t = Date.now() / 1000
   const step = (n: number, text: string, more: Partial<Step> = {}): Step => ({ id: `s${n}`, at: Math.floor(t - n * 2100), account: 'practice', job: 'propose', text, ...more })
   const orders = [...you.map(p => order(p, 'you')), ...real.map(p => order(p, 'agent', name === 'test'))].sort((a, b) => b.at - a.at)
@@ -41,17 +48,19 @@ export function madeOf(name: string): PublicAgent {
     url: `https://nacvik.xyz/r/${name}`,
     wallet: name === 'wallet' ? '7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU' : null,
     publicSince: Math.floor(t - 11 * 86400),
-    agent: { status: mode === 'auto' ? 'trading' : STATES[name] === 'ready' ? 'ready' : 'learning', mode, ready: STATES[name] !== 'learning', startedAt: null, headline: null, by: 'rules' },
+    agent: { status: mode === 'auto' ? 'trading' : STATES[name] === 'ready' ? 'ready' : 'learning', mode, ready: STATES[name] !== 'learning', startedAt: null, headline: said?.[0].text ?? null, by: said ? 'you' : 'rules' },
     test: name === 'test' ? { running: true, startedAt: Math.floor(t - 2 * 86400), open: 0, closed: 4, ...(({ trades, wins, pnl }) => ({ trades, wins, pnl }))(sum(real)) } : null,
     calls: sum(practice),
     real: { agent: sum(real), you: sum(you) },
     ring: { you: asIn(you).map(strand('you')), agent: old(practice).map(strand('agent')), real: asIn(real).map(strand('real')) },
     climb: { steps, pot: little ? steps[6] : none ? 1 : paths.climb!.pot, need: paths.climb!.need },
     practice: old(practice).map(p => order(p, 'agent')),
-    strategy: s && { markets: s.markets, only: s.only, sides: s.sides, withTrendOnly: s.withTrendOnly, entry: s.entry, maxMove1h: s.maxMove1h, leverage: Math.min(s.leverage, 2), stopPct: s.stopPct, targetPct: s.targetPct, cooldownMin: s.cooldownMin, maxPerDay: s.maxPerDay, by: s.by, lines: s.lines },
+    strategy: s && { markets: s.markets, only: s.only, sides: s.sides, withTrendOnly: s.withTrendOnly, entry: s.entry, own: s.own, maxMove1h: s.maxMove1h, leverage: Math.min(s.leverage, 2), stopPct: s.stopPct, targetPct: s.targetPct, cooldownMin: s.cooldownMin, maxPerDay: s.maxPerDay, by: s.by, lines: s.lines },
     // The first is in the numbers above already, as the server lays it there. The second is in none of them.
     playbook: none
       ? []
+      : said
+      ? said.map(l => ({ ...l, why: '', source: 'trades' as const, at: Math.floor(t - 3 * 86400), active: true, from: 'from your words' }))
       : [
           { key: 'leverage', text: '2× at most.', why: 'Your 5× trades lost $6.20 more than the rest.', source: 'lesson', at: Math.floor(t - 4 * 86400), active: true, value: 2, fromTrade: 9 },
           { key: 'stop-hold', text: 'Never move the stop wider.', why: 'From your correction, 20 Dec.', source: 'correction', at: Math.floor(t - 3 * 86400), active: true, fromTrade: 4 },

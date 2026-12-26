@@ -420,6 +420,27 @@ test('stopped while Claude is still thinking: the order it was about to send isn
   assert.equal((db().prepare('SELECT COUNT(*) AS n FROM live_orders WHERE wallet = ?').get(wallet) as { n: number }).n, 0)
 })
 
+test('a trade of its own is written down as a loss while Claude is still thinking: the next one waits, as its rules say', async () => {
+  const wallet = await trader()
+  await real.startTest(wallet)
+  const n = sent.length
+  // On whatever pair it's asked about first.
+  whileThinking = () =>
+    runningTest(wallet)!.trades === 0 &&
+    void db()
+      .prepare("INSERT INTO live_orders (wallet, who, symbol, side, amount, notional, leverage, state, order_id, test_id, at, closed_at, exit, pnl, close_reason) VALUES (?, 'agent', 'ETH', 'long', '0.01', 10, 3, 'sent', 4242, ?, ?, ?, 1, -0.2, 'stop')")
+      .run(wallet, runningTest(wallet)!.id, nowSec() - 900, nowSec() - 5)
+  try {
+    assert.deepEqual(await real.liveTick(), { placed: 0, proposed: 0 })
+  } finally {
+    whileThinking = null
+  }
+  assert.equal(sent.length, n, 'no order and no leverage set')
+  assert.deepEqual(db().prepare('SELECT symbol FROM live_orders WHERE wallet = ?').all(wallet), [{ symbol: 'ETH' }])
+  assert.ok(agentSteps(wallet).includes('I passed on SOL: my last trade has just closed at a loss, so I wait as my rules say. Nothing was sent.'), agentSteps(wallet).join(' | '))
+  real.stopTest(wallet)
+})
+
 test('stopped, or its key taken back, in the last moment before the order goes: it doesn’t go', async () => {
   for (const [end, words] of [
     [(w: string) => void real.stopTest(w), 'My live test was stopped, so nothing was sent.'],
@@ -783,7 +804,7 @@ test('what others see of it: the test and its orders on the public page, the rul
   const wallet = await trader(null)
   const words = 'Buy breakouts of the day high on any coin, the way uncle Bob showed me, with a 1.5% stop.'
   const all = SYMS.map(x => ({ id: `pac-${x}`, symbol: x, maxLeverage: PAIRS[x].max }))
-  const read = { ok: true, ask: '', headline: 'Uncle Bob’s breakouts', pairs: [], sides: ['long'], entry: 'breakout', entryIs: 'what they said', trend: 'not said', numbers: [{ field: 'hours', value: 24 }, { field: 'stopPct', value: 1.5 }], leftOut: [{ what: 'Uncle Bob', why: 'It can’t ask Uncle Bob.' }] }
+  const read = { ok: true, ask: '', headline: 'Uncle Bob’s breakouts', pairs: [], sides: ['long'], entry: 'breakout', entryIs: 'what I said', conditions: [], hours: [], days: [], trend: 'not said', numbers: [{ field: 'hours', value: 24 }, { field: 'stopPct', value: 1.5 }], leftOut: [{ what: 'Uncle Bob', why: 'It can’t ask Uncle Bob.' }] }
   giveDraft(wallet, saveDraft(wallet, words, fromWords(read as never, all, all, words)).id)
   relearn(wallet)
   setPublic(wallet, { on: true, name: 'live-test-page' })

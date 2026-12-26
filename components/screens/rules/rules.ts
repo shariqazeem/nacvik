@@ -3,6 +3,7 @@ import type { Taken } from '@/lib/agent/change'
 import type { Finding, Learned, Rule, Strategy } from '@/lib/agent/learn'
 import { AGENT_LIMITS } from '@/lib/agent/limits'
 import { about, isChase, LINE_OF, stillTrue, type Key } from '@/lib/agent/lines'
+import { endsOn, goesIn, onlyStops, openWords, ownSides, whenWords, type Own } from '@/lib/agent/own'
 import { asSentence } from '@/lib/agent/plain'
 import { RANGE_H, RSI_LOW, WAY_CHIP, WAYS, type WayOf } from '@/lib/agent/ways'
 import type { CoachRule } from '@/lib/client/agent'
@@ -39,17 +40,25 @@ export type Extra = { key: string; text: string; why: string | null; trades: num
 /** Whose rules these are: from your trades, in your own words, or passed on by someone. */
 export type Whose = 'trades' | 'words' | 'theirs' | 'basics'
 
-type Numbers = Pick<Strategy, 'sides' | 'entry' | 'withTrendOnly' | 'stopPct' | 'targetPct' | 'leverage' | 'cooldownMin' | 'maxPerDay' | 'maxMove1h' | 'markets' | 'only' | 'rsi' | 'rangeH'> & Partial<Pick<Strategy, 'marginPct'>>
+type Numbers = Pick<Strategy, 'sides' | 'entry' | 'withTrendOnly' | 'stopPct' | 'targetPct' | 'leverage' | 'cooldownMin' | 'anyLoss' | 'maxPerDay' | 'maxMove1h' | 'markets' | 'only' | 'rsi' | 'rangeH' | 'own'> & Partial<Pick<Strategy, 'marginPct'>>
 
 // ---- the sentences ----
 
 const waits = (min: number) => (min === 60 ? 'an hour' : min > 60 && min % 60 === 0 ? `${min / 60} hours` : count(min, 'minute'))
 
+/** Your own conditions, each side of them in full: "It goes in when the 9 EMA crosses above the 21 EMA, on the 15-minute chart." */
+function ownSaid(own: Own, sides: Numbers['sides']): Said {
+  const on = (['long', 'short'] as const).filter(x => sides.includes(x)).flatMap(x => (w => (w ? [[x, w] as const] : []))(whenWords(own, x)))
+  if (!on.length) return ['It goes in ', openWords(own), '.']
+  if (on.length === 1 || on[0][1] === on[1][1]) return ['It goes in when ', on[0][1], '.']
+  return ['It buys when ', on[0][1], `. It shorts when ${on[1][1]}.`]
+}
+
 function entrySaid(s: WayOf & Pick<Numbers, 'sides'>): Said {
   const [long, both] = [s.sides[0] === 'long', s.sides.length > 1]
-  if (!WAYS.includes(s.entry)) return ['It goes in ', 'on the signal you gave it', '.']
   if (s.entry === 'level') return ['It goes in at ', both ? 'a level that has held' : long ? 'a level price has held' : 'a level price turned down from', '.']
   if (s.entry === 'trend') return both ? ['It goes in ', 'with the trend, after a pause', '.'] : ['It goes in on ', long ? 'a dip in an uptrend' : 'a bounce in a downtrend', '.']
+  if (s.entry === 'own') return ownSaid(s.own ?? {}, s.sides)
   if (s.entry === 'breakout') return both ? ['It goes in on ', `a ${s.rangeH ?? RANGE_H}-hour breakout`, '.'] : ['It goes in ', long ? `above the ${s.rangeH ?? RANGE_H}-hour high` : `below the ${s.rangeH ?? RANGE_H}-hour low`, '.']
   const low = s.rsi ?? RSI_LOW
   return ['It goes in when ', both ? `RSI turns at ${low} or ${100 - low}` : long ? `RSI turns up from ${low}` : `RSI turns down from ${100 - low}`, '.']
@@ -62,7 +71,7 @@ const SAYS: Record<Key, (s: Numbers) => Said> = {
   stop: s => ['Its stop is ', share(s.stopPct), ' away.'],
   target: s => ['Its target is ', share(s.targetPct), ' away.'],
   leverage: s => (s.leverage <= 1 ? ['It uses ', '1×', ', never more.'] : ['It uses ', `${s.leverage}×`, ' at most.']),
-  wait: s => ['After a loss it waits ', waits(s.cooldownMin), '.'],
+  wait: s => [`After a ${onlyStops(s) ? 'stop' : 'loss'} it waits `, waits(s.cooldownMin), '.'],
   where: s => [`${pairsOf(s)}, `, count(s.maxPerDay, 'trade'), ' a day at most.'],
   pairs: s => ['', pairsOf(s), '.'],
   day: s => ['It takes ', count(s.maxPerDay, 'trade'), ' a day at most.'],
@@ -161,6 +170,16 @@ const OWN: Record<string, { text: string; from: string }> = {
   exits: { text: 'It never closes one early by hand.', from: 'by-hand' },
   'stop-hold': { text: 'It never moves a stop further away.', from: 'widened' },
 }
+/** What you said has to be true beside its way in, when it may go in, and what closes its trades: rules with no setting of their own. */
+const BESIDES = /^(said-)?(beside|hours|leave)$/
+/** … said like the rest here. */
+const besides = (text: string) =>
+  text
+    .replace(/\bBuy only when /, 'It only buys when ')
+    .replace(/\bShort only when /, 'It only shorts when ')
+    .replace(/^Only /, 'It only goes in ')
+    .replace(/^Close it /, 'It closes its trade ')
+    .replace(/(^|\. )Close a (long|short) /g, '$1It closes a $2 ')
 /** What your lessons say about size (lib/course/start.ts), said like the rest here. */
 const asHere = (text: string) => text.replace(/^At most ([\d.]+%) of the account at the stop\.$/, 'It loses $1 of the account or less at its stop.')
 const FILLED = 'You didn’t say, so it’s from the basics.'
@@ -193,7 +212,7 @@ export function rulesOf(s: Omit<Strategy, 'marginPct'> & Partial<Pick<Strategy, 
     return l ?? null
   }
   // In your own words, each thing you could have said has a sentence of its own. Somebody else's never says its share of their account.
-  const keys: Key[] = ['sides', 'entry', ...(s.entry === 'trend' ? [] : ['trend' as const]), 'stop', 'target', 'leverage', ...(inWords && s.marginPct != null ? (['size'] as const) : []), 'wait', ...(inWords || chases ? (['chase'] as const) : []), ...(inWords ? (['pairs', 'day'] as const) : (['where'] as const))]
+  const keys: Key[] = ['sides', 'entry', ...(s.entry === 'trend' ? [] : ['trend' as const]), 'stop', 'target', 'leverage', ...(inWords && s.marginPct != null ? (['size'] as const) : []), 'wait', ...((inWords || chases) && s.maxMove1h < 1 ? (['chase'] as const) : []), ...(inWords ? (['pairs', 'day'] as const) : (['where'] as const))]
 
   const say = (text: string) => (whose === 'theirs' ? ofThem(text) : text)
   const settings = keys.map((key): Setting => {
@@ -202,7 +221,8 @@ export function rulesOf(s: Omit<Strategy, 'marginPct'> & Partial<Pick<Strategy, 
     const base = { key, said: sayOf(key, s) }
     if (inWords) {
       const note = (l?.from && CHANGED[l.from]) || (l?.why && l.why !== FILLED && l.why !== 'Inside its limits.' ? l.why : null)
-      return { ...base, why: note && say(note), more: null, trades: [], filled: Boolean(l && !l.from) }
+      // With conditions of your own, a trend you didn't mention is no rule of yours: its sentence is there to change it.
+      return { ...base, why: note && say(note), more: null, trades: [], filled: l ? !l.from : key === 'trend' && s.entry === 'own' }
     }
     if (whose !== 'trades') return { ...base, why: l?.why ? say(l.why) : null, more: null, trades: [], filled: false }
     const w = whyOf(key, s, learned, yours)
@@ -215,9 +235,14 @@ export function rulesOf(s: Omit<Strategy, 'marginPct'> & Partial<Pick<Strategy, 
   const extras = [...left].map((l): Extra => {
     const own = OWN[l.key]
     const f = own && whose === 'trades' ? found.find(x => x.key === own.from) : undefined
-    return { key: l.key, text: own?.text ?? asHere(say(l.text)), why: l.why ? say(l.why) : null, trades: (whose === 'trades' && l.trades) || f?.trades || [] }
+    return { key: l.key, text: own?.text ?? (BESIDES.test(l.key) ? wholeWords(besides(l.text)) : asHere(say(l.text))), why: l.why ? say(l.why) : null, trades: (whose === 'trades' && l.trades) || f?.trades || [] }
   })
   return { settings, extras }
+}
+/** All of them in the order of a trade: what belongs with its way in and out stands there, before its stop; other rules of yours come last. */
+export function inOrder<S extends Setting, T>(settings: S[], extras: Extra[], setting: (x: S) => T, extra: (x: Extra) => T): T[] {
+  const its = extras.filter(x => BESIDES.test(x.key))
+  return [...settings.flatMap(x => (x.key === 'stop' ? [...its.map(extra), setting(x)] : [setting(x)])), ...extras.filter(x => !its.includes(x)).map(extra)]
 }
 
 // ---- its other values ----
@@ -236,11 +261,23 @@ function around(usual: number[], had: number[]) {
   return [...own, ...usual.filter(u => !own.some(o => Math.abs(o - u) <= 0.15 * Math.max(o, u)))].sort((a, b) => a - b)
 }
 
-/** The values of one rule, each with the rest of `at` as it stands. `had`: what it trades now, and what it learned. */
-export function valuesOf(field: Field, at: Change, had: Change[]): Value[] {
+/**
+ * The values of one rule, each with the rest of `at` as it stands. `had`: what it trades now, and what it learned. `own`: the
+ * conditions you gave it, which go in on the sides they're for. A side with nothing but its stop to end it isn't one of them.
+ */
+export function valuesOf(field: Field, at: Change, had: Change[], own?: Own): Value[] {
+  return valuesFor(field, at, had, own).filter(v => v.change.sides.every(x => endsOn(own, x, v.change.targetPct)) || same[field](v.change, at))
+}
+function valuesFor(field: Field, at: Change, had: Change[], own?: Own): Value[] {
   const all = [at, ...had]
-  if (field === 'sides') return ([['Long only', ['long']], ['Short only', ['short']], ['Both ways', ['long', 'short']]] as const).map(([name, sides]) => ({ name, change: { ...at, sides: [...sides] } }))
-  if (field === 'entry') return WAYS.map(entry => ({ name: WAY_CHIP[entry], change: { ...at, entry, withTrendOnly: entry === 'trend' || at.withTrendOnly } }))
+  const onOwn = own ? ownSides(own) : []
+  if (field === 'sides') return ([['Long only', ['long']], ['Short only', ['short']], ['Both ways', ['long', 'short']]] as const).filter(([, sides]) => at.entry !== 'own' || !own || sides.every(x => onOwn.includes(x))).map(([name, sides]) => ({ name, change: { ...at, sides: [...sides] } }))
+  if (field === 'entry') {
+    const its = at.sides.filter(x => onOwn.includes(x))
+    // Going in with the trend always waits for it. Any other way in does when it did before that one was tried.
+    const waits = (at.entry !== 'trend' ? at : (had.find(c => c.entry !== 'trend') ?? at)).withTrendOnly
+    return [...(goesIn(own) ? [{ name: WAY_CHIP.own, change: { ...at, entry: 'own' as const, sides: its.length ? its : onOwn, withTrendOnly: waits } }] : []), ...WAYS.map(entry => ({ name: WAY_CHIP[entry], change: { ...at, entry, withTrendOnly: entry === 'trend' || waits } }))]
+  }
   if (field === 'trend') return [true, false].map(withTrendOnly => ({ name: withTrendOnly ? 'Only with it' : 'Either way', change: { ...at, withTrendOnly } }))
   if (field === 'stop') return around(STOPS, all.map(c => c.stopPct)).map(stopPct => ({ name: share(stopPct), change: { ...at, stopPct } }))
   return around(TARGETS, all.map(c => c.targetPct)).map(targetPct => ({ name: share(targetPct), change: { ...at, targetPct } }))
@@ -260,7 +297,8 @@ export const sameIn = (f: Field, a: Change, b: Change) => same[f](a, b)
 
 /** One rule of a change in a few words: "1.5%", "short only". */
 export function nameOf(field: Field, c: Change): string {
-  const n = valuesOf(field, c, []).find(v => same[field](v.change, c))?.name ?? 'On its signal'
+  if (field === 'entry' && c.entry === 'own') return 'on its signal'
+  const n = valuesOf(field, c, []).find(v => same[field](v.change, c))!.name
   return /^\d/.test(n) ? n : n[0].toLowerCase() + n.slice(1).replace('rsi', 'RSI')
 }
 
@@ -291,6 +329,8 @@ export function asTraded(s: Strategy, now: Change | null | undefined, rules: Coa
     ...now,
     leverage: Math.max(1, Math.min(AGENT_LIMITS.maxLeverage, lev != null ? Math.min(s.leverage, lev) : offIn(rules, 'leverage') ? AGENT_LIMITS.maxLeverage : s.leverage)),
     cooldownMin: wait != null ? Math.max(s.cooldownMin, wait) : offIn(rules, 'wait-after-loss') ? AGENT_LIMITS.cooldownMin[0] : s.cooldownMin,
+    // Your own rule is about any loss.
+    ...(wait != null && s.own?.leave ? { anyLoss: true } : {}),
     maxMove1h: chase != null ? Math.min(s.maxMove1h, chase) : s.maxMove1h,
   }
   // A sentence about something you changed since says how it was: it goes, and the setting speaks for itself.
@@ -302,7 +342,7 @@ export const YOURS: Partial<Record<Key, string>> = { entry: 'level', trend: 'tre
 /** What a setting was, as a sentence of its own: "It was 1.5%." */
 const WAS: Record<Field, (c: Change) => string> = {
   sides: c => (c.sides.length > 1 ? 'It went both ways.' : `It only went ${c.sides[0]}.`),
-  entry: c => `It went in ${({ level: 'at a level', trend: 'with the trend', breakout: 'on a breakout', reversal: 'when RSI turned' } as const)[c.entry] ?? 'on its signal'}.`,
+  entry: c => `It went in ${({ level: 'at a level', trend: 'with the trend', breakout: 'on a breakout', reversal: 'when RSI turned', own: 'on its signal' } as const)[c.entry]}.`,
   trend: c => (c.withTrendOnly ? 'It only went with the trend.' : 'It went with or against the trend.'),
   stop: c => `It was ${share(c.stopPct)}.`,
   target: c => `It was ${share(c.targetPct)}.`,

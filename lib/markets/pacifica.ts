@@ -1,4 +1,4 @@
-import { chartCandles, chartNow, chartPrices } from './charts'
+import { chartCandles, chartNow, chartPrices, hoursOf } from './charts'
 import { deadline } from '@/lib/deadline'
 import { costOf, countCall, mayCall, noteRate, priorityNow, waitTurn, type Priority } from './pacbudget'
 import { streamPrices } from './pacstream'
@@ -177,8 +177,41 @@ async function klines(symbol: string, interval: string, start: number, end: numb
 
 const candlesOf = (rows: KRow[]): Candle[] => rows.map(k => ({ ts: k.t, o: Number(k.o), h: Number(k.h), l: Number(k.l), c: Number(k.c), v: Number(k.v) })).sort((a, b) => a.ts - b.ts)
 
+/**
+ * Quarters of an hour, back `n` hours: a market opens with its 1-hour and its 15-minute chart, a page costs the same
+ * however long it is, and an hour of Pacifica's is its four quarters to the last digit. So one read brings both, to
+ * whoever asks for the other in the same moment and the same lane.
+ */
+const quarters = new Map<string, { until: number; n: number; rows: Promise<Candle[]> }>()
+const TOGETHER = 5_000
+/** The most candles Pacifica gives at once. */
+const PAGE_MOST = 4_000
+function quartersOf(symbol: string, n: number): Promise<Candle[]> {
+  const key = `${priorityNow() ?? 'view'}:${symbol}`
+  const now = Date.now()
+  const had = quarters.get(key)
+  if (had && had.n >= n && now < had.until) return had.rows
+  const rows = klines(symbol, TF_PAC['15m'], (Math.floor(now / TF_MS['1h']) - n) * TF_MS['1h'], null).then(candlesOf)
+  // On its way it's everyone's, however long it waits for room.
+  const mine = { until: Infinity, n, rows }
+  quarters.set(key, mine)
+  const forget = () => void (quarters.get(key) === mine && quarters.delete(key))
+  // One that failed is asked again at once; one that came is let go once both have it.
+  rows.then(() => {
+    mine.until = Date.now() + TOGETHER
+    setTimeout(forget, TOGETHER).unref?.()
+  }, forget)
+  return rows
+}
+
 /** The last `n` candles, from Pacifica. */
-const readCandles = async (symbol: string, tf: Tf, n: number) => candlesOf(await klines(symbol, TF_PAC[tf], Date.now() - (n + 1) * TF_MS[tf], null))
+const readCandles = async (symbol: string, tf: Tf, n: number) => {
+  if ((tf === '1h' || tf === '15m') && 4 * (n + 1) <= PAGE_MOST) {
+    const rows = await quartersOf(symbol, n)
+    return (tf === '1h' ? hoursOf(rows) : rows).slice(-(n + 1))
+  }
+  return candlesOf(await klines(symbol, TF_PAC[tf], Date.now() - (n + 1) * TF_MS[tf], null))
+}
 
 /** The last `limit` candles of a market, oldest first: read once, and kept running by the live prices (lib/markets/charts.ts). */
 export const pacCandles = (symbol: string, tf: Tf, limit = 200): Promise<Candle[]> => chartCandles(symbol, tf, limit, readCandles)

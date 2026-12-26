@@ -44,8 +44,16 @@ export function ended(t: Pick<Trade, 'by' | 'reason'>, theirs = false) {
   if (t.reason === 'stop') return `It hit ${whose} stop`
   if (t.reason === 'target') return `It hit ${whose} target`
   if (t.reason === 'liquidated') return 'Leverage closed it out'
+  if (t.reason === 'rule') return 'Its rule closed it'
   if (t.by === 'giver') return 'They closed it'
   return t.by !== 'you' ? 'It was closed early' : theirs ? 'Its trader closed it' : 'You closed it'
+}
+
+/** What came true then, once it's over, behind "Its rule closed it after 4 h": what was true, or what the clock said. Its hours being up is no news there. */
+export function leftThen(left: string | null | undefined): string {
+  if (!left || / passed$/.test(left)) return ''
+  if (left.startsWith('it’s ')) return left.replace('it’s ', ', at ')
+  return `: ${left.replace(/\bis\b/g, 'was').replace(/\bisn’t(?= )/g, 'wasn’t').replace(/\bhas\b/g, 'had')}`
 }
 
 /** What became of an order that didn't simply go through, in two or three words. One nobody confirmed isn't "not placed". */

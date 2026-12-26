@@ -1,4 +1,5 @@
 import { db, now } from '@/lib/db'
+import { withPriority } from '@/lib/markets/pacbudget'
 import { pacMarkets, pacPrices } from '@/lib/markets/pacifica'
 import { TAKER_FEE } from '@/lib/practice/math'
 import { agentSize, agentSizeWhy, myLimitsNow, startingSize, utcDay } from './limits'
@@ -37,7 +38,8 @@ export async function callSize(
 ): Promise<{ marginUsd: number; leverage: number; starting?: true } | { why: string } | null> {
   let read: [Awaited<ReturnType<typeof pacMarkets>>, Awaited<ReturnType<typeof pacPrices>>, PacAccount | null]
   try {
-    read = await Promise.all([pacMarkets(), pacPrices(3_000), accountOf(wallet)])
+    // A credit at most, so it doesn't wait behind the candles of the next pairs: a setup just found would lose a minute there.
+    read = await withPriority('view', () => Promise.all([pacMarkets(), pacPrices(3_000), accountOf(wallet)]))
   } catch {
     return null
   }

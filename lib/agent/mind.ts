@@ -154,6 +154,8 @@ export function olderMinds(): string[] {
 }
 
 const inflight = new Set<string>()
+/** Whether Claude is writing this one's strategy right now. */
+export const isWriting = (wallet: string) => inflight.has(wallet)
 
 /** Answers that make Claude rewrite your strategy without a new trade of yours: skips, corrections and "would you have taken it?". */
 export const ANSWERS_TO_REWRITE = 2

@@ -14,7 +14,7 @@ import type { MarkStyle } from '@/lib/agent/style'
 import { limit } from './limit'
 
 /** One of its real trades, closed: what the handover shows as evidence. Times in ms. */
-export type RealYes = { key: string; symbol: string; side: 'long' | 'short'; pnl: number; reason: 'stop' | 'target' | 'manual' | 'liquidated'; stop: boolean; widened?: boolean; closedAt: number }
+export type RealYes = { key: string; symbol: string; side: 'long' | 'short'; pnl: number; reason: 'stop' | 'target' | 'manual' | 'rule' | 'liquidated'; stop: boolean; widened?: boolean; closedAt: number }
 
 export type Book = {
   open: PositionView[]

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { db, event, keeps, now } from '@/lib/db'
 import { FRAME_MS, type Candle } from '@/lib/markets/types'
-import { closedCandles, hoursOf, keptCandles } from '@/lib/markets/history'
+import { closedCandles, hoursOf, keptCandles, olderCandles, olderNow } from '@/lib/markets/history'
 import { mayCall, priorityNow, waitTurn, withPriority } from '@/lib/markets/pacbudget'
 import { MarketDataError } from '@/lib/markets/pacifica'
 import { REAL_LIMITS } from '@/lib/live/limits'
@@ -14,7 +14,10 @@ import { lessonsOf } from '../live/realtrades'
 import { changing, coached } from './coach'
 import type { Strategy } from './learn'
 import { allMarks, yourLevels, type MarkRow } from './marks'
+import { ownSig } from './own'
+import { olderFor, readerOf } from './ownread'
 import { withPaths } from './path'
+import { BEFORE_DAYS } from './read'
 import { PAST_TO_JUDGE } from './readiness'
 import type { Count } from './since'
 import { signed, step } from './steps'
@@ -65,7 +68,7 @@ export const pastSize = (s: Strategy) => ({ marginUsd: REAL_LIMITS.perTradeUsd, 
 
 /** What the test depends on: the decision's numbers and your marks, so a change to either runs it again. */
 function sigOf(s: Strategy, marks: MarkRow[], zoneHalf: number | null): string {
-  const k = { m: s.markets.map(m => m.id), sides: s.sides, t: s.withTrendOnly, e: s.entry, mv: s.maxMove1h, ...(s.rsi ? { rsi: s.rsi } : {}), ...(s.rangeH ? { rh: s.rangeH } : {}), lev: s.leverage, st: s.stopPct, tg: s.targetPct, cd: s.cooldownMin, d: s.maxPerDay, marks: marks.map(m => [m.id, m.gone]), zh: zoneHalf }
+  const k = { m: s.markets.map(m => m.id), sides: s.sides, t: s.withTrendOnly, e: s.entry, mv: s.maxMove1h, ...(s.rsi ? { rsi: s.rsi } : {}), ...(s.rangeH ? { rh: s.rangeH } : {}), ...(s.own ? { own: ownSig(s.own) } : {}), lev: s.leverage, st: s.stopPct, tg: s.targetPct, cd: s.cooldownMin, ...(s.anyLoss ? { al: 1 } : {}), d: s.maxPerDay, marks: marks.map(m => [m.id, m.gone]), zh: zoneHalf }
   return createHash('sha1').update(JSON.stringify(k)).digest('hex').slice(0, 16)
 }
 
@@ -141,7 +144,41 @@ async function candlesOf(symbol: string): Promise<{ m15: Candle[]; h1: Candle[] 
  * Where its candles come from (Pacifica, kept; tests swap it), and whether this process looks for a change when its
  * rules lose: the engine does (engine/main.ts); the web, which serves screens, only runs the test itself.
  */
-export const pastDeps = { candlesOf, adapt: false, lessonsOf, run: pastRun }
+export const pastDeps = { candlesOf, older: (symbol: string, tfs: Parameters<typeof olderCandles>[1]) => olderCandles(symbol, tfs), adapt: false, lessonsOf, run: pastRun }
+
+/**
+ * Whether a test of this strategy has to wait for prices from further back than are kept. Asking is what has them read,
+ * one page after another (lib/markets/history.ts), so a screen says so and asks again.
+ */
+export function stillReading(s: Strategy): boolean {
+  const far = olderFor(s.own, BEFORE_DAYS)
+  if (!far.length) return false
+  // All of them are asked, so none is left to ask for once the first has come.
+  return s.markets.filter(m => m.id.startsWith('pac-') && !olderNow(m.id.slice(4), far)).length > 0
+}
+
+const QUARTER = FRAME_MS['15m']
+/** The longest this process works on that before it lets everyone else in, in milliseconds. */
+const SLICE = 8
+/**
+ * Works out what a strategy's own conditions read at every moment of the test before it runs, a few milliseconds at a
+ * time. The run then finds it all kept: conditions that read far back are seconds of work, and orders are placed by the
+ * process that does it.
+ */
+async function workOut(s: Strategy, markets: PastMarket[], to: number) {
+  const lists = [...(s.own?.long ?? []), ...(s.own?.short ?? []), ...(s.own?.leave?.long ?? []), ...(s.own?.leave?.short ?? [])]
+  if (!lists.length) return
+  let since = Date.now()
+  for (const m of markets) {
+    const read = readerOf(m.m15, m.older)
+    for (let T = Math.floor(to / QUARTER) * QUARTER - PAST_DAYS * 86_400_000; T <= to; T += QUARTER) {
+      for (const list of lists) for (const c of list) read.row(c, T)
+      if (Date.now() - since < SLICE) continue
+      await new Promise(r => setImmediate(r))
+      since = Date.now()
+    }
+  }
+}
 
 /**
  * Its markets' candles, for the test and for trying a change (lib/agent/adapt.ts). A pair too young to test is left
@@ -149,10 +186,13 @@ export const pastDeps = { candlesOf, adapt: false, lessonsOf, run: pastRun }
  */
 export async function pastMarketsOf(s: Strategy): Promise<PastMarket[]> {
   const out: PastMarket[] = []
+  // Conditions of your own that read further back than the candles kept need the older ones too.
+  const far = olderFor(s.own, BEFORE_DAYS)
   for (const m of s.markets.filter(x => x.id.startsWith('pac-'))) {
     const c = await pastDeps.candlesOf(m.id.slice(4))
-    if (c.m15.length > 200 && c.h1.length > 200) out.push({ id: m.id, symbol: m.symbol, maxLeverage: m.maxLeverage, m15: c.m15, h1: c.h1 })
+    if (c.m15.length > 200 && c.h1.length > 200) out.push({ id: m.id, symbol: m.symbol, maxLeverage: m.maxLeverage, m15: c.m15, h1: c.h1, ...(far.length ? { older: await pastDeps.older(m.id.slice(4), far) } : {}) })
   }
+  await workOut(s, out, Date.now())
   return out
 }
 

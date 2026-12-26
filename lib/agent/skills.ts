@@ -122,7 +122,7 @@ export function skillsFrom(closed: Position[], learned: Learned): Skill[] {
     const need = Math.max(0, 4 - read.length)
     let line = `It reads the chart at every entry: at a level, chasing a run, or neither. ${trades(Math.max(need, 1))} with a read.`
     if (need === 0 && s) {
-      line = s.entry === 'level' ? 'It waits for price to come back to a level, like your winning entries.' : (WAY_LINE[s.entry] ?? 'It goes in on the signal you gave it.')
+      line = s.entry === 'level' ? 'It waits for price to come back to a level, like your winning entries.' : WAY_LINE[s.entry]
       if (chase.length && sum(chase) < 0) line += ` Your chases cost ${dollars(sum(chase))}.`
     }
     out.push({

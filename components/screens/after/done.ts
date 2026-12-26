@@ -49,7 +49,8 @@ export function doneOf(c: Closed, lesson: PositionView | null, fee: number): Don
   const exit = l?.exit ?? c.exit ?? c.entry
   // Nobody has said how it ended yet: the line it closed at does, when it was that close to one.
   const near = (at: number | null) => at != null && away(exit, at) < 0.004
-  const how = l?.reason ? (l.reason === 'manual' ? 'you' : l.reason) : c.how === 'you' ? 'you' : near(c.target) ? 'target' : near(c.stop) ? 'stop' : 'gone'
+  // Only your agent's trades have a rule that closes them.
+  const how = l?.reason && l.reason !== 'rule' ? (l.reason === 'manual' ? 'you' : l.reason) : c.how === 'you' ? 'you' : near(c.target) ? 'target' : near(c.stop) ? 'stop' : 'gone'
   const size = c.margin * c.lev
   return {
     key: `${c.symbol}:${c.side}:${c.at}`,

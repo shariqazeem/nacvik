@@ -2,6 +2,7 @@
 
 import { priceWords } from '@/components/stage/chart'
 import { cash, Do, Main, Money, TextLink, tone, Twice, Wrong } from '@/components/ui/kit'
+import { wholeWords } from '@/components/screens/past/words'
 import { pct, usd } from '@/lib/client/format'
 import type { Pos } from '@/components/venue/store'
 import { wayOn } from './fate'
@@ -15,13 +16,15 @@ import { Own, type Next } from './Rest'
  * A trade that's open, with your money in it: yours, or your agent's own. What it makes if it closes now, both fees in, is
  * the one number; everything else is on the chart.
  */
-export function Running({ trade: p, money, prices, example, price, fee, closing, say, held, old, gap, stopAt, targetAt, onLine, onNext }: {
+export function Running({ trade: p, money, prices, example, can, price, fee, closing, say, held, old, gap, stopAt, targetAt, onLine, onNext }: {
   trade: Pos
   money: string
   /** What its prices are, when they aren't the ones now. */
   prices: string | null
   /** Nothing here is anyone's, so there's nothing to close: the button starts yours. */
   example: boolean
+  /** Nacvik has your approval to place orders. Without it, it can't close by a rule either. */
+  can: boolean
   price: number
   fee: number
   closing: ReturnType<typeof useClose>
@@ -63,6 +66,14 @@ export function Running({ trade: p, money, prices, example, price, fee, closing,
           </span>{' '}
           <span>{money}.</span> {(prices || old) && <span>{prices ?? old}.</span>}
         </p>
+        {p.real.closes &&
+          (can ? (
+            <p className="grey">{wholeWords(p.real.closing ? `It’s closing this: ${p.real.closing}.` : `It closes ${p.real.closes}.`)}</p>
+          ) : (
+            <p className="grey">
+              {wholeWords(p.real.closing ? `Its rule says to close this now: ${p.real.closing}.` : `Its rule closes this ${p.real.closes}.`)} Without your approval it can’t. <TextLink onPress={() => onNext('approve')}>Let Nacvik place your orders</TextLink>
+            </p>
+          ))}
         {p.stop == null && (
           <p>
             <b className="down">No stop.</b> {p.liq ? `Only liquidation at ${priceWords(p.liq)} closes it.` : 'Nothing closes it but you.'} {stopAt != null && <TextLink onPress={() => onLine('stop', stopAt)}>Set one at {priceWords(stopAt)}</TextLink>}

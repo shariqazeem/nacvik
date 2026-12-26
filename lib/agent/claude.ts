@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { deadline } from '@/lib/deadline'
 import { askHourly, spend, wordsHourly, type ClaudeKind, type Purse } from './budget'
 import { asSentence, minus } from './plain'
+import { OWN_IS, OWN_OF, OWN_TF } from './own'
 import { WAYS } from './ways'
 
 /**
@@ -110,21 +111,47 @@ export async function writeStrategy(record: unknown): Promise<StrategyDraft> {
 // ---- 1b. Reading a strategy you give it in your own words ------------------------------------------
 
 /** The numbers a strategy can give, each as people say it: percents as percents (1.5 for 1.5%). */
-export const SAID = ['stopPct', 'takeProfitPct', 'leverage', 'marginPct', 'waitMinutes', 'tradesADay', 'rsi', 'hours', 'fastMovePct'] as const
+export const SAID = ['stopPct', 'takeProfitPct', 'leverage', 'marginPct', 'waitMinutes', 'tradesADay', 'rsi', 'hours', 'fastMovePct', 'closeAfterMinutes', 'closeAtHour'] as const
 // No field here is optional or "or null": each of those roughly doubles what the format costs to compile.
+/** One value a condition reads (lib/agent/own.ts). */
+const Reads = z.object({
+  of: z.enum([...OWN_OF, 'nothing']),
+  candles: z.enum(OWN_TF),
+  length: z.number().describe('How many candles, 0 for the usual. For number, the number itself, below zero for a fall.'),
+  factor: z.number().describe('The deviations of a Bollinger band or the multiplier of Supertrend. 0 for the usual, and for everything else.'),
+  ago: z.number().describe('0 for the last closed candle, 1 for the one before it, and so on.'),
+})
 export const WordsDraft = z.object({
   ok: z.boolean().describe('true when my words say when to go in. false when they don\'t describe a way to trade.'),
   ask: z.string().describe('When ok is false: one short sentence telling me what to add, under 110 characters. Empty when ok is true.'),
-  headline: z.string().describe('My strategy in one plain sentence, under 100 characters, as I said it. No numbers I didn\'t give.'),
-  entry: z.enum(WAYS).describe(`What finds the setups, on closed 15-minute candles. ${WAYS_TOLD} The one that means what I said, or the closest.`),
-  entryIs: z.enum(['what I said', 'the closest']).describe('the closest: my words name a way in you can\'t read (another indicator, another timeframe, a pattern), so entry is only the nearest to it. Say what it does instead in leftOut.'),
+  headline: z.string().describe('My strategy in one plain sentence, under 100 characters, as I said it. No numbers I didn\'t give, and nothing that is in leftOut.'),
+  entry: z.enum([...WAYS, 'own']).describe(`What finds the setups. ${WAYS_TOLD} Pick one of these four, all on 15-minute candles, only when my words mean just that. own: my words name anything else, so \`conditions\` is the way in.`),
+  entryIs: z.enum(['what I said', 'the closest']).describe('the closest: my words name a way in that neither the four nor `conditions` can say (a pattern that takes an eye, the order book), so entry is only the nearest to it. Say what it does instead in leftOut.'),
+  conditions: z
+    .array(
+      z.object({
+        for: z.enum(['going in', 'leaving']).describe('going in: it has to be true to open the trade. leaving: it closes one that is open, like "sell when RSI is over 70" after a buy.'),
+        side: z.enum(['long', 'short']).describe('The side of the trade, which for leaving is the trade it closes: after a buy, "sell when" is for the long.'),
+        either: z.number().describe('1. When I gave another way in, or another way out, for the same side, joined by "or": 2 for the conditions of that one, then 3.'),
+        said: z.string().describe('The words of mine it comes from, 2 to 8 of them.'),
+        a: Reads.describe('What it looks at.'),
+        is: z.enum(OWN_IS).describe('crosses-above and crosses-below: only on the candle where it passes. above and below: for as long as it is. rising and falling: against the candle before. near: within some percent of a price.'),
+        b: Reads.describe('What it is held against. nothing for rising and falling.'),
+        times: z.number().describe('b times this: 2 for twice its average, 1.03 for 3% above it, 0.97 for 3% below it. 1 when I said nothing like that.'),
+        within: z.number().describe('For near, how many percent apart. 0 when I didn\'t say, and for everything else.'),
+        run: z.number().describe('For rising and falling, how many candles in a row. 1 when I didn\'t say, and for everything else.'),
+      }),
+    )
+    .describe('Everything my words say must be true to go in, one by one, all of them together, and what they say closes the trade again. With own the ones for going in are the way in: it goes in once, on the candle where the last of them becomes true. With one of the four, only what must be true beside it. Empty when there is nothing.'),
+  hours: z.array(z.number()).describe('The hours it may go in, from and to, in UTC: [8, 16], or [13.5, 20] from 13:30. Over midnight is fine. Two stretches, one after the other: [8, 11, 13, 16]. For one moment of the day ("buy at 13:30"), that quarter of an hour: [13.5, 13.75]. Empty when I named none.'),
+  days: z.array(z.number()).describe('The days it may go in, 0 for Sunday to 6 for Saturday. Empty when I named none.'),
   sides: z.array(z.enum(['long', 'short'])).describe('The sides my words give: buy is long, sell short or fade a rally is short. Both when I gave both, or neither.'),
   pairs: z.array(z.string()).describe('The pairs I want it kept to, as they are spelled in the list. Empty when I named none, or said any pair.'),
-  trend: z.enum(['with', 'either', 'not said']).describe('with: go only with the 1-hour trend. either: I said the trend doesn\'t matter, or to go against it. not said: my words don\'t mention a trend.'),
+  trend: z.enum(['with', 'either', 'not said']).describe('with: go only with the trend, when I say no more about it: it is then the 1-hour one. either: I said the trend doesn\'t matter, or to go against it. not said: my words don\'t mention a trend, or say what they mean by it, which is then in conditions.'),
   numbers: z
     .array(z.object({ field: z.enum(SAID), value: z.number() }))
     .describe(
-      'Only the numbers my words give, each once. stopPct and takeProfitPct: percent from the entry, 1.5 for 1.5% (for a ratio such as 2 to 1, work the take profit out from my stop, and leave it out when I gave no stop). leverage: 3 for 3×. marginPct: percent of the balance a trade. waitMinutes: the wait after a losing trade. tradesADay: the most trades a day. rsi: the RSI it turns from. hours: how far back a breakout looks, 24 for a day. fastMovePct: skip a pair that moved more than this percent in the last hour.',
+      'Only the numbers my words give, each once. stopPct and takeProfitPct: percent from the entry, 1.5 for 1.5% (for a ratio such as 2 to 1, work the take profit out from my stop, and leave it out when I gave no stop). leverage: 3 for 3×. marginPct: percent of the balance a trade. waitMinutes: the wait after a losing trade. tradesADay: the most trades a day. rsi: with reversal, the RSI it turns from. hours: with breakout, how far back it looks, 24 for a day. fastMovePct: skip a pair that moved more than this percent in the last hour. closeAfterMinutes: the longest it holds a trade, 240 for 4 hours, 1440 for a day. closeAtHour: the time of day it closes what is open, in UTC, 20 for 20:00 and 13.5 for 13:30; 24 for the end of the day.',
     ),
   leftOut: z
     .array(
@@ -137,18 +164,41 @@ export const WordsDraft = z.object({
 })
 export type WordsDraft = z.infer<typeof WordsDraft>
 
+/** What a condition can read, and how my words become one: as ./ownread.ts works each of them out. */
+const READS_TOLD = `What you can read when you trade it: every pair on the list below, and the closed candles of its own 15-minute, 1-hour, 4-hour and daily charts.
+- Prices of a candle: close (that is "price"), open, high, low.
+- Averages of closes: ema, sma, of any length from 2 to 200. A moving average I don't name is an sma.
+- bollinger-upper, bollinger-middle, bollinger-lower (20 candles, 2 deviations). supertrend (10, 3): price above its line is its uptrend, and it flips up when the close crosses above it. Ichimoku 9, 26, 52: cloud-top, cloud-bottom, conversion-line, base-line.
+- highest and lowest: the highest high and lowest low of so many candles before this one. A 20-day high is 20 daily candles; a 4-hour high is 16 candles of 15 minutes.
+- vwap, today-open, today-high, today-low, yesterday-high, yesterday-low, yesterday-close: of the UTC day.
+- From 0 to 100: rsi (14), stochastic (14, smoothed over 3) and stochastic-signal, stoch-rsi (14) and stoch-rsi-signal, mfi (14), adx (14).
+- macd, macd-signal, macd-histogram: 12, 26, 9 only. They are held against each other, or against 0.
+- change: how far price has moved over so many candles, in percent: up 5% in 4 hours is change over 4 candles of 1 hour, above 5; down 10% in a day is change over 24 candles of 1 hour, below -10. A daily candle is a whole day of UTC, so use the daily chart for a change only when I say daily candle, daily close or yesterday.
+- atr (14): a usual candle's range, in percent of the price. volume: a candle's own. volume-average: of so many candles before it (20). Volume is only held against its average.
+- number.
+What you can't: other pairs, charts of other lengths (5 minutes, weekly), the order book, trades one by one, funding, open interest, news, how a coin is talked about, or a pattern that takes an eye (a flag, a head and shoulders, a trend line). A pattern that open, high, low and close say exactly is conditions: a candle that closed up is close above open; an engulfing candle is that, and the candle before closed down, and close above the open of the candle before.
+A trade has one entry, one stop and one take profit, each a percent of the price. What closes it before those is conditions for leaving, and the two times in numbers. Never read a way out as a way in: "sell when RSI is over 70" after a buy closes the long, and is no short. When I say it as a trade of its own ("and short when it crosses back down"), it is one. A level I name as the target, like the middle band or yesterday's high, is a way out as well: for a long, price goes above it. What you can't do goes in leftOut: moving a stop, trailing it, closing part of a trade, adding to one, and a stop set by a candle or by atr.
+
+How words become conditions:
+- The chart I name holds for all of them, price too, until I name another. 15m when I name none. For "on the 1-hour chart, price above the 200 EMA", both the close and the ema are on 1h.
+- What starts a trade is a crossing when I say it crosses, breaks, reclaims, loses, flips, or goes over or under. What only has to be so (is above, while, as long as, with) is above or below.
+- "Drops under 30 and comes back" is crosses-above 30. "Oversold" is under 30 and "overbought" over 70 on an index, when I give no number. For "high volume" with no number, volume above its average.
+- "And the other way round for shorts" is every condition turned over: above and below, 30 and 70, high and low. When I name one side only, there are conditions for that side only.
+- For leaving it is the same: it closes on the candle where the last of them becomes true. "When RSI goes over 70" is a crossing, "while" and "once it is" are above or below. Whatever undoes the way in ("until it crosses back") is the opposite crossing, for leaving.
+- Give only what I said, and each condition once for every side and every \`either\` it holds for: a filter I don't tie to one side is there for long and for short, and one that holds whichever signal comes is in each of them.`
+
 /** Your words, read into the fields a strategy has. Nothing is filled in or improved here: what you didn't say isn't in it. */
 export async function readWords(words: string, pairs: string[]): Promise<WordsDraft> {
   const r = await deadline(PATIENCE, signal => claude('words', { hourCap: wordsHourly() }).beta.messages.parse({
     model: CLAUDE_MODEL,
-    max_tokens: 4000,
+    max_tokens: 8000,
     ...FALLBACK,
     system: cached,
     output_config: { effort: 'low', format: betaZodOutputFormat(WordsDraft) },
     messages: [
       {
         role: 'user',
-        content: `I'm giving you a strategy in my own words, for you to trade as I said it. Read it into the fields. Don't improve it and don't choose for me: a number I didn't give is never yours to pick, so leave it out. The app fills in the numbers I didn't give from its basics (a take profit at twice the stop, RSI 30) and shows me which ones, so say nothing about those.\n\nWhat you can read when you trade it: every pair on the list below, closed 15-minute candles, the 1-hour trend, levels price held or turned from on the 1-hour chart, RSI 14 on the 15-minute candles, and how far a pair moved in the last hour. What you can't: other timeframes, other indicators, volume, the order book, news, or moving a stop or closing part of a trade once it's open. Every trade has one entry, one stop and one take profit.\n\nWhere my words ask for something you can't do, keep the rest and say it in leftOut. Say it to me plainly ("I read 15-minute candles, not the 4-hour chart."). ok is false only when nothing in my words says when to go in.\n\nPairs: ${pairs.join(', ')}\n\nMy words: ${JSON.stringify(words)}`,
+        content: `I'm giving you a strategy in my own words, for you to trade exactly as I said it. Read it into the fields. Don't improve it and don't choose for me: a number I didn't give is never yours to pick, so leave it out. The app fills in the numbers I didn't give from its basics (a take profit at twice the stop, RSI 30) and shows me which ones, so say nothing about those.\n\n${READS_TOLD}\n\nWhere my words ask for something you can't do, keep the rest and say it in leftOut. Say it to me plainly ("I can't see the order book."). ok is false only when nothing in my words says when to go in.\n\nToday is ${new Date().toISOString().slice(0, 10)}.\n\nPairs: ${pairs.join(', ')}\n\nMy words: ${JSON.stringify(words)}`,
       },
     ],
   }, { signal }))
@@ -159,7 +209,7 @@ export async function readWords(words: string, pairs: string[]): Promise<WordsDr
 // ---- 2. Taking a setup or passing ----------------------------------------------------------------
 
 /** For a strategy you gave it in words: they come first, and what it told you it can't check never stops a trade. */
-const IN_MY_WORDS = `I gave you this strategy in my own words (inMyWords), and they come before my record and before your own view of what works. The strategy's rules beside them are what you trade now: where a rule differs from my words, I changed it after I gave them to you, so the rule wins. Take every setup that fits. Pass only when the read goes against those rules, my words where no rule replaced them, one of my corrections, or my recent answers. Anything in cantCheck you told me you can't read: never pass because of it. Your reason can show on my public page, so give it from the setup and the rules, and never quote my words. `
+const IN_MY_WORDS = `I gave you this strategy in my own words (inMyWords), and they come before my record and before your own view of what works. The strategy's rules beside them are what you trade now: where a rule differs from my words, I changed it after I gave them to you, so the rule wins. Take every setup that fits. Pass only when the read goes against those rules, my words where no rule replaced them, one of my corrections, or my recent answers. Anything in cantCheck you told me you can't read: never pass because of it. myConditions, when it's there, is what this setup was found by: each condition I gave you, with the values it was worked out from on candles that have closed. They hold now, so never pass because another number in the read, worked out another way, seems to say something else. How it closes, when I said so, is one of the rules and is watched for you: never pass because of it, or because the take profit is far away. Your reason can show on my public page, so give it from the setup and the rules, and never quote my words. `
 
 export const TradeCall = z.object({
   take: z.boolean().describe('true to take this trade, false to pass.'),

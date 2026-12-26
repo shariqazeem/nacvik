@@ -1,6 +1,7 @@
 import type { Side } from '@/lib/practice/math'
 import { levelBefore } from '@/lib/levels'
 import type { Strategy } from './learn'
+import { barredWords, lets, missingWords, saysWhen, whyWords } from './own'
 import type { MarketRead } from './read'
 import { RANGE_H, RSI_LOW } from './ways'
 
@@ -8,18 +9,24 @@ import { RANGE_H, RSI_LOW } from './ways'
  * The agent's one decision rule, kept pure so the same strategy trades live practice, replays a Hard
  * Day, and sits the Five on exactly the same logic.
  */
-/** Conditions of its own, written by a newer version: this one can't read them, so it waits rather than trade without them. */
-const newer = (s: Strategy) => Boolean((s as { own?: unknown }).own)
-
 /** Which way the strategy would trade this market now, with the reason in words; null to wait. */
 export function decide(s: Strategy, r: MarketRead): { side: Side; why: string } | null {
-  if (newer(s)) return null
   // It acts on moments, not states: a candle that just bounced off a level, or a pullback that just held.
   for (const side of s.sides) {
     const trendOk = !s.withTrendOnly || r.trend === (side === 'long' ? 'up' : 'down')
     if (!trendOk) continue
     const move = r.move1h ?? 0
     if (side === 'long' ? move > s.maxMove1h : move < -s.maxMove1h) continue
+    // Your own conditions: as its way in, the moment they come true; beside another, true at its moment. Not read yet, it waits.
+    if (saysWhen(s.own)) {
+      const now = r.own?.[side]
+      if (!now) continue
+      if (s.entry === 'own') {
+        if (now.began) return { side, why: whyWords(s.own, now) }
+        continue
+      }
+      if (!lets(s.own, now)) continue
+    }
     const rsi = r.rsi15m ?? 50
     // Your marks are where you'd act, so a bounce at one is a setup whatever its usual entry: it trades at your marks.
     // (A breakout or an RSI strategy waits for its own moment.)
@@ -61,11 +68,15 @@ export function waitsFor(s: Strategy, r: MarketRead, side: Side, symbol: string)
   if (decide({ ...s, sides: s.sides.filter(x => x === side) }, r)) return null
   const long = side === 'long'
   if (!s.sides.includes(side)) return `your rules only go ${long ? 'short' : 'long'}`
-  if (newer(s)) return 'your conditions can’t be read right now'
   if (s.only && !s.markets.some(m => m.symbol === symbol)) return `your rules only trade ${s.markets.map(m => m.symbol).join(' and ')}`
   if (s.withTrendOnly && r.trend !== (long ? 'up' : 'down')) return r.trend === 'up' || r.trend === 'down' ? `the 1-hour trend is ${r.trend}` : 'there’s no clear 1-hour trend'
   const move = r.move1h ?? 0
   if (long ? move > s.maxMove1h : move < -s.maxMove1h) return `${symbol} ${long ? 'rose' : 'fell'} ${(Math.abs(move) * 100).toFixed(1)}% in an hour, your rule is ${Number((s.maxMove1h * 100).toFixed(1))}% at most`
+  const own = saysWhen(s.own) ? s.own : undefined
+  if (own && !r.own?.[side]) return 'there are too few candles yet'
+  if (own && s.entry === 'own') return missingWords(own, r.own![side]!)
+  // The time and your conditions beside its way in stand in front of it, as they do when it decides.
+  if (own && !lets(own, r.own![side]!)) return barredWords(own, r.own![side]!)
   const rsi = Math.round(r.rsi15m ?? 50)
   if (s.entry === 'level') {
     const level = long ? r.support : r.resistance

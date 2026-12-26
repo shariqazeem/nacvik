@@ -50,6 +50,8 @@ let meanwhile: (() => unknown) | null = null
 let reading: (() => unknown) | null = null
 /** Something that happens right after a new line is set. */
 let landed: (() => unknown) | null = null
+/** Something that happens as an old line is cancelled; the cancel itself is turned away then. */
+let cancelling: (() => unknown) | null = null
 /** Something that happens while the leverage of an order is being set, right before the order. */
 let ordering: (() => unknown) | null = null
 /** Every request that left the trade without a stop, though it had one. */
@@ -119,7 +121,10 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
       return reply({})
     }
     if (url.endsWith('/orders/stop/cancel')) {
-      if (keeps) return reply('Internal error', 500)
+      const go = cancelling
+      cancelling = null
+      await go?.()
+      if (keeps || go) return reply('Internal error', 500)
       if (!openOrders.some(o => o.order_id === body.order_id)) return reply('Order not found', 400)
       openOrders = openOrders.filter(o => o.order_id !== body.order_id)
       watch('cancel')
@@ -195,7 +200,7 @@ beforeEach(async () => {
   names = 'closing'
   answers = []
   keeps = ordersDown = hadStop = false
-  late = meanwhile = reading = ordering = landed = null
+  late = meanwhile = reading = ordering = landed = cancelling = null
   bare = []
   resetBudget()
   db().exec("DELETE FROM live_orders; DELETE FROM live_moves; UPDATE live_accounts SET mine_stopped_day = NULL, stopped_day = NULL, crossed_at = NULL, day = NULL, day_start_equity = NULL, day_start_ms = NULL, mine = NULL")
@@ -429,6 +434,31 @@ test('an old stop that won’t cancel is said out loud, and the nearer one shows
   assert.deepEqual(stops(), [69.2])
 })
 
+test('an old stop whose cancel was turned away isn’t taken for gone by a list that comes back empty', async () => {
+  assert.equal((await moveTo({ stop: 69.4, target: 73 })).status, 200)
+  way = 'adds'
+  cancelling = () => (late = { list: [], reads: 1 })
+  assert.equal((await moveTo({ stop: 69.2 })).status, 200)
+  assert.deepEqual([stops(), takes(), bare], [[69.2], [73], []])
+  // Its stop filled as the old one was cancelled: that's what you hear, not that an old stop is still there.
+  cancelling = () => {
+    positions = openOrders = []
+    account = { ...account, positions_count: 0 }
+  }
+  const r = await moveTo({ stop: 69 })
+  assert.equal(r.status, 400)
+  assert.match(r.body.error!, /^Your SOL long has closed, so there’s no stop to move\.$/)
+})
+
+test('the orders can’t be read while it looks for your new line: it looks again', async () => {
+  landed = () => {
+    ordersDown = true
+    setTimeout(() => (ordersDown = false), 500)
+  }
+  const r = await moveTo({ stop: 69.9 })
+  assert.deepEqual([r.status, r.body.stop, stops()], [200, 69.9, [69.9]], JSON.stringify(r.body))
+})
+
 test('a list that leaves the stop out is looked at twice, and one it can’t show yet doesn’t move away unseen', async () => {
   late = { list: openOrders.filter(o => !o.order_type.startsWith('stop')), reads: 1 }
   await no({ stop: 68.5 }, /could lose \$2\.\d\d\. Your limit is \$2\.00/)
@@ -492,6 +522,17 @@ test('your agent’s trade keeps its own stop, and a key you took back moves not
   const { order_id } = db().prepare('SELECT order_id FROM live_orders').get() as { order_id: number }
   db().exec("UPDATE live_orders SET state = 'unknown', order_id = NULL")
   assert.equal(await no({ stop: 70 }, /isn’t confirmed yet, so this trade may be its own/), 0)
+  // However long the history takes to show it.
+  db().exec('UPDATE live_orders SET at = at - 800')
+  positions = positions.map(p => ({ ...p, created_at: Number(p.created_at) - 800_000 }))
+  assert.equal(await no({ stop: 70 }, /isn’t confirmed yet, so this trade may be its own/), 0)
+  // Put down as never gone through, and found after all in the second in which the trade's stop is looked for again.
+  db().exec("UPDATE live_orders SET state = 'failed'")
+  late = { list: [], reads: 1 }
+  const found = setTimeout(() => db().prepare("UPDATE live_orders SET state = 'sent', order_id = ?").run(order_id), 400)
+  assert.equal(await no({ stop: 70 }, /That’s your agent’s trade/), 0)
+  clearTimeout(found)
+  late = null
   db().prepare("UPDATE live_orders SET who = 'you', state = 'sent', order_id = ?").run(order_id)
   const held = db().prepare('SELECT bound_at, agent_wallet FROM live_accounts WHERE wallet = ?').get(wallet) as { bound_at: number; agent_wallet: string }
   db().prepare('UPDATE live_accounts SET bound_at = NULL WHERE wallet = ?').run(wallet)
@@ -502,6 +543,43 @@ test('your agent’s trade keeps its own stop, and a key you took back moves not
   reading = () => db().prepare('UPDATE live_accounts SET bound_at = NULL WHERE wallet = ?').run(wallet)
   assert.equal(await no({ stop: 70 }, /^Your trading key was taken back, so nothing was sent\.$/), 0)
   back()
+})
+
+test('you added to your agent’s trade and its own part has closed: what’s left is yours, on screen and to move', async () => {
+  db().exec("UPDATE live_orders SET who = 'agent'")
+  // Some seconds on: a line moved in a test before this one isn't new any more.
+  const clock = Date.now
+  Date.now = () => clock() + 10_000
+  positions = [{ ...positions[0], amount: '1.34' }]
+  real.forgetReads(wallet)
+  assert.deepEqual([(await view()).who, await no({ stop: 70 }, /That’s your agent’s trade/)], ['agent', 0])
+  // Its close is for the 0.84 that was its own. A list from just before it still shows all of it, and that's its trade closing.
+  db().prepare("INSERT INTO live_orders (wallet, who, symbol, side, amount, notional, leverage, reduce_only, state, order_id, held, close_reason, at) VALUES (?, 'agent', 'SOL', 'long', '0.84', 59.5, 3, 1, 'sent', 9100, '1.34', 'rule', ?)").run(wallet, Math.floor(Date.now() / 1000) - 8)
+  real.forgetReads(wallet)
+  assert.deepEqual([(await view()).who, await no({ stop: 70 }, /That’s your agent’s trade/)], ['agent', 0])
+  // Half a minute on, no list is from before it: you've bought as much again, and all of it is yours.
+  db().exec('UPDATE live_orders SET at = at - 25')
+  positions = positions.map(p => ({ ...p, created_at: Number(p.created_at) - 25_000 }))
+  real.forgetReads(wallet)
+  assert.equal((await view()).who, null)
+  // Half a SOL is left, with the stop that stood on it.
+  positions = [{ ...positions[0], amount: '0.50' }]
+  real.forgetReads(wallet)
+  const left = await view()
+  assert.deepEqual([left.who, left.stop, left.amount], [null, 69.4, 0.5])
+  assert.equal((await moveTo({ stop: 70 })).status, 200)
+  assert.deepEqual([stops(), (await view()).stop], [[70], 70])
+  // The same once how it ended is on record, whatever closed it: your own sale of its part, or its stop.
+  db().exec("DELETE FROM live_orders WHERE reduce_only = 1; UPDATE live_orders SET closed_at = at + 1, close_reason = 'closed'")
+  real.forgetReads(wallet)
+  assert.equal((await view()).who, null)
+  assert.equal((await moveTo({ stop: 70.2 })).status, 200)
+  // Closed only seconds ago, a list on a screen may still be from before: it's its trade until one is newer.
+  db().prepare('UPDATE live_orders SET closed_at = ?').run(Math.floor(Date.now() / 1000) - 2)
+  real.forgetReads(wallet)
+  assert.equal((await view()).who, 'agent')
+  assert.deepEqual(bare, [])
+  Date.now = clock
 })
 
 test('your order never lands on your agent’s trade, however slow the exchange is', async () => {

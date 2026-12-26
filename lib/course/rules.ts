@@ -209,8 +209,8 @@ export function sourceWords(r: Pick<PlayRule, 'source' | 'fromTrade'>): string {
   return 'from your trades'
 }
 
-/** "Go in at a level…" becomes "go in at a level…" mid-sentence; "SOL…" and "3×…" stay as they are. */
-export const lowerFirst = (s: string) => (/^[A-Z](?![A-Z0-9])/.test(s) ? s[0].toLowerCase() + s.slice(1) : s)
+/** "Go in at a level…" becomes "go in at a level…" mid-sentence; "SOL…", "RSI…", "3×…" and "I…" stay as they are. */
+export const lowerFirst = (s: string) => (/^(?!I\b)[A-Z](?![A-Z0-9])/.test(s) ? s[0].toLowerCase() + s.slice(1) : s)
 
 /** "Your rule, from trade 3: go in at a level price has respected." */
 export const ruleWords = (r: Pick<PlayRule, 'text' | 'source' | 'fromTrade'>) => `Your rule, ${sourceWords(r)}: ${lowerFirst(r.text)}`

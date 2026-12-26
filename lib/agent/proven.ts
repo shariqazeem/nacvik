@@ -3,6 +3,7 @@ import { andList } from '@/lib/client/format'
 import { PROVE_TRADES } from './readiness'
 import { step } from './steps'
 import type { Strategy } from './learn'
+import { onlyStops, ownSig } from './own'
 import { wayIn, wayOwn } from './ways'
 
 /**
@@ -37,6 +38,7 @@ function table() {
 
 const pc = (x: number) => `${Number((x * 100).toFixed(2))}%`
 const way = (s: Strategy['sides']) => (s.length > 1 ? 'both ways' : s[0] === 'short' ? 'short only' : 'long only')
+const waitWords = (s: Strategy) => `a ${s.cooldownMin}-minute wait after a ${onlyStops(s) ? 'stop' : 'loss'}`
 const money = (x: number) => `${x < 0 ? '−' : '+'}$${Math.abs(x).toFixed(2)}`
 /** Far enough apart to be a change rather than drift: more than a quarter. */
 const apart = (a: number, b: number) => Math.abs(a - b) > Math.max(1e-9, 0.25 * Math.max(Math.abs(a), Math.abs(b)))
@@ -52,13 +54,14 @@ export function diffRules(a: Strategy, b: Strategy): Diff[] {
   if (sa.size !== sb.size || [...sb].some(x => !sa.has(x))) out.push({ key: 'sides', safer: [...sb].every(x => sa.has(x)), words: way(b.sides) })
   if (a.entry !== b.entry) out.push({ key: 'entry', safer: false, words: wayIn(b.entry) })
   else if (wayOwn(a) !== wayOwn(b)) out.push({ key: 'entry-own', safer: false, words: wayOwn(b) })
+  if (ownSig(a.own) !== ownSig(b.own)) out.push({ key: 'own', safer: false, words: b.own ? 'other conditions' : 'none of its conditions' })
   if (a.withTrendOnly !== b.withTrendOnly) out.push({ key: 'trend', safer: b.withTrendOnly, words: b.withTrendOnly ? 'only with the 1-hour trend' : 'with or against the 1-hour trend' })
   if (apart(a.stopPct, b.stopPct)) out.push({ key: 'stop', safer: b.stopPct < a.stopPct, words: `stop ${pc(b.stopPct)}` })
   if (apart(a.targetPct, b.targetPct)) out.push({ key: 'target', safer: false, words: `take profit ${pc(b.targetPct)}` })
   if (a.leverage !== b.leverage) out.push({ key: 'leverage', safer: b.leverage < a.leverage, words: `${b.leverage}×` })
   if (apart(a.marginPct, b.marginPct)) out.push({ key: 'size', safer: b.marginPct < a.marginPct, words: `${pc(b.marginPct)} of the account a trade` })
   if (a.maxPerDay !== b.maxPerDay) out.push({ key: 'perDay', safer: b.maxPerDay < a.maxPerDay, words: `${b.maxPerDay} trade${b.maxPerDay === 1 ? '' : 's'} a day` })
-  if (apart(a.cooldownMin, b.cooldownMin)) out.push({ key: 'wait', safer: b.cooldownMin > a.cooldownMin, words: `a ${b.cooldownMin}-minute wait after a loss` })
+  if (apart(a.cooldownMin, b.cooldownMin) || onlyStops(a) !== onlyStops(b)) out.push({ key: 'wait', safer: b.cooldownMin >= a.cooldownMin && (onlyStops(a) || !onlyStops(b)), words: waitWords(b) })
   if (apart(a.maxMove1h, b.maxMove1h)) out.push({ key: 'chase', safer: b.maxMove1h < a.maxMove1h, words: `no entry after a move of ${pc(b.maxMove1h)} in an hour` })
   const ma = symbols(a)
   const added = [...symbols(b)].filter(x => !ma.has(x))
@@ -96,13 +99,14 @@ const KEPT: Record<string, (k: Strategy) => string> = {
   sides: k => way(k.sides),
   entry: k => wayIn(k.entry),
   'entry-own': k => wayOwn(k),
+  own: k => (k.own ? 'the conditions it had' : 'none of its conditions'),
   trend: k => (k.withTrendOnly ? 'only with the 1-hour trend' : 'with or against the 1-hour trend'),
   stop: k => `stop ${pc(k.stopPct)}`,
   target: k => `take profit ${pc(k.targetPct)}`,
   leverage: k => `${k.leverage}×`,
   size: k => `${pc(k.marginPct)} of the account a trade`,
   perDay: k => `${k.maxPerDay} trade${k.maxPerDay === 1 ? '' : 's'} a day`,
-  wait: k => `a ${k.cooldownMin}-minute wait after a loss`,
+  wait: waitWords,
   chase: k => `no entry after a move of ${pc(k.maxMove1h)} in an hour`,
 }
 const keptWords = (kept: Strategy, diffs: Diff[]): string[] => diffs.map(d => (KEPT[d.key] ?? (k => andList([...symbols(k)])))(kept))

@@ -1,6 +1,7 @@
 import { db } from '@/lib/db'
 import type { Position } from '@/lib/practice/book'
 import { BECAUSE, type Because } from '@/lib/practice/draft'
+import { leaveFrom, shownTarget, type OwnLeave } from '@/lib/agent/own'
 import { readCandles, tradeContext, type MarketRead } from '@/lib/agent/read'
 import { pacCandlesBetween, pacMaxLeverage } from '@/lib/markets/pacifica'
 import { FRAME_MS, type Candle, type Frame } from '@/lib/markets/types'
@@ -39,7 +40,8 @@ export type RealTrade = Trip & {
   tightened?: boolean
   /** A later stop sat at the entry or past it: the trade could no longer lose more than fees. */
   breakeven?: boolean
-  reason: 'stop' | 'target' | 'manual' | 'liquidated'
+  /** 'rule': your agent's own trade, closed by the way out you gave it. */
+  reason: 'stop' | 'target' | 'manual' | 'rule' | 'liquidated'
   /** The leverage set on the order (Nacvik) or on the market (Pacifica's settings); null if neither says. */
   leverage: number | null
   /** The account's equity when the trade opened. */
@@ -47,6 +49,8 @@ export type RealTrade = Trip & {
   because: Because | null
   /** Your agent's own trade: what its rules saw, in the words it went in with. */
   why?: string
+  /** And what came true when its rule closed it. */
+  left?: string
   read: MarketRead | null
   /** What it saw while it was open, once its candles were read. */
   ran?: Ran | null
@@ -56,11 +60,19 @@ export type RealTrade = Trip & {
   own?: number | null
 }
 
-export type Ours = { who: 'you' | 'agent'; stop: number | null; target: number | null; leverage: number; why: string | null; test?: boolean; pnl?: number | null }
+export type Ours = { who: 'you' | 'agent'; stop: number | null; target: number | null; leverage: number; why: string | null; test?: boolean; pnl?: number | null; /** The way out it went in with. */ leave?: OwnLeave | null; /** What came true, when its own rule closed it. */ rule?: string }
+
+const leftSaid = (json: string | null): string => {
+  try {
+    return (json && (JSON.parse(json) as { words?: string }).words) || ''
+  } catch {
+    return ''
+  }
+}
 
 function oursOf(wallet: string): Map<number, Ours> {
   liveTables()
-  const rows = db().prepare('SELECT order_id, who, stop, target, leverage, why, test_id, pnl FROM live_orders WHERE wallet = ? AND order_id IS NOT NULL').all(wallet) as {
+  const rows = db().prepare('SELECT order_id, who, stop, target, leverage, why, test_id, pnl, close_reason, leave_by, leave_now FROM live_orders WHERE wallet = ? AND order_id IS NOT NULL').all(wallet) as {
     order_id: number
     who: 'you' | 'agent'
     stop: string | null
@@ -69,9 +81,12 @@ function oursOf(wallet: string): Map<number, Ours> {
     why: string | null
     test_id: number | null
     pnl: number | null
+    close_reason: string | null
+    leave_by: string | null
+    leave_now: string | null
   }[]
   const num = (v: string | null) => (v == null || v === '' ? null : Number(v))
-  return new Map(rows.map(r => [Number(r.order_id), { who: r.who, stop: num(r.stop), target: num(r.target), leverage: r.leverage, why: r.why, test: r.test_id != null, pnl: r.pnl }]))
+  return new Map(rows.map(r => [Number(r.order_id), { who: r.who, stop: num(r.stop), target: num(r.target), leverage: r.leverage, why: r.why, test: r.test_id != null, pnl: r.pnl, ...(r.leave_by ? { leave: leaveFrom(r.leave_by) } : {}), ...(r.close_reason === 'rule' ? { rule: leftSaid(r.leave_now) } : {}) }]))
 }
 
 /** How far a stop sits from the entry, on the losing side: bigger is more at risk. */
@@ -148,15 +163,16 @@ export function tradesFrom({ fills, orders, levs, equityAt: equityWhen, ours = n
       who: mine?.who ?? 'you',
       source: mine ? 'nacvik' : 'pacifica',
       stop: mine?.stop ?? p.stop,
-      target: mine?.target ?? p.target,
+      target: shownTarget(mine?.leave, t.entry, mine?.target ?? p.target),
       widened: p.widened,
       tightened: p.tightened,
       breakeven: p.breakeven,
-      reason: p.reason,
+      reason: mine?.who === 'agent' && mine.rule != null ? 'rule' : p.reason,
       leverage: mine?.leverage ?? levs[t.symbol] ?? null,
       equity: equityWhen(t.openedAt),
       because: mine && isBecause(mine.why) ? mine.why : null,
       ...(mine?.who === 'agent' && mine.why ? { why: mine.why } : {}),
+      ...(mine?.who === 'agent' && mine.rule ? { left: mine.rule } : {}),
       read,
       ran: t.closedAt != null ? ranAt(t.key) : undefined,
       ...(mine?.test ? { test: true } : {}),
@@ -216,7 +232,7 @@ export function itsTrades(wallet: string, trades: RealTrade[] = realTrades(walle
   return trades
     .filter(t => t.who === 'agent' && whole(t))
     .sort((a, b) => b.closedAt! - a.closedAt!)
-    .map(t => bookOf(wallet, t, { why: t.why, ...(t.test ? { test: true } : {}) }))
+    .map(t => bookOf(wallet, t, { why: t.why, ...(t.left ? { left: t.left } : {}), ...(t.test ? { test: true } : {}) }))
 }
 
 /**

@@ -2,6 +2,7 @@ import crypto from 'node:crypto'
 import { cleanAnswers, hasLessons, lessonsStrategy } from '@/lib/course/start'
 import { isGuest } from '@/lib/session'
 import type { PastRun } from './backtest'
+import { stillReading } from './past'
 import { readInto, teachDeps } from './teach'
 import { saveDraft, type LeftOut, type Taught, type TaughtRule } from './taught'
 
@@ -40,6 +41,9 @@ export async function tryWords(text: string): Promise<Tried | { ask: string }> {
   held.set(id, { ...r, at: t })
   return { id, headline: r.read.strategy.headline ?? '', rules: r.read.rules, leftOut: r.read.leftOut }
 }
+
+/** Whether it waits for prices from further back first: they're being read, so ask again. */
+export const tryReading = (id: string): boolean => stillReading(mine(id).read.strategy)
 
 /** What it would have done on the last 30 days, after fees: worked out once however often it's asked. Null when it couldn't be. */
 export function tryRun(id: string): Promise<PastRun | null> {

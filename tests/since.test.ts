@@ -19,7 +19,7 @@ after(() => fs.rmSync(dir, { recursive: true, force: true }))
 
 const { db, now } = await import('../lib/db')
 const { ensureUser } = await import('../lib/practice/book')
-const { keepMind, mindOf, MIND_V, olderMinds } = await import('../lib/agent/mind')
+const { isWriting, keepMind, mindOf, MIND_V, olderMinds } = await import('../lib/agent/mind')
 const { countFromNow, countedFrom } = await import('../lib/agent/since')
 const { practiceFrom } = await import('../lib/agent/pairs')
 const { relearnOlder } = await import('../lib/agent/trader')
@@ -208,4 +208,5 @@ test('the engine writes the older ones again one at a time, tries again after ha
   // Claude is off, so none of them is written: each is asked for once, then again half an hour later.
   assert.deepEqual([relearnOlder(t), relearnOlder(t + 60), relearnOlder(t + 120)], [a, b, null])
   assert.deepEqual([relearnOlder(t + 1799), relearnOlder(t + 1800), relearnOlder(t + 1860)], [null, a, b])
+  assert.deepEqual([isWriting(a), isWriting(b)], [false, false], 'and the log claims nothing of it')
 })

@@ -18,7 +18,7 @@ import { Strand } from '../past/Strand'
 import { useTrades, type Trade } from '../past/trades'
 import { address, count, dayOf, moneyOf, sideWords, within } from '../past/words'
 import { Month } from './Line'
-import { isField, nameOf, safer, sameIn, sayOf, valuesOf, type Extra, type Field, type Said } from './rules'
+import { inOrder, isField, nameOf, safer, sameIn, sayOf, valuesOf, type Extra, type Field, type Said } from './rules'
 import { scaleOf, type Run } from './run'
 import { Tested } from './Tested'
 import { useRules, useRuns, type RulesView } from './useRules'
@@ -42,7 +42,7 @@ const AT = '/agent/rules'
 const uniq = (cs: Change[]) => cs.filter((c, i) => cs.findIndex(x => sameEdit(x, c)) === i)
 /** The values of a rule, and all that has to be tried to show them beside what it trades now. */
 function askedFor(field: Field, at: Change, r: RulesView) {
-  const values = valuesOf(field, at, [r.now!, r.learned!])
+  const values = valuesOf(field, at, [r.now!, r.learned!], r.s.own)
   return { values, asked: uniq([...values.map(v => v.change), r.now!]).slice(0, 8) }
 }
 
@@ -55,7 +55,9 @@ export function Rules() {
   const q = useSearchParams()
   const open = q.get('rule')
   const see = q.get('see') === 'past'
-  const field = open && isField(open) && r.now ? open : null
+  /** One with a single value has nothing to change: your own conditions for one side only go in on that one. */
+  const turns = (k: string): k is Field => isField(k) && r.now != null && valuesOf(k, r.now, [], r.s.own).length > 1
+  const field = open && turns(open) ? open : null
   useStage({ place: 'corner', ring })
 
   const [pick, setPick] = useState<Pick | null>(null)
@@ -140,7 +142,7 @@ export function Rules() {
   const changed = (key: Field) => at && r.now && !sameIn(key, at, r.now)
 
   const rule = (x: RulesView['settings'][number]) => {
-    const f = isField(x.key) && r.now ? x.key : null
+    const f = turns(x.key) ? x.key : null
     const flip = r.flips[x.key]
     const now = f && r.now && changed(f) ? `Not ${nameOf(f, r.now)}` : null
     const why = x.since?.why ?? x.why
@@ -187,8 +189,7 @@ export function Rules() {
               )}
               <Notice r={r} pick={pick} onPick={change => (setKept(null), setPick(change && { change, asked: uniq([r.now!, change]) }))} backCost={backCost} onBack={back} />
               <Rows className="told">
-                {r.settings.map(rule)}
-                {r.extras.map(x => (
+                {inOrder(r.settings, r.extras, rule, x => (
                   <Its key={x.key} x={x} open={open === x.key} onOpen={on => openRule(on ? x.key : null)}>
                     <From ids={x.trades} yours={t.you} example={r.example} />
                   </Its>

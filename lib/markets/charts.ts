@@ -173,6 +173,22 @@ export async function chartCandles(symbol: string, tf: Tf, n: number, read: Read
   }
 }
 
+/** Hours from 15-minute candles: first open, highest high, lowest low, last close. */
+export function hoursOf(m15: Candle[]): Candle[] {
+  const out: Candle[] = []
+  for (const c of m15) {
+    const ts = Math.floor(c.ts / TF_MS['1h']) * TF_MS['1h']
+    const h = out[out.length - 1]
+    if (h && h.ts === ts) {
+      h.h = Math.max(h.h, c.h)
+      h.l = Math.min(h.l, c.l)
+      h.c = c.c
+      h.v = (h.v ?? 0) + (c.v ?? 0)
+    } else out.push({ ts, o: c.o, h: c.h, l: c.l, c: c.c, v: c.v ?? 0 })
+  }
+  return out
+}
+
 /** Forgets every chart (tests), and waits for nothing. */
 export function forgetCharts() {
   st.charts.clear()

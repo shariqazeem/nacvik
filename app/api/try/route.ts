@@ -1,7 +1,7 @@
 import type { NextRequest } from 'next/server'
 import { clientIp, fail, json, perHour } from '@/lib/api'
 import { ClaudeBudgetError, claudeOn } from '@/lib/agent/claude'
-import { tryLessons, tryRun, tryWords } from '@/lib/agent/tryout'
+import { tryLessons, tryReading, tryRun, tryWords } from '@/lib/agent/tryout'
 import type { PastRun } from '@/lib/agent/backtest'
 import { strangersTry } from '@/lib/open'
 
@@ -17,7 +17,8 @@ const short = ({ trades, wins, pnl, days, markets, from, to, worstDay, curve, ma
 /**
  * Trying it with no wallet (lib/agent/tryout.ts), where this server lets strangers try it (lib/open.ts). Nothing is stored.
  * - { words }: reads them. `tried` is every rule an agent would trade by; `ask` is the one thing to add.
- * - { run: id }: what that did on the last 30 days, after fees, with its trades, newest first, each as it went.
+ * - { run: id }: what that did on the last 30 days, after fees, with its trades, newest first, each as it went; `reading`
+ *   while it needs prices from further back first.
  * - { answers, market }: the same for what your practice trades say (lib/course/first.ts), on the market you traded.
  */
 export async function POST(req: NextRequest) {
@@ -31,6 +32,7 @@ export async function POST(req: NextRequest) {
       return json('ask' in r ? r : { tried: r })
     }
     if (typeof b?.run === 'string') {
+      if (tryReading(b.run)) return json({ run: null, reading: true })
       if (!runsFrom(clientIp(req))) return fail('That’s a lot of tests for one hour. Try again in a while.', 429)
       const run = await tryRun(b.run)
       return json({ run: run && short(run) })

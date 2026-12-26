@@ -275,6 +275,7 @@ export function decidingOf(t: ReplayTrade, what: DebriefKind, cs: Candle[], f: F
   if (t.reason === 'target') return ring('exit', `${v.Your} take profit closed it: ${signedCash(pnl)}.`, close, exit, { a: t.entry, b: exit, ms: close, label: `+${pc(Math.abs(exit - t.entry) / t.entry)}`, tone: 'up' }, true)
   if (t.reason === 'stop') return ring('exit', `${v.Your} stop closed it: ${signedCash(pnl)}, the loss ${v.you} chose.`, close, exit, null, true)
   if (t.reason === 'liquidated') return ring('exit', `Liquidated at ${price(exit)}.${tail}`, close, exit)
+  if (t.reason === 'rule') return ring('exit', `Its rule closed it: ${signedCash(pnl)}.`, close, exit, null, true)
   if (wait && wait.cost) {
     const best = long ? t.hi : t.lo
     return ring('wait', `Up here, with no take profit waiting. ${v.S} gave back ${cash(wait.cost)}.`, wait.ms, best, { a: best, b: exit, ms: close, label: `gave back ${cash(wait.cost)}`, tone: 'down' })

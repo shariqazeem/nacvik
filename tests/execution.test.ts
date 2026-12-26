@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { kept, leaves } from './ledger'
 
 /**
  * How its real trades are carried out when the exchange is slow or something goes missing: an order the exchange
@@ -18,7 +19,7 @@ const { db, now } = await import('../lib/db')
 const { ensure } = await import('../lib/live/store')
 const closes = await import('../lib/live/closes')
 const { UnseenCloseError } = await import('../lib/live/real')
-const { addsUp, leftToClose, stillOpen } = await import('../lib/live/own')
+const { addsUp, asItWas, leftToClose, stillOpen } = await import('../lib/live/own')
 const { stale } = await import('../lib/agent/read')
 const { stepsOf } = await import('../lib/agent/steps')
 
@@ -38,13 +39,14 @@ test('an order the exchange didn’t confirm is found by the id it went out with
 })
 
 /** The exchange, standing in for one test: its fills, its open positions (`count`: how many the account says there are) and orders (`noList`: it answers without them). Any write fails the test. */
-async function exchange<T>(o: { fills?: Fill[]; count?: number; positions?: Record<string, unknown>[]; open?: Record<string, unknown>[]; down?: boolean; noList?: boolean }, run: () => Promise<T>): Promise<T> {
+async function exchange<T>(o: { fills?: Fill[]; reads?: number; count?: number; positions?: Record<string, unknown>[]; open?: Record<string, unknown>[]; down?: boolean; noList?: boolean }, run: () => Promise<T>): Promise<T> {
   const real = globalThis.fetch
   globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(String(input instanceof Request ? input.url : input))
     assert.equal((init?.method ?? 'GET').toUpperCase(), 'GET', `nothing is sent, was ${url}`)
     if (o.down) return new Response('busy', { status: 503 })
     const [from, to] = [Number(url.searchParams.get('start_time') ?? 0), Number(url.searchParams.get('end_time') ?? Infinity)]
+    if (url.pathname.endsWith('/trades/history')) o.reads = (o.reads ?? 0) + 1
     const data = url.pathname.endsWith('/trades/history')
       ? (o.fills ?? []).filter(f => f.at >= from && f.at < to).map(f => ({ order_id: f.orderId, client_order_id: f.clientId ?? null, symbol: f.symbol, side: f.side, amount: String(f.amount), price: String(f.price), entry_price: String(f.entry), fee: String(f.fee), pnl: String(f.pnl), cause: f.cause, created_at: f.at }))
       : url.pathname.endsWith('/account')
@@ -135,10 +137,95 @@ test('it isn’t put down as failed while its history may only be late: not in t
     Date.now = clock
   }
   assert.deepEqual(orderNow(late), { state: 'sent', order_id: 9601, fill: 70.9, error: null })
-  // A quarter of an hour on, that position is one you opened yourself.
-  const yours = unconfirmed(w, 'agent', 'yours-instead', t - 901)
-  await exchange({ positions: [position((t - 901) * 1000 + 30_000)] }, () => closes.reconcileOrders())
-  assert.deepEqual(orderNow(yours), { state: 'failed', order_id: null, fill: null, error: NOT_FOUND })
+  // However long that takes: it isn't given up while its position may be there. The history says so in the end, or it says
+  // that the position is one you opened yourself. A fill of yours from later says nothing about it.
+  for (const [who, min, fills, state] of [
+    ['agent', 40, [], 'unknown'],
+    ['you', 40, [], 'unknown'],
+    ['agent', 40, [fill(9602, 'open_long', 0.1, 71, (t - 2_300) * 1000)], 'unknown'],
+    ['agent', 40, [fill(9603, 'open_long', 0.32, 70.9, (t - 2_370) * 1000)], 'failed'],
+    ['agent', 6, [fill(9603, 'open_long', 0.32, 70.9, (t - 330) * 1000)], 'failed'],
+    ['agent', 40, [fill(9604, 'open_long', 0.32, 70.9, (t - 2_370) * 1000, 'its')], 'sent'],
+  ] as const) {
+    const id = unconfirmed(w, who, 'its', t - min * 60)
+    await exchange({ positions: [position((t - min * 60 + 30) * 1000)], fills: [...fills] }, () => closes.reconcileOrders())
+    assert.equal(orderNow(id).state, state, `${who} ${min} ${fills.length}`)
+    db().prepare('DELETE FROM live_orders WHERE id = ?').run(id)
+  }
+  // A close of yours is let go after a quarter of an hour: the position it was for is gone, by it or by its stop.
+  const close = (ago: number) => Number(db().prepare("INSERT INTO live_orders (wallet, who, symbol, side, amount, notional, leverage, reduce_only, state, client_id, held, at) VALUES (?, 'you', 'SOL', 'long', '0.32', 22.4, 3, 1, 'unknown', 'c', '0.32', ?)").run(w, t - ago).lastInsertRowid)
+  for (const [ago, state] of [[800, 'unknown'], [901, 'failed']] as const) {
+    const id = close(ago)
+    await exchange({}, () => closes.reconcileOrders())
+    assert.equal(orderNow(id).state, state, `${ago} s`)
+    db().prepare('DELETE FROM live_orders WHERE id = ?').run(id)
+  }
+})
+
+test('a close of yours with no answer didn’t go through only when the position is there, as big as it was', async () => {
+  ensure()
+  const w = 'Close111111111111111111111111111111111111111'
+  const at = now() - 360
+  const was = position((at - 5_000) * 1000, { amount: '0.50' })
+  /** Six minutes on, with nothing in the history: what's open, and what of the amount was seen left right after it. */
+  const ways: [string, Record<string, unknown>[], number | null, string][] = [
+    ['as it was', [was], null, 'failed'],
+    ['as it was right after it too', [was], 0.32, 'failed'],
+    ['gone', [], null, 'unknown'],
+    ['smaller', [{ ...was, amount: '0.18' }], null, 'unknown'],
+    ['smaller right after it, and bought back', [was], 0, 'unknown'],
+    ['one you opened since', [position((at + 60) * 1000, { amount: '0.50' })], null, 'unknown'],
+    ['on the other side', [{ ...was, side: 'ask' }], null, 'unknown'],
+    ['on another market', [{ ...was, symbol: 'HYPE' }], null, 'unknown'],
+  ]
+  for (const [name, positions, rest, state] of ways) {
+    const id = Number(db().prepare("INSERT INTO live_orders (wallet, who, symbol, side, amount, notional, leverage, reduce_only, state, client_id, held, rest, at) VALUES (?, 'you', 'SOL', 'long', '0.32', 22.4, 3, 1, 'unknown', 'yours', '0.50', ?, ?)").run(w, rest, at).lastInsertRowid)
+    await exchange({ positions }, () => closes.reconcileOrders())
+    assert.equal(orderNow(id).state, state, name)
+    db().prepare('DELETE FROM live_orders WHERE id = ?').run(id)
+  }
+  // Found in the history, you hear that it closed, and whether that was all of it. Its own says that with its trade.
+  const told = () => db().prepare("SELECT text FROM events WHERE wallet = ? AND kind = 'live_close' ORDER BY id").all(w).map(x => (x as { text: string }).text)
+  for (const [who, amount] of [['you', 0.32], ['you', 0.12], ['agent', 0.32]] as const) {
+    const id = Number(db().prepare("INSERT INTO live_orders (wallet, who, symbol, side, amount, notional, leverage, reduce_only, state, client_id, held, at) VALUES (?, ?, 'SOL', 'long', '0.32', 22.4, 3, 1, 'unknown', 'found', '0.50', ?)").run(w, who, at).lastInsertRowid)
+    assert.equal(await exchange({ fills: [fill(9650, 'close_long', amount, 71, at * 1000 + 400, 'found')] }, () => closes.reconcileOrders()), 1)
+    assert.equal(orderNow(id).state, 'sent')
+    db().prepare('DELETE FROM live_orders WHERE id = ?').run(id)
+  }
+  assert.deepEqual(told(), ['You closed your SOL long. Order 9650.', 'You closed part of your SOL long. Order 9650.'])
+})
+
+test('put down as not gone through, an order is looked for twice more: a history can run later than that', async () => {
+  ensure()
+  // Only this test's own orders are looked for.
+  db().exec('DELETE FROM live_orders')
+  const w = 'After111111111111111111111111111111111111111'
+  const clock = Date.now
+  const at = now() - 330
+  const [itDid, never] = [unconfirmed(w, 'agent', 'it-did', at), unconfirmed(w, 'you', 'never-was', at)]
+  const world = { fills: [] as Fill[], reads: 0 }
+  /** The engine's look `min` minutes after they went out: how many it found, and how often it asked. */
+  const look = async (min: number) => {
+    world.reads = 0
+    Date.now = () => clock() - 330_000 + min * 60_000
+    try {
+      return [await exchange(world, () => closes.reconcileOrders()), world.reads]
+    } finally {
+      Date.now = clock
+    }
+  }
+  assert.deepEqual(await look(5.5), [0, 2])
+  assert.deepEqual([orderNow(itDid).error, orderNow(never).error], [NOT_FOUND, NOT_FOUND])
+  // It filled within a second, and its stop two minutes later: the history shows both from the seventh minute on.
+  world.fills = [fill(9701, 'open_long', 0.32, 70.9, at * 1000 + 400, 'it-did'), { ...fill(9702, 'close_long', 0.32, 69.4, (at + 120) * 1000), entry: 70.9, pnl: -0.49 }]
+  assert.deepEqual(await look(10), [0, 0])
+  assert.deepEqual(await look(15.5), [1, 2])
+  assert.deepEqual(orderNow(itDid), { state: 'sent', order_id: 9701, fill: 70.9, error: null })
+  await exchange(world, () => closes.watchReal())
+  assert.deepEqual(db().prepare('SELECT close_reason, pnl FROM live_orders WHERE id = ?').get(itDid), { close_reason: 'stop', pnl: -0.49 })
+  // The other one never did: once more after half an hour, and that's it.
+  for (const [min, reads] of [[16.5, 0], [30.5, 1], [31.5, 0], [59, 0], [61, 0]]) assert.deepEqual(await look(min), [0, reads], `${min} minutes`)
+  assert.deepEqual(orderNow(never), { state: 'failed', order_id: null, fill: null, error: NOT_FOUND })
 })
 
 test('an empty answer never ends a trade that was seen open or filled, and an answer with no list in it ends nothing', async () => {
@@ -167,7 +254,7 @@ test('its position is known from the first look at it: one you open on that side
   await exchange({ positions: [position(at * 1000 + 300)], open: [STOP], fills: [opened] }, () => closes.watchReal())
   assert.deepEqual(row(), { pos_ms: at * 1000 + 300, close_reason: null, pnl: null })
   // Its stop filled, and within the same two minutes you opened one like it, with a stop of its own.
-  const after = { positions: [position((at + 60) * 1000, { amount: '1.5' })], open: [STOP], fills: [opened, { ...fill(9671, 'close_long', 0.32, 69.4, (at + 40) * 1000), pnl: -0.49 }, fill(9672, 'open_long', 1.5, 69.5, (at + 60) * 1000)] }
+  const after = { positions: [position((at + 60) * 1000, { amount: '1.5', entry_price: '69.5' })], open: [STOP], fills: [opened, { ...fill(9671, 'close_long', 0.32, 69.4, (at + 40) * 1000), pnl: -0.49 }, fill(9672, 'open_long', 1.5, 69.5, (at + 60) * 1000)] }
   assert.equal(await exchange(after, () => closes.watchReal()), 1)
   assert.deepEqual([row().close_reason, row().pnl], ['stop', -0.49])
   // The same when no look caught its own open: the fills say it had closed before yours opened.
@@ -175,6 +262,20 @@ test('its position is known from the first look at it: one you open on that side
   const other = Number(db().prepare("INSERT INTO live_orders (wallet, who, symbol, side, amount, notional, leverage, stop, target, state, order_id, at) VALUES (?, 'agent', 'SOL', 'long', '0.32', 22.4, 3, '69.42', '73.6', 'sent', 9670, ?)").run(w2, at).lastInsertRowid)
   assert.equal(await exchange(after, () => closes.watchReal()), 1)
   assert.equal(row(other).close_reason, 'stop')
+})
+
+test('a close nobody confirmed is known by the id it went out with: yours is yours, and its rule’s is its rule’s', async () => {
+  ensure()
+  const at = now() - 400
+  const ended = async (w: string, who: 'you' | 'agent', reason: string | null, clientId: string | null) => {
+    const id = Number(db().prepare("INSERT INTO live_orders (wallet, who, symbol, side, amount, notional, leverage, stop, target, state, order_id, at) VALUES (?, 'agent', 'SOL', 'long', '0.32', 22.4, 3, '69.42', '73.6', 'sent', 9770, ?)").run(w, at).lastInsertRowid)
+    db().prepare("INSERT INTO live_orders (wallet, who, symbol, side, amount, notional, leverage, close_reason, reduce_only, state, client_id, at) VALUES (?, ?, 'SOL', 'long', '0.32', 22.4, 3, ?, 1, 'unknown', ?, ?)").run(w, who, reason, clientId, at + 200)
+    await exchange({ fills: [fill(9770, 'open_long', 0.32, 70.9, at * 1000 + 300), fill(9771, 'close_long', 0.32, 70.8, (at + 201) * 1000, 'sent-close')] }, () => closes.watchReal())
+    return (db().prepare('SELECT close_reason FROM live_orders WHERE id = ?').get(id) as { close_reason: string | null }).close_reason
+  }
+  assert.equal(await ended('Mine1111111111111111111111111111111111111111', 'you', null, 'sent-close'), 'you')
+  assert.equal(await ended('Rule1111111111111111111111111111111111111111', 'agent', 'rule', 'sent-close'), 'rule')
+  assert.equal(await ended('None1111111111111111111111111111111111111111', 'you', null, 'another'), 'closed')
 })
 
 test('a position you open yourself is never taken for its own: not one on the other side, not one just like it', async () => {
@@ -237,6 +338,16 @@ test('an order the exchange took and never filled is let go once its history goe
     Date.now = () => clock() + 300_000
     await exchange({ fills: [same, fill(9982, 'close_long', 0.32, 71, (at + 70) * 1000)] }, () => closes.watchReal())
     assert.deepEqual([row(twin).close_reason, row(twin).pnl], ['unfilled', null])
+
+    // A history that shows nothing from after that minute may only run late: that takes half an hour since it was last seen.
+    Date.now = clock
+    const quiet = taken('Taken311111111111111111111111111111111111111')
+    await exchange({ positions: [position(at * 1000 + 300)], open: [STOP], fills: [same] }, () => closes.watchReal())
+    for (const [min, is] of [[29, null], [33, 'unfilled']] as const) {
+      Date.now = () => clock() + min * 60_000
+      await exchange({ fills: [same] }, () => closes.watchReal())
+      assert.equal(row(quiet).close_reason, is, `${min} minutes`)
+    }
   } finally {
     Date.now = clock
   }
@@ -276,8 +387,9 @@ test('every open trade keeps its stop: missing on two looks, it closes the trade
     closed++
     return { orderId: 1 }
   }
-  closes.watchDeps.positions = async () => (open ? [{ symbol: 'SOL', side: 'bid', amount: '0.32', created_at: (t - 600) * 1000 + 300 }] : []) as never
+  closes.watchDeps.positions = async () => (open ? [position((t - 600) * 1000 + 300)] : []) as never
   closes.watchDeps.fills = async () => [fill(9100, 'open_long', 0.32, 70.9, (t - 600) * 1000 + 300)] as never
+  closes.watchDeps.orders = async () => [tp]
   try {
     assert.equal(await closes.keepStop(row(), [stop, tp], t), 'ok')
     // Its take profit alone: no stop. The first look only notes it.
@@ -299,7 +411,7 @@ test('every open trade keeps its stop: missing on two looks, it closes the trade
     assert.equal(await closes.keepStop(row(), [tp], t + 130), 'seen')
     assert.equal(await closes.keepStop(row(), [tp], t + 180), 'failed')
     assert.ok(stepsOf(W, { account: 'real' }).some(x => x.text === 'My SOL long had no stop on the exchange, so I sent its close. I look again in a minute to see that it went through.'))
-    assert.ok(!stepsOf(W, { account: 'real' }).some(x => /Close it on your desk now/.test(x.text)))
+    assert.ok(!stepsOf(W, { account: 'real' }).some(x => /Close it on the Trade page now/.test(x.text)))
     assert.ok(row().nostop_seen, 'still watched')
     closes.watchDeps.close = close
     // A stop that just filled: no stop and no position. Nothing to close.
@@ -308,6 +420,47 @@ test('every open trade keeps its stop: missing on two looks, it closes the trade
     assert.equal(closed, 1)
   } finally {
     Object.assign(closes.watchDeps, deps)
+  }
+})
+
+test('a list of orders that comes back empty by mistake never closes a trade that has its stop: it asks once more first', async () => {
+  ensure()
+  const t = now()
+  const w = 'Empty111111111111111111111111111111111111111'
+  const id = Number(db().prepare("INSERT INTO live_orders (wallet, who, symbol, side, amount, notional, leverage, stop, target, state, order_id, at) VALUES (?, 'agent', 'SOL', 'long', '0.32', 22.4, 3, '69.42', '73.6', 'sent', 9150, ?)").run(w, t - 600).lastInsertRowid)
+  const row = () => db().prepare('SELECT * FROM live_orders WHERE id = ?').get(id) as Parameters<typeof closes.keepStop>[0]
+  const stop = { order_id: 1, symbol: 'SOL', side: 'ask', price: '0', initial_amount: '0', stop_price: '69.42', order_type: 'stop_loss_market', reduce_only: true, created_at: 0 }
+  let shows: (typeof stop)[] | null = [stop]
+  let asks = 0
+  const sent: string[] = []
+  const deps = { ...closes.watchDeps }
+  closes.watchDeps.orders = async () => {
+    asks++
+    if (!shows) throw new Error('Pacifica is busy')
+    return shows as never
+  }
+  closes.watchDeps.positions = async () => [position((t - 600) * 1000 + 300)] as never
+  closes.watchDeps.fills = async () => [fill(9150, 'open_long', 0.32, 70.9, (t - 600) * 1000 + 300)] as never
+  closes.watchDeps.close = async (_o, a) => (sent.push(a), { orderId: 1 })
+  try {
+    // Empty at two looks in a row, with its stop there all the while.
+    assert.equal(await closes.keepStop(row(), [], t), 'seen')
+    assert.equal(asks, 0)
+    assert.equal(await closes.keepStop(row(), [], t + 60), 'ok')
+    assert.deepEqual([asks, sent, row().nostop_seen], [1, [], null])
+    // Missing again, and nobody answers when it asks: that proves nothing, so it looks on. Three minutes with no stop is as long as that can last.
+    shows = null
+    for (const s of [120, 180, 240]) assert.equal(await closes.keepStop(row(), [], t + s), 'seen')
+    assert.deepEqual([asks, sent], [3, []])
+    assert.equal(await closes.keepStop(row(), [], t + 300), 'closed')
+    assert.deepEqual(sent, ['0.32'])
+    // Really gone, and the exchange says so: closed at the second look.
+    shows = []
+    assert.equal(await closes.keepStop(row(), [], t + 360), 'seen')
+    assert.equal(await closes.keepStop(row(), [], t + 420), 'closed')
+  } finally {
+    Object.assign(closes.watchDeps, deps)
+    db().prepare('DELETE FROM live_orders WHERE wallet = ?').run(w)
   }
 })
 
@@ -393,8 +546,15 @@ test('its own closed and you opened one there 40 seconds after it went out, with
   closes.watchDeps.positions = async () => [{ symbol: 'SOL', side: 'bid', amount: '1.5', created_at: (at + 40) * 1000 }] as never
   // Its stop filled at 30 seconds and yours opened at 40: neither is in the history yet.
   closes.watchDeps.fills = async () => [own] as never
+  closes.watchDeps.orders = async () => []
   try {
     for (const on of [0, 60, 300, 900]) assert.equal(await closes.keepStop(row(), [], t + on), 'gone', `${on} seconds on`)
+    // Its stop filled at once and yours opened five seconds after: by the clock that could be what you had added to its own, and
+    // the history says nothing was left of it.
+    closes.watchDeps.positions = async () => [{ symbol: 'SOL', side: 'bid', amount: '1.5', created_at: at * 1000 + 5_300 }] as never
+    closes.watchDeps.fills = async () => [own, fill(9401, 'close_long', 0.32, 69.42, at * 1000 + 900), fill(9402, 'open_long', 1.5, 69.5, at * 1000 + 5_300)] as never
+    assert.equal(await closes.keepStop(row(), [], t + 905), 'gone')
+    closes.watchDeps.fills = async () => [own] as never
     // The one it did open, with no stop, is closed.
     closes.watchDeps.positions = async () => [{ symbol: 'SOL', side: 'bid', amount: '0.32', created_at: at * 1000 + 380 }] as never
     const sent: string[] = []
@@ -415,65 +575,213 @@ test('a trade with no stop that you added to or closed some of waits for the his
   const row = () => db().prepare('SELECT * FROM live_orders WHERE id = ?').get(id) as Parameters<typeof closes.keepStop>[0]
   const at = (t - 600) * 1000 + 300
   const own = fill(9300, 'open_long', 0.32, 70.9, at)
+  const [added, sold] = [fill(9301, 'open_long', 0.22, 71, at + 60_000), fill(9302, 'close_long', 0.14, 71, at + 90_000)]
   let shown = [own]
-  let amount = '0.40'
+  let there = leaves([own, added, sold])
   const sent: string[] = []
   const deps = { ...closes.watchDeps }
   closes.watchDeps.close = async (_o, a) => (sent.push(a), { orderId: 1 })
-  closes.watchDeps.positions = async () => [{ symbol: 'SOL', side: 'bid', amount, created_at: at }] as never
+  closes.watchDeps.positions = async () => [position(at, there)] as never
   closes.watchDeps.fills = async () => shown as never
+  closes.watchDeps.orders = async () => []
   try {
     // You added 0.22 and closed 0.14 of it, and the history shows neither yet.
     assert.equal(await closes.keepStop(row(), [], t + 60), 'seen')
     assert.equal(await closes.keepStop(row(), [], t + 240), 'seen')
     // Both there: 0.18 of its own is left, and only that is closed.
-    shown = [own, fill(9301, 'open_long', 0.22, 71, at + 60_000), fill(9302, 'close_long', 0.14, 71, at + 90_000)]
+    shown = kept([own, added, sold])
     assert.equal(await closes.keepStop(row(), [], t + 250), 'closed')
     assert.deepEqual(sent, ['0.18'])
-    // A history that never catches up doesn't leave it open with no stop: five minutes, then all it knows to be its own.
-    db().prepare('UPDATE live_orders SET nostop_seen = ? WHERE id = ?').run(t, id)
+    // A history that never catches up doesn't leave it open with no stop: five minutes, then the most that can still be its
+    // own. That can be less than all of it, so it says it sent its close, not that it closed it.
+    const words = () => stepsOf(w, { account: 'real' }).map(x => x.text)
+    const [did, does] = ['My SOL long had no stop on the exchange, so I closed it. Every trade I make has a stop.', 'My SOL long had no stop on the exchange, so I sent its close. I look again in a minute to see that it went through.']
+    assert.deepEqual([words().includes(did), words().includes(does)], [true, false])
+    const again = () => db().prepare('UPDATE live_orders SET nostop_seen = ? WHERE id = ?').run(t, id)
+    again()
     shown = [own]
-    amount = '0.54'
+    there = leaves([own, added])
     assert.equal(await closes.keepStop(row(), [], t + 299), 'seen')
-    assert.equal(await closes.keepStop(row(), [], t + 300), 'closed')
+    assert.equal(await closes.keepStop(row(), [], t + 300), 'failed')
     assert.deepEqual(sent, ['0.18', '0.32'])
+    assert.ok(words().includes(does))
+    // You added 0.22, which it shows, and sold 0.20 since, which it doesn't: what went first is its own.
+    again()
+    shown = kept([own, added])
+    there = leaves([own, added, fill(9303, 'close_long', 0.2, 71, at + 120_000)])
+    assert.equal(await closes.keepStop(row(), [], t + 301), 'failed')
+    assert.deepEqual(sent, ['0.18', '0.32', '0.12'])
+    // All of its own sold that way: what's left is yours, and nothing goes.
+    again()
+    there = leaves([own, added, fill(9303, 'close_long', 0.4, 71, at + 120_000)])
+    assert.equal(await closes.keepStop(row(), [], t + 302), 'seen')
+    assert.equal(sent.length, 3)
   } finally {
     Object.assign(closes.watchDeps, deps)
     db().prepare('DELETE FROM live_orders WHERE id = ?').run(id)
   }
   const o = { side: 'long' as const, orderId: 9300, stop: null, target: null, at: t - 600 }
-  assert.ok(addsUp(o, [own], '0.32'))
-  assert.ok(!addsUp(o, [], '0.32'), 'nothing of its own there yet')
-  assert.ok(addsUp(o, [fill(9299, 'close_long', 0.5, 70, at - 5_000), own], '0.32'), 'the position before it doesn’t count')
+  const its = leaves([own])
+  assert.ok(addsUp(o, [own], its))
+  assert.ok(!addsUp(o, [], its), 'nothing of its own there yet')
+  assert.ok(addsUp(o, [fill(9299, 'close_long', 0.5, 70, at - 5_000), own], its), 'the position before it doesn’t count')
+  // You added some and sold as much: the size is what it was, and its price says the history doesn't show that yet.
+  const same = [added, fill(9304, 'close_long', 0.22, 71, at + 70_000)]
+  assert.deepEqual([addsUp(o, [own], leaves([own, ...same])), addsUp(o, [own], leaves([own, ...same]), true)], [false, true])
+  assert.ok(addsUp(o, kept([own, ...same]), leaves([own, ...same])))
+  // Closed, and nothing is open there.
+  assert.deepEqual([addsUp(o, [own, fill(9305, 'close_long', 0.32, 71, at + 80_000)], null), addsUp(o, [own], null)], [true, false])
+  // As its order left it, whatever the history shows: its size at its price, and only when that price is known.
+  assert.deepEqual([{ amount: '0.32', fill: 70.9 }, { amount: '0.32', fill: null }, { amount: '0.33', fill: 70.9 }, { amount: '0.32', fill: 70.91 }].map(x => asItWas(x, its)), [true, false, false, false])
+})
+
+test('a short keeps its stop like a long: the one that buys it back, never the one that belongs to a long', async () => {
+  ensure()
+  const t = now()
+  const id = Number(db().prepare("INSERT INTO live_orders (wallet, who, symbol, side, amount, notional, leverage, stop, target, state, order_id, at) VALUES ('Short111111111111111111111111111111111111111', 'agent', 'SOL', 'short', '0.32', 22.4, 3, '72.3', '67', 'sent', 9110, ?)").run(t - 600).lastInsertRowid)
+  const row = () => db().prepare('SELECT * FROM live_orders WHERE id = ?').get(id) as Parameters<typeof closes.keepStop>[0]
+  for (const s of [0, 60, 120]) assert.equal(await closes.keepStop(row(), [{ ...STOP, side: 'bid', stop_price: '72.3' }], t + s), 'ok')
+  assert.equal(await closes.keepStop(row(), [STOP], t + 180), 'seen')
+})
+
+test('a market that trades in whole coins: a trade with no stop closes there too, all of it', async () => {
+  ensure()
+  const t = now()
+  const at = t - 600
+  const id = Number(db().prepare("INSERT INTO live_orders (wallet, who, symbol, side, amount, notional, leverage, stop, target, state, order_id, nostop_seen, at) VALUES ('Whole111111111111111111111111111111111111111', 'agent', 'PUMP', 'long', '5000', 20, 3, '0.0039', '0.0044', 'sent', 9120, ?, ?)").run(t - 60, at).lastInsertRowid)
+  const deps = { ...closes.watchDeps }
+  const sent: string[] = []
+  closes.watchDeps.positions = async () => [position(at * 1000 + 300, { symbol: 'PUMP', amount: '5000', entry_price: '0.004' })] as never
+  closes.watchDeps.fills = async () => [{ ...fill(9120, 'open_long', 5000, 0.004, at * 1000 + 300), symbol: 'PUMP' }] as never
+  closes.watchDeps.orders = async () => []
+  closes.watchDeps.close = async (_o, amount) => (sent.push(amount), { orderId: 1 })
+  try {
+    assert.equal(await closes.keepStop(db().prepare('SELECT * FROM live_orders WHERE id = ?').get(id) as Parameters<typeof closes.keepStop>[0], [], t), 'closed')
+    assert.deepEqual(sent, ['5000'])
+  } finally {
+    Object.assign(closes.watchDeps, deps)
+  }
+})
+
+test('the history doesn’t answer for one of its trades: the others on that account are looked after all the same', async () => {
+  ensure()
+  const t = now()
+  const at = t - 600
+  const add = (w: string, symbol: string, order: number, more: string, ...values: unknown[]) =>
+    Number(db().prepare(`INSERT INTO live_orders (wallet, who, symbol, side, amount, notional, leverage, stop, target, state, order_id, at${more ? `, ${more}` : ''}) VALUES (?, 'agent', ?, 'long', '0.32', 22.4, 3, '69.42', '73.6', 'sent', ?, ?${', ?'.repeat(values.length)})`).run(w, symbol, order, at, ...values).lastInsertRowid)
+  const deps = { ...closes.watchDeps }
+  const quiet = console.error
+  console.error = () => {}
+  try {
+    // On SOL its own close has gone through, or its order filled in part: both are read from the history, which is down for SOL.
+    for (const [i, is] of (['its close went through', 'filled in part'] as const).entries()) {
+      const w = `History${i}111111111111111111111111111111111111`
+      add(w, 'SOL', 9130, '')
+      if (is === 'its close went through') db().prepare("INSERT INTO live_orders (wallet, who, symbol, side, amount, notional, leverage, reduce_only, state, order_id, held, at) VALUES (?, 'agent', 'SOL', 'long', '0.32', 22.4, 3, 1, 'sent', 9131, '0.5', ?)").run(w, at + 60)
+      add(w, 'HYPE', 9132, 'nostop_seen', t - 60)
+      const there = [position(at * 1000 + 300, { amount: is === 'filled in part' ? '0.2' : '0.18' }), position(at * 1000 + 300, { symbol: 'HYPE' })]
+      const sent: string[] = []
+      closes.watchDeps.positions = async () => there as never
+      closes.watchDeps.orders = async () => []
+      closes.watchDeps.fills = async o => {
+        if (o.symbol === 'SOL') throw new Error('busy')
+        return [{ ...fill(9132, 'open_long', 0.32, 70.9, at * 1000 + 300), symbol: 'HYPE' }] as never
+      }
+      closes.watchDeps.close = async (o, amount) => (sent.push(`${amount} ${o.symbol}`), { orderId: 1 })
+      await exchange({ positions: there, open: [STOP] }, () => closes.watchReal())
+      assert.deepEqual(sent, ['0.32 HYPE'], is)
+    }
+  } finally {
+    console.error = quiet
+    Object.assign(closes.watchDeps, deps)
+  }
+})
+
+test('a trade that ends is written down at the first look, also with one of yours open on another market; a yes from before it no longer stands', async () => {
+  ensure()
+  const { forgetVerdict } = await import('../lib/agent/verdict')
+  const { subscribe } = await import('../lib/push/notify')
+  const t = now()
+  const at = t - 600
+  const w = 'Other111111111111111111111111111111111111111'
+  const id = Number(db().prepare("INSERT INTO live_orders (wallet, who, symbol, side, amount, notional, leverage, stop, target, state, order_id, at) VALUES (?, 'agent', 'SOL', 'long', '0.32', 22.4, 3, '69.42', '73.6', 'sent', 9140, ?)").run(w, at).lastInsertRowid)
+  subscribe(w, { endpoint: 'https://fcm.googleapis.com/fcm/send/other', keys: { p256dh: Buffer.alloc(65, 4).toString('base64url'), auth: Buffer.alloc(16, 1).toString('base64url') } })
+  // A yes it remembers on this market, and one on another.
+  forgetVerdict(w, 'real', 'pac-SOL')
+  const yes = db().prepare("INSERT INTO agent_verdicts (wallet, account, market_id, side, take, why, sig, mark, at) VALUES (?, 'real', ?, 'long', 1, 'It held.', 's', 70, ?)")
+  for (const m of ['pac-SOL', 'pac-HYPE']) yes.run(w, m, t)
+  const ends = { ...fill(9141, 'close_long', 0.32, 66, (at + 300) * 1000), cause: 'market_liquidation', pnl: -1.57 }
+  assert.equal(await exchange({ fills: [fill(9140, 'open_long', 0.32, 70.9, at * 1000 + 300), ends], positions: [position((at - 9_000) * 1000, { symbol: 'HYPE', amount: '3' })], open: [] }, () => closes.watchReal()), 1)
+  assert.equal((db().prepare('SELECT close_reason FROM live_orders WHERE id = ?').get(id) as { close_reason: string }).close_reason, 'liquidated')
+  assert.deepEqual(db().prepare('SELECT market_id FROM agent_verdicts WHERE wallet = ?').all(w), [{ market_id: 'pac-HYPE' }])
+  assert.match((db().prepare("SELECT title FROM push_outbox WHERE wallet = ? AND kind = 'close'").get(w) as { title: string }).title, /liquidat/i)
+})
+
+test('one you open by hand a minute after its order, of the same size: yours, while nothing shows that its order filled', async () => {
+  ensure()
+  const t = now()
+  const at = t - 90
+  const id = Number(db().prepare("INSERT INTO live_orders (wallet, who, symbol, side, amount, notional, leverage, stop, target, state, order_id, at) VALUES ('Same1111111111111111111111111111111111111111', 'agent', 'SOL', 'long', '0.32', 22.4, 3, '69.42', '73.6', 'sent', 9150, ?)").run(at).lastInsertRowid)
+  const yours = fill(9151, 'open_long', 0.32, 70.9, (at + 60) * 1000)
+  await exchange({ positions: [position((at + 60) * 1000)], open: [], fills: [yours] }, () => closes.watchReal())
+  assert.deepEqual(db().prepare('SELECT pos_ms, open_seen, nostop_seen FROM live_orders WHERE id = ?').get(id), { pos_ms: null, open_seen: null, nostop_seen: null })
+})
+
+test('your own order whose fill nobody saw is never called unfilled while the position it opened is there', async () => {
+  ensure()
+  const clock = Date.now
+  const at = now() - 700
+  const w = 'Mine1111111111111111111111111111111111111111'
+  const id = Number(db().prepare("INSERT INTO live_orders (wallet, who, symbol, side, amount, notional, leverage, stop, target, state, order_id, client_id, at) VALUES (?, 'you', 'SOL', 'long', '0.32', 22.4, 3, '69.42', '73.6', 'sent', 9160, 'mine', ?)").run(w, at).lastInsertRowid)
+  const reason = () => (db().prepare('SELECT close_reason FROM live_orders WHERE id = ?').get(id) as { close_reason: string | null }).close_reason
+  try {
+    for (const min of [0, 5, 20]) {
+      Date.now = () => clock() + min * 60_000
+      await exchange({ positions: [position(at * 1000 + 300)] }, () => closes.reconcileOrders())
+      assert.equal(reason(), null, `${min} minutes`)
+    }
+    // Neither a fill nor a position on two looks: there was no trade.
+    for (const min of [90, 180]) {
+      Date.now = () => clock() + min * 60_000
+      await exchange({}, () => closes.reconcileOrders())
+    }
+    assert.equal(reason(), 'unfilled')
+  } finally {
+    Date.now = clock
+  }
+})
+
+test('its time counts from when its order went out, until the exchange has said when its position opened', async () => {
+  const t = now()
+  const o = (sec: number, pos: number | null = null) => ({ symbol: 'SOL', side: 'long', at: t - sec, pos_ms: pos }) as Parameters<typeof closes.watchDeps.leaves>[0]
+  assert.equal(await closes.watchDeps.leaves(o(3_600), { after: 240 }, t), null)
+  assert.ok(await closes.watchDeps.leaves(o(4 * 3_600 + 60), { after: 240 }, t))
+  assert.equal(await closes.watchDeps.leaves(o(4 * 3_600 + 60, (t - 4 * 3_600 + 60) * 1000), { after: 240 }, t), null)
 })
 
 test('it closes only what is still its own: part of an order, part closed already, or a close that went out and isn’t in the history yet', () => {
   const t = 1_800_000_000
   // Nothing went out before: its own part, or what's left of the position when you closed some.
-  assert.equal(leftToClose('0.26', '0.26', null, t), '0.26')
-  assert.equal(leftToClose('0.26', '0.54', null, t), '0.26')
-  assert.equal(leftToClose('0.26', '0.10', null, t), '0.10')
-  assert.equal(leftToClose('0.00', '0.54', null, t), null)
-  const last = { amount: '0.26', held: '0.54', state: 'sent' as const, at: t - 180 }
-  // The exchange took its close three minutes ago: what's still there is what you added.
-  assert.equal(leftToClose('0.26', '0.28', last, t), null)
-  // Five minutes on with nothing gone from the position, it didn't fill, so it goes again; gone, it did.
-  assert.equal(leftToClose('0.26', '0.54', { ...last, at: t - 400 }, t), '0.26')
-  assert.equal(leftToClose('0.26', '0.28', { ...last, at: t - 400 }, t), null)
-  // One that got no answer did what the position shows: all of it, none of it, or a part.
-  assert.equal(leftToClose('0.26', '0.28', { ...last, state: 'failed' }, t), null)
-  assert.equal(leftToClose('0.26', '0.54', { ...last, state: 'failed' }, t), '0.26')
-  assert.equal(leftToClose('0.26', '0.44', { ...last, state: 'failed' }, t), '0.16')
+  assert.equal(leftToClose('0.26', '0.26', null), '0.26')
+  assert.equal(leftToClose('0.26', '0.54', null), '0.26')
+  assert.equal(leftToClose('0.26', '0.10', null), '0.10')
+  assert.equal(leftToClose('0.00', '0.54', null), null)
+  const last = { amount: '0.26', held: '0.54', state: 'sent' as const }
+  // One that went through was for all that was its own: what's there now is yours, whatever its size, and whatever the history says.
+  for (const [open, explained] of [['0.28', false], ['0.54', false], ['0.28', true]] as const) assert.equal(leftToClose('0.26', open, last, explained), null)
+  // One nobody confirmed went through too once the position was seen smaller by all of it, also when you have added since.
+  assert.equal(leftToClose('0.26', '0.54', { ...last, state: 'unknown', rest: 0 }), null)
   // One that filled in part left 0.29 of its 0.57, and you have added 1.34 since: the history still says 0.57 is its own.
-  const part = { amount: '0.57', held: '0.57', rest: 0.29, state: 'unknown' as const, at: t - 190 }
-  assert.equal(leftToClose('0.57', '1.63', part, t), '0.29')
-  assert.equal(leftToClose('0.29', '1.63', part, t), '0.29')
-  assert.equal(leftToClose('0.57', '0.20', part, t), '0.20')
-  // Nobody saw what it did: as it was, it goes again; changed, the history has to say first; put down as not gone through, it goes.
+  const part = { amount: '0.57', held: '0.57', rest: 0.29, state: 'unknown' as const }
+  assert.equal(leftToClose('0.57', '1.63', part), '0.29')
+  assert.equal(leftToClose('0.29', '1.63', part), '0.29')
+  assert.equal(leftToClose('0.57', '0.20', part), '0.20')
+  // Nobody saw what it did: as it was, it goes again; changed, the history has to say first, and then it's what that says.
   const unseen = { ...part, rest: null }
-  assert.equal(leftToClose('0.57', '0.57', unseen, t), '0.57')
-  for (const open of ['1.63', '0.40']) assert.equal(leftToClose('0.57', open, unseen, t), null)
-  assert.equal(leftToClose('0.57', '1.63', { ...unseen, state: 'failed' }, t), '0.57')
+  assert.equal(leftToClose('0.57', '0.57', unseen), '0.57')
+  for (const open of ['1.63', '0.40']) assert.equal(leftToClose('0.57', open, unseen), null)
+  assert.equal(leftToClose('0.40', '1.63', unseen, true), '0.40')
+  assert.equal(leftToClose('0.40', '1.63', part, true), '0.40')
 
   // From the fills: half of the order filled and a part of that has closed; what you added isn't its own.
   const o = { side: 'long' as const, orderId: 1, stop: null, target: null, at: t }

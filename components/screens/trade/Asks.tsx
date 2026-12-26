@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 import { stage } from '@/components/stage'
 import { Btn, cash, Do, Hold, Main, Roll, Wrong } from '@/components/ui/kit'
+import { wholeWords } from '@/components/screens/past/words'
 import type { Answer, Proposal } from '@/lib/client/agent'
 import { usd } from '@/lib/client/format'
 import { only, useMeant } from './meant'
@@ -32,7 +33,10 @@ export function Asks({ ask, p, fee, trend, money }: {
   const fees = size * fee * 2
   /** What's in the loss at its stop, in the place of its size and of what it makes. */
   const [loss, setLoss] = useState(false)
-  const facts = loss ? lossOf({ size, loses: p.worstUsd, fees, dist: 0, slips: p.account === 'real' }, 'its') : [sizeOf(size, p.symbol, fees), { words: `Loses ${usd(p.worstUsd)} at its stop, ${p.bestUsd != null ? `makes ${usd(p.bestUsd)}` : 'no target'}` }]
+  const makes = p.bestUsd != null
+  const facts = loss ? lossOf({ size, loses: p.worstUsd, fees, dist: 0, slips: p.account === 'real' }, 'its') : [sizeOf(size, p.symbol, fees), { words: `Loses ${usd(p.worstUsd)} at its stop${makes ? `, makes ${usd(p.bestUsd!)}` : p.closes ? '' : ', no target'}` }]
+  // The way out you gave it stays under either.
+  if (p.closes) facts.push({ words: wholeWords(`${makes ? 'Or closes' : 'Closes'} ${p.closes}`) })
   const fixes: [Answer, string][] = [['smaller', 'Too big'], ...(trend ? [['wait-trend', 'Wait for the trend'] as [Answer, string]] : []), ['less-leverage', 'Too much leverage']]
   return (
     <Do>

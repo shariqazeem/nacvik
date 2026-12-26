@@ -10,7 +10,7 @@ import { useAllCandles, type ChartEvent, type Handle, type OnChart, type Part, t
 import { Btn, cash, Do, Main, Page, tell } from '@/components/ui/kit'
 import { agentRead, useStrangersTry } from '@/components/venue/lib'
 import type { Money, Pos } from '@/components/venue/store'
-import type { Answer, AnswerResult, Proposal } from '@/lib/client/agent'
+import { useOwnNow, type Answer, type AnswerResult, type Proposal } from '@/lib/client/agent'
 import { touchTol } from '@/lib/agent/held'
 import { readCandles } from '@/lib/agent/market-read'
 import { zoneHalfOf } from '@/lib/agent/style'
@@ -290,14 +290,17 @@ export function Trade({ desk }: { desk?: Partial<Desk> }) {
   // ---- the words by the ring ----
   const m = market && draft && order.order && price ? { side: draft.side, lev: draft.lev, margin: draft.amount, size: order.order.size, price, stop: order.order.stop, stopUsd: order.order.loses, target: order.order.target, fee: order.order.fees / 2, liq: order.order.liq, symbol } : null
   const remember = useRemember({ on: what === 'draft' && connected && !h.example && !trying, marketId, draft: m, levels, closed: yours, rules: h.rules, fmt: p => px(p).replace('$', '') })
+  // Conditions of your own read further back than the chart does: the server says how they stand.
+  const stands = useOwnNow(!day.on && what === 'draft' && strategy?.own && !h.example ? marketId : null)
   const read = useMemo(() => {
+    if (what === 'draft' && strategy?.own && !stands) return null
     if (day.on || !((what === 'draft' && strategy) || what === 'asked') || !price || !m15 || !h1 || m15.length < 20 || h1.length < 20) return null
     try {
-      return readCandles(m15.slice(-200), h1.slice(-200), price, 15, yoursNow(marking.all, price, minute), half)
+      return { ...readCandles(m15.slice(-200), h1.slice(-200), price, 15, yoursNow(marking.all, price, minute), half), ...(stands ? { own: stands } : {}) }
     } catch {
       return null
     }
-  }, [what, strategy, price, m15, h1, marking.all, half, day.on, minute])
+  }, [what, strategy, price, m15, h1, marking.all, half, day.on, minute, stands])
   const last = remember.history[remember.history.length - 1]?.t.pnl ?? null
   const practice = (v.me?.agent.open ?? NONE).find(p => p.market_id === marketId && !h.example) ?? null
   const line =
@@ -496,6 +499,7 @@ export function Trade({ desk }: { desk?: Partial<Desk> }) {
               money={money}
               prices={trying ? `${day.prices}, sped up` : null}
               example={h.example}
+              can={v.approved}
               price={price}
               fee={fee}
               closing={closing}

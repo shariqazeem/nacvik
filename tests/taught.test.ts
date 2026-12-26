@@ -3,6 +3,9 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import bs58 from 'bs58'
+import { NextRequest } from 'next/server'
+import nacl from 'tweetnacl'
 import type { Strategy } from '../lib/agent/learn'
 import { klineReply, uptrend } from './uptrend'
 
@@ -60,14 +63,18 @@ function passInfo(code: string) {
   return i
 }
 const { setPublic, publicAgent, publicAgents } = await import('../lib/agent/public')
+const { historyDeps } = await import('../lib/markets/history')
 const { syncState } = await import('../lib/live/history')
 type Draft = Awaited<ReturnType<(typeof teach.teachDeps)['readWords']>>
 
 const P = (symbol: string, maxLeverage = 20) => ({ id: `pac-${symbol}`, symbol, maxLeverage })
 const ALL = [P('SOL'), P('BTC', 50), P('ETH', 50), P('HYPE'), P('ZEC', 10), P('ANT', 10), P('kPEPE', 3)]
 const BUSY = ALL.slice(0, 6)
-const D = (o: Partial<Draft> = {}): Draft => ({ ok: true, ask: '', headline: 'Follow the trend.', entry: 'trend', entryIs: 'what I said', sides: ['long'], pairs: [], trend: 'not said', numbers: [], leftOut: [], ...o })
+const D = (o: Partial<Draft> = {}): Draft => ({ ok: true, ask: '', headline: 'Follow the trend.', entry: 'trend', entryIs: 'what I said', conditions: [], hours: [], days: [], sides: ['long'], pairs: [], trend: 'not said', numbers: [], leftOut: [], ...o })
 const rule = (r: ReturnType<typeof strategyOf>, k: string) => r.rules.find(x => x.key === k)!
+type Cond = Draft['conditions'][number]
+const val = (of: Cond['a']['of'], candles: Cond['a']['candles'], length = 0): Cond['a'] => ({ of, candles, length, factor: 0, ago: 0 })
+const cond = (a: Cond['a'], is: Cond['is'], b: Cond['a']): Cond => ({ for: 'going in', side: 'long', either: 1, said: 'what I said', a, is, b, times: 1, within: 0, run: 0 })
 
 test('what you said is kept, and what you didn’t comes from the basics, each marked', () => {
   const r = strategyOf(D({ entry: 'breakout', sides: ['long', 'short'], numbers: [{ field: 'stopPct', value: 1 }, { field: 'takeProfitPct', value: 3 }, { field: 'leverage', value: 2 }, { field: 'tradesADay', value: 2 }, { field: 'hours', value: 24 }] }), ALL, BUSY, 'break out of the day, stop 1%, tp 3%, 2x, two a day')
@@ -338,6 +345,65 @@ test('an edit after one of your rules: your agent trades by the edit, the rule s
   assert.deepEqual([r.find(x => x.key === 'stop')!.text, r.find(x => x.key === 'stop')!.from], ['A stop loss on every trade, about 1.2% away.', 'from your edit'])
 })
 
+test('a signal you typed stays how it goes in: a rule about levels is for your own orders, and an edit away from it is told to Claude', async () => {
+  const w = 'TaughtSignal111111111111111111111111111111'
+  ensureUser(w)
+  // Price over a long average, on every pair of this file: true at every look, so it always finds a setup.
+  await give(w, 'buy when price is above its 20 EMA', { entry: 'own', conditions: [cond(val('close', '15m'), 'above', val('ema', '15m', 20))], numbers: [{ field: 'stopPct', value: 1 }] })
+  const s = agentOf(w)!.learned!.strategy!
+  assert.equal(s.entry, 'own')
+  // Said after the words, and still not its way in.
+  correct(w, 'level', 1, 'real')
+  saidAt(w, 'level', nowSec() + 5)
+  const c = coached(w, s, 'practice')
+  assert.deepEqual([c.strategy.entry, c.strategy.own], ['own', s.own])
+  assert.match(rulesFor(w, s, 1).find(r => r.key === 'level')!.why, /Your agent goes in on the signal you gave it, so this one is for your own orders\.$/)
+
+  const side = { stopPct: 0.01, targetPct: 0.03 }
+  const { verdictFor } = await import('../lib/agent/verdict')
+  const { readMarket } = await import('../lib/agent/read')
+  const ask = async (st: Strategy, symbol: string) => {
+    const read = (await readMarket(`pac-${symbol}`, MARK, [], null, st.own))!
+    const n = asked.length
+    await verdictFor({ wallet: w, account: 'practice', marketId: `pac-${symbol}`, symbol, side: 'long', mark: MARK, found: 'a setup', strategy: st, read, rules: [], recentTrades: [], money: {} })
+    assert.equal(asked.length, n + 1)
+    return asked.at(-1)!.setup
+  }
+  const own = await ask({ ...c.strategy, ...side }, 'SOL')
+  assert.deepEqual([own.myConditions?.length, own.read.own], [1, undefined])
+  // After an edit to another way in, the old conditions say nothing about the setup it found.
+  editNow(w, EDIT)
+  db().prepare('UPDATE agent_change SET at = ? WHERE wallet = ?').run(nowSec() + 20, w)
+  const after = coached(w, s, 'practice').strategy
+  assert.equal(after.entry, 'breakout')
+  assert.equal((await ask({ ...after, own: s.own }, 'BTC')).myConditions, undefined)
+})
+
+test('the line beside your order says how your conditions stand on that market; past an address’s share of the hour it waits for room', async () => {
+  const { GET } = await import('../app/api/agent/now/route')
+  const { COOKIE, newChallenge, verifyChallenge } = await import('../lib/session')
+  const { noteRate, resetBudget } = await import('../lib/markets/pacbudget')
+  const kp = nacl.sign.keyPair()
+  const w = bs58.encode(kp.publicKey)
+  const { nonce, message } = newChallenge(w, 'nacvik.test')
+  const cookie = `${COOKIE}=${verifyChallenge(w, nonce, bs58.encode(nacl.sign.detached(new TextEncoder().encode(message), kp.secretKey)))}`
+  const ask = async (m: string, ip: string, who = cookie) => {
+    const r = await GET(new NextRequest(`http://localhost/api/agent/now?m=${m}`, { headers: { cookie: who, 'x-forwarded-for': ip } }))
+    return { status: r.status, own: ((await r.json()) as { own?: { long?: { met: boolean } } | null }).own }
+  }
+  assert.equal((await ask('pac-SOL', '10.9.0.1', '')).status, 401)
+  assert.deepEqual(await ask('pac-SOL', '10.9.0.1'), { status: 200, own: null }, 'without any conditions there is nothing to say')
+  await give(w, 'buy when price is above its 20 EMA', { entry: 'own', conditions: [cond(val('close', '15m'), 'above', val('ema', '15m', 20))], numbers: [{ field: 'stopPct', value: 1 }] })
+  assert.equal((await ask('pac-SOL', '10.9.0.1')).own!.long!.met, true)
+  assert.equal((await ask('pac-NOPE', '10.9.0.1')).own, null)
+  for (let i = 0; i < 150; i++) await ask('pac-SOL', '10.9.0.2')
+  assert.ok((await ask('pac-SOL', '10.9.0.2')).own, 'with room to spare it still answers')
+  noteRate(new Headers({ ratelimit: '"credits";r=300;t=50' }), 200)
+  assert.equal((await ask('pac-SOL', '10.9.0.2')).own, null)
+  assert.ok((await ask('pac-SOL', '10.9.0.3')).own, 'and anyone else has theirs')
+  resetBudget()
+})
+
 test('after your edit, every sentence is one it trades by: what Claude is asked, what it answers you, and its public page', async () => {
   const w = 'TaughtAfter1111111111111111111111111111111'
   ensureUser(w)
@@ -589,7 +655,6 @@ test('a visitor with no wallet tries it: every rule and 30 days of prices, and n
 })
 
 test('the page a visitor tries it on: a few reads an hour from one address, and plain words when it can’t', async () => {
-  const { NextRequest } = await import('next/server')
   const { POST } = await import('../app/api/try/route')
   const { teachDeps } = teach
   const [read, run] = [teachDeps.readWords, teachDeps.test]
@@ -609,6 +674,19 @@ test('the page a visitor tries it on: a few reads an hour from one address, and 
     assert.deepEqual(Object.keys(r.body.tried).sort(), ['headline', 'id', 'leftOut', 'rules'])
     const t = await ask({ run: r.body.tried.id })
     assert.deepEqual([t.body.run.pnl, 'secret' in t.body.run], [-0.5, false], 'a loss is shown like a win, and only what the page needs')
+    // Conditions that look far back need older prices first: it says so at once, and the page asks again.
+    const real = historyDeps.older
+    let go!: () => void
+    const gate = new Promise<void>(r => (go = r))
+    historyDeps.older = async () => (await gate, [])
+    teachDeps.readWords = (async () => D({ entry: 'own', conditions: [cond(val('close', '1d'), 'above', val('ema', '1d', 50))] })) as typeof read
+    const far = await ask({ words: 'buy when the daily close is above its 50 EMA' }, '203.0.113.10')
+    assert.deepEqual(await ask({ run: far.body.tried.id }, '203.0.113.10'), { status: 200, body: { run: null, reading: true } })
+    go()
+    for (let i = 0; i < 50 && (await ask({ run: far.body.tried.id }, '203.0.113.11')).body.reading; i++) await new Promise(r => setTimeout(r, 10))
+    assert.equal((await ask({ run: far.body.tried.id }, '203.0.113.12')).body.run.pnl, -0.5)
+    historyDeps.older = real
+    teachDeps.readWords = (async () => D()) as typeof read
     assert.deepEqual(await ask({ words: 'hi' }), { status: 400, body: { error: 'Say when to go in, in a sentence or two.' } })
     for (let i = 0; i < 6; i++) await ask({ words: 'follow the trend' })
     assert.equal((await ask({ words: 'follow the trend' })).status, 429)
@@ -626,7 +704,6 @@ test('the page a visitor tries it on: a few reads an hour from one address, and 
 
 test('a visitor’s own practice trades run on the last 30 days too: once a quarter of an hour, and never past their limits', async () => {
   const tryout = await import('../lib/agent/tryout')
-  const { NextRequest } = await import('next/server')
   const { POST } = await import('../app/api/try/route')
   const { teachDeps } = teach
   const [run, realNow] = [teachDeps.test, Date.now]

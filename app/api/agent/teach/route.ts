@@ -1,7 +1,7 @@
 import type { NextRequest } from 'next/server'
 import { clientIp, fail, json, perHour, signedIn } from '@/lib/api'
 import { ClaudeBudgetError, claudeOn } from '@/lib/agent/claude'
-import { giveStrategy, keepStrategy, readStrategy, shownRules, testDraft } from '@/lib/agent/teach'
+import { draftReading, giveStrategy, keepStrategy, readStrategy, shownRules, testDraft } from '@/lib/agent/teach'
 import { claimTry } from '@/lib/agent/tryout'
 import { taughtOf, type Taught } from '@/lib/agent/taught'
 import { isGuest } from '@/lib/session'
@@ -29,7 +29,7 @@ export async function GET(req: NextRequest) {
  * Giving your agent a strategy in your own words (lib/agent/teach.ts).
  * - { words }: reads them. `draft` is every rule it would trade by; `ask` is the one thing to add.
  * - { claim: id }: what you tried before you connected (app/api/try) becomes your draft.
- * - { test: id }: what that draft did on the last 30 days, after fees.
+ * - { test: id }: what that draft did on the last 30 days, after fees; `reading` while it needs prices from further back first.
  * - { give: id }: it trades by it from now, practice first.
  * - { keep: 'given' | 'trades' }: your words, or the strategy from your trades.
  */
@@ -46,6 +46,7 @@ export async function POST(req: NextRequest) {
     }
     if (typeof b?.claim === 'string') return json({ draft: shown(wallet, claimTry(wallet, b.claim)) })
     if (Number.isInteger(b?.test)) {
+      if (draftReading(wallet, b!.test as number)) return json({ run: null, reading: true })
       if (!tests(wallet)) return fail('That’s a lot of tests for one hour. Try again in a while.', 429)
       const run = await testDraft(wallet, b!.test as number)
       if (!run) return json({ run: null })

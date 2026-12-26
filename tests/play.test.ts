@@ -33,7 +33,7 @@ const booked = (t: Ran, line: number, entry = t.entry, lev = t.lev) => {
   const exit = fillPrice(line, t.side, PERP_SLIPPAGE, false)
   return cents(grossPnl(t.side, qty, entry, exit) - size * TAKER_FEE - qty * exit * TAKER_FEE)
 }
-const HOW = { stop: 'stop', target: 'target', liquidated: 'liquidated', manual: 'closed' } as const
+const HOW = { stop: 'stop', target: 'target', liquidated: 'liquidated', manual: 'closed', rule: 'closed' } as const
 
 test('a change that changes nothing gives every trade its own result, to the cent', () => {
   assert.equal(all.length, 73)

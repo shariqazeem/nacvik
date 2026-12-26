@@ -1,5 +1,6 @@
 import { atr, ema } from '@/lib/ta/indicators'
 import type { YourLevel } from './marks'
+import type { OwnNow, WentWith } from './own'
 import { RANGES } from './ways'
 import { levels } from '@/lib/ta/structure'
 import { levelWas, type LevelWas } from '@/lib/levels'
@@ -52,10 +53,12 @@ export type MarketRead = {
   last?: { c: number; up: boolean; rsi: number | null; rsiWas: number | null }
   /** The highest and lowest price of the 4, 12 and 24 hours before that candle (a breakout). */
   range?: { h: number; hi: number; lo: number }[]
+  /** Your strategy's own conditions at that candle's close (`at`, in ms), a side each (./ownread.ts). */
+  own?: { at: number; long?: OwnNow; short?: OwnNow }
 }
 
 /** A read whose candles are behind keeps its trend and levels, and has no moment to act on. */
-export const NO_MOMENT = { bouncedSupport: false, rejectedResistance: false, heldPullbackUp: false, heldPullbackDown: false, last: undefined, range: undefined } satisfies Partial<MarketRead>
+export const NO_MOMENT = { bouncedSupport: false, rejectedResistance: false, heldPullbackUp: false, heldPullbackDown: false, last: undefined, range: undefined, own: undefined } satisfies Partial<MarketRead>
 
 /** Wilder's RSI on closes. */
 export function rsi(candles: Candle[], period = 14): number | null {
@@ -162,6 +165,10 @@ export type TradeContext = Partial<MarketRead> & {
   basics?: boolean
   /** Practice on the strategy your Start here lessons wrote (also `basics`: it never counts toward ready). */
   lessons?: boolean
+  /** The way out it went in with (./own.ts): it closes by that one, whatever its rules are by then. */
+  leave?: WentWith
+  /** What of it came true and closed it, in words. */
+  left?: string
 }
 
 export function tradeContext(
@@ -176,6 +183,8 @@ export function tradeContext(
   const toResistance = read?.resistance ? (read.resistance - t.entry) / t.entry : null
   return {
     ...(read ?? {}),
+    // Why it went in says it already, in words.
+    own: undefined,
     side: t.side,
     leverage: t.leverage,
     riskPct: t.equity > 0 ? t.margin / t.equity : 0,

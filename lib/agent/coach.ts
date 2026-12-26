@@ -263,6 +263,7 @@ export function rulesFor(wallet: string, s: Strategy | null, strategyAt: number)
   const edit = takenOf(wallet)
   const out: CoachRule[] = [...mineByKey.values()].map(r => {
     const c = explicitOut(r)
+    if (now?.entry === 'own' && r.key === 'level' && r.active) return { ...c, why: `${c.why} Your agent goes in on the signal you gave it, so this one is for your own orders.` }
     // An edit you made after it is the newer word for your agent; for your own orders the rule still stands.
     return now && edit && r.active && saidAt(r) <= edit.at && !holds(r, now) ? { ...c, why: `${c.why} Your ${edit.found.by === 'you' ? 'edit to its rules' : 'change to its rules'} came later, so your agent trades by that.` } : c
   })
@@ -397,7 +398,8 @@ export function coached(wallet: string, s: Strategy, account: Account, o: { take
     const said = (r: Row | undefined) => (r && saidAt(r) > after ? r : undefined)
     const trend = said(mine.get('trend') ?? switches.get('trend'))
     if (trend) n.withTrendOnly = Boolean(trend.active)
-    if (said(on.get('level'))) n.entry = 'level'
+    // It goes in on the signal you gave it: "at a level" is then a rule for your own orders.
+    if (said(on.get('level')) && n.entry !== 'own') n.entry = 'level'
     const stopMax = said(on.get('stop-max'))
     if (stopMax?.value != null) n.stopPct = Math.max(AGENT_LIMITS.stopPct[0], Math.min(n.stopPct, stopMax.value))
     const fees = said(on.get('fees'))
@@ -412,7 +414,8 @@ export function coached(wallet: string, s: Strategy, account: Account, o: { take
   out.leverage = Math.max(1, Math.min(levCap, Math.floor(out.leverage) || 1))
 
   const wait = on.get('wait-after-loss')
-  if (wait?.value != null) out.cooldownMin = Math.max(out.cooldownMin, wait.value)
+  // Your own rule is about any loss.
+  if (wait?.value != null) out = { ...out, cooldownMin: Math.max(out.cooldownMin, wait.value), ...(out.own?.leave ? { anyLoss: true } : {}) }
   else if (off.has('wait-after-loss')) out.cooldownMin = AGENT_LIMITS.cooldownMin[0]
 
   const chase = on.get('chase')

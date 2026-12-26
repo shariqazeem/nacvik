@@ -6,20 +6,21 @@ import { COINGECKO_ID } from '@/lib/coingecko'
 import { db, event, now } from '@/lib/db'
 import { isGuest } from '@/lib/session'
 import { andList } from '@/lib/client/format'
-import { agentOf, passed, readStep } from '@/lib/agent/trader'
+import { agentOf, passed, passedOver, readStep } from '@/lib/agent/trader'
 import { readinessFor } from '@/lib/agent/gates'
 import { proposeText, realPlaceText, step } from '@/lib/agent/steps'
 import { coached, correctionValues, rulesFor } from '@/lib/agent/coach'
 import { forgetKept, provenRules, waitingOf } from '@/lib/agent/proven'
 import { tradeContext } from '@/lib/agent/market-read'
-import { callRule } from '@/lib/course/rules'
+import { callRule, lowerFirst } from '@/lib/course/rules'
 import { budgetLeft } from '@/lib/agent/budget'
 import { verdictFor } from '@/lib/agent/verdict'
 import { askNotice, fillNotice, notify, stopNotice } from '@/lib/push/notify'
 import type { Meter, Proposal } from '@/lib/client/agent'
 import { decide } from '@/lib/agent/decide'
 import type { Strategy } from '@/lib/agent/learn'
-import { readMarket } from '@/lib/agent/read'
+import { closesWords, leaveFrom, onlyFar, onlyStops, shownTarget, type WentWith } from '@/lib/agent/own'
+import { goesWith, overAlready, readMarket } from '@/lib/agent/read'
 import { BusyError, mayCall, refreshIn, waitTurn, withPriority } from '@/lib/markets/pacbudget'
 import { pacMarkets, pacPrices, type PacMarket } from '@/lib/markets/pacifica'
 import { needsOpened, streamAccount } from '@/lib/markets/pacstream'
@@ -34,7 +35,7 @@ import { sizeOut, sizeWords, type Earned } from './earned'
 import { earnedFor } from './earnedof'
 import { TEST_DAYS, TEST_LOSS_USD, TEST_TRADES, testMayOpen, testOver, testPastLoss, type LiveTest, type TestNote, type TestPlan } from './livetest'
 import { endTest, lastTest, mayTest, noteTest, openAgentTrades, openTest, runningTest } from './livetestof'
-import { FOLLOW_SEC, leftToClose, openedBy } from './own'
+import { GIVE_UP_SEC, leftToClose, NO_FILL, openedBy } from './own'
 import { approveData, approvalKey, BUILDER, builderRefused, feeWith, feeWords } from './builder'
 import { builderOf, forgetBuilder } from './builderof'
 import {
@@ -59,6 +60,7 @@ import {
   type Signer,
 } from './pacifica'
 import { busyPairs, earnedPairs, pairRecords, practicePairs } from '@/lib/agent/pairs'
+import { AGENT_LIMITS } from '@/lib/agent/limits'
 import { zoneHalfOf } from '@/lib/agent/style'
 import {
   agentCap,
@@ -96,7 +98,7 @@ import {
   type OrderAsk,
 } from './limits'
 import { firstToFill, isCloser, isWhole, lineAhead, lineOnTick, lineProblem, linesOf, losesAt, partWord, type OpenTrade, type Part } from './move'
-import { accountRow, ensure, isBound, type AccountRow, type ActivityRow, type OrderRow, type ProposalRow } from './store'
+import { accountRow, ensure, isBound, unread, type AccountRow, type ActivityRow, type OrderRow, type ProposalRow } from './store'
 
 /**
  * Real money on Pacifica, server side. Your USDC sits in your own Pacifica account; Nacvik holds one
@@ -148,7 +150,6 @@ function noStopWords(open: OpenRisk): string {
   return n ? ` Your ${andList(open.noStop)} position${n === 1 ? ' has' : 's have'} no stop, so ${n === 1 ? 'it counts' : 'they count'} all the way to liquidation.` : ''
 }
 
-const lowerFirst = (t: string) => t.charAt(0).toLowerCase() + t.slice(1)
 /** " Try again in 23 seconds.", when that is all it takes. */
 function tryIn(e: unknown): string {
   const sec = Math.ceil(refreshIn() / 1000)
@@ -816,14 +817,22 @@ function switchedOff(wallet: string, who: 'you' | 'agent', ask: Pick<RealAsk, 'p
   return allowedMode(wallet, modeOf(statusOf(wallet))) === 'auto' ? null : 'Your agent isn’t set to trade on its own now, so nothing was sent.'
 }
 
-async function fillOf(wallet: string, its: Pick<OrderRow, 'symbol' | 'side'>): Promise<number | null> {
-  // Pacifica fills market orders after about 200 ms; the position's entry is the fill.
+/**
+ * What an order filled at: Pacifica fills a market order after about 200 ms, and the entry price of the position it opened
+ * is its fill. Another one on that market says nothing about it: one from before it that the stream still shows, or one
+ * bigger than what was ordered. Its history does then, later (./closes.ts).
+ */
+async function fillOf(wallet: string, its: Pick<OrderRow, 'symbol' | 'side' | 'amount' | 'at'>): Promise<number | null> {
+  let fill: number | null = null
   for (let i = 0; i < 6; i++) {
     await sleep(i === 0 ? 400 : 500)
-    const p = (await pacPositions(wallet).catch(() => [] as PacPosition[])).find(x => x.symbol === its.symbol && (x.side === 'bid') === (its.side === 'long'))
-    if (p && Number(p.entry_price) > 0) return Number(p.entry_price)
+    const p = (await pacPositions(wallet, { fresh: needsOpened(wallet) }).catch(() => [] as PacPosition[])).find(x => openedBy(its, x))
+    if (!p || !(Number(p.entry_price) > 0) || Number(p.amount) > Number(its.amount)) continue
+    fill = Number(p.entry_price)
+    // It can fill in pieces, each at a price of its own.
+    if (Number(p.amount) === Number(its.amount)) break
   }
-  return null
+  return fill
 }
 
 /**
@@ -845,16 +854,20 @@ export function hasStop(orders: PacOrder[], symbol: string, openSide: 'bid' | 'a
   return orders.some(x => x.symbol === symbol && x.reduce_only && x.side !== openSide && x.stop_price != null && x.order_type.startsWith('stop'))
 }
 
-/** Who opened a position from Nacvik: the order of ours it opened with (./own.ts), or null for one opened elsewhere. */
+/** Whose position it is: who placed the order of ours it opened with (./own.ts), or null for one opened elsewhere and for what's left of one once your agent's own part has closed. */
 function holderOf(wallet: string, p: PacPosition): 'you' | 'agent' | null {
   if (!p.created_at) return null
-  const rows = db().prepare("SELECT who, symbol, side, at, pos_ms FROM live_orders WHERE wallet = ? AND symbol = ? AND reduce_only = 0 AND order_id IS NOT NULL AND close_reason IS NOT 'unfilled' AND ABS(at - ?) <= 300 ORDER BY id DESC").all(wallet, p.symbol, Math.floor(p.created_at / 1000)) as Pick<OrderRow, 'who' | 'symbol' | 'side' | 'at' | 'pos_ms'>[]
-  const who = rows.find(o => openedBy(o, p))?.who
-  return who === 'you' || who === 'agent' ? who : null
+  const rows = db().prepare("SELECT wallet, who, symbol, side, at, pos_ms, closed_at FROM live_orders WHERE wallet = ? AND symbol = ? AND reduce_only = 0 AND order_id IS NOT NULL AND close_reason IS NOT 'unfilled' AND ABS(at - ?) <= 300 ORDER BY id DESC").all(wallet, p.symbol, Math.floor(p.created_at / 1000)) as Pick<OrderRow, 'wallet' | 'who' | 'symbol' | 'side' | 'at' | 'pos_ms' | 'closed_at'>[]
+  const its = rows.find(o => openedBy(o, p))
+  if (!its || itsPartClosed(its, p, 0)) return null
+  return its.who === 'you' || its.who === 'agent' ? its.who : null
 }
 
 /** The account counts its own positions: a list that leaves one out isn't an answer to act on. */
 const leavesOut = (account: PacAccount | null, positions: PacPosition[]) => Number(account?.positions_count ?? 0) > positions.length
+/** Its last order got no answer: it can have opened a trade, and that can have closed at a loss. */
+const UNSURE = 'My last order isn’t confirmed yet, and I find out what became of it before I make another. Nothing was sent.'
+const CHANGED = 'Something changed in a trade I have open, and I find out what before I make another. Nothing was sent.'
 const LEFT_OUT = {
   agent: 'The exchange’s list of positions leaves one out, so nothing was sent. It looks again in a minute.',
   you: 'Your positions couldn’t be read in full just now, so nothing was sent. Try again in a moment.',
@@ -867,7 +880,7 @@ const NO_ROOM = 'The exchange is busy right now. Nothing was sent; it looks agai
 class ExchangeBusyError extends Error {}
 
 /** `testId`: your agent's order in a live test you started (./livetest.ts). Its amount is the smallest the market takes, whatever was asked. */
-export type RealAsk = OrderAsk & { symbol: string; why?: string | null; by?: 'claude' | 'rules' | null; log?: unknown; proposal?: { id: number; worstUsd: number }; testId?: number }
+export type RealAsk = OrderAsk & { symbol: string; why?: string | null; by?: 'claude' | 'rules' | null; log?: unknown; proposal?: { id: number; worstUsd: number }; testId?: number; /** Your agent's: the way out its strategy gives this trade (./closes.ts, keepRule). */ leave?: WentWith | null }
 
 /**
  * The one checked way to a real order, for you and for your agent. Checks Pacifica's price against
@@ -948,7 +961,8 @@ async function sendOrder(wallet: string, who: 'you' | 'agent', ask: RealAsk, opt
   // The same for a market where an order of yours is waiting to fill: it would land on your agent's trade.
   if (who === 'agent' && orders.some(x => x.symbol === symbol && !x.reduce_only)) throw new Error(`You have an order waiting on ${symbol}, so your agent leaves it alone.`)
   // On its own, it reads how its last trade ended before it makes another: that says whether it waits after a loss.
-  if (alone && closingNow(wallet, positions, now())) throw new Error('My last trade has just closed, and I read how it went before I make another. Nothing was sent.')
+  const before = alone ? closingNow(wallet, positions, now()) : null
+  if (before) throw new Error(before === 'unsure' ? UNSURE : before === 'changed' ? CHANGED : 'My last trade has just closed, and I read how it went before I make another. Nothing was sent.')
 
   // Stops and take profits are their own orders on Pacifica. One left on this market by a position that's gone
   // would act on the new one (an old take profit closing it early), so they're cancelled before it opens.
@@ -983,8 +997,8 @@ async function sendOrder(wallet: string, who: 'you' | 'agent', ask: RealAsk, opt
   const insert = (state: 'sending' | 'failed', error: string | null, at = now()) =>
     Number(
       db()
-        .prepare('INSERT INTO live_orders (wallet, who, symbol, side, amount, notional, leverage, stop, target, why, by, log, proposal_id, test_id, state, error, client_id, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-        .run(wallet, who, symbol, o.side, o.amount, o.notional, o.leverage, o.stop, o.target, why, who === 'agent' ? (ask.by ?? null) : null, log.text, ask.proposal?.id ?? null, testId, state, error, state === 'sending' ? clientId : null, at).lastInsertRowid,
+        .prepare('INSERT INTO live_orders (wallet, who, symbol, side, amount, notional, leverage, stop, target, why, by, log, proposal_id, test_id, leave_by, state, error, client_id, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        .run(wallet, who, symbol, o.side, o.amount, o.notional, o.leverage, o.stop, o.target, why, who === 'agent' ? (ask.by ?? null) : null, log.text, ask.proposal?.id ?? null, testId, who === 'agent' && ask.leave ? JSON.stringify(ask.leave) : null, state, error, state === 'sending' ? clientId : null, at).lastInsertRowid,
     )
   // The second price: refused orders are kept with their reason, and your agent waits 15 minutes on that market.
   const check = await checkPrice(symbol, mark)
@@ -1033,6 +1047,9 @@ async function sendOrder(wallet: string, who: 'you' | 'agent', ask: RealAsk, opt
         })
         if (held.some(p => p.symbol === symbol)) throw failed(`A ${symbol} position opened just before ${who === 'agent' ? 'my' : 'your'} order went, so nothing was sent.`)
         if (leavesOut(money, held)) throw failed(who === 'agent' ? `The exchange’s list of positions left one out just before my ${symbol} order went, so nothing was sent.` : LEFT_OUT.you)
+        // One of its own that closed since may have been a loss, and after one it waits.
+        const other = alone ? closingNow(wallet, held, now(), row) : null
+        if (other) throw failed(other === 'unsure' ? UNSURE : other === 'changed' ? CHANGED : `Another trade of mine closed just before my ${symbol} order went, and I read how it went before I make the next one. Nothing was sent.`)
       }
       /** Another order to open here, yours or its, that the positions this one was checked against can be from before. */
       const besides = (after = 0) =>
@@ -1097,7 +1114,7 @@ async function sendOrder(wallet: string, who: 'you' | 'agent', ask: RealAsk, opt
   if (who === 'agent') step(wallet, 'real', 'place', `${realPlaceText({ symbol, side: o.side, notional: o.notional, leverage: o.leverage, stop: o.stop, why })}${inTest}`, { key: `o:${row}`, ref: { orderId: row, symbol, ...(ask.proposal ? { proposalId: ask.proposal.id } : {}) }, by: ask.by ?? null })
 
   forgetReads(wallet)
-  const fill = opts.waitFill ? await fillOf(wallet, { symbol, side: o.side }) : null
+  const fill = opts.waitFill ? await fillOf(wallet, { symbol, side: o.side, amount: o.amount, at }) : null
   if (fill != null) db().prepare('UPDATE live_orders SET fill = ? WHERE id = ?').run(fill, row)
   // Every trade your agent makes has a stop. None showing right after the fill can be the exchange's list running late, so
   // it's noted here, and the next look (./closes.ts, keepStop) closes the trade if there's still none.
@@ -1114,18 +1131,33 @@ function logCheck(wallet: string, who: 'you' | 'agent', c: PriceCheck, side: str
   step(wallet, 'real', mine ? 'place' : 'read', text, { key: mine ? `o:${row}` : `pc:${row}`, skipped, ref: { orderId: row, symbol: c.symbol } })
 }
 
+/** Why your agent closes a trade of its own, as its row says it. `rule`: the way out you gave it came true. */
+export type CloseWhy = { words: string; rule?: boolean }
+
 /** Nothing of the kind is open: it closed already, or it was never there. */
 export class NoPositionError extends Error {}
+/** Its own part has closed, or may have: its last close got no answer, and the position has changed since. */
+export class NotItsError extends NoPositionError {}
+/** You closed some of it or added to it since what's its own was worked out: nothing was sent, and it has to be worked out again. */
+export class ItChangedError extends Error {}
+/** You took the trading key back, so there's nothing to sign a close with. */
+export class NoKeyError extends Error {}
 /** A close went out, and nothing has shown yet that it did what it was sent to do. The engine looks it up. */
 export class UnseenCloseError extends Error {}
 /** One of our own sentences, ready for a screen. Anything else belongs in the server's log. */
-export const ourWords = (e: unknown): e is Error => e instanceof Error && (e.constructor === Error || e instanceof NoPositionError || e instanceof UnseenCloseError || e instanceof ExchangeBusyError)
+export const ourWords = (e: unknown): e is Error => e instanceof Error && (e.constructor === Error || e instanceof NoPositionError || e instanceof NoKeyError || e instanceof UnseenCloseError || e instanceof ExchangeBusyError)
 
 /** Every open position, from the exchange itself. A list that leaves one out is no answer, like one that never came. */
 export async function allPositions(wallet: string): Promise<PacPosition[]> {
   const [money, held] = await Promise.all([pacAccount(wallet, { fresh: true }), pacPositions(wallet, { strict: true })])
   if (leavesOut(money, held)) throw new Error('a list of positions that leaves one out')
   return held
+}
+
+/** Its own newest close on a market since then, unless the exchange refused it, or it left some of its own open (./closes.ts, leftSome). */
+function itsLastClose(wallet: string, symbol: string, since: number): (Pick<OrderRow, 'amount' | 'rest' | 'state' | 'at'> & { held: string }) | null {
+  const last = db().prepare("SELECT amount, held, rest, state, at FROM live_orders WHERE wallet = ? AND symbol = ? AND who = 'agent' AND reduce_only = 1 AND state != 'failed' AND at >= ? ORDER BY id DESC LIMIT 1").get(wallet, symbol, since) as Pick<OrderRow, 'amount' | 'held' | 'rest' | 'state' | 'at'> | undefined
+  return last?.held != null ? { ...last, held: last.held } : null
 }
 
 /** How much of a position is still open once a close of `amount` was taken: read until that much has gone, for about two seconds. Null when no read answered. */
@@ -1148,12 +1180,14 @@ async function leftAfter(wallet: string, p: PacPosition, amount: string): Promis
  * Closes a whole position with a reduce-only market order. Always allowed while a key exists: no limits on closing.
  * Your agent closes one of its own only (`its`, the order that opened it): the positions are read from the exchange
  * itself, it has to be the one that order opened, and never more of it than is still its own (./own.ts, leftToClose).
+ * That was worked out for a position of the size `of`: when it has another one by now, nothing goes. `explained`: from a
+ * history that explains that position as it stands.
  */
-export async function closePosition(wallet: string, symbolIn: string, by: 'you' | 'agent' = 'you', its: Pick<OrderRow, 'symbol' | 'side' | 'amount' | 'at' | 'pos_ms'> | null = null): Promise<{ orderId: number | null }> {
+export async function closePosition(wallet: string, symbolIn: string, by: 'you' | 'agent' = 'you', its: (Pick<OrderRow, 'symbol' | 'side' | 'amount' | 'at' | 'pos_ms'> & { of?: string; explained?: boolean }) | null = null, because: CloseWhy | null = null): Promise<{ orderId: number | null }> {
   const symbol = typeof symbolIn === 'string' ? symbolIn.replace(/^pac-/, '') : ''
   if (!isSymbol(symbol)) throw new Error('Pick a position to close.')
   const r = accountRow(wallet)
-  if (!isBound(r)) throw new Error('Approve trading again to close it here. Its stop is still in place.')
+  if (!isBound(r)) throw new NoKeyError('Approve trading again to close it here.')
   const wait = inFlight(wallet, symbol, false)
   if (wait) throw new Error(wait)
   if (by === 'agent' && !its) throw new Error('Your agent closes only a trade it opened.')
@@ -1168,11 +1202,9 @@ export async function closePosition(wallet: string, symbolIn: string, by: 'you' 
     }
     throw new NoPositionError(`There’s no open ${symbol} position any more.`)
   }
-  const last = its
-    ? (db().prepare("SELECT amount, held, rest, state, at FROM live_orders WHERE wallet = ? AND symbol = ? AND who = 'agent' AND reduce_only = 1 AND held IS NOT NULL AND at >= ? ORDER BY id DESC LIMIT 1").get(wallet, symbol, its.at) as { amount: string; rest: number | null; held: string; state: OrderRow['state']; at: number } | undefined)
-    : undefined
-  const amount = its ? leftToClose(its.amount, p.amount, last ?? null, now()) : p.amount
-  if (amount == null) throw new NoPositionError(`My part of the ${symbol} position has closed.`)
+  if (its?.of != null && Number(its.of) !== Number(p.amount)) throw new ItChangedError(`The ${symbol} position has just changed, so nothing was sent.`)
+  const amount = its ? leftToClose(its.amount, p.amount, itsLastClose(wallet, symbol, its.at), its.explained) : p.amount
+  if (amount == null) throw new NotItsError(`My part of the ${symbol} position has closed.`)
   const side = p.side === 'bid' ? 'long' : 'short'
   const mark = (prices.get(symbol) as { mark?: number } | undefined)?.mark ?? Number(p.entry_price)
   const leverage = openerOf(p, rowsOn(wallet, p))?.leverage ?? 0
@@ -1181,8 +1213,8 @@ export async function closePosition(wallet: string, symbolIn: string, by: 'you' 
   const row = claim(wallet, symbol, false, () =>
     Number(
       db()
-        .prepare("INSERT INTO live_orders (wallet, who, symbol, side, amount, notional, leverage, why, reduce_only, state, held, client_id, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, 'sending', ?, ?, ?)")
-        .run(wallet, by, symbol, side, amount, Number(amount) * mark, leverage, by === 'agent' ? 'Closed: it had no stop.' : 'Closed the whole position.', p.amount, clientId, now()).lastInsertRowid,
+        .prepare("INSERT INTO live_orders (wallet, who, symbol, side, amount, notional, leverage, why, close_reason, reduce_only, state, held, client_id, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 'sending', ?, ?, ?)")
+        .run(wallet, by, symbol, side, amount, Number(amount) * mark, leverage, by === 'agent' ? (because?.words.slice(0, 300) ?? 'Closed by your agent.') : 'Closed the whole position.', because?.rule ? 'rule' : null, p.amount, clientId, now()).lastInsertRowid,
     ),
   )
   let orderId: number | null = null
@@ -1208,7 +1240,7 @@ export async function closePosition(wallet: string, symbolIn: string, by: 'you' 
     const unsure = !taken && timedOut(e)
     const msg = taken ? (e as Error).message : unsure ? 'The exchange didn’t answer in time, so it may or may not be closed. Check your positions before trying again.' : `It didn’t close: ${pacReason(e)}.`
     db().prepare('UPDATE live_orders SET state = ?, error = ? WHERE id = ? AND order_id IS NULL').run(unsure ? 'unknown' : 'failed', msg.slice(0, 300), row)
-    throw unsure ? new UnseenCloseError(msg) : new Error(msg)
+    throw unsure ? new UnseenCloseError(msg) : taken ? new NoKeyError(msg) : new Error(msg)
   }
   // Taken isn't closed: in a fast market the exchange can fill part of it, or none. It's closed once the position says so;
   // until then the engine looks it up like one that got no answer.
@@ -1284,12 +1316,7 @@ export async function moveLine(wallet: string, symbolIn: string, part: Part, to:
   const word = partWord(part)
   const r = accountRow(wallet)
   if (!isBound(r)) throw new Error(`Approve trading again to move your ${word} here. What you set before stays in place.`)
-  const waits = () => {
-    if (moving(wallet, symbol)) return stillMoving(symbol)
-    // An order of its that nobody confirmed can have opened what's there: until the engine has looked it up, it may be its trade.
-    const its = db().prepare("SELECT 1 FROM live_orders WHERE wallet = ? AND symbol = ? AND who = 'agent' AND reduce_only = 0 AND state = 'unknown' AND order_id IS NULL AND at > ? LIMIT 1").get(wallet, symbol, now() - 600)
-    return its ? `Your agent’s last ${symbol} order isn’t confirmed yet, so this trade may be its own. Look again in a minute.` : inFlight(wallet, symbol, false)
-  }
+  const waits = () => (moving(wallet, symbol) ? stillMoving(symbol) : inFlight(wallet, symbol, false))
   const wait = waits()
   if (wait) throw new Error(wait)
 
@@ -1297,7 +1324,14 @@ export async function moveLine(wallet: string, symbolIn: string, part: Part, to:
   const [{ spec, mark }, account, positions, first] = await Promise.all([marketAndMark(symbol), pacAccount(wallet, { fresh: true }), pacPositions(wallet, { strict: true }), pacOpenOrders(wallet)])
   const p = positions.find(x => x.symbol === symbol)
   if (!p) throw leavesOut(account, positions) ? new Error(LEFT_OUT.you) : new NoPositionError(`There’s no open ${symbol} position any more.`)
-  if (holderOf(wallet, p) === 'agent') throw new Error('That’s your agent’s trade, so its stop and take profit stay its own. You can close it any time.')
+  const its = () => {
+    if (holderOf(wallet, p) === 'agent') return 'That’s your agent’s trade, so its stop and take profit stay its own. You can close it any time.'
+    // An order of its that nobody confirmed can have opened what's there: until the engine has looked it up, it may be its trade.
+    const maybe = rowsOn(wallet, p).some(o => o.who === 'agent' && o.order_id == null && (o.state === 'unknown' || o.state === 'sending') && openedBy(o, p))
+    return maybe ? `Your agent’s last ${symbol} order isn’t confirmed yet, so this trade may be its own. Look again in a minute.` : null
+  }
+  const mine = its()
+  if (mine) throw new Error(mine)
   const side = p.side === 'bid' ? 'long' : 'short'
   const trade: OpenTrade = { side, entry: Number(p.entry_price), amount: Number(p.amount), price: mark, liquidation: Number(p.liquidation_price) || null }
   const line = lineOnTick(side, part, to, spec.tick)
@@ -1341,7 +1375,7 @@ export async function moveLine(wallet: string, symbolIn: string, part: Part, to:
   }
   const row = db()
     .transaction(() => {
-      const no = waits() ?? off()
+      const no = waits() ?? its() ?? off()
       if (no) throw new Error(no)
       further?.fits()
       return Number(db().prepare("INSERT INTO live_moves (wallet, symbol, part, was, price, extra, state, at) VALUES (?, ?, ?, ?, ?, ?, 'sending', ?)").run(wallet, symbol, part, was, line, further?.extra ?? 0, now()).lastInsertRowid)
@@ -1398,11 +1432,13 @@ export async function moveLine(wallet: string, symbolIn: string, part: Part, to:
     throw e instanceof NoPositionError ? e : new Error(`${msg}${tryIn(e)}`)
   }
 
+  /** A list with every line where it has to stand. One without it leaves things out, so it says nothing about the old one either. */
+  const shows = (got: PacOrder[]) => wants.every(w => linesOf(got, p, w.part).some(x => Number(x.stop_price) === w.at))
   let list: PacOrder[] | null = null
   for (const ms of LOOKS) {
     await sleep(ms)
     const got = await pacOpenOrders(wallet).catch(() => null)
-    if (!got || !wants.every(w => linesOf(got, p, w.part).some(x => Number(x.stop_price) === w.at))) continue
+    if (!got || !shows(got)) continue
     list = got
     break
   }
@@ -1424,13 +1460,17 @@ export async function moveLine(wallet: string, symbolIn: string, part: Part, to:
   for (let i = 0; i < 3 && older(list).length; i++) {
     if (i) {
       await sleep(500)
-      list = (await pacOpenOrders(wallet).catch(() => null)) ?? list
+      const got = await pacOpenOrders(wallet).catch(() => null)
+      if (got && shows(got)) list = got
     }
     for (const x of older(list)) await withSigner(wallet, r.agent_wallet, s => cancelStopOrder(s, symbol, x.order_id)).then(() => gone.add(x.order_id), () => {})
   }
   done('sent')
   event(wallet, 'live_move', was == null ? `You set a ${word} on your ${symbol} ${side}, at $${line}.` : `You moved the ${word} of your ${symbol} ${side} from $${was} to $${line}.`)
   const left = older(list)[0]
+  // Its stop can have filled meanwhile, and both lines gone with it.
+  const over = left && (await closed())
+  if (over) throw over
   if (left) throw new Error(`Your new ${partWord(left.order_type.startsWith('take_profit') ? 'target' : 'stop')} is set, but the old one at $${left.stop_price} is still there too, and the nearer one fills first. Try again in a moment.`)
   if (justMoved.size > 1_000) for (const [k, v] of justMoved) if (Date.now() - v.at > JUST_MOVED_MS) justMoved.delete(k)
   justMoved.set(key, { at: Date.now(), openedAt: Math.floor(p.created_at / 1000), price: at })
@@ -1491,12 +1531,16 @@ export async function answerProposal(wallet: string, id: number, answer: 'place'
     return null
   }
   if (answer !== 'place') throw new Error('Place it or skip this one.')
-  // Asked by a newer version, with a rule of yours that would close its trade: this one can't close by it.
-  if ((p as { leave_by?: string | null }).leave_by) throw new Error('This trade would close by your own rule, and that can’t be followed right now. Your agent asks again when it can.')
+  // What would close it has come true since it asked: the trade would only close again, so your yes comes too late.
+  const over = await overAlready(p.symbol, leaveFrom(p.leave_by), p.side)
+  if (over) {
+    if (db().prepare("UPDATE live_proposals SET status = 'expired', expires_at = ? WHERE id = ? AND status = 'pending'").run(now(), id).changes === 1) step(wallet, 'real', 'propose', passedOver(p.symbol, over), { key: `lp-over:${id}`, skipped: true, ref: { proposalId: id, symbol: p.symbol } })
+    throw new Error(`What closes this trade came true already (${over}), so nothing was sent. Your agent asks again if the setup comes back.`)
+  }
   // Claim it first, so two taps can't place it twice.
   if (db().prepare("UPDATE live_proposals SET status = 'placing', answered_at = ? WHERE id = ? AND status = 'pending'").run(t, id).changes !== 1) throw new Error('You already answered this one.')
   try {
-    const res = await placeOrder(wallet, 'agent', { symbol: p.symbol, side: p.side, marginUsd: p.margin_usd, leverage: p.leverage, stopPrice: p.stop, targetPrice: p.target, why: p.why, by: p.by ?? 'rules', proposal: { id: p.id, worstUsd: p.worst_usd } }, { waitFill: true })
+    const res = await placeOrder(wallet, 'agent', { symbol: p.symbol, side: p.side, marginUsd: p.margin_usd, leverage: p.leverage, stopPrice: p.stop, targetPrice: p.target, why: p.why, by: p.by ?? 'rules', leave: leaveFrom(p.leave_by), proposal: { id: p.id, worstUsd: p.worst_usd } }, { waitFill: true })
     db().prepare("UPDATE live_proposals SET status = 'placed', order_row = ? WHERE id = ?").run(res.row, id)
     return { orderId: res.orderId, fill: res.fill, row: res.row }
   } catch (e) {
@@ -1740,6 +1784,15 @@ const priceOf = (s: string | null): Held => ({ at: s == null ? null : Number(s),
 /** One that was there is gone once two lists in a row leave it out: right after a fill, or now and then, one does. */
 const heldOn = (was: Held | undefined, shown: number | null): Held => (shown != null ? { at: shown, missed: false } : was?.at != null && !was.missed ? { at: was.at, missed: true } : { at: null, missed: true })
 
+/** A trade of its own with a way out you gave it: how that says it closes, and what of it has just come true. */
+function withItsWay(p: RealPosition, row: OrderRow | undefined): RealPosition {
+  const leave = row?.who === 'agent' ? leaveFrom(row.leave_by) : null
+  const closes = closesWords(leave, p.side)
+  if (!closes) return p
+  const closing = parseJson<{ words: string }>(row!.leave_now ?? null)?.words
+  return { ...p, target: shownTarget(leave, p.entry, p.target), closes, ...(closing ? { closing } : {}) }
+}
+
 /** The open positions with the stops and take profits that stand, given one more list of open orders (null: it couldn't be read). `row`: the order of ours that opened it. */
 function withStops(wallet: string, list: PacOrder[] | null, positions: { out: RealPosition; row?: OrderRow }[]): RealPosition[] {
   const last = stopsKept.get(wallet)
@@ -1756,10 +1809,10 @@ function withStops(wallet: string, list: PacOrder[] | null, positions: { out: Re
       return m && Date.now() - m.at < JUST_MOVED_MS && Math.abs(m.openedAt - (p.openedAt ?? 0)) <= 10 ? { at: m.price, missed: false } : null
     }
     const [stop, target] = [moved('stop') ?? is?.stop, moved('target') ?? is?.target]
-    if (!is && !stop && !target) return p
+    if (!is && !stop && !target) return withItsWay(p, row)
     const at = { openedAt: p.openedAt, row: row?.id, stop: stop ?? { at: p.stop, missed: false }, target: target ?? { at: p.target, missed: false } }
     by.set(key, at)
-    return { ...p, stop: at.stop.at, target: at.target.at }
+    return withItsWay({ ...p, stop: at.stop.at, target: at.target.at }, row)
   })
   const from = list ?? last?.list
   if (from) stopsKept.set(wallet, { list: from, at: Date.now(), by })
@@ -1775,6 +1828,22 @@ function ourLines(row: OrderRow | undefined): [number | null, number | null] {
   return [price(last('stop')), price(last('target'))]
 }
 
+/** A list of positions on a screen can be from this long before a close. */
+const LIST_LAGS_SEC = 20
+/**
+ * Whether your agent's own part of a position has closed while the position is still there: you had added to it, so what's
+ * left is yours, with the lines on it, and yours to change. A list from just before its close still shows all of it, and
+ * that's its trade closing: `lags` is how old the list can be, in seconds, and 0 for one the exchange gave just now.
+ */
+function itsPartClosed(o: Pick<OrderRow, 'wallet' | 'who' | 'symbol' | 'at' | 'closed_at'>, p: PacPosition, lags = LIST_LAGS_SEC): boolean {
+  if (o.who !== 'agent') return false
+  if (o.closed_at != null && now() - o.closed_at >= lags) return true
+  // A close that went through is for all that was its own (closePosition), and is known before its end is read. The
+  // position is smaller since, in a list that isn't from before it, unless you've added to it again.
+  const last = itsLastClose(o.wallet, o.symbol, o.at)
+  return last != null && (last.state === 'sent' || last.rest === 0) && Number(last.amount) < Number(last.held) && (Number(p.amount) < Number(last.held) || now() - last.at >= LIST_LAGS_SEC)
+}
+
 /** Our orders that can have opened a position, however many came after it: the ones of about when it opened, or the last few on its market when nobody has said when that was. */
 const rowsOn = (wallet: string, p: PacPosition) =>
   (p.created_at
@@ -1786,8 +1855,8 @@ const rowsOn = (wallet: string, p: PacPosition) =>
  * opened, it's the newest of ours on its market and side that hasn't closed: a market holds one position at a time. One that
  * nobody has confirmed yet counts, after those that were: a position there as it went out is what it opened.
  */
-const openerOf = (p: PacPosition, rows: OrderRow[]) => {
-  const opened = (x: OrderRow) => !x.reduce_only && x.close_reason !== 'unfilled' && (p.created_at ? openedBy(x, p) : x.closed_at == null && x.symbol === p.symbol && (x.side === 'long') === (p.side === 'bid'))
+const openerOf = (p: PacPosition, rows: OrderRow[], lags = LIST_LAGS_SEC) => {
+  const opened = (x: OrderRow) => !x.reduce_only && x.close_reason !== 'unfilled' && !itsPartClosed(x, p, lags) && (p.created_at ? openedBy(x, p) : x.closed_at == null && x.symbol === p.symbol && (x.side === 'long') === (p.side === 'bid'))
   return rows.find(x => x.order_id != null && opened(x)) ?? rows.find(x => x.order_id == null && (x.state === 'sending' || x.state === 'unknown') && opened(x))
 }
 
@@ -1898,7 +1967,7 @@ export async function realView(id: string | null): Promise<RealView> {
     wallet,
     ords,
     (pos ?? []).map(p => {
-      const row = openerOf(p, rowsOn(wallet, p))
+      const row = openerOf(p, rowsOn(wallet, p), view.stale?.positions ? Infinity : undefined)
       return { out: positionOut(p, markOf(p.symbol), levs?.get(p.symbol)?.leverage ?? null, ords, row), row }
     }),
   )
@@ -1934,16 +2003,38 @@ function recentlyAnswered(wallet: string, symbol: string, t: number): boolean {
   )
 }
 
-/** Its last real trade, when it closed at a loss. */
-function lastRealLoss(wallet: string): { id: number; symbol: string; pnl: number; closedAt: number } | null {
-  const r = db().prepare("SELECT id, symbol, pnl, closed_at FROM live_orders WHERE wallet = ? AND who = 'agent' AND reduce_only = 0 AND closed_at IS NOT NULL AND pnl IS NOT NULL AND close_reason != 'unfilled' ORDER BY closed_at DESC, id DESC LIMIT 1").get(wallet) as { id: number; symbol: string; pnl: number; closed_at: number } | undefined
-  return r && r.pnl < 0 ? { id: r.id, symbol: r.symbol, pnl: r.pnl, closedAt: r.closed_at } : null
+/** Its newest real loss, one its own rule closed only if that's waited after too (lib/agent/own.ts, onlyStops): as its practice and past prices wait. */
+function lastRealLoss(wallet: string, ruled: boolean): { id: number; symbol: string; pnl: number; closedAt: number } | null {
+  const r = db().prepare("SELECT id, symbol, pnl, closed_at FROM live_orders WHERE wallet = ? AND who = 'agent' AND reduce_only = 0 AND closed_at IS NOT NULL AND pnl IS NOT NULL AND close_reason != 'unfilled' AND pnl < 0 AND (? OR close_reason != 'rule') ORDER BY closed_at DESC, id DESC LIMIT 1").get(wallet, ruled ? 1 : 0) as { id: number; symbol: string; pnl: number; closed_at: number } | undefined
+  return r ? { id: r.id, symbol: r.symbol, pnl: r.pnl, closedAt: r.closed_at } : null
 }
 
-/** One of its real trades is gone from the positions but its close isn't recorded yet (./closes.ts reads it). */
-function closingNow(wallet: string, open: PacPosition[], t: number): boolean {
-  const rows = db().prepare("SELECT symbol, side, at, pos_ms FROM live_orders WHERE wallet = ? AND who = 'agent' AND reduce_only = 0 AND state = 'sent' AND closed_at IS NULL AND COALESCE(open_seen, at) > ? AND at < ?").all(wallet, t - FOLLOW_SEC, t - 20) as Pick<OrderRow, 'symbol' | 'side' | 'at' | 'pos_ms'>[]
-  return rows.some(o => !open.some(p => openedBy(o, p)))
+/** How long an end nobody can read holds its next trade: the longest wait after a loss there is. After that it couldn't matter. */
+const HOLD_SEC = (AGENT_LIMITS.cooldownMin[1] + 15) * 60
+/** How long one put down as not filled holds it: until the look for its fill after GIVE_UP_SEC has been made. */
+const NO_FILL_SEC = GIVE_UP_SEC + 90
+
+/**
+ * One of its real trades has closed, or may have, and how it went isn't written down yet (./closes.ts reads it): its
+ * position is gone, or hasn't shown yet: a stop can fill within a second; or its own close went out, with what you had added
+ * to it still open. 'changed': its position is there, and something changed in it that the history doesn't explain.
+ * 'unsure': all there is of that is an order nobody has confirmed, or one with no fill in a history that can still be late:
+ * it may have opened and hit its stop within minutes. `row`: the order asking.
+ */
+function closingNow(wallet: string, open: PacPosition[], t: number, row = 0): 'closed' | 'changed' | 'unsure' | null {
+  const rows = db()
+    .prepare(
+      `SELECT id, symbol, side, at, pos_ms, state,
+         EXISTS (SELECT 1 FROM live_orders c WHERE c.wallet = o.wallet AND c.symbol = o.symbol AND c.who = 'agent' AND c.reduce_only = 1 AND c.state != 'failed' AND c.held IS NOT NULL AND c.at >= o.at) AS closing
+       FROM live_orders o WHERE wallet = ? AND id != ? AND who = 'agent' AND reduce_only = 0 AND closed_at IS NULL AND COALESCE(open_seen, at) > ?
+         AND (state != 'failed' OR (order_id IS NULL AND error = ? AND at > ?))`,
+    )
+    .all(wallet, row, t - HOLD_SEC, NO_FILL, t - NO_FILL_SEC) as (Pick<OrderRow, 'id' | 'symbol' | 'side' | 'at' | 'pos_ms' | 'state'> & { closing: number })[]
+  const gone = (o: (typeof rows)[number]) => o.closing !== 0 || !open.some(p => openedBy(o, p))
+  const not = rows.filter(o => gone(o) || unread.has(o.id))
+  if (!not.length) return null
+  const taken = not.filter(o => o.state === 'sent')
+  return !taken.length ? 'unsure' : taken.some(gone) ? 'closed' : 'changed'
 }
 
 /** An order of its failed on this market: it leaves it alone for 15 minutes, or two when the exchange was only busy. */
@@ -2005,6 +2096,9 @@ const parseJson = <T>(s: string | null): T | null => {
 
 /** A real proposal as the card shows it (one card for practice and real). */
 export function realProposalOut(p: ProposalRow): Proposal {
+  const leave = leaveFrom(p.leave_by)
+  const closes = closesWords(leave, p.side)
+  const far = onlyFar(leave, (p.best_usd ?? 0) / (p.margin_usd * p.leverage))
   return {
     id: p.id,
     account: 'real',
@@ -2014,9 +2108,10 @@ export function realProposalOut(p: ProposalRow): Proposal {
     marginUsd: p.margin_usd,
     leverage: p.leverage,
     stop: p.stop,
-    target: p.target,
+    target: far ? null : p.target,
     worstUsd: p.worst_usd,
-    bestUsd: p.best_usd ?? null,
+    bestUsd: far ? null : (p.best_usd ?? null),
+    ...(closes ? { closes } : {}),
     why: p.why,
     by: p.by === 'claude' ? 'claude' : 'rules',
     at: p.at,
@@ -2203,7 +2298,8 @@ export async function liveTick(): Promise<{ placed: number; proposed: number }> 
         continue
       }
       // After a loss, its wait: the same rule its practice keeps. Said once for each loss.
-      const lost = lastRealLoss(r.wallet)
+      const ruled = !onlyStops(s)
+      const lost = lastRealLoss(r.wallet, ruled)
       const waitUntil = (x: typeof lost) => (x ? x.closedAt + s.cooldownMin * 60 : 0)
       if (lost && t < waitUntil(lost)) {
         step(r.wallet, 'real', 'manage', `My ${lost.symbol} trade lost ${usd(-lost.pnl)}, so I wait ${s.cooldownMin} minutes before my next one, as my rules say: until ${clock(waitUntil(lost))}.`, { key: `wait:${lost.id}`, ref: { orderId: lost.id, symbol: lost.symbol } })
@@ -2264,8 +2360,11 @@ export async function liveTick(): Promise<{ placed: number; proposed: number }> 
         if (!info || !mark) continue
         // Its read of the market, with your marks there as the levels it trades at first.
         const marks = yourLevelsFor(r.wallet, symbol, mark)
-        const read = await (yours ? readMarket(m.id, mark, marks, zoneHalf) : withPriority('background', () => readMarket(m.id, mark, marks, zoneHalf)))
+        const read = await (yours ? readMarket(m.id, mark, marks, zoneHalf, s.own) : withPriority('background', () => readMarket(m.id, mark, marks, zoneHalf, s.own)))
         if (!read) continue
+        const leave = goesWith(s.own, read)
+        // Your own conditions coming true is one trade: an order it has sent since is that trade, whatever became of it.
+        if (s.entry === 'own' && read.own && db().prepare("SELECT 1 FROM live_orders WHERE wallet = ? AND symbol = ? AND who = 'agent' AND reduce_only = 0 AND at >= ? LIMIT 1").get(r.wallet, symbol, Math.floor(read.own.at / 1000))) continue
         const call = decide(s, read)
         if (!call) continue
         readStep(r.wallet, 'real', symbol, call.side, call.why)
@@ -2336,11 +2435,17 @@ export async function liveTick(): Promise<{ placed: number; proposed: number }> 
           if (verdict.fresh) passed(r.wallet, 'real', symbol, verdict.why)
           continue
         }
+        // Its way out can come true while Claude thinks, on a candle that has just closed: the trade would only close again.
+        const over = await overAlready(symbol, leave, call.side)
+        if (over) {
+          step(r.wallet, 'real', 'propose', passedOver(symbol, over), { skipped: true, key: `over:${symbol}:${call.side}:${leave!.from}`, ref: { symbol } })
+          continue
+        }
         if (mode === 'auto') {
           try {
             // A trade of its own can close at a loss while Claude is thinking: its wait is read again as this one is recorded.
-            const hold = () => (now() < waitUntil(lastRealLoss(r.wallet)) ? 'My last trade has just closed at a loss, so I wait as my rules say. Nothing was sent.' : null)
-            await placeOrder(r.wallet, 'agent', { ...ask, symbol, why: verdict.why, by: verdict.by, ...(test ? { testId: test.id } : {}) }, { waitFill: true, hold })
+            const hold = () => (now() < waitUntil(lastRealLoss(r.wallet, ruled)) ? 'My last trade has just closed at a loss, so I wait as my rules say. Nothing was sent.' : null)
+            await placeOrder(r.wallet, 'agent', { ...ask, symbol, why: verdict.why, by: verdict.by, leave, ...(test ? { testId: test.id } : {}) }, { waitFill: true, hold })
             placed++
             room--
             waits(null)
@@ -2348,8 +2453,8 @@ export async function liveTick(): Promise<{ placed: number; proposed: number }> 
             // Recorded on the order row when it got that far, and it waits 15 minutes before trying this market
             // again. Refused before then: a step that says why, once per setup each half hour.
             if (e instanceof Error && !recentlyFailed(r.wallet, symbol, now())) step(r.wallet, 'real', 'propose', `I passed on ${symbol}: ${lowerFirst(e.message)}`, { skipped: true, private: true, key: `nogo:${symbol}:${call.side}:${halfHour}`, ref: { symbol } })
-            // Sent, and nobody knows yet what became of it: it's one of today's until that's known, as on the next look.
-            if (db().prepare("SELECT 1 FROM live_orders WHERE wallet = ? AND symbol = ? AND who = 'agent' AND reduce_only = 0 AND state = 'unknown' AND at >= ? LIMIT 1").get(r.wallet, symbol, t)) room--
+            // Sent, and nobody knows yet what became of it: no other one goes before that's known.
+            if (db().prepare("SELECT 1 FROM live_orders WHERE wallet = ? AND symbol = ? AND who = 'agent' AND reduce_only = 0 AND state = 'unknown' AND at >= ? LIMIT 1").get(r.wallet, symbol, t)) break
             // Claude's yes stands, and the next look tries again once there's room.
             if (e instanceof ExchangeBusyError) {
               waits('The exchange was busy, so it placed nothing. It looks again in a minute.')
@@ -2393,8 +2498,8 @@ export async function liveTick(): Promise<{ placed: number; proposed: number }> 
             if (db().prepare("SELECT 1 FROM live_proposals WHERE wallet = ? AND symbol = ? AND status IN ('pending', 'placing') AND expires_at > ? LIMIT 1").get(r.wallet, symbol, now())) return null
             return Number(
               db()
-                .prepare('INSERT INTO live_proposals (wallet, symbol, market_id, side, margin_usd, leverage, stop, target, worst_usd, best_usd, why, by, meters, rule, read, at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-                .run(r.wallet, symbol, m.id, o.side, o.marginUsd, o.leverage, stopPx, targetPx, o.worstUsd, bestOf(o, fee), verdict.why, verdict.by, JSON.stringify(meters), rule, JSON.stringify(read), t, t + PROPOSAL_TTL_SEC).lastInsertRowid,
+                .prepare('INSERT INTO live_proposals (wallet, symbol, market_id, side, margin_usd, leverage, stop, target, worst_usd, best_usd, why, by, meters, rule, leave_by, read, at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+                .run(r.wallet, symbol, m.id, o.side, o.marginUsd, o.leverage, stopPx, targetPx, o.worstUsd, bestOf(o, fee), verdict.why, verdict.by, JSON.stringify(meters), rule, leave ? JSON.stringify(leave) : null, JSON.stringify(read), t, t + PROPOSAL_TTL_SEC).lastInsertRowid,
             )
           })
           .immediate()

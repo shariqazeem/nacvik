@@ -7,6 +7,7 @@ import { callTrade, ClaudeBudgetError, claudeOn } from './claude'
 import type { Strategy } from './learn'
 import { answersOf, leftAlone } from './proposals'
 import type { MarketRead } from './read'
+import { ownSig, rowsSaid } from './own'
 import { repeats } from './said'
 import { step, type Account } from './steps'
 import { givenOf } from './taught'
@@ -52,15 +53,16 @@ export function forgetVerdicts(wallet: string) {
   db().prepare('DELETE FROM agent_verdicts WHERE wallet = ?').run(wallet)
 }
 
-/** What makes two reads the same setup. */
-export function setupSig(side: Side, r: MarketRead): string {
+/** What makes two reads the same setup. Your own conditions coming true is one, however the price moves in the minutes after. */
+export function setupSig(side: Side, r: MarketRead, own = false): string {
+  if (own) return `${side}|own|${r.own?.at ?? '-'}`
   const moments = [r.bouncedSupport && 'bounce', r.rejectedResistance && 'reject', r.heldPullbackUp && 'held-up', r.heldPullbackDown && 'held-down'].filter(Boolean).join('+')
   return `${side}|${r.trend ?? '-'}|${moments || '-'}|${r.rsi15m == null ? '-' : Math.round(r.rsi15m / 10)}`
 }
 
 /** The rules a yes or no was given on: an edit, a change you took or a rule of yours asks again. */
 export function rulesSig(s: Strategy, rules: string[]): string {
-  const what = [s.sides, s.entry, s.rsi, s.rangeH, s.withTrendOnly, s.stopPct, s.targetPct, s.leverage, s.lines?.map(l => l.text) ?? s.rules, rules]
+  const what = [s.sides, s.entry, s.rsi, s.rangeH, s.withTrendOnly, s.stopPct, s.targetPct, s.leverage, s.lines?.map(l => l.text) ?? s.rules, rules, ...(s.own ? [ownSig(s.own)] : [])]
   return crypto.createHash('sha256').update(JSON.stringify(what)).digest('hex').slice(0, 12)
 }
 
@@ -104,7 +106,7 @@ export async function verdictFor(o: VerdictAsk): Promise<Verdict | null> {
     return null
   }
   table()
-  const sig = `${setupSig(o.side, o.read)}|${rulesSig(o.strategy, o.rules)}`
+  const sig = `${setupSig(o.side, o.read, o.strategy.entry === 'own')}|${rulesSig(o.strategy, o.rules)}`
   const t = now()
   const hit = db().prepare('SELECT * FROM agent_verdicts WHERE wallet = ? AND account = ? AND market_id = ?').get(o.wallet, o.account, o.marketId) as
     | { side: string; take: number; why: string; sig: string; mark: number; at: number }
@@ -120,7 +122,9 @@ export async function verdictFor(o: VerdictAsk): Promise<Verdict | null> {
     strategy: { ...(given ? { inMyWords: given.words, cantCheck: given.leftOut.map(l => l.what) } : {}), headline: s.headline, rules: s.lines?.map(l => l.text) ?? s.rules, sides: s.sides, entry: s.entry, withTrendOnly: s.withTrendOnly, leverage: s.leverage, stopPct: s.stopPct, targetPct: s.targetPct },
     yourCorrections: o.rules,
     setup: { market: o.symbol, side: o.side, found: o.found, account: o.account === 'real' ? 'real USDC' : 'a call: no money, live prices' },
-    read: o.read,
+    read: { ...o.read, own: undefined },
+    // Only what this setup was found by: conditions that no longer are its way in say nothing about it.
+    ...(s.own && (s.entry === 'own' || s.own.also) && o.read.own?.[o.side] ? { myConditions: rowsSaid(o.read.own[o.side]!) } : {}),
     coingecko: await marketContext(o.symbol).catch(() => null),
     yourRecentTrades: o.recentTrades,
     myAnswersToYourProposals: answersOf(o.wallet, 8),

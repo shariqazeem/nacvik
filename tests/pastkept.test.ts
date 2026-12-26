@@ -5,6 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import type { Candle } from '../lib/markets/types'
 import type { Strategy } from '../lib/agent/learn'
+import type { Own, OwnCond } from '../lib/agent/own'
 
 /**
  * A busy minute on the exchange never costs your agent what it already knows: a good test of its rules stays when the
@@ -44,6 +45,7 @@ const give = (w: string, s: Strategy) => {
   db().prepare("UPDATE agents SET learned = ?, status = 'trading' WHERE wallet = ?").run(JSON.stringify({ strategy: s }), w)
 }
 const later = () => new Promise(r => setTimeout(r, 20))
+const days = (start: number, end: number): Candle[] => Array.from({ length: Math.floor((end - start) / 86_400_000) }, (_, i) => ({ ts: Math.ceil(start / 86_400_000) * 86_400_000 + i * 86_400_000, o: 90, h: 92, l: 88, c: 90 + (i % 2), v: 10 }))
 
 test('a good result stays when the next test of the same rules can’t run, and isn’t tried again every minute', async () => {
   const w = 'PastKept11111111111111111111111111111111111'
@@ -113,4 +115,53 @@ test('the candles it kept stand in for the newest hours when the exchange can’
   behind(25)
   await assert.rejects(kept('SOL'), /busy/, 'a day behind is too old')
   await assert.rejects(kept('BTC'), /busy/, 'and a pair it never kept has nothing to stand in')
+})
+
+test('conditions that look further back than its candles wait for older ones, and a screen can say so', async () => {
+  const own: Own = { long: [[{ a: { of: 'close', tf: '1d' }, is: 'above', b: { of: 'ema', tf: '1d', n: 20 } }]] }
+  const s: Strategy = { ...S, entry: 'own', own }
+  assert.equal(past.stillReading(S), false)
+  let go!: () => void
+  const gate = new Promise<void>(r => (go = r))
+  let reads = 0
+  historyDeps.older = async (_symbol, _tf, start, end) => (reads++, await gate, days(start, end))
+  past.pastDeps.candlesOf = async symbol => ({ m15: ALL[symbol], h1: hoursOf(ALL[symbol]) })
+  assert.equal(past.stillReading(s), true)
+  await later()
+  assert.deepEqual([past.stillReading(s), reads], [true, 1], 'one page after another')
+  go()
+  await later()
+  assert.deepEqual([past.stillReading(s), reads], [false, 2], 'both pairs were asked for by the first look')
+  const [m] = await past.pastMarketsOf(s)
+  assert.ok(m.older!['1d']!.length > 300)
+  assert.ok((await past.tryStrategy('', s))!.days === 30)
+  assert.equal(reads, 2)
+})
+
+test('a test that is a lot of work lets everything else in while it works', async () => {
+  const cond = (of: 'ema' | 'sma', n: number, tf: '15m' | '1h' = '15m'): OwnCond => ({ a: { of: 'close', tf }, is: 'above', b: { of, tf, n } })
+  const rsi = (n: number): OwnCond => ({ a: { of: 'stoch-rsi', tf: '15m', n }, is: 'above', b: { of: 'number', tf: '15m', n: 20 } })
+  const own: Own = { long: [[cond('ema', 90), cond('ema', 80), rsi(50)], [cond('ema', 70), rsi(40)]], short: [[cond('ema', 60), rsi(30)]] }
+  const s: Strategy = { ...S, entry: 'own', own }
+  past.pastDeps.candlesOf = async symbol => ({ m15: [...ALL[symbol]], h1: hoursOf(ALL[symbol]) })
+  let [longest, turns, last, on] = [0, 0, performance.now(), true]
+  const look = () => {
+    const t = performance.now()
+    longest = Math.max(longest, t - last)
+    last = t
+    turns++
+    if (on) setImmediate(look)
+  }
+  setImmediate(look)
+  const from = performance.now()
+  const markets = await past.pastMarketsOf(s)
+  const took = performance.now() - from
+  on = false
+  assert.equal(markets.length, 2)
+  // Pieces of about 8 ms: on a machine busy with other things one may take longer, never as long as all of it.
+  if (took > 200) assert.ok(turns > 8 && longest < took / 2, `${turns} turns in ${took.toFixed(0)} ms, the longest ${longest.toFixed(0)} ms`)
+  // The run itself then has it all: the same as one that worked it out on the way.
+  const { pastRun } = await import('../lib/agent/backtest')
+  const o = { s, to: Date.now(), marginUsd: 25, leverage: 3 }
+  assert.deepEqual(pastRun({ ...o, markets }), pastRun({ ...o, markets: markets.map(m => ({ ...m, m15: [...m.m15] })) }))
 })

@@ -328,10 +328,16 @@ test('settle: how a real trade ended, from its fills (stop, take profit, liquida
   // You added nine times as much on the exchange's own app and closed it all at once: a tenth of that is its result.
   const more = settle(long, [open, closing(73.7, 4.1, { amount: 1.5 })], none) as { exit: number; pnl: number }
   assert.deepEqual([more.exit, more.pnl], [73.7, 0.41])
+  // You added as much a dollar lower: the exchange counts the stop from the average of both, 70.4, and its own went in at 70.9.
+  const lower = { ...open, orderId: 3, price: 69.9, entry: 70.4, at: ms + 30_000 }
+  const both = settle(long, [open, lower, closing(69.38, -0.3143, { amount: 0.3, entry: 70.4 })], none) as { entry: number; exit: number; pnl: number; reason: string }
+  assert.deepEqual([both.entry, both.exit, both.pnl, both.reason], [70.9, 69.38, -0.24, 'stop'])
   // A short's take profit is below.
   const short = { side: 'short' as const, orderId: 5, stop: 72.3, target: 68, at }
   const sOpen = { ...open, orderId: 5, side: 'open_short' as const }
   assert.equal((settle(short, [sOpen, { ...sOpen, orderId: 6, side: 'close_short' as const, price: 67.95, pnl: 0.44, at: ms + 9_000 }], none) as { reason: string }).reason, 'target')
+  const higher = { ...sOpen, orderId: 7, price: 71.9, entry: 71.4, at: ms + 5_000 }
+  assert.equal((settle(short, [sOpen, higher, { ...sOpen, orderId: 6, side: 'close_short' as const, price: 72.4, amount: 0.3, entry: 71.4, pnl: -0.3087, at: ms + 9_000 }], none) as { pnl: number }).pnl, -0.23)
 })
 
 test('watchReal: once Pacifica shows the position gone, the trade history says how; a step, and a notice for a stop', async () => {

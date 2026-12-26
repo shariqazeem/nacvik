@@ -9,7 +9,7 @@ export type News =
   | { kind: 'closed'; by: 'you' | 'agent'; trade: PositionView; /** How many others closed since. */ more: number; words: string }
   | { kind: 'practised'; n: number; pnl: number; words: string }
 
-const ended = { stop: 'closed at its stop', target: 'closed at its target', liquidated: 'was liquidated', manual: 'closed' } as const
+const ended = { stop: 'closed at its stop', target: 'closed at its target', rule: 'closed by its rule', liquidated: 'was liquidated', manual: 'closed' } as const
 
 /** `since`: when you left. `seen`: what closed up to here you've seen. Both in Unix seconds. */
 export function newsOf(b: { yours: PositionView[]; real: PositionView[]; practice: PositionView[] }, since: number, seen = 0): News | null {

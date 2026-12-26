@@ -1,17 +1,21 @@
-import { behind, closedCandles, liveCandles } from '@/lib/markets/history'
+import { behind, closedCandles, formingAt, KEEP_DAYS, liveCandles, olderNow } from '@/lib/markets/history'
 import { priorityNow } from '@/lib/markets/pacbudget'
 import { candlesFor } from '@/lib/markets/universe'
+import type { Candle } from '@/lib/markets/types'
 import type { YourLevel } from './marks'
 import { NO_MOMENT, readCandles, type MarketRead } from './market-read'
+import { dueAt, leftWords, type Own, type OwnLeft, type WentWith } from './own'
+import { olderFor, ownAt, readerOf, type OwnReader } from './ownread'
 
 export * from './market-read'
 
 /**
  * Reads a market now, at your zones' width when you draw zones (lib/agent/style.ts). Null when its candles can't be
  * had. A Pacifica pair is read from its kept candles (lib/markets/history.ts): the closed ones, asked for once each
- * time a 15-minute candle closes, and the one forming, drawn from the live price.
+ * time a 15-minute candle closes, and the one forming, drawn from the live price. `own`: the strategy's own conditions,
+ * read on the closed ones.
  */
-export async function readMarket(id: string, price: number, yours: YourLevel[] = [], zoneHalf: number | null = null): Promise<MarketRead | null> {
+export async function readMarket(id: string, price: number, yours: YourLevel[] = [], zoneHalf: number | null = null, own?: Own): Promise<MarketRead | null> {
   try {
     const now = Date.now()
     if (!id.startsWith('pac-')) {
@@ -26,10 +30,62 @@ export async function readMarket(id: string, price: number, yours: YourLevel[] =
     const read = readCandles(m15, h1, price, 15, yours, zoneHalf)
     // Candles that stop early (a gap, a lagging feed) would let an old moment decide now: the read keeps its trend
     // and levels for the screens, and has no moment to act on.
-    return behind(closed, now) ? { ...read, ...NO_MOMENT } : read
+    if (behind(closed, now)) return { ...read, ...NO_MOMENT }
+    return own ? { ...read, own: ownNow(id.slice(4), closed, own, now) } : read
   } catch {
     return null
   }
+}
+
+/** How a strategy's own conditions stand on a Pacifica pair now, for the screen you set an order up on. Null when its candles can't be had. */
+export async function ownOn(id: string, own: Own, now = Date.now()): Promise<MarketRead['own'] | null> {
+  if (!id.startsWith('pac-')) return null
+  const closed = await closedCandles(id.slice(4), { now, kind: priorityNow() })
+  return !closed.length || behind(closed, now) ? null : (ownNow(id.slice(4), closed, own, now) ?? null)
+}
+
+/** Days of kept candles before the first look of a 30-day test: what reads further back asks for older ones. */
+export const BEFORE_DAYS = KEEP_DAYS - 30
+
+/** A pair's candles as far back as these conditions read them. Undefined until the older ones are here: they're on their way, and a look after that has them. */
+function ownReads(symbol: string, closed: Candle[], own: Own, now: number): OwnReader | undefined {
+  const far = olderFor(own, BEFORE_DAYS)
+  const older = far.length ? olderNow(symbol, far, now) : {}
+  return older && readerOf(closed, older)
+}
+
+/** Its own conditions on a pair now, or undefined while they can't be read. */
+function ownNow(symbol: string, closed: Candle[], own: Own, now: number): MarketRead['own'] {
+  const read = ownReads(symbol, closed, own, now)
+  return read && ownAt(read, own, formingAt(now))
+}
+
+/** The way out a trade goes in with: counted from the candle its setup was read on, as a test on past prices counts it. */
+export const goesWith = (own: Own | undefined, read: MarketRead, now = Date.now()): WentWith | undefined => own?.leave && { ...own.leave, from: read.own?.at ?? formingAt(now) }
+
+/**
+ * Whether a trade is to be closed now by the way out it went in with, and by what. `went` is when it was filled (ms), or now
+ * for one that hasn't gone yet: what would close it has come true since its setup then, so it doesn't go. Every candle closed
+ * since that setup counts, so one that went by while nobody looked is never missed; its time counts too while the pair's
+ * candles can't be had. Null while nothing of it has come true.
+ */
+export async function leavesNow(symbol: string, leave: WentWith, side: 'long' | 'short', went: number, now = Date.now()): Promise<OwnLeft | null> {
+  const from = leave.from ?? went
+  if (leave[side]?.length) {
+    const closed = await closedCandles(symbol, { now, kind: priorityNow() }).catch(() => [])
+    const upto = Math.min(formingAt(now), (closed[closed.length - 1]?.ts ?? 0) + 15 * 60_000)
+    const left = upto > from ? ownReads(symbol, closed, { leave }, now)?.leaves(leave, side, from, upto, from, went) : null
+    if (left) return left
+  }
+  const due = dueAt(leave, from, went)
+  return now >= due ? { at: due, rows: [] } : null
+}
+
+/** What of its way out has come true since its setup, for a trade that's about to go in: it would only close again, so it doesn't go. Null when nothing has. */
+export async function overAlready(symbol: string, leave: WentWith | null | undefined, side: 'long' | 'short'): Promise<string | null> {
+  const t = Date.now()
+  const left = leave && (await leavesNow(symbol, leave, side, t, t))
+  return left ? leftWords({ leave }, left) : null
 }
 
 /** The newest 15-minute candle is more than two frames old: the feed is behind. Candle times in ms (or seconds). */

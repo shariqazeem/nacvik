@@ -122,12 +122,16 @@ export function practicePlaceText(p: Pick<PosRow, 'symbol' | 'side' | 'margin' |
   return `I opened a practice trade: ${p.side} ${p.symbol}, ${money(p.margin)} at ${lev(p.leverage)}${p.stop ? `, stop ${px(p.stop)}` : ''}. Practice money.${why ? ` ${why}` : ''}`
 }
 
+/** What came true, behind "by its rule": " (RSI is over 70 on the 1-hour chart)". */
+const byRule = (left: string | null | undefined) => (left ? ` (${left})` : '')
+
 export function practiceCloseText(p: Pick<PosRow, 'who' | 'symbol' | 'side' | 'pnl' | 'reason'> & { context?: string | null }) {
   const pnl = signed(p.pnl ?? 0)
   const whose = p.who === 'agent' ? `my ${p.symbol} ${p.side} practice trade` : `your ${p.symbol} ${p.side}`
   if (p.reason === 'target') return `Took profit on ${whose}: ${pnl}.`
   if (p.reason === 'stop') return `The stop on ${whose} filled: ${pnl}.`
   if (p.reason === 'liquidated') return `${whose[0].toUpperCase()}${whose.slice(1)} was liquidated: ${pnl}.`
+  if (p.reason === 'rule') return `I closed ${whose} by its rule${byRule(parse<{ left?: string }>(p.context ?? null)?.left)}: ${pnl}.`
   // The exchange took the pair off its list (lib/practice/delisted.ts).
   if (parse<{ delisted?: boolean }>(p.context ?? null)?.delisted) return `Pacifica doesn’t list ${p.symbol} any more, so ${whose} ended at its last price: ${pnl}.`
   return `You closed ${whose}: ${pnl}.`
@@ -156,8 +160,9 @@ const lower = (s: string) => (/^[A-Z][a-z]/.test(s) ? `${s[0].toLowerCase()}${s.
 
 export function debriefText(p: Pick<PosRow, 'who' | 'symbol' | 'side'>, note: { good?: string[]; bad?: string[]; numbers?: string } | null) {
   const trade = `${p.who === 'agent' ? 'My' : 'Your'} ${p.symbol} ${p.side}`
-  const line = note?.bad?.[0] ?? note?.good?.[0]
-  if (!line) return note?.numbers ? `${trade} ended at ${note.numbers}` : null
+  // What closed it by its rule stands in the line of the close, right beside this one.
+  const line = note?.bad?.[0] ?? note?.good?.find(l => !l.startsWith('Closed by its rule'))
+  if (!line) return note?.numbers && !note.good?.length ? `${trade} ended at ${note.numbers}` : null
   const rule = AS_DONE.find(([from]) => from.test(line))
   // After the first colon the rest is its own clause, lower-cased too ("…liquidated: at 10× your liquidation…").
   if (rule) return `${trade} ${line.replace(rule[0], rule[1])}`.replace(/: ([A-Z][a-z])/, (_, w: string) => `: ${w.toLowerCase()}`)
@@ -239,9 +244,9 @@ export function fillSteps(wallet: string, force = false) {
     }
     // How they ended on Pacifica (lib/live/closes.ts), however long after they were placed.
     const closes = d
-      .prepare("SELECT id, symbol, side, exit, pnl, close_reason, closed_at FROM live_orders WHERE wallet = ? AND who = 'agent' AND reduce_only = 0 AND closed_at >= ? AND close_reason IS NOT NULL AND close_reason != 'unfilled' ORDER BY id")
-      .all(wallet, from) as { id: number; symbol: string; side: string; exit: number | null; pnl: number | null; close_reason: string; closed_at: number }[]
-    for (const c of closes) add('real', 'close', realCloseText({ symbol: c.symbol, side: c.side, reason: c.close_reason, exit: c.exit, pnl: c.pnl }), { key: `oc:${c.id}`, at: c.closed_at, ref: { orderId: c.id, symbol: c.symbol }, money: c.pnl })
+      .prepare("SELECT id, symbol, side, exit, pnl, close_reason, leave_now, closed_at FROM live_orders WHERE wallet = ? AND who = 'agent' AND reduce_only = 0 AND closed_at >= ? AND close_reason IS NOT NULL AND close_reason != 'unfilled' ORDER BY id")
+      .all(wallet, from) as { id: number; symbol: string; side: string; exit: number | null; pnl: number | null; close_reason: string; leave_now: string | null; closed_at: number }[]
+    for (const c of closes) add('real', 'close', realCloseText({ symbol: c.symbol, side: c.side, reason: c.close_reason, exit: c.exit, pnl: c.pnl, left: parse<{ words?: string }>(c.leave_now)?.words }), { key: `oc:${c.id}`, at: c.closed_at, ref: { orderId: c.id, symbol: c.symbol }, money: c.pnl })
     const proposals = d
       .prepare("SELECT * FROM live_proposals WHERE wallet = ? AND (at >= ? OR answered_at >= ? OR (status = 'expired' AND expires_at >= ?)) ORDER BY id")
       .all(wallet, from, from, from) as { id: number; symbol: string; side: string; margin_usd: number; leverage: number; worst_usd: number; why: string; by?: string | null; status: string; at: number; expires_at: number; answered_at: number | null }[]
@@ -277,7 +282,7 @@ export function realPlaceText(o: { symbol: string; side: string; notional: numbe
 }
 
 /** How your agent's real trade ended, from Pacifica's trade history (fees included). */
-export function realCloseText(c: { symbol: string; side: string; reason: string; exit: number | null; pnl: number | null }) {
+export function realCloseText(c: { symbol: string; side: string; reason: string; exit: number | null; pnl: number | null; /** What came true, when its rule closed it. */ left?: string | null }) {
   const whose = mine(c.side, c.symbol)
   const at = c.exit != null ? ` at ${px(c.exit)}` : ''
   const pnl = `${signed(c.pnl ?? 0)} after fees`
@@ -287,6 +292,7 @@ export function realCloseText(c: { symbol: string; side: string; reason: string;
   if (c.reason === 'liquidated') return `${Whose} was liquidated${at}: ${pnl}.`
   if (c.reason === 'settled') return `${Whose} was closed by auto-deleveraging${at}: ${pnl}.`
   if (c.reason === 'you') return `You closed ${whose}${at}: ${pnl}.`
+  if (c.reason === 'rule') return `I closed ${whose} by its rule${byRule(c.left)}${at}: ${pnl}.`
   return `${Whose} closed${at}: ${pnl}.`
 }
 

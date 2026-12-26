@@ -55,6 +55,12 @@ test('a take profit at the level ahead fills when price reaches it, and is hones
   assert.match(tp!.line, /filled \d+ hours? in/)
 })
 
+test('one its rule closed ends there in its versions too, unless their own exit came first', () => {
+  const cs = series([...ranged(), 100, 101, 100.5, 101, 101, 101, 101])
+  const tp = whatIfsOf(trade({ who: 'agent', reason: 'rule', exit: 100.5, stop: 95, closedAt: (T0 + 33 * H) / 1000, pnl: 0.19 }), cs, '1h').list.find(w => w.key === 'target')!
+  assert.deepEqual([tp.exit?.how, tp.exit?.ms, tp.exit?.p], ['close', T0 + 33 * H, 100.5])
+})
+
 test('its pick is made from the entry, not from how it turned out', () => {
   const cs = series([...ranged(), 100, 99, 98, 97])
   // Against the trend: its pick is no trade, whatever the other moves would have made.

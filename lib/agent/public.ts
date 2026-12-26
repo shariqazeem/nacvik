@@ -15,6 +15,7 @@ import { lineTo, onRing } from './path'
 import { practiceStrands, practiceWent, strand } from './paths'
 import { SWITCHED } from './said'
 import type { Strategy } from './learn'
+import { leaveFrom, shownTarget, type OwnLeave } from './own'
 import { mindOf } from './mind'
 import { stepsOf } from './steps'
 import { agentOf } from './trader'
@@ -129,13 +130,13 @@ function sideOf(ps: Position[]): PublicSide {
 
 const brief = (s: PublicSide) => ({ trades: s.trades, wins: s.wins, pnl: s.pnl })
 
-type OrderRow = { order_id: number; who: string; symbol: string; side: string; notional: number; leverage: number; stop: string | null; target: string | null; fill: number | null; exit: number | null; pnl: number | null; close_reason: string | null; closed_at: number | null; why: string | null; test_id: number | null; at: number }
+type OrderRow = { order_id: number; who: string; symbol: string; side: string; notional: number; leverage: number; stop: string | null; target: string | null; fill: number | null; exit: number | null; pnl: number | null; close_reason: string | null; closed_at: number | null; why: string | null; test_id: number | null; leave_by: string | null; at: number }
 
 function ordersOf(wallet: string, limit: number): OrderRow[] {
   ensureLive()
   return db()
     .prepare(
-      "SELECT order_id, who, symbol, side, notional, leverage, stop, target, fill, exit, pnl, close_reason, closed_at, why, test_id, at FROM live_orders WHERE wallet = ? AND reduce_only = 0 AND order_id IS NOT NULL AND COALESCE(close_reason, '') != 'unfilled' ORDER BY at DESC, id DESC LIMIT ?",
+      "SELECT order_id, who, symbol, side, notional, leverage, stop, target, fill, exit, pnl, close_reason, closed_at, why, test_id, leave_by, at FROM live_orders WHERE wallet = ? AND reduce_only = 0 AND order_id IS NOT NULL AND COALESCE(close_reason, '') != 'unfilled' ORDER BY at DESC, id DESC LIMIT ?",
     )
     .all(wallet, limit) as OrderRow[]
 }
@@ -170,10 +171,11 @@ const num = (s: string | null) => (s == null || s === '' || !Number.isFinite(Num
 
 /** One of its practice trades, as a real order is shown: no money was in it, and its prices are the ones it practised on. */
 function practiceOrder(p: Position, wallet: string): PublicOrder {
-  let why: unknown = null
+  let c: { why?: unknown; leave?: OwnLeave } | null = null
   try {
-    why = p.context ? (JSON.parse(p.context) as { why?: unknown }).why : null
+    c = p.context ? JSON.parse(p.context) : null
   } catch {}
+  const why = c?.why
   return {
     who: 'agent',
     symbol: p.symbol,
@@ -181,7 +183,7 @@ function practiceOrder(p: Position, wallet: string): PublicOrder {
     marginUsd: cents(p.margin),
     leverage: p.leverage,
     stop: p.stop,
-    target: p.target,
+    target: shownTarget(c?.leave, p.entry, p.target),
     fill: p.entry,
     exit: p.exit,
     pnl: p.pnl == null ? null : cents(p.pnl),
@@ -194,14 +196,14 @@ function practiceOrder(p: Position, wallet: string): PublicOrder {
 
 /** A strategy as anyone may see it: its numbers and its lines, but for its share of the account. Field by field, so nothing added to one later shows by itself; never its headline (see PublicStrategy). */
 export function publicStrategy(s: Strategy, wallet = ''): PublicStrategy {
-  const { markets, only, sides, withTrendOnly, entry, rsi, rangeH, maxMove1h, leverage, stopPct, targetPct, cooldownMin, maxPerDay, by } = s
+  const { markets, only, sides, withTrendOnly, entry, rsi, rangeH, own, maxMove1h, leverage, stopPct, targetPct, cooldownMin, anyLoss, maxPerDay, by } = s
   const lines = s.lines
     ?.filter(l => !onAccount(l.text))
     .map(l => {
       const why = openly(l.why, wallet)
       return { key: l.key, text: scrub(l.text, wallet), ...(why ? { why } : {}), ...(l.impact != null ? { impact: l.impact } : {}), ...(l.from ? { from: l.from } : {}) }
     })
-  return { markets, only, sides, withTrendOnly, entry, rsi, rangeH, maxMove1h, leverage, stopPct, targetPct, cooldownMin, maxPerDay, by, lines }
+  return { markets, only, sides, withTrendOnly, entry, rsi, rangeH, own, maxMove1h, leverage, stopPct, targetPct, cooldownMin, anyLoss, maxPerDay, by, lines }
 }
 
 /** The newest `n` of a ring, each path with at most `points` of its points. */
@@ -289,7 +291,7 @@ export function publicAgent(name: string): PublicAgent | null {
         marginUsd: cents(o.notional / Math.max(1, o.leverage)),
         leverage: o.leverage,
         stop: num(o.stop),
-        target: num(o.target),
+        target: shownTarget(leaveFrom(o.leave_by), o.fill ?? 0, num(o.target)),
         fill: o.fill,
         exit: o.exit,
         pnl: o.pnl == null ? null : cents(o.pnl),

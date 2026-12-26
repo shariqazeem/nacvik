@@ -31,7 +31,7 @@ export type Theirs = {
   strategy: PublicStrategy | null
 }
 
-const reasonOf = (how: string | null): Trade['reason'] => (how === 'stop' || how === 'target' || how === 'liquidated' ? how : how == null ? null : 'manual')
+const reasonOf = (how: string | null): Trade['reason'] => (how === 'stop' || how === 'target' || how === 'rule' || how === 'liquidated' ? how : how == null ? null : 'manual')
 
 /** What was written to its trader, for anyone else. "From your trades" only says again where it's from. */
 export function toAnyone(why: string | null | undefined): string | null {

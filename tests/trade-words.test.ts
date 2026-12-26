@@ -181,7 +181,7 @@ test('an order nobody answered for: the account says what became of it, and noth
 })
 
 test('a reason that has a way on says which, also for a trade that can’t be closed or moved from here any more', () => {
-  assert.equal(wayOn('Approve trading again to close it here. Its stop is still in place.')?.next, 'approve')
+  assert.equal(wayOn('Approve trading again to close it here.')?.next, 'approve')
   assert.equal(wayOn('Approve trading again to move your stop here. What you set before stays in place.')?.next, 'approve')
   assert.equal(wayOn('Not enough free USDC: $2.10 free.')?.next, 'add')
   assert.equal(wayOn('Trading has stopped for today: the account reached your day stop of −$25.00. It opens again at 00:00 UTC.')?.next, 'limits')

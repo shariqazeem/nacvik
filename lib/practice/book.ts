@@ -51,7 +51,8 @@ export type Position = {
   exit: number | null
   fee_close: number | null
   pnl: number | null
-  reason: 'manual' | 'stop' | 'target' | 'liquidated' | null
+  /** 'rule': your agent's own way out came true (lib/agent/leaving.ts). */
+  reason: 'manual' | 'stop' | 'target' | 'rule' | 'liquidated' | null
   hi: number
   lo: number
   context: string | null
@@ -198,11 +199,14 @@ export function closePosition(p: Position, mark: number, reason: NonNullable<Pos
     returned = Math.max(0, p.margin + grossPnl(p.side, p.qty, p.entry, exit) - feeClose - p.funding)
   }
   const pnl = returned - p.margin - p.fee_open
-  d.transaction(() => {
+  const did = d.transaction(() => {
     const r = d.prepare("UPDATE positions SET status = 'closed', closed_at = ?, exit = ?, fee_close = ?, pnl = ?, reason = ? WHERE id = ? AND status = 'open'").run(t, exit, feeClose, pnl, reason, p.id)
     if (r.changes === 1) d.prepare('UPDATE accounts SET balance = balance + ? WHERE id = ?').run(returned, accountId(p.wallet, p.who))
+    return r.changes === 1
   })()
-  const how = { manual: 'closed', stop: 'stopped out of', target: 'took profit on', liquidated: 'was liquidated on' }[reason]
+  // Closed a moment ago by someone else looking at it: that one said so.
+  if (!did) return positionById(p.id)!
+  const how = { manual: 'closed', rule: 'closed', stop: 'stopped out of', target: 'took profit on', liquidated: 'was liquidated on' }[reason]
   const who = p.who === 'you' ? 'You' : 'Your agent'
   event(p.wallet, p.who === 'you' ? 'close' : 'agent_close', `${who} ${how} ${p.symbol}: ${pnl >= 0 ? '+' : '−'}$${Math.abs(pnl).toFixed(2)}.`, { id: p.id })
   return positionById(p.id)!
@@ -245,6 +249,12 @@ export function tick(p: Position, mark: number, fundingRate: number | null): Pos
 
 export function saveNote(id: number, note: unknown) {
   db().prepare('UPDATE positions SET note = ? WHERE id = ?').run(JSON.stringify(note), id)
+}
+
+/** When its newest loss closed, one its own rule closed only if that's waited after too (lib/agent/own.ts, onlyStops); null without one. A win on another pair since doesn't end the wait. */
+export function lastLoss(wallet: string, who: Who, ruled: boolean): number | null {
+  const r = db().prepare(`SELECT closed_at FROM positions WHERE wallet = ? AND who = ? AND status = 'closed' AND pnl < 0${ruled ? '' : " AND reason != 'rule'"} ORDER BY closed_at DESC LIMIT 1`).get(wallet, who) as { closed_at: number } | undefined
+  return r?.closed_at ?? null
 }
 
 /** The trade before this one, for spotting revenge trades and size jumps. */

@@ -8,6 +8,7 @@ import type { PastState } from '@/lib/agent/past'
 import type { Taken } from '@/lib/agent/change'
 import type { Drift } from '@/lib/agent/edit'
 import type { Strategy } from '@/lib/agent/learn'
+import type { MarketRead } from '@/lib/agent/market-read'
 import type { Inherited } from '@/lib/agent/inherit'
 import type { LeftOut, TaughtRule } from '@/lib/agent/taught'
 import type { Count } from '@/lib/agent/since'
@@ -58,6 +59,8 @@ export type Proposal = {
   worstUsd: number
   /** Gain at the target, fees included. */
   bestUsd: number | null
+  /** The way out you gave it: "when RSI is over 70 on the 1-hour chart, or after 4 hours". */
+  closes?: string
   /** Claude's own reason when Claude made the call; the strategy's reason otherwise. */
   why: string
   by: 'claude' | 'rules'
@@ -239,6 +242,19 @@ export function useSteps(opts?: { since?: number; limit?: number }): UseQueryRes
   })
 }
 
+/** How the conditions you gave your agent stand on a market now (GET /api/agent/now). Null while it's asked, and where there are none. */
+export function useOwnNow(market: string | null): MarketRead['own'] | null {
+  const wallet = useWallet()
+  const { data } = useQuery({
+    queryKey: ['agent', 'now', wallet, market],
+    queryFn: () => soft<{ own: MarketRead['own'] | null }>(`/api/agent/now?m=${encodeURIComponent(market!)}`, { own: null }),
+    enabled: Boolean(wallet && market),
+    staleTime: 20_000,
+    refetchInterval: 60_000,
+  })
+  return (market && data?.own) || null
+}
+
 /** What your agent asks right now, practice and real, newest first. */
 export function useProposals(): UseQueryResult<{ proposals: Proposal[] }> {
   const wallet = useWallet()
@@ -363,13 +379,17 @@ export function useReadWords(): UseMutationResult<{ draft: Given } | { ask: stri
 
 /** What the one it just read did on the last 30 days, after fees. Null when there are no prices to test on. */
 export type WordsRun = EditRun & Pick<PastRun, 'marginUsd' | 'leverage'>
-export function useTestWords(id: number | null): UseQueryResult<WordsRun | null> {
+/** `reading`: conditions that look far back need older prices first. They're being read, so it asks again. */
+export type Trying = { run: WordsRun | null; reading?: true }
+export const askAgain = (q: { state: { data?: Trying } }) => (q.state.data?.reading ? 5_000 : false)
+export function useTestWords(id: number | null): UseQueryResult<Trying> {
   const wallet = useWallet()
   return useQuery({
     queryKey: ['agent', 'teach-test', wallet, id],
-    queryFn: () => post<{ run: WordsRun | null }>('/api/agent/teach', { test: id }).then(r => r.run),
+    queryFn: () => post<Trying>('/api/agent/teach', { test: id }),
     enabled: Boolean(wallet && id != null),
     staleTime: Infinity,
+    refetchInterval: askAgain,
     refetchOnWindowFocus: false,
     retry: false,
   })

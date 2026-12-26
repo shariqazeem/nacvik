@@ -66,7 +66,8 @@ export type OrderRow = {
   exit: number | null
   /** Fees included, from Pacifica's trade history. */
   pnl: number | null
-  close_reason: 'stop' | 'target' | 'liquidated' | 'settled' | 'you' | 'closed' | 'unfilled' | null
+  /** 'rule': the way out you gave it came true. On your agent's own close (reduce_only), why it sent it. */
+  close_reason: 'stop' | 'target' | 'rule' | 'liquidated' | 'settled' | 'you' | 'closed' | 'unfilled' | null
   /** "Would you have taken it?" on your agent's trade: 1 yes, 0 no, null not asked. */
   would: number | null
   would_at: number | null
@@ -80,12 +81,23 @@ export type OrderRow = {
   client_id?: string | null
   /** On your agent's own close: how much of the position was open as it went out (./own.ts, leftToClose). */
   held?: string | null
-  /** And how much of what it was sent to close was still open right after, when a read answered. */
+  /** And how much of what it was sent to close was still open right after, when a read answered; 0 once the position was seen smaller by all of it. */
   rest?: number | null
   /** The live test this trade belongs to (lib/live/livetest.ts); null for every other order. */
   test_id?: number | null
+  /** The way out its strategy gave it as it went in (JSON OwnLeave, lib/agent/own.ts): it leaves by that one, whatever its rules are by then. */
+  leave_by?: string | null
+  /** What of it came true, and when that was seen (JSON { at, words }): from then on it's to be closed, however many looks that takes. */
+  leave_now?: string | null
   at: number
 }
+
+/**
+ * Open trades of its own on which something changed that the exchange's history doesn't explain yet: some of it may have
+ * closed, at a loss, so it makes no other trade on its own before that's read (./real.ts, closingNow). Known where they're
+ * followed (./closes.ts), and found again on the first look after a restart.
+ */
+export const unread = new Set<number>()
 
 export type ProposalRow = {
   id: number
@@ -109,6 +121,8 @@ export type ProposalRow = {
   meters: string | null
   /** The rule of yours the call keeps, in words (lib/course/rules.ts callRule). */
   rule: string | null
+  /** The way out its trade would go in with (OrderRow.leave_by). */
+  leave_by?: string | null
   order_row: number | null
   at: number
   expires_at: number
@@ -132,7 +146,7 @@ export type ActivityRow = {
 }
 
 /** Bump when the schema below changes: a running process (a dev server's hot reload) then runs it again once. */
-const SCHEMA = 13
+const SCHEMA = 14
 const g = globalThis as unknown as { __liveSchema?: number | boolean }
 
 function addColumn(table: string, column: string, spec: string) {
@@ -291,6 +305,10 @@ export function ensure() {
   addColumn('live_orders', 'rest', 'REAL')
   // The live test it was placed in (lib/live/livetest.ts).
   addColumn('live_orders', 'test_id', 'INTEGER')
+  // The way out you gave your agent, as its trade went in with it, and what of it came true (lib/live/closes.ts).
+  addColumn('live_orders', 'leave_by', 'TEXT')
+  addColumn('live_orders', 'leave_now', 'TEXT')
+  addColumn('live_proposals', 'leave_by', 'TEXT')
   // What a running test is waiting on, as of its last look (JSON TestNote), and when it looked.
   addColumn('live_tests', 'note', 'TEXT')
   addColumn('live_tests', 'note_at', 'INTEGER')

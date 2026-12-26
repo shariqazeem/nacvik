@@ -148,6 +148,10 @@ test('a debrief is one sentence: the note joined as what the trade did, lower-ca
   assert.equal(say(mine, 'Something new the notes say.'), 'My SOL long: something new the notes say.')
   assert.equal(steps.debriefText(mine, { good: [], bad: [], numbers: '+$1.20 after fees $0.04.' }), 'My SOL long ended at +$1.20 after fees $0.04.')
   assert.equal(steps.debriefText(mine, null), null)
+  // Closed by its rule: the close says so and by what, so this only adds what else there is to say.
+  const byRule = 'Closed by its rule: RSI is over 70 on the 1-hour chart.'
+  assert.equal(steps.debriefText(mine, { good: [byRule], bad: [], numbers: '+$1.20 after fees $0.04.' }), null)
+  assert.equal(steps.debriefText(mine, { good: [byRule, 'With the 1-hour trend.'], bad: [], numbers: '+$1.20 after fees $0.04.' }), 'My SOL long went with the 1-hour trend.')
 })
 
 test('the heartbeat: next look while your agent is on, nothing while it is off or the engine is down', () => {

@@ -221,15 +221,15 @@ export function fillNotice(o: { account: Account; id: number; symbol: string; si
   }
 }
 
-/** A stop or take profit filled on one of your agent's trades, or it was liquidated. `trade`: the number its page goes by, to play it back. */
-export function closeNotice(o: { account: Account; id: number; symbol: string; side: string; reason: 'stop' | 'target' | 'liquidated'; exit: number | null; pnl: number; at?: number; trade?: number | null }): Notice {
-  const what = o.reason === 'target' ? 'hit its take profit' : o.reason === 'stop' ? 'hit its stop' : 'was liquidated'
+/** A stop or take profit filled on one of your agent's trades, its own rule closed it (`left`: what came true), or it was liquidated. `trade`: the number its page goes by, to play it back. */
+export function closeNotice(o: { account: Account; id: number; symbol: string; side: string; reason: 'stop' | 'target' | 'rule' | 'liquidated'; exit: number | null; pnl: number; at?: number; trade?: number | null; left?: string | null }): Notice {
+  const what = o.reason === 'target' ? 'hit its take profit' : o.reason === 'stop' ? 'hit its stop' : o.reason === 'rule' ? 'closed by its rule' : 'was liquidated'
   const at = o.exit != null ? ` at ${px(o.exit)}` : ''
   return {
     kind: 'close',
     key: `close:${o.account}:${o.id}`,
     title: `Your agent’s ${o.symbol} ${o.side} ${what}`,
-    body: `${where(o.account)}: closed${at}, ${signed(o.pnl)} after fees.`,
+    body: `${where(o.account)}: closed${at}, ${signed(o.pnl)} after fees.${o.left ? ` ${o.left[0].toUpperCase()}${o.left.slice(1)}.` : ''}`,
     // Without its number: the list it's in.
     url: o.trade != null ? `/agent/trades/${o.account === 'real' ? 'r' : 'p'}${o.trade}` : o.account === 'real' ? '/agent/trades?of=real' : '/agent/trades',
     // A close found long after it happened (the engine was down) isn't news anymore.

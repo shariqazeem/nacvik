@@ -1,14 +1,14 @@
 import { db, event, now } from '@/lib/db'
 import { styleFor, yourLevelsFor } from './marks'
 import { getMarket, pricesFor } from '@/lib/markets/universe'
-import { balanceOf, coverPractice, equityOf, lastClosed, openPosition, positionsOf, saveNote, takesToOpen, type Position } from '@/lib/practice/book'
+import { balanceOf, coverPractice, equityOf, lastClosed, lastLoss, openPosition, positionsOf, saveNote, takesToOpen, type Position } from '@/lib/practice/book'
 import { lessonsOf } from '@/lib/live/realtrades'
 import { skillsFrom } from './skills'
 import { callSize } from '@/lib/live/callsize'
 import type { Side } from '@/lib/practice/math'
 import { learn, noteFor, type Learned } from './learn'
 import { decide } from './decide'
-import { readMarket, tradeContext } from './read'
+import { goesWith, overAlready, readMarket, tradeContext } from './read'
 import { movedBy, olderMinds, overlay, refreshMind } from './mind'
 import { debriefText, practiceCloseText, practicePlaceText, signed, step } from './steps'
 import { coached, correctionValues } from './coach'
@@ -25,6 +25,7 @@ import { countFromNow } from './since'
 import { LOOK_SEC } from './steps'
 import { zoneHalfOf } from './style'
 import { startingFor, startOf } from './start'
+import { onlyStops } from './own'
 import { lessonsWords } from '@/lib/course/start'
 
 /**
@@ -176,13 +177,13 @@ export async function agentTick(wallet: string, look = Math.floor(now() / LOOK_S
   const open = positionsOf(wallet, 'agent', 'open')
   // Another strategy starts its own day: what the last one opened this morning doesn't use it up.
   const today = Math.max(Math.floor(now() / 86_400) * 86_400, basics ? 0 : practiceFrom(wallet))
-  const opened = db().prepare("SELECT market_id FROM positions WHERE wallet = ? AND who = 'agent' AND opened_at >= ?").all(wallet, today) as { market_id: string }[]
+  const opened = db().prepare("SELECT market_id, opened_at FROM positions WHERE wallet = ? AND who = 'agent' AND opened_at >= ?").all(wallet, today) as { market_id: string; opened_at: number }[]
   const opensToday = opened.length
   const waiting = practiceWaiting(wallet)
   const day = practiceDay(s.maxPerDay, basics || Boolean(s.only))
   if (opensToday + waiting.length >= day.inAll) return 0
   const last = lastClosed(wallet, 'agent')
-  if (last && last.pnl < 0 && now() - last.closedAt < s.cooldownMin * 60) return 0
+  if (now() - (lastLoss(wallet, 'agent', !onlyStops(s)) ?? 0) < s.cooldownMin * 60) return 0
   if (basics) (lessons ? saidLessons(wallet) : saidBasics(wallet))
   // How you analyse: when you draw zones, its touch is your zone's half-width (lib/agent/style.ts).
   const zoneHalf = zoneHalfOf(styleFor(wallet))
@@ -200,8 +201,11 @@ export async function agentTick(wallet: string, look = Math.floor(now() / LOOK_S
     const market = await getMarket(m.id)
     if (!market?.price) continue
     // Its read of the market, with your marks there as the levels it trades at first.
-    const read = await readMarket(m.id, market.price, yourLevelsFor(wallet, m.symbol, market.price), zoneHalf)
+    const read = await readMarket(m.id, market.price, yourLevelsFor(wallet, m.symbol, market.price), zoneHalf, s.own)
     if (!read) continue
+    const leave = goesWith(s.own, read)
+    // Your own conditions coming true is one trade, as it is on past prices: one it has opened since is that trade.
+    if (s.entry === 'own' && opened.some(o => o.market_id === m.id && o.opened_at * 1000 >= (read.own?.at ?? 0))) continue
     const call = decide(s, read)
     if (!call) continue
     readStep(wallet, 'practice', m.symbol, call.side, call.why)
@@ -240,6 +244,12 @@ export async function agentTick(wallet: string, look = Math.floor(now() / LOOK_S
       continue
     }
     const { why, by } = verdict
+    // Its way out can come true while Claude thinks, on a candle that has just closed: the trade would only close again.
+    const over = await overAlready(symbol, leave, call.side)
+    if (over) {
+      step(wallet, 'practice', 'propose', passedOver(m.symbol, over), { skipped: true, key: `over:${symbol}:${call.side}:${leave!.from}`, ref: { symbol: m.symbol } })
+      continue
+    }
     const { marginUsd: margin, leverage } = size
     coverPractice(wallet, takesToOpen(margin, leverage))
     // Claude may have thought about it for half a minute: it goes in at the price there is now, as its real trade would.
@@ -271,7 +281,7 @@ export async function agentTick(wallet: string, look = Math.floor(now() / LOOK_S
         target,
         mark,
         equity,
-        context: (entry, eq) => ({ ...tradeContext(read, { side: call.side, leverage, margin, equity: eq, entry, stop, target }, last, now()), why, by, ...(s.by === 'you' ? { given: true } : {}), ...(basics ? { basics: true, ...(lessons ? { lessons: true } : {}) } : {}) }),
+        context: (entry, eq) => ({ ...tradeContext(read, { side: call.side, leverage, margin, equity: eq, entry, stop, target }, last, now()), why, by, ...(s.by === 'you' ? { given: true } : {}), ...(leave ? { leave } : {}), ...(basics ? { basics: true, ...(lessons ? { lessons: true } : {}) } : {}) }),
         guard: () => taken() ?? changed() ?? (practiceWaiting(wallet).includes(m.id) ? `Your agent is already asking you about ${m.symbol}.` : null),
       })
       step(wallet, 'practice', 'place', practicePlaceText(p, why), { key: `p-open:${p.id}`, at: p.opened_at, ref: { positionId: p.id, symbol: p.symbol }, by })
@@ -307,6 +317,9 @@ function saidBasics(wallet: string) {
   step(wallet, 'practice', 'learn', `Until I have your strategy, I practise the basics on the busiest pairs: ${BASICS_WORDS}. They don’t count toward ready, and your trades replace them.`, { key: 'basics:start' })
 }
 
+/** A setup it found, and let go because what closes the trade had come true meanwhile. */
+export const passedOver = (symbol: string, over: string) => `I passed on ${symbol}: what closes that trade came true already (${over}).`
+
 // Each fresh no is a step (a verdict stands half an hour, so that's at most twice an hour per market). The
 // older event feed gets one an hour, and a step that has its event shares the event's key, so the log's
 // fill-in never writes it twice.
@@ -329,7 +342,7 @@ export function readStep(wallet: string, account: 'practice' | 'real', symbol: s
   if (now() - (lastRead.get(k) ?? 0) < 1800) return
   lastRead.set(k, now())
   if (lastRead.size > 20_000) lastRead.clear()
-  step(wallet, account, 'read', `I read ${symbol}: ${why.charAt(0).toLowerCase()}${why.slice(1)}`, { ref: { symbol } })
+  step(wallet, account, 'read', `I read ${symbol}: ${lowerFirst(why)}`, { ref: { symbol } })
 }
 
 /** Every agent that practises, one look each: with your strategy, or on the basics before it. */

@@ -127,6 +127,7 @@ export function aboutOrder(o: { side: Side; symbol: string; check: Check | null;
 function saysYes(s: Strategy, r: MarketRead, side: Side): string {
   const long = side === 'long'
   const level = long ? r.support : r.resistance
+  if (s.entry === 'own') return firstOf(decide({ ...s, sides: [side] }, r)?.why ?? '')
   if (s.entry === 'breakout') return r.last ? `Price closed at ${priceWords(r.last.c)}, ${long ? 'over its high' : 'under its low'}` : ''
   if (s.entry === 'reversal') return `RSI turned ${long ? 'up' : 'down'}`
   if (s.entry === 'trend' && (long ? r.heldPullbackUp : r.heldPullbackDown)) return long ? 'The trend is up, and the dip held' : 'The trend is down, and the bounce turned'

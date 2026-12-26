@@ -161,7 +161,7 @@ export function Words() {
 
       <Do>
         <div className="order" aria-live="polite">
-          {shown && <Result run={run} failed={w.failed} now={its ? its.pnl : null} />}
+          {shown && <Result run={run} failed={w.failed} older={w.older} now={its ? its.pnl : null} />}
         </div>
         <Wrong>{w.wrong}</Wrong>
         <Main>{main}</Main>
@@ -248,9 +248,9 @@ function Notes({ read }: { read: Read }) {
 }
 
 /** What it would have made. `now`: what its own rules made there. */
-function Result({ run, failed, now }: { run: WordsRun | null | undefined; failed: boolean; now: number | null }) {
+function Result({ run, failed, older, now }: { run: WordsRun | null | undefined; failed: boolean; older: boolean; now: number | null }) {
   if (failed || run === null) return <p>It couldn’t try them on past prices just now. It tries again once you give it.</p>
-  if (!run) return <p className="lead">Trying them on the last 30 days of prices.</p>
+  if (!run) return <p className="lead">{older ? 'These look further back, so it’s reading older prices first. A minute or two.' : 'Trying them on the last 30 days of prices.'}</p>
   return (
     <>
       <h1 className={cx('num', run.pnl < 0 ? 'lost' : run.trades > 0 && tone(run.pnl))}>{run.trades ? usd(run.pnl, { sign: true }) : usd(0)}</h1>

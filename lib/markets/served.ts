@@ -1,7 +1,7 @@
 import { homeLook } from '../example/home'
 import { chartOpen } from './charts'
 import { kept, lastGood, lastGoodOrRetry, type LastGood, type TooOld } from './lastgood'
-import { costOf, waitTurn, withPriority } from './pacbudget'
+import { costOf, mayCall, waitTurn, withPriority } from './pacbudget'
 import { MarketDataError } from './pacifica'
 import { pack, type Packed } from './pack'
 import { candlesFor, candlesNow, getMarket, listPerps, pricesFor } from './universe'
@@ -138,7 +138,30 @@ const LIST_EVERY = 45_000
 const CANDLES_EVERY = 4 * 60_000
 const HOME_EVERY = 15 * 60_000
 
-/** Keeps the first look ready, so the first person after a quiet hour opens on a drawn chart like everyone else. */
+/** Every market has its turn within this, sooner than a chart nobody looks at is let go (an hour, ./charts.ts). */
+const ROUND = 50 * 60_000
+/** After a start nothing is kept yet: the first round goes as fast as the window has room. */
+const FIRST_GAP = 12_000
+
+let round: { ids: string[]; at: number; n: number } = { ids: [], at: 0, n: 0 }
+/**
+ * The next market's two charts, the ones it opens with, the most traded market first: so whichever one somebody opens is
+ * drawn already. One read brings both, and it waits for nobody: with no room to spare in the window, its turn comes
+ * again. Gives the time until the next turn.
+ */
+export async function nextCharts(): Promise<number> {
+  if (round.at >= round.ids.length) {
+    const perps = (await marketsServed()).value.perps
+    round = { ids: [...perps].sort((a, b) => (b.volume24h ?? 0) - (a.volume24h ?? 0)).map(m => m.id), at: 0, n: perps.length ? round.n + 1 : 0 }
+  }
+  const gap = round.n > 1 && round.ids.length ? ROUND / round.ids.length : FIRST_GAP
+  if (!mayCall('background', costOf('/kline/'))) return Math.min(gap, FIRST_GAP)
+  const id = round.ids[round.at++]
+  if (id) await withPriority('background', () => Promise.allSettled([candlesServed(id, '1h', DEEP), candlesServed(id, '15m', DEEP)]))
+  return gap
+}
+
+/** Keeps the first look ready, so the first person after a quiet hour opens on a drawn chart like everyone else; and then every market's. */
 export function keepReady(): () => void {
   const again = (ms: number, run: () => Promise<unknown>) => {
     const t = setInterval(() => void withPriority('background', run).catch(() => {}), ms)
@@ -146,7 +169,16 @@ export function keepReady(): () => void {
     return t
   }
   const timers = [again(LIST_EVERY, () => Promise.all([marketsServed(), marketServed(DESK.id)])), again(CANDLES_EVERY, () => candlesServed(DESK.id, DESK.tf, DEEP)), again(HOME_EVERY, () => candlesServed(DESK.id, homeLook().tf, DEEP))]
-  return () => timers.forEach(clearInterval)
+  let turn: ReturnType<typeof setTimeout>
+  const after = (ms: number) => {
+    turn = setTimeout(() => void nextCharts().then(after, () => after(FIRST_GAP)), ms)
+    turn.unref?.()
+  }
+  after(FIRST_GAP)
+  return () => {
+    timers.forEach(clearInterval)
+    clearTimeout(turn)
+  }
 }
 
 /**

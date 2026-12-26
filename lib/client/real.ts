@@ -34,9 +34,12 @@ export type RealPosition = {
   /** From Pacifica's open orders: the position's stop loss and take profit as they stand on the exchange. */
   stop: number | null
   target: number | null
-  /** Who opened it from Nacvik; null when it was opened somewhere else. */
+  /** Who opened it from Nacvik; null when it was opened somewhere else, and for what's left of one of its own that you had added to, once its part has closed. */
   who: 'you' | 'agent' | null
   openedAt: number | null
+  /** Your agent's own, with a way out you gave it: "when RSI is over 70 on the 1-hour chart". `closing`: what of it has come true, while it's being closed. */
+  closes?: string
+  closing?: string
 }
 export type RealOrder = {
   id: number
@@ -60,7 +63,7 @@ export type RealOrder = {
   /** 'close' for a Close (a reduce-only market order for the whole position; `side` is the side closed). */
   kind?: 'open' | 'close'
   /** Your agent's trades, once Pacifica shows them closed: when, at what price, the result with fees, and how. */
-  closed?: { at: number; exit: number | null; pnl: number | null; how: 'stop' | 'target' | 'liquidated' | 'settled' | 'you' | 'closed' }
+  closed?: { at: number; exit: number | null; pnl: number | null; how: 'stop' | 'target' | 'rule' | 'liquidated' | 'settled' | 'you' | 'closed' }
 }
 export type RealProposal = {
   id: number

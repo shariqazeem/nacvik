@@ -5,6 +5,15 @@
  */
 const M15 = 900_000
 
+/**
+ * The candles below end where these tests start. A run that would cross a quarter hour has its clock set back, so its
+ * newest candle stays the newest; so has one that begins right after a quarter, where a minute ago was another candle.
+ */
+const clock = Date.now
+const into = (clock() - 8_000) % M15
+const back = M15 - into < 150_000 ? 150_000 : into < 150_000 ? into + 200_000 : 0
+if (back) Date.now = () => clock() - back
+
 export type Row = { t: number; o: number; h: number; l: number; c: number; v: number }
 
 export function uptrend(mark: number, now = Date.now(), n = 680): Row[] {

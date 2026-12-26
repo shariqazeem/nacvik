@@ -38,6 +38,16 @@ test('changing one thing moves nothing else: any stop or take profit its strateg
   assert.match(changeWords(c, ['SOL']), /\b30\b/, 'the usual one, for a strategy that never said')
 })
 
+test('with a way out of your own, a change says that ends its trades, not a take profit nobody asked for', () => {
+  const at = (of: string) => ({ of, tf: '15m' }) as never
+  const short = [[{ a: at('macd'), is: 'crosses-below', b: at('macd-signal') }]] as never
+  const s = { markets: [], sides: ['short'], withTrendOnly: false, entry: 'own', own: { short, leave: { short: [[{ a: at('macd'), is: 'crosses-above', b: at('macd-signal') }]] as never } }, maxMove1h: 1, leverage: 3, marginPct: 0.1, stopPct: 0.012, targetPct: 0.3, cooldownMin: 60, maxPerDay: 3, rules: [] } as unknown as Strategy
+  const c = { ...editOf(s), entry: 'trend' as const, withTrendOnly: true }
+  assert.equal(changeWords(c, ['ETH'], s), 'Short ETH on a bounce in a downtrend, stop 1.2%, closing by your rule')
+  assert.equal(changeWords({ ...c, targetPct: 0.02 }, ['ETH'], s), 'Short ETH on a bounce in a downtrend, stop 1.2%, take profit 2%, closing by your rule')
+  assert.equal(changeWords(c, ['ETH'], { own: { short } }), 'Short ETH on a bounce in a downtrend, stop 1.2%, take profit 30%', 'without one, its take profit is what ends it')
+})
+
 test('its practice says nothing about another way in, a side it didn’t trade, or a stop or target far from its own', () => {
   const from = { sides: ['long' as const], entry: 'level' as const, withTrendOnly: true, stopPct: 0.02, targetPct: 0.04 }
   const over = (c: Partial<ReturnType<typeof editOf>>) => startsOver(from, from, { ...from, ...c })

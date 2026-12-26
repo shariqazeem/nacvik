@@ -2,6 +2,7 @@ import type { Side } from '@/lib/practice/math'
 import { pastRun, type PastIn, type PastRun } from './backtest'
 import type { Strategy } from './learn'
 import { AGENT_LIMITS } from './limits'
+import { endsOn, onlyFar, ownSides } from './own'
 import { PAST_TO_JUDGE } from './readiness'
 import { wayWords, type WayOf } from './ways'
 
@@ -56,6 +57,10 @@ export function changesOf(s: Strategy): Change[] {
           const c: Change = { sides: sd, entry, withTrendOnly, stopPct: clamp(st, AGENT_LIMITS.stopPct), targetPct: clamp(tg, AGENT_LIMITS.targetPct) }
           // Going in with the trend already follows it: the trend switch changes nothing there.
           if (entry === 'trend' && !withTrendOnly) continue
+          // Your own conditions only go in on the sides they're for.
+          if (entry === 'own' && !sd.every(x => ownSides(s.own ?? {}).includes(x))) continue
+          // Nor does it add a side your way out says nothing about, with no take profit to end it either.
+          if (!sd.every(x => endsOn(s.own, x, c.targetPct))) continue
           out.set(JSON.stringify(c), c)
         }
   return [...out.values()].filter(c => !same(c, s))
@@ -78,12 +83,17 @@ function split(run: PastRun, at: number): { before: Part; after: Part } {
 
 const pctWords = (x: number) => `${Number((x * 100).toFixed(2))}%`
 
-/** A strategy's way in, in words: "Short SOL on a bounce in a downtrend, stop 1%, take profit 2%". */
-export function changeWords(c: Change, symbols: string[], s: Pick<WayOf, 'rsi' | 'rangeH'> = {}): string {
+/**
+ * A strategy's way in, in words: "Short SOL on a bounce in a downtrend, stop 1%, take profit 2%". A way out of your own
+ * stays as it is, whatever changes, and ends its trades: a take profit that's only as far as one goes says nothing of them.
+ */
+export function changeWords(c: Change, symbols: string[], s: Pick<WayOf, 'rsi' | 'rangeH' | 'own'> = {}): string {
   const m = symbols.length === 1 ? symbols[0] : symbols.length === 2 ? `${symbols[0]} and ${symbols[1]}` : 'its markets'
   const ways = c.sides.map(side => wayWords({ ...s, entry: c.entry }, side, m)).join(', and ')
   const trend = c.entry !== 'trend' && c.withTrendOnly ? ', only with the 1-hour trend' : ''
-  const text = `${ways}${trend}, stop ${pctWords(c.stopPct)}, take profit ${pctWords(c.targetPct)}`
+  const leave = s.own?.leave
+  const ends = [`stop ${pctWords(c.stopPct)}`, ...(onlyFar(leave, c.targetPct) ? [] : [`take profit ${pctWords(c.targetPct)}`]), ...(leave ? ['closing by your rule'] : [])].join(', ')
+  const text = `${ways}${trend}, ${ends}`
   return text.charAt(0).toUpperCase() + text.slice(1)
 }
 

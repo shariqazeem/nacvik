@@ -36,7 +36,8 @@ export async function POST(req: NextRequest) {
       return fail(e instanceof Error ? e.message : 'That didn’t go through. Try again.', 409)
     }
   }
-  const cs = (several ?? [body?.change]).map(cleanEdit)
+  const now = tradedNow(wallet)
+  const cs = (several ?? [body?.change]).map(x => cleanEdit(x, now?.own, now ?? undefined))
   if (!cs.length || cs.some(x => !x)) return fail('Pick which way, how it goes in, a stop and a take profit.', 400)
   const c = cs[0] as Change
   try {
@@ -44,8 +45,7 @@ export async function POST(req: NextRequest) {
       const { said, count } = await keepEdit(wallet, c)
       return json({ ok: true, said, count, taken: takenOf(wallet) })
     }
-    const now = tradedNow(wallet) ?? {}
-    const runs = (await tryEdits(wallet, cs as Change[])).map((run, i) => (run ? { run: short(run), words: changeWords(cs[i] as Change, run.markets, now) } : { run: null }))
+    const runs = (await tryEdits(wallet, cs as Change[])).map((run, i) => (run ? { run: short(run), words: changeWords(cs[i] as Change, run.markets, now ?? {}) } : { run: null }))
     return json(several ? { runs } : runs[0])
   } catch (e) {
     if (body?.keep === true) return fail(e instanceof Error ? e.message : 'That didn’t go through. Try again.', 409)
