@@ -2,8 +2,9 @@
 
 import { useCallback, useEffect } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { post, useSession } from './hooks'
-import { stopHere, subscriptionOf } from './leave'
+import { post, reach, refused, useSession } from './hooks'
+import { ADDRESS, stopHere, subscriptionOf } from './leave'
+import { marksHere } from './marks'
 
 /**
  * "Tell me when it asks": web push for your agent's asks, the trades it opens on its own, a stop or take
@@ -39,7 +40,7 @@ function iosTab(): boolean {
 let keyOnce: Promise<string | null> | null = null
 /** This server's public push key, once per page; null when it can't send. */
 function serverKey(): Promise<string | null> {
-  keyOnce ??= fetch('/api/push', { cache: 'no-store' })
+  keyOnce ??= reach('/api/push', { cache: 'no-store' }, 15_000)
     .then(r => (r.ok ? (r.json() as Promise<{ publicKey?: unknown }>) : null))
     .then(b => (typeof b?.publicKey === 'string' && b.publicKey ? b.publicKey : null))
     .catch(() => {
@@ -65,12 +66,63 @@ function sameKey(a: ArrayBuffer | null | undefined, b: Uint8Array): boolean {
 
 // The server hears about this browser once per page and wallet, so a sign-in with another wallet moves it,
 // and a subscription the server dropped comes back.
-const told = new Set<string>()
-async function tell(wallet: string, sub: PushSubscription) {
+// Whoever asks while it's on its way waits for the same answer, true once the account has this browser and its alerts.
+const told = new Map<string, Promise<boolean>>()
+function tell(wallet: string, sub: PushSubscription): Promise<boolean> {
   const k = `${wallet}|${sub.endpoint}`
-  if (told.has(k)) return
-  told.add(k)
-  await post('/api/push', { action: 'subscribe', subscription: sub.toJSON() }).catch(() => told.delete(k))
+  const same = told.get(k)
+  if (same) return same
+  const had = address()
+  // What this browser asked for without a wallet goes along: by its address, also when that has changed since, and only what still stands on a line of yours.
+  const mine = post('/api/push', { action: 'subscribe', subscription: sub.toJSON(), lines: marksHere(), ...(had && had !== sub.endpoint ? { replaces: had } : {}) }).then(
+    () => (knows(sub.endpoint), true),
+    () => (told.delete(k), false),
+  )
+  told.set(k, mine)
+  return mine
+}
+
+/** The server has this address for this browser now; null: none. */
+export function knows(address: string | null) {
+  try {
+    if (address) localStorage.setItem(ADDRESS, address)
+    else localStorage.removeItem(ADDRESS)
+  } catch {
+    // A private window that keeps nothing.
+  }
+}
+function address(): string | null {
+  try {
+    return localStorage.getItem(ADDRESS)
+  } catch {
+    return null
+  }
+}
+/**
+ * Blocked here, or let go of by the browser, since the server last heard: it's told, so it no longer counts on this browser
+ * and nothing says that it would ring here.
+ */
+export async function settleHere(): Promise<void> {
+  const had = address()
+  if (!had) return
+  const sub = supported() && Notification.permission === 'granted' ? await subscriptionOf() : null
+  if (sub?.endpoint === had) return
+  told.clear()
+  // Renewed by the browser itself, and its service worker may not have got the word out: what was asked for here goes along.
+  // Not heard, the old address stays noted, and is said again: without the new one the server would let go of all of it.
+  if (sub)
+    await post('/api/push', { action: 'subscribe', subscription: sub.toJSON(), replaces: had }).catch(e => {
+      if (!refused(e)) throw e
+    })
+  await post('/api/push', { action: 'unsubscribe', endpoint: had })
+  knows(sub?.endpoint ?? null)
+}
+
+/** A browser that gets notifications already says so for the wallet connected now: what it asked for without one goes along (app/api/push). False when the server couldn't be told. */
+export async function tellHere(wallet: string): Promise<boolean> {
+  if (!supported() || Notification.permission !== 'granted') return true
+  const sub = await subscriptionOf().catch(() => null)
+  return !sub || tell(wallet, sub)
 }
 
 /** The promise, or an error once `ms` pass (a service worker that never starts). */
@@ -79,6 +131,7 @@ const within = <T,>(ms: number, p: Promise<T>): Promise<T> =>
 
 async function read(wallet: string | null): Promise<Read> {
   if (!supported()) return { state: 'unsupported', needsHomeScreen: iosTab() }
+  await settleHere().catch(() => null)
   const key = await serverKey()
   if (!key) return UNKNOWN
   if (Notification.permission === 'denied') return { state: 'denied', needsHomeScreen: false }
@@ -90,6 +143,31 @@ async function read(wallet: string | null): Promise<Read> {
   }
   if (wallet) await tell(wallet, sub)
   return { state: 'on', needsHomeScreen: false }
+}
+
+/**
+ * This browser's notifications, turned on if they aren't yet. Call it straight from a tap: the permission prompt comes
+ * first. Errors are plain sentences to show as they are; `iphone` is the one for Safari in a tab.
+ */
+export async function turnOnHere(iphone: string): Promise<PushSubscription> {
+  if (!supported()) throw new Error(iosTab() ? iphone : 'This browser can’t show notifications from Nacvik.')
+  const permission = Notification.permission === 'granted' ? 'granted' : await Notification.requestPermission()
+  if (permission !== 'granted') throw new Error(permission === 'denied' ? 'Notifications are blocked for Nacvik. Allow them in your browser’s site settings, then try again.' : 'Notifications stay off.')
+  const publicKey = await serverKey()
+  if (!publicKey) throw new Error('Notifications aren’t set up on this server yet.')
+  const want = keyBytes(publicKey)
+  try {
+    if (!(await navigator.serviceWorker.getRegistration('/'))) await navigator.serviceWorker.register('/sw.js', { scope: '/' })
+    const reg = await within(10_000, navigator.serviceWorker.ready)
+    let had = await reg.pushManager.getSubscription()
+    if (had && !sameKey(had.options?.applicationServerKey, want)) {
+      await had.unsubscribe().catch(() => false)
+      had = null
+    }
+    return had ?? (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: want }))
+  } catch {
+    throw new Error('Your browser didn’t turn notifications on. Try again in a moment.')
+  }
 }
 
 export function usePush(): { state: PushState; known: boolean; needsHomeScreen: boolean; enable(practice?: boolean): Promise<void>; disable(): Promise<void> } {
@@ -109,41 +187,24 @@ export function usePush(): { state: PushState; known: boolean; needsHomeScreen: 
   }, [wallet, state])
 
   const enable = useCallback(async (practice = false) => {
-    if (!supported()) {
-      throw new Error(iosTab() ? 'On iPhone, add Nacvik to your Home Screen first (Share, then Add to Home Screen) and turn notifications on from there.' : 'This browser can’t show notifications from Nacvik.')
-    }
-    if (!wallet) throw new Error('Sign in first.')
-    // The permission prompt comes first, straight from the tap.
-    const permission = Notification.permission === 'granted' ? 'granted' : await Notification.requestPermission()
-    if (permission !== 'granted') {
-      qc.setQueryData<Read>(['push', wallet], { state: permission === 'denied' ? 'denied' : 'off', needsHomeScreen: false })
-      throw new Error(permission === 'denied' ? 'Notifications are blocked for Nacvik. Allow them in your browser’s site settings, then try again.' : 'Notifications stay off.')
-    }
-    const publicKey = await serverKey()
-    if (!publicKey) throw new Error('Notifications aren’t set up on this server yet.')
-    const want = keyBytes(publicKey)
-    let sub: PushSubscription
-    try {
-      if (!(await navigator.serviceWorker.getRegistration('/'))) await navigator.serviceWorker.register('/sw.js', { scope: '/' })
-      const reg = await within(10_000, navigator.serviceWorker.ready)
-      let had = await reg.pushManager.getSubscription()
-      if (had && !sameKey(had.options?.applicationServerKey, want)) {
-        await had.unsubscribe().catch(() => false)
-        had = null
-      }
-      sub = had ?? (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: want }))
-    } catch {
-      throw new Error('Your browser didn’t turn notifications on. Try again in a moment.')
-    }
-    await post('/api/push', { action: 'subscribe', subscription: sub.toJSON(), ...(practice ? { practice } : {}) })
-    told.add(`${wallet}|${sub.endpoint}`)
+    if (supported() && !wallet) throw new Error('Sign in first.')
+    const sub = await turnOnHere('On iPhone, add Nacvik to your Home Screen first (Share, then Add to Home Screen) and turn notifications on from there.').catch(e => {
+      if (supported() && Notification.permission !== 'granted') qc.setQueryData<Read>(['push', wallet], { state: Notification.permission === 'denied' ? 'denied' : 'off', needsHomeScreen: false })
+      throw e
+    })
+    await post('/api/push', { action: 'subscribe', subscription: sub.toJSON(), lines: marksHere(), ...(practice ? { practice } : {}) })
+    told.set(`${wallet}|${sub.endpoint}`, Promise.resolve(true))
+    knows(sub.endpoint)
     qc.setQueryData<Read>(['push', wallet], { state: 'on', needsHomeScreen: false })
+    void qc.invalidateQueries({ queryKey: ['alerts'] })
   }, [qc, wallet])
 
   const disable = useCallback(async () => {
     if (!supported()) return
     await stopHere()
     qc.setQueryData<Read>(['push', wallet], { state: Notification.permission === 'denied' ? 'denied' : 'off', needsHomeScreen: false })
+    // Without a browser that gets notices none of them can ring, and no bell says so.
+    void qc.invalidateQueries({ queryKey: ['alerts'] })
   }, [qc, wallet])
 
   return { state, known: !q.isPending, needsHomeScreen: q.data?.needsHomeScreen ?? false, enable, disable }

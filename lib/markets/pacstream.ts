@@ -67,6 +67,7 @@ type State = {
   candles: Conn & { want: Map<string, { symbol: string; tf: Tf; until: number }>; at: number }
   accounts: Map<string, Account>
   listeners: Set<(wallet: string, fills: StreamFill[]) => void>
+  minutes?: Set<(symbol: string, c: { ts: number; h: number; l: number }) => void>
   sweep: ReturnType<typeof setInterval> | null
 }
 
@@ -209,6 +210,7 @@ function onCandle(m: { channel?: string; data?: unknown }) {
   const p = x.ts + TF_MS[d.i as Tf] > Date.now() ? st.prices.map?.get(String(d.s)) : null
   if (p) st.prices.map!.set(p.symbol, { ...p, mark: x.c, at: Date.now() })
   chartCandle(String(d.s), d.i as Tf, { ...x, v: x.v >= 0 ? x.v : 0 })
+  if (d.i === '1m') st.minutes?.forEach(fn => fn(String(d.s), x))
 }
 
 /** Somebody looks at this chart: Pacifica sends its newest candle, for as long as somebody does. */
@@ -406,6 +408,11 @@ export function noteOpened(wallet: string, positions: { symbol: string; side: st
 export function needsOpened(wallet: string): boolean {
   const a = st.accounts.get(wallet)
   return Boolean(a && [...a.opened.values()].some(v => !v.sure))
+}
+
+/** Called with every one-minute candle the stream sends, of the markets somebody follows by the minute (`followCandles`). */
+export function onStreamMinute(fn: (symbol: string, c: { ts: number; h: number; l: number }) => void) {
+  ;(st.minutes ??= new Set()).add(fn)
 }
 
 /** Called with every fill the stream sees, for any account it follows. */

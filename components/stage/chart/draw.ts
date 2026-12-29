@@ -333,6 +333,8 @@ export function draw(f: Frame) {
   const clearAt = (y: number) => mix(1, theirs.reduce((m, q) => Math.min(m, smooth((Math.abs(y - q.y) - q.far) / 1.5)), 1), T?.a ?? 0)
   /** Where they begin, for the line of the price itself. */
   const names: { y: number; x: number }[] = []
+  /** The bells of your alerts step back while you set up an order, where your 30 days stand, and beside a trade that's over. */
+  const rung = T && (T.t.kind === 'draft' || T.t.kind === 'past') ? 1 - smooth(T.a) : 1
   for (const [key, { v: m, a }] of f.marks.all) {
     const al = a.x * axis * f.fresh
     const w = f.chosen === key ? 2.25 : 1.75
@@ -346,6 +348,7 @@ export function draw(f: Frame) {
         const [a0, b0, a1, b1] = x1 <= x2 ? [x1, y1, x2, y2] : [x2, y2, x1, y1]
         const lean = (b1 - b0) / (a1 - a0 || 1)
         slanted(p, a0, b0, xe + 4, b0 + lean * (xe + 4 - a0), C.ink, w, al, m.pending)
+        if (m.bell) bell(p, xe - BELL, b0 + lean * (xe - BELL - a0), rung * al)
         point(p, x2, y2, al, !!m.pending)
       }
       point(p, x1, y1, al, !!m.pending)
@@ -397,6 +400,7 @@ export function draw(f: Frame) {
     }
     const ys = m.kind === 'zone' ? [v.y(m.price), v.y(m.price2 ?? m.price)] : [v.y(m.price)]
     for (const y of ys) m.pending ? dotted(p, first, xe, y, C.ink, w, al) : across(p, first, xe, y, C.ink, m.kind === 'zone' ? 1 : w, al)
+    if (typeof m.bell === 'number') bell(p, xe - BELL, v.y(m.bell), rung * al)
   }
 
   // ---- trades ----
@@ -702,6 +706,30 @@ function point(p: Pen, x: number, y: number, a: number, pending: boolean) {
   disc(p, x, y, 7.5, p.look.paper, a)
   if (pending) ringlet(p, x, y, 5, 1.75, p.look.ink, a)
   else disc(p, x, y, 5, p.look.ink, a)
+}
+
+/** How far from the end of its line a bell stands: clear of the handle of a line you chose. */
+const BELL = 36
+/** A small bell, standing on its line: you'll hear when price gets here. */
+function bell(p: Pen, x: number, y: number, a: number) {
+  if (a <= 0.01) return
+  const { g } = p
+  disc(p, x, y, 11, p.look.paper, a)
+  g.save()
+  g.globalAlpha *= a
+  g.fillStyle = p.look.ink
+  g.beginPath()
+  g.moveTo(x - 5.6, y + 2.9)
+  g.bezierCurveTo(x - 4, y + 1.4, x - 4.2, y - 0.4, x - 3.8, y - 2)
+  g.bezierCurveTo(x - 3.3, y - 4.4, x - 1.7, y - 5.6, x, y - 5.6)
+  g.bezierCurveTo(x + 1.7, y - 5.6, x + 3.3, y - 4.4, x + 3.8, y - 2)
+  g.bezierCurveTo(x + 4.2, y - 0.4, x + 4, y + 1.4, x + 5.6, y + 2.9)
+  g.closePath()
+  g.fill()
+  g.beginPath()
+  g.arc(x, y + 4.2, 1.7, 0, Math.PI)
+  g.fill()
+  g.restore()
 }
 
 /** Words in as many lines as they need. */

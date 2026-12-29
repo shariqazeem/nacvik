@@ -23,10 +23,19 @@ const DAY = '#FFFFFF'
 const NIGHT = '#0B0B0C'
 
 const Kept = dynamic(() => import('./Kept'), { ssr: false })
+const Along = dynamic(() => import('./Along'), { ssr: false })
 /** Someone showed it how they trade in this browser, before they had an account (lib/client/start.ts). */
 const began = () => {
   try {
     return localStorage.getItem('nacvik.start.v1') != null
+  } catch {
+    return false
+  }
+}
+/** Something was drawn in this browser, and it isn't with an account yet (lib/client/marks.ts). */
+const drew = () => {
+  try {
+    return (localStorage.getItem('nacvik:marks') ?? '[]') !== '[]'
   } catch {
     return false
   }
@@ -151,6 +160,7 @@ export function Framed({ children, stage }: { children: ReactNode; stage?: React
       </div>
       <Leaving path={path} root={root} onTurn={turned} />
       {account && matched && began() && <Kept />}
+      {account && matched && drew() && <Along />}
     </Column.Provider>
   )
 }

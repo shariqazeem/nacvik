@@ -61,7 +61,7 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
 
 const { db, now: nowSec } = await import('../lib/db')
 const push = await import('../lib/push/notify')
-const { pushDeps, drainPush, PACE } = await import('../lib/push/send')
+const { pushDeps, drainPush, pausesPass, PACE } = await import('../lib/push/send')
 const { ensureUser, positionsOf, tick, closePosition, openPosition } = await import('../lib/practice/book')
 const { getMarket } = await import('../lib/markets/universe')
 const { verdictDeps } = await import('../lib/agent/verdict')
@@ -159,7 +159,7 @@ test('notices wait in the outbox once each, and nothing is written for a wallet 
   assert.deepEqual([stop.title, stop.body, stop.url], ['Real trading stopped for today', 'Down $10.50, past the −$10 daily stop. It opens again at 00:00 UTC.', '/account'])
 })
 
-test('the engine sends: this server’s keys, the words, the urgency; one at a time per wallet; a gone browser is forgotten; a failing one is tried three times', async () => {
+test('the engine sends: this server’s keys, the words, the urgency; one at a time per wallet; a gone browser is forgotten; a failing one is tried again', async () => {
   quiet()
   const w = 'SendWallet111111111111111111111111111111111'
   const a = browser(40)
@@ -197,17 +197,333 @@ test('the engine sends: this server’s keys, the words, the urgency; one at a t
   assert.deepEqual(await drainPush(), { sent: 1, dropped: 0 })
   assert.deepEqual(subsOf(w), [b.endpoint])
 
-  // The push service's own trouble: three tries, then it's dropped.
+  // The push service's own trouble: tried again after a pause, each time, for as long as it's worth sending.
+  const fill = (id: number) => push.notify(w, push.fillNotice({ account: 'practice', id, symbol: 'SOL', side: 'long', marginUsd: 100, leverage: 5, fill: 70.9, stop: 69.42 }))
+  const last = () => outbox(w).at(-1)!
   answer = failWith(503)
-  push.notify(w, push.fillNotice({ account: 'practice', id: 4, symbol: 'SOL', side: 'long', marginUsd: 100, leverage: 5, fill: 70.9, stop: 69.42 }))
+  fill(4)
   gapPasses()
-  assert.deepEqual(await drainPush(), { sent: 0, dropped: 0 })
-  assert.deepEqual(await drainPush(), { sent: 0, dropped: 0 })
-  assert.deepEqual(await drainPush(), { sent: 0, dropped: 1 })
-  const last = outbox(w).at(-1)!
-  assert.deepEqual([last.status, last.tries], ['failed', 3])
-  assert.deepEqual(subsOf(w), [b.endpoint], 'a few failures don’t drop a browser')
+  deliveries.length = 0
+  for (let i = 0; i < 3; i++) assert.deepEqual(await drainPush(), { sent: 0, dropped: 0 })
+  assert.deepEqual([deliveries.length, last().status], [1, 'pending'], 'not at once')
+  for (let i = 0; i < 25; i++) {
+    pausesPass()
+    await drainPush()
+  }
+  assert.deepEqual([deliveries.length, last().status, last().tries], [26, 'pending', 26])
+  assert.deepEqual(subsOf(w), [b.endpoint], 'one notice tried again and again says little about a browser')
   answer = async () => ({ statusCode: 201 })
+  pausesPass()
+  assert.deepEqual(await drainPush(), { sent: 1, dropped: 0 })
+
+  // Said no to for good, it isn't tried again; and one that's no longer worth sending isn't either.
+  answer = failWith(413)
+  fill(5)
+  gapPasses()
+  assert.deepEqual(await drainPush(), { sent: 0, dropped: 1 })
+  assert.equal(last().status, 'failed')
+  answer = failWith(503)
+  fill(6)
+  await drainPush()
+  db().prepare('UPDATE push_outbox SET until = ? WHERE id = ?').run(nowSec() - 1, last().id)
+  pausesPass()
+  deliveries.length = 0
+  await drainPush()
+  assert.deepEqual([deliveries.length, last().status], [0, 'stale'])
+
+  // An outage, however long, says nothing about a browser.
+  for (let i = 0; i < PACE.maxFails + 10; i++) {
+    fill(100 + i)
+    await drainPush()
+  }
+  assert.deepEqual(subsOf(w), [b.endpoint])
+  // Refused notice after notice: nobody is there any more. One that arrives in between starts it over.
+  quiet()
+  const refusedThen = async (n: number, from: number) => {
+    answer = failWith(400)
+    for (let i = 0; i < n; i++) {
+      fill(from + i)
+      await drainPush()
+    }
+  }
+  await refusedThen(PACE.maxFails - 2, 200)
+  answer = async () => ({ statusCode: 201 })
+  fill(250)
+  gapPasses()
+  assert.deepEqual(await drainPush(), { sent: 1, dropped: 0 })
+  gapPasses()
+  await refusedThen(PACE.maxFails - 1, 300)
+  assert.deepEqual(subsOf(w), [b.endpoint])
+  await refusedThen(1, 350)
+  assert.deepEqual(subsOf(w), [])
+  answer = async () => ({ statusCode: 201 })
+})
+
+/** A wallet whose browsers have had their hello. */
+function heard(w: string, ...browsers: ReturnType<typeof browser>[]) {
+  for (const b of browsers) push.subscribe(w, b)
+  db().prepare("UPDATE push_outbox SET status = 'none' WHERE wallet = ?").run(w)
+}
+const alertAt = (id: number, price: number) => push.alertNotice({ id, symbol: 'SOL', kind: 'level', price, was: 60, asked: nowSec() - 60, met: nowSec(), told: nowSec() })
+
+test('one of your browsers is out of reach for a while: it still gets the notice, and the other hears it once', async () => {
+  quiet()
+  const w = 'TwoWallet1111111111111111111111111111111111'
+  const [a, b] = [browser(70), browser(71)]
+  heard(w, a, b)
+  const to = () => deliveries.splice(0).map(d => [d.endpoint === a.endpoint ? 'a' : 'b', d.payload.title])
+  answer = async endpoint => (endpoint === b.endpoint ? failWith(503)() : { statusCode: 201 })
+  push.notify(w, push.askNotice({ account: 'real', id: 70, symbol: 'SOL', side: 'long', marginUsd: 12, leverage: 3, worstUsd: 0.85, expiresAt: nowSec() + 600 }))
+  deliveries.length = 0
+  assert.deepEqual(await drainPush(), { sent: 1, dropped: 0 })
+  assert.deepEqual(to(), [['a', 'Your agent asks: long SOL'], ['b', 'Your agent asks: long SOL']])
+  pausesPass()
+  assert.deepEqual(await drainPush(), { sent: 0, dropped: 0 })
+  assert.deepEqual(to(), [['b', 'Your agent asks: long SOL']])
+  // It takes no turn from what comes next, which waits for its own pause alone.
+  push.notify(w, push.fillNotice({ account: 'real', id: 71, symbol: 'SOL', side: 'long', marginUsd: 12, leverage: 3, fill: 70.9, stop: 69.42 }))
+  gapPasses()
+  answer = async () => ({ statusCode: 201 })
+  pausesPass()
+  assert.deepEqual(await drainPush(), { sent: 2, dropped: 0 })
+  assert.deepEqual(to().sort(), [['a', 'Your agent went long SOL'], ['b', 'Your agent asks: long SOL'], ['b', 'Your agent went long SOL']])
+  assert.deepEqual([outbox(w).filter(n => n.status === 'pending').length, push.pushCount(w)], [0, 2])
+})
+
+test('many alerts at one moment, or a push service that takes its time, hold up nobody else’s notices', async () => {
+  quiet()
+  // Hundreds of alerts, and an ask right after them.
+  const many = Array.from({ length: 300 }, (_, i) => `Many${i}Wallet`)
+  many.forEach((w, i) => {
+    heard(w, browser(1_000 + i))
+    push.notify(w, alertAt(1_000 + i, 58))
+  })
+  const w = 'AskWallet1111111111111111111111111111111111'
+  heard(w, browser(80))
+  push.notify(w, push.askNotice({ account: 'real', id: 80, symbol: 'SOL', side: 'long', marginUsd: 12, leverage: 3, worstUsd: 0.85, expiresAt: nowSec() + 600 }))
+  deliveries.length = 0
+  answer = () => new Promise(r => setTimeout(r, 50, { statusCode: 201 }))
+  const began = Date.now()
+  assert.deepEqual(await drainPush(), { sent: 301, dropped: 0 })
+  assert.ok(Date.now() - began < 4_000)
+  assert.ok(deliveries.findIndex(d => d.payload.kind === 'ask') < 5, 'it doesn’t wait for the hundreds before it')
+  answer = async () => ({ statusCode: 201 })
+})
+
+const fillAt = (id: number) => push.fillNotice({ account: 'real', id, symbol: 'SOL', side: 'long', marginUsd: 12, leverage: 3, fill: 70.9, stop: 69.42 })
+/** Every promise that can go on has gone on. */
+const moment = () => new Promise(r => setImmediate(r))
+
+test('an address that takes its time holds up nobody’s next notice, and gets each of its own once', async () => {
+  quiet()
+  const [slow, other] = ['SlowWallet111111111111111111111111111111111', 'NextWallet111111111111111111111111111111111']
+  heard(slow, browser(90))
+  heard(other, browser(91))
+  const waiting: (() => void)[] = []
+  answer = endpoint => (endpoint.endsWith('-90') ? new Promise(r => waiting.push(() => r({ statusCode: 201 }))) : Promise.resolve({ statusCode: 201 }))
+  push.notify(slow, fillAt(90))
+  push.notify(slow, alertAt(90, 58))
+  deliveries.length = 0
+  const first = drainPush()
+  await moment()
+  // What comes meanwhile goes at once. What's on its way isn't sent again, and the next of the same owner waits for it.
+  push.notify(slow, alertAt(91, 57))
+  push.notify(other, fillAt(91))
+  push.notify(other, alertAt(92, 58))
+  assert.deepEqual(await drainPush(), { sent: 2, dropped: 0 })
+  assert.deepEqual(deliveries.map(d => d.endpoint.slice(-2)), ['90', '90', '91', '91'])
+  assert.deepEqual(outbox(slow).slice(-3).map(n => n.status), ['sending', 'sending', 'pending'])
+  for (let i = 0; i < 6; i++) {
+    waiting.splice(0).forEach(done => done())
+    await moment()
+  }
+  assert.deepEqual(await first, { sent: 3, dropped: 0 }, 'its second alert went after the first')
+  assert.equal(deliveries.length, 5)
+  answer = async () => ({ statusCode: 201 })
+})
+
+test('a push service that never answers is given up after twelve seconds, and tried again', async t => {
+  quiet()
+  const w = 'NeverWallet11111111111111111111111111111111'
+  heard(w, browser(95))
+  push.notify(w, fillAt(95))
+  answer = () => new Promise(() => {})
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const going = drainPush()
+  await moment()
+  t.mock.timers.tick(12_000)
+  assert.deepEqual(await going, { sent: 0, dropped: 0 })
+  t.mock.timers.reset()
+  assert.deepEqual([outbox(w).at(-1)!.status, subsOf(w).length], ['pending', 1])
+  answer = async () => ({ statusCode: 201 })
+  pausesPass()
+  assert.deepEqual(await drainPush(), { sent: 1, dropped: 0 })
+})
+
+test('a crowd of alerts to a silent push service leaves the places of real trades free', async () => {
+  quiet()
+  const waiting: (() => void)[] = []
+  answer = endpoint => (/-3\d{3}$/.test(endpoint) ? new Promise(r => waiting.push(() => r({ statusCode: 201 }))) : Promise.resolve({ statusCode: 201 }))
+  for (let i = 0; i < 40; i++) {
+    heard(`Crowd${i}Wallet`, browser(3_000 + i))
+    push.notify(`Crowd${i}Wallet`, alertAt(3_000 + i, 58))
+  }
+  deliveries.length = 0
+  const all = drainPush()
+  await moment()
+  assert.equal(waiting.length, 12, 'and no more than that at once')
+  heard('TradeWallet', browser(96))
+  push.notify('TradeWallet', fillAt(96))
+  assert.deepEqual(await drainPush(), { sent: 1, dropped: 0 })
+  while (waiting.length) {
+    waiting.splice(0).forEach(done => done())
+    await moment()
+  }
+  assert.deepEqual(await all, { sent: 40, dropped: 0 })
+  answer = async () => ({ statusCode: 201 })
+})
+
+test('stopped in the middle of a send, the engine sends it as soon as it’s back, unless it’s too late for it', async () => {
+  quiet()
+  const w = 'StopWallet111111111111111111111111111111111'
+  heard(w, browser(97))
+  push.notify(w, alertAt(97, 58))
+  push.notify(w, push.askNotice({ account: 'real', id: 97, symbol: 'SOL', side: 'long', marginUsd: 12, leverage: 3, worstUsd: 0.85, expiresAt: nowSec() - 5 }))
+  db().prepare("UPDATE push_outbox SET status = 'sending' WHERE wallet = ? AND status = 'pending'").run(w)
+  deliveries.length = 0
+  assert.deepEqual(await drainPush(), { sent: 1, dropped: 0 })
+  assert.deepEqual([deliveries.map(d => d.payload.kind), outbox(w).at(-1)!.status], [['alert'], 'stale'])
+})
+
+test('what one of your browsers still has to get, and its first notice, come before a crowd of your own alerts', async () => {
+  quiet()
+  const w = 'OrderWallet11111111111111111111111111111111'
+  const [a, b] = [browser(98), browser(99)]
+  heard(w, a, b)
+  push.notify(w, fillAt(98))
+  answer = async endpoint => (endpoint === b.endpoint ? failWith(503)() : { statusCode: 201 })
+  gapPasses()
+  await drainPush()
+  answer = async () => ({ statusCode: 201 })
+  for (let i = 0; i < 5; i++) push.notify(w, alertAt(400 + i, 58 - i))
+  // And a third browser says yes, with a first notice of its own.
+  push.subscribe(w, browser(63))
+  pausesPass()
+  deliveries.length = 0
+  assert.deepEqual(await drainPush(), { sent: 7, dropped: 0 })
+  assert.deepEqual([...new Set(deliveries.map(d => d.payload.kind))].map(kind => (kind === 'alert' ? kind : 'before')), ['before', 'before', 'alert'])
+})
+
+test('one of your browsers is silent: what the others get doesn’t wait for it', async () => {
+  quiet()
+  const w = 'LaptopWallet1111111111111111111111111111111'
+  const [phone, laptop] = [browser(4_001), browser(4_002)]
+  heard(w, phone, laptop)
+  answer = async endpoint => (endpoint === laptop.endpoint ? failWith(503)() : { statusCode: 201 })
+  for (let i = 0; i < 3; i++) {
+    push.notify(w, fillAt(500 + i))
+    gapPasses()
+    await drainPush()
+  }
+  assert.equal(outbox(w).filter(n => n.status === 'pending' && n.endpoint === laptop.endpoint).length, 3)
+  // It takes its time with the first of them, and price gets to a line of yours.
+  let done = () => {}
+  answer = endpoint => (endpoint === laptop.endpoint ? new Promise(r => (done = () => r({ statusCode: 201 }))) : Promise.resolve({ statusCode: 201 }))
+  pausesPass()
+  push.notify(w, alertAt(510, 58))
+  deliveries.length = 0
+  const going = drainPush()
+  await moment()
+  assert.ok(deliveries.some(d => d.endpoint === phone.endpoint && d.payload.kind === 'alert'))
+  assert.equal(deliveries.filter(d => d.endpoint === laptop.endpoint && d.payload.kind === 'fill').length, 1, 'and it gets them one after another')
+  answer = async () => ({ statusCode: 201 })
+  for (let i = 0; i < 5; i++) {
+    done()
+    await moment()
+  }
+  // The one the alert is still waiting for on the laptop's side ends with the test's last answer.
+  await going
+  answer = async () => ({ statusCode: 201 })
+})
+
+test('what never went out goes before what’s tried again, whoever it’s for', async () => {
+  quiet()
+  const [old, late] = ['OldWallet1111111111111111111111111111111111', 'NewWallet1111111111111111111111111111111111']
+  heard(old, browser(4_003))
+  heard(late, browser(4_004))
+  answer = failWith(503)
+  push.notify(old, fillAt(520))
+  await drainPush()
+  answer = async () => ({ statusCode: 201 })
+  push.notify(late, fillAt(521))
+  pausesPass()
+  deliveries.length = 0
+  assert.deepEqual(await drainPush(), { sent: 2, dropped: 0 })
+  assert.deepEqual(deliveries.map(d => d.endpoint.slice(-4)), ['4004', '4003'])
+})
+
+test('a browser that connects a wallet while a crowd is being told still gets its own', async () => {
+  quiet()
+  const waiting: (() => void)[] = []
+  answer = endpoint => (/-5\d{3}$/.test(endpoint) ? new Promise(r => waiting.push(() => r({ statusCode: 201 }))) : Promise.resolve({ statusCode: 201 }))
+  for (let i = 0; i < 12; i++) {
+    heard(`Before${i}Wallet`, browser(5_000 + i))
+    push.notify(`Before${i}Wallet`, alertAt(5_000 + i, 58))
+  }
+  const b = browser(4_005)
+  heard('here_last', b)
+  push.notify('here_last', alertAt(5_100, 58))
+  deliveries.length = 0
+  const going = drainPush()
+  await moment()
+  assert.equal(waiting.length, 12, 'it’s in the list, and waits for a place')
+  push.subscribe('ConnectedWallet', b)
+  db().prepare("UPDATE push_outbox SET wallet = 'ConnectedWallet' WHERE wallet = 'here_last' AND kind = 'alert'").run()
+  waiting.splice(0).forEach(done => done())
+  await going
+  assert.ok(deliveries.some(d => d.endpoint === b.endpoint && d.payload.kind === 'alert'))
+  assert.equal(outbox('ConnectedWallet').find(n => n.kind === 'alert')!.status, 'sent')
+  answer = async () => ({ statusCode: 201 })
+})
+
+test('what comes while a long list is worked through isn’t behind all of it', async t => {
+  quiet()
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
+  for (let i = 0; i < 60; i++) {
+    heard(`Long${i}Wallet`, browser(6_000 + i))
+    push.notify(`Long${i}Wallet`, alertAt(6_000 + i, 58))
+  }
+  const [a, b] = [browser(4_006), browser(4_007)]
+  heard('LongTwoWallet', a, b)
+  // Each send takes a while, and after some of them a second browser of somebody's still has to get a trade's notice.
+  let n = 0
+  answer = async () => {
+    if (++n === 13) db().prepare("INSERT INTO push_outbox (wallet, kind, key, title, body, url, endpoint, tries, at, until) VALUES ('LongTwoWallet', 'close', 'c~x', 't', 'b', '/', ?, 1, ?, ?)").run(b.endpoint, nowSec(), nowSec() + 600)
+    t.mock.timers.tick(400)
+    return { statusCode: 201 }
+  }
+  deliveries.length = 0
+  await drainPush()
+  const place = deliveries.findIndex(d => d.payload.kind === 'close')
+  assert.ok(place > 0 && place < 40, `it was number ${place} of ${deliveries.length}`)
+  answer = async () => ({ statusCode: 201 })
+})
+
+test('a browser that gets a new address also gets what was waiting for the old one', async () => {
+  quiet()
+  const w = 'RenewWallet11111111111111111111111111111111'
+  const [a, b, c] = [browser(60), browser(61), browser(62)]
+  heard(w, a, b)
+  push.notify(w, fillAt(60))
+  answer = async endpoint => (endpoint === b.endpoint ? failWith(503)() : { statusCode: 201 })
+  gapPasses()
+  await drainPush()
+  answer = async () => ({ statusCode: 201 })
+  push.subscribe(w, c, b.endpoint)
+  pausesPass()
+  deliveries.length = 0
+  assert.deepEqual(await drainPush(), { sent: 1, dropped: 0 })
+  assert.deepEqual(deliveries.map(d => d.endpoint), [c.endpoint])
 })
 
 test('pacing: past 8 an hour they’re dropped; an ask past its expiry is never sent; with no keys nothing is sent', async () => {
@@ -215,7 +531,7 @@ test('pacing: past 8 an hour they’re dropped; an ask past its expiry is never 
   const w = 'PaceWallet111111111111111111111111111111111'
   push.subscribe(w, browser(50))
   db().prepare("UPDATE push_outbox SET status = 'sent', sent_at = ? WHERE wallet = ?").run(nowSec() - 3_000, w)
-  for (let i = 0; i < 7; i++) {
+  for (let i = 0; i < 8; i++) {
     db().prepare("INSERT INTO push_outbox (wallet, kind, key, title, body, url, status, at, until, sent_at) VALUES (?, 'fill', ?, 't', 'b', '/agent', 'sent', ?, ?, ?)").run(w, `old:${i}`, nowSec() - 3_000, nowSec(), nowSec() - 3_000 + i * 60)
   }
   push.notify(w, push.fillNotice({ account: 'practice', id: 9, symbol: 'SOL', side: 'long', marginUsd: 100, leverage: 5, fill: 70.9, stop: 69.42 }))

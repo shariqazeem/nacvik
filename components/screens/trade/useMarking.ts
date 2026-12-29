@@ -4,10 +4,12 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type { ChartEvent, Mark, Tool } from '@/components/stage/chart'
 import { tell } from '@/components/ui/kit'
 import type { Bar } from '@/lib/agent/held'
+import { alertOn, placeOf } from '@/lib/alertplace'
+import type { Alerts } from '@/lib/client/alerts'
 import { useMarks, type ChartMark, type MarkMove, type Whose } from '@/lib/client/marks'
 import type { Line } from './line'
-import { aboutMark, TOOLS, type Drawn } from './marks'
-import { shapeOf, Undo } from './undo'
+import { aboutMark, markPrices, TOOLS, type Drawn } from './marks'
+import { shapeOf, Undo, type Hands } from './undo'
 
 export const NOTE_MAX = 140
 const say = (e: unknown, or: string) => tell(e instanceof Error && e.message ? e.message : or, 'error')
@@ -17,7 +19,7 @@ const say = (e: unknown, or: string) => tell(e instanceof Error && e.message ? e
  * it's whole, and stays chosen, so it can be moved or taken away at once, and every step can be taken back. Only a note
  * waits for its words.
  */
-export function useMarking({ symbol, whose, its, hourly, tol, now, price, made }: {
+export function useMarking({ symbol, whose, its, hourly, tol, now, price, made, alerts, want }: {
   symbol: string
   /** Where they're kept: your account, this browser, or nowhere. */
   whose: Whose
@@ -29,8 +31,13 @@ export function useMarking({ symbol, whose, its, hourly, tol, now, price, made }
   price: number | null
   /** What your trades at your own marks have made, once there are two of them. */
   made: number | null
+  /** The ones that tell you when price gets somewhere (lib/client/alerts.ts). */
+  alerts: Alerts
+  /** A price of a line of yours that the address names: a notice brought you here, and it's chosen. */
+  want: number | null
 }) {
-  const kept = useMarks(symbol, whose)
+  // An alert goes where its mark goes, also when a step is taken back.
+  const kept = useMarks(symbol, whose, alerts)
   const { add, move, remove, saved } = kept
   const [tool, setTool] = useState<Tool | null>(null)
   const [chosen, setChosen] = useState<number | string | null>(null)
@@ -41,8 +48,8 @@ export function useMarking({ symbol, whose, its, hourly, tol, now, price, made }
   const [half, setHalf] = useState(false)
 
   // ---- taking it back ----
-  const hands = useRef({ add, move, remove })
-  hands.current = { add, move, remove }
+  const hands = useRef<Hands>(null!)
+  hands.current = { add: m => add(m, true), move, remove }
   const [, setSteps] = useState(0)
   const [undo] = useState(() => new Undo(() => hands.current, () => setSteps(n => n + 1)))
 
@@ -52,14 +59,35 @@ export function useMarking({ symbol, whose, its, hourly, tol, now, price, made }
     setNote(null)
     setHalf(false)
   }, [])
+  /** The line a notice named, once it was found and chosen. */
+  const brought = useRef<number | null>(null)
   // On another market, or in another account, there's nothing begun.
   useEffect(() => {
     pick(null)
     undo.clear()
+    brought.current = null
   }, [symbol, saved, pick, undo])
 
   const all = useMemo(() => kept.marks.map(m => ({ ...m, ...moved[String(m.id)] })), [kept.marks, moved])
-  const marks: Mark[] = useMemo(() => (note ? [...all, { id: 'note', ...note, pending: true }] : all), [all, note])
+  const marks: Mark[] = useMemo(() => {
+    // While it's moved, its bell goes along.
+    const seen = kept.marks.map((m, i): Mark => {
+      const a = alertOn(alerts.list, m)
+      const now = all[i]
+      return !a ? now : { ...now, bell: a.kind === 'trend' ? true : a.kind === 'zone' && m.price2 != null && Math.abs(a.price / m.price2 - 1) < 1e-7 ? now.price2! : now.price }
+    })
+    return note ? [...seen, { id: 'note', ...note, pending: true }] : seen
+  }, [all, kept.marks, alerts.list, note])
+
+  // A notice brought you here: the line it was about is chosen, once.
+  useEffect(() => {
+    if (want == null || brought.current === want) return
+    const off = (m: ChartMark) => Math.min(Infinity, ...markPrices([m], now).map(p => Math.abs(p / want - 1)))
+    const [m] = kept.marks.filter(m => m.kind !== 'fib' && off(m) < 0.01).sort((a, b) => off(a) - off(b))
+    if (!m) return
+    brought.current = want
+    setChosen(m.id)
+  }, [want, kept.marks, now])
   // A moved mark comes back as a new one: for the moment in between it's the one it was.
   const last = useRef<ChartMark | null>(null)
   const found = chosen == null ? null : (all.find(m => m.id === chosen) ?? null)
@@ -141,13 +169,16 @@ export function useMarking({ symbol, whose, its, hourly, tol, now, price, made }
     [undo],
   )
 
+  // By where the line is kept: while it's moved, its alert still stands where it was.
+  const stands = kept.marks.find(m => m.id === chosen)
+  const alert = stands ? alertOn(alerts.list, stands) : null
   const at = one?.kind === 'fib' ? price : null
   const line: Line | null = useMemo(() => {
     if (note) return { title: TOOLS.note.title, why: TOOLS.note.why, still: true }
-    if (one) return { ...aboutMark(one, { its, hourly, tol, now, price: at }), still: true }
+    if (one) return { ...aboutMark(one, { its, hourly, tol, now, price: at }), ...(alert ? { why: `You’ll hear when ${symbol} gets here` } : {}), still: true }
     if (!tool) return null
     return made != null && tool !== 'note' && tool !== 'measure' ? { title: TOOLS[tool].title, made, why: 'at your own marks so far', still: true } : { title: TOOLS[tool].title, why: TOOLS[tool].why, still: true }
-  }, [note, one, tool, made, its, hourly, tol, now, at])
+  }, [note, one, tool, made, its, hourly, tol, now, at, alert, symbol])
 
   return {
     tool,
@@ -159,6 +190,8 @@ export function useMarking({ symbol, whose, its, hourly, tol, now, price, made }
     chosen: note ? 'note' : chosen,
     one,
     line,
+    /** What a tap can do about hearing of the one you chose: set it, or take it back. null where there's nothing to wait for. */
+    alert: whose === 'screen' || !one || !found ? null : alert ? { on: true as const, tap: () => alerts.off(stands!).catch(e => say(e, 'It’s still on. Try again.')) } : placeOf(one, price) ? { on: false as const, tap: () => alerts.set(one).catch(e => say(e, 'That alert didn’t save. Try again.')) } : null,
     onChart,
     remove: drop,
     /** What you did last, taken back, or done again. null when there's nothing of it. */

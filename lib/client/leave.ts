@@ -9,7 +9,7 @@ import { post } from './hooks'
  * your own address, for when you come back.
  */
 export const YOURS = {
-  localStorage: ['nacvik.start.v1', 'nacvik.first.v1', 'nacvik:marks'],
+  localStorage: ['nacvik.start.v1', 'nacvik.first.v1', 'nacvik:marks', 'nacvik:marks:at'],
   sessionStorage: ['nv-words'],
 } as const
 
@@ -22,6 +22,9 @@ export function forgetYou() {
     }
 }
 
+/** Under which key the browser keeps the address that the server has for its notifications (lib/client/push.ts). */
+export const ADDRESS = 'nacvik:push'
+
 /** What this browser gets notifications by, when it does. */
 export const subscriptionOf = async (): Promise<PushSubscription | null> => {
   const reg = await navigator.serviceWorker.getRegistration('/')
@@ -32,5 +35,10 @@ export const subscriptionOf = async (): Promise<PushSubscription | null> => {
 export async function stopHere(): Promise<void> {
   if (!('serviceWorker' in navigator)) return
   const sub = await subscriptionOf().catch(() => null)
-  if (sub) await Promise.all([post('/api/push', { action: 'unsubscribe', endpoint: sub.endpoint }).catch(() => null), sub.unsubscribe().catch(() => false)])
+  // Kept when the server couldn't be told: the next visit says it (settleHere).
+  const told = async () => {
+    await post('/api/push', { action: 'unsubscribe', endpoint: sub!.endpoint })
+    localStorage.removeItem(ADDRESS)
+  }
+  if (sub) await Promise.all([told().catch(() => null), sub.unsubscribe().catch(() => false)])
 }

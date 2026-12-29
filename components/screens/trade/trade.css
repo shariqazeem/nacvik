@@ -141,6 +141,8 @@
   .nv [data-page=trade] .foot > .grey { font-size: min(15.5px, 3.95vw) }
   /* A line that's held up here says what it comes to right where these words are. */
   .nv.high [data-page=trade] .its { opacity: 0; transition-duration: .15s }
+  /* So do the numbers of the candle you read, where there's something to tap under these words. */
+  .nv.reads [data-page=trade] .its:has(> .acts):not(:hover) { opacity: 0; transition-duration: .15s }
   .nv [data-page=trade] .its > .because { -webkit-line-clamp: 2 }
   .nv [data-page=trade] .its[data-over] > .because { -webkit-line-clamp: 4 }
   .nv .its > .keeps { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: flex-end; gap: 0 12px }
@@ -151,6 +153,7 @@
   .nv [data-page=trade] .its:has(> .beside) { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: baseline; gap: 0 12px }
   .nv [data-page=trade] .its:has(> .beside) > b { flex: 0 0 100% }
   .nv .its .acts.beside { margin-top: 0 }
+  @media (max-width: 380px) { .nv .its .acts:has(> :nth-child(3)) { gap: 12px; font-size: 14px } } /* three of them stay on one line */
   /* While you hold, and until its trade is open, the wire takes the place of all but the title. */
   .nv .its > :is(.because, .keeps) { transition: opacity .2s }
   .nv:has(.do .hold:is(.held, [aria-busy=true])) .its > :is(.because, .keeps) { opacity: 0 }

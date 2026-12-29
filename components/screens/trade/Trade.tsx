@@ -1,5 +1,6 @@
 'use client'
 
+import { useSearchParams } from 'next/navigation'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useColumn } from '@/components/app/column'
 import { heardOf } from '@/components/app/ended'
@@ -9,7 +10,7 @@ import { useHx } from '@/components/app/state'
 import { stage, useRing, useStage, type At } from '@/components/stage'
 import { carried, useAllCandles, type ChartEvent, type Handle, type OnChart, type Part, type Said, type StudyKind } from '@/components/stage/chart'
 import { Btn, cash, Do, Main, Page } from '@/components/ui/kit'
-import { news as inPassing } from '@/components/ui/tell'
+import { news as inPassing, tell } from '@/components/ui/tell'
 import { agentRead, useStrangersTry } from '@/components/venue/lib'
 import type { Money, Pos } from '@/components/venue/store'
 import { useOwnNow, type Answer, type AnswerResult, type Proposal } from '@/lib/client/agent'
@@ -19,6 +20,7 @@ import { RANGE_H } from '@/lib/agent/ways'
 import { waitHere } from '@/lib/agent/nearest'
 import { zoneHalfOf } from '@/lib/agent/style'
 import { useCandles } from '@/lib/client/candles'
+import { useAlerts } from '@/lib/client/alerts'
 import { useLive } from '@/lib/client/live'
 import { px, usd } from '@/lib/client/format'
 import { useNews } from '@/lib/client/news'
@@ -248,7 +250,11 @@ export function Trade({ desk }: { desk?: Partial<Desk> }) {
   const minute = Math.floor((day.on ? day.clock : Date.now()) / 60_000) * 60
   const tol = useMemo(() => (h1 ? touchTol(h1) : 0.006), [h1])
   const seenHours = useMemo(() => (h1 && (day.on ? cut(h1, '1h') : h1)) ?? NONE, [h1, day.on, Math.floor(day.clock / 3_600_000), cut]) // eslint-disable-line react-hooks/exhaustive-deps
-  const marking = useMarking({ symbol, whose: h.example ? 'screen' : connected ? 'account' : 'browser', price, its: useMemo(() => levels.map(l => l.price), [levels]), hourly: seenHours, tol, now: minute, made: h.example ? null : ([...(h.learned?.best ?? []), ...(h.learned?.mistakes ?? [])].find(f => f.key === 'own-levels')?.impact ?? null) })
+  const alerts = useAlerts(symbol, !h.example, price, tell)
+  /** The price of a line of yours that a notice's address names. */
+  const lineNamed = Number(useSearchParams().get('line')) || null
+  const [asking, setAsking] = useState(false)
+  const marking = useMarking({ symbol, alerts, want: lineNamed, whose: h.example ? 'screen' : connected ? 'account' : 'browser', price, its: useMemo(() => levels.map(l => l.price), [levels]), hourly: seenHours, tol, now: minute, made: h.example ? null : ([...(h.learned?.best ?? []), ...(h.learned?.mistakes ?? [])].find(f => f.key === 'own-levels')?.impact ?? null) })
   /** Every price that can hold a stop or a target: the ones it sees, and the ones you drew. */
   const holds = useMemo(() => [...levels.map(l => l.price), ...markPrices(marking.all, minute)], [levels, marking.all, minute])
 
@@ -463,7 +469,8 @@ export function Trade({ desk }: { desk?: Partial<Desk> }) {
       hand.set(e.phase === 'end' || e.phase === 'cancel' ? null : { what: e.part, side: mine.side, ...both })
       if (e.phase === 'start') forgive()
       if (e.phase === 'end') void put(e.part, e.price)
-    } else if (e.what === 'now') setNow(e.here)
+    } else if (e.what === 'read') document.querySelector('.nv')?.classList.toggle('reads', e.candle != null)
+    else if (e.what === 'now') setNow(e.here)
     else if (e.what === 'older') candles.ask(e.from, e.to)
     else if (e.what === 'tap') setTapped(was => (was === e.part ? null : e.part))
   }
@@ -522,7 +529,8 @@ export function Trade({ desk }: { desk?: Partial<Desk> }) {
   })
 
   // A hand on the chart: on the dot, the pointer closes. On a phone the words beside the ring stand over the chart, and make
-  // room for a line that's held up there (trade.css).
+  // room for a line that's held up there, and for the numbers of a candle you read (trade.css).
+  useEffect(() => () => document.querySelector('.nv')?.classList.remove('reads'), [])
   useLayoutEffect(() => {
     const root = document.querySelector('.nv')
     if (!root || !held) return
@@ -558,6 +566,8 @@ export function Trade({ desk }: { desk?: Partial<Desk> }) {
   const open = mine ?? its
   const usual = open && price ? startAt(open.side, price, holds) : null
   /** An order at the level, zone or line you've chosen: under the price it's a long, over it a short. */
+  /** Hearing when price gets to the line you chose. Not in a day that's run again: its prices are over. */
+  const hear = day.on ? null : marking.alert
   const fromMark = canWait && price && gate.is !== 'shut' && ready && marking.one && (what === 'rest' || what === 'asked') ? atMark(edgesNow(marking.one, minute), price, holds) : null
   const leave = () => (ex ? setShut(true) : day.on ? day.forget() : setClosed(null))
   const coming = real.activity.find(a => a.kind === 'deposit' && a.status === 'pending')?.amount ?? null
@@ -588,7 +598,7 @@ export function Trade({ desk }: { desk?: Partial<Desk> }) {
           <Head symbol={symbol} price={price} change={day.on ? day.change : v.change} when={day.when} onMarket={() => onNext('markets')} />
           {/* A part that fails goes by itself: it never stands between you and your trade. */}
           <Safe reset={`${marketId} ${what}`}>
-            <Its line={studying ? aboutStudy(studies, study.kind) : marking.line && !(asked && drawing && !marking.one) ? marking.line : line} acts={studying ? (studies.length ? [atOne ? { words: 'Remove', onPress: () => (setStudies(l => without(l, study.kind!)), toStudy(true)) } : { words: 'Remove all', onPress: () => (setStudies(() => []), toStudy(true)) }] : undefined) : marking.one ? [...(fromMark ? [{ words: fromMark.side === 'long' ? 'Long from here' : 'Short from here', onPress: () => begin(fromMark.side, fromMark.lines, fromMark.at) }] : []), { words: 'Remove', onPress: () => void marking.remove(marking.one!.id) }] : !marking.line && line.wait ? [{ words: 'Wait', onPress: () => (h.waited(line.wait!, { kind: remember.check?.kind, market: symbol }), drop()) }] : !marking.line && take ? [{ words: 'Take it too', onPress: take }] : undefined} onSeen={seen} />
+            <Its line={studying ? aboutStudy(studies, study.kind) : marking.line && !(asked && drawing && !marking.one) ? marking.line : line} acts={studying ? (studies.length ? [atOne ? { words: 'Remove', onPress: () => (setStudies(l => without(l, study.kind!)), toStudy(true)) } : { words: 'Remove all', onPress: () => (setStudies(() => []), toStudy(true)) }] : undefined) : marking.one ? [...(fromMark ? [{ words: fromMark.side === 'long' ? 'Long from here' : 'Short from here', onPress: () => begin(fromMark.side, fromMark.lines, fromMark.at) }] : []), ...(hear ? [{ words: asking ? 'One moment' : hear.on ? 'Cancel alert' : 'Alert me', onPress: () => asking || (setAsking(true), void hear.tap().finally(() => setAsking(false))) }] : []), { words: 'Remove', onPress: () => void marking.remove(marking.one!.id) }] : !marking.line && line.wait ? [{ words: 'Wait', onPress: () => (h.waited(line.wait!, { kind: remember.check?.kind, market: symbol }), drop()) }] : !marking.line && take ? [{ words: 'Take it too', onPress: take }] : undefined} onSeen={seen} />
           </Safe>
           <Foot tf={tf} onTf={setTf} wait={silent ? (drawn === marketId ? 'Didn’t load. Trying again' : null) : slow ? 'Loading' : null} now={now ? null : () => stage.fit()} tool={drawing ? marking.tool : null} onTool={marking.pick} studying={studying} onStudy={() => toStudy(!studying)} tools={free && !(trying && newcomer) ? { levels: strategy ? levelsOn : null, onLevels: () => setLevelsShown(!levelsOn) } : null} />
           {drawing ? (

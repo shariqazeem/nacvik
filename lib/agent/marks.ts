@@ -1,4 +1,5 @@
 import { db, keeps } from '@/lib/db'
+import { zoneWrong } from '@/lib/markrule'
 import { pacCandles } from '@/lib/markets/pacifica'
 import { FIB_AT, fibAt } from './fib'
 import { heldOf, levelBand, lineBand, touchTol, zoneBand, type Bar, type Held } from './held'
@@ -86,8 +87,8 @@ function shapeOf(m: MarkInput): Omit<Mark, 'id' | 'symbol' | 'at'> {
     if (!priced(m.price2)) throw new Error('A zone needs two prices.')
     const lo = Math.min(m.price, m.price2)
     const hi = Math.max(m.price, m.price2)
-    if (hi / lo - 1 < 0.0005) throw new Error('A zone needs two different prices. For one price, mark a level.')
-    if (hi / lo - 1 > 0.25) throw new Error('A zone that wide is most of the chart. Draw it narrower.')
+    const wrong = zoneWrong(lo, hi)
+    if (wrong) throw new Error(wrong)
     return { kind, price: lo, price2: hi, t1: null, t2: null, text: null }
   }
   if (kind === 'trend') {
@@ -111,11 +112,18 @@ function shapeOf(m: MarkInput): Omit<Mark, 'id' | 'symbol' | 'at'> {
 }
 
 /** The marks standing on one market now, highest first. */
-export function marksOf(wallet: string, symbol: string): Mark[] {
+export const marksOf = (wallet: string, symbol: string): Mark[] => marksReader()(wallet, symbol)
+/** The same for many accounts one after another: the question is put together once. */
+export function marksReader(): typeof marksOf {
   table()
-  return db()
-    .prepare(`SELECT ${COLS} FROM chart_marks WHERE wallet = ? AND symbol = ? AND gone IS NULL ORDER BY price DESC`)
-    .all(wallet, symbolOf(symbol)) as Mark[]
+  const q = db().prepare(`SELECT ${COLS} FROM chart_marks WHERE wallet = ? AND symbol = ? AND gone IS NULL ORDER BY price DESC`)
+  return (wallet, symbol) => q.all(wallet, symbolOf(symbol)) as Mark[]
+}
+
+/** One of yours that stands now. */
+export function markOf(wallet: string, id: number): Mark | null {
+  table()
+  return (db().prepare(`SELECT ${COLS} FROM chart_marks WHERE id = ? AND wallet = ? AND gone IS NULL`).get(id, wallet) as Mark | undefined) ?? null
 }
 
 /** Marks a level (a price), or a zone, a line, a Fib or a note (`{ kind, … }`). */
@@ -132,14 +140,20 @@ export function addMark(wallet: string, symbol: string, input: number | MarkInpu
   return { id, symbol: s, ...shape, at: t }
 }
 
+/** One that a browser kept until a wallet connected there. It's here once, also when that's said twice, or when you had drawn the same here already. */
+export function bringMark(wallet: string, symbol: string, input: MarkInput): Mark {
+  const shape = shapeOf(input)
+  const parts = ['kind', 'price', 'price2', 't1', 't2', 'text'] as const
+  return marksOf(wallet, symbol).find(m => parts.every(k => m[k] === shape[k])) ?? addMark(wallet, symbol, input)
+}
+
 /**
  * Moves a mark: a level or a note to a new price (`number`), or any part of a zone, a line or a Fib (`{ price, price2,
  * t1, t2 }`). The old place ends now and a new mark starts, so trades taken before still read it where it stood.
  */
 export function moveMark(wallet: string, id: number, to: number | Partial<Omit<MarkInput, 'kind' | 'text'>>, t = Date.now()): Mark {
-  table()
   const d = db()
-  const cur = d.prepare(`SELECT ${COLS} FROM chart_marks WHERE id = ? AND wallet = ? AND gone IS NULL`).get(id, wallet) as Mark | undefined
+  const cur = markOf(wallet, id)
   if (!cur) throw new Error('That mark is gone.')
   const patch = typeof to === 'number' ? { price: to } : to
   if (typeof to === 'number' && !priced(to)) throw new Error('A mark needs a price.')

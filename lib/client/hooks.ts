@@ -85,11 +85,30 @@ async function getJson<T>(url: string): Promise<T> {
   return body as T
 }
 
-export async function post<T>(url: string, body: unknown): Promise<T> {
-  const r = await reach(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+/** `last`: it goes out even if you close the page this moment. */
+export async function post<T>(url: string, body: unknown, { ms, last }: { ms?: number; last?: boolean } = {}): Promise<T> {
+  const r = await reach(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), ...(last ? { keepalive: true } : {}) }, ms)
   const out = await r.json().catch(() => ({}))
-  if (!r.ok) throw new Error((out as { error?: string }).error ?? `Request failed (${r.status})`)
+  if (!r.ok) throw Object.assign(new Error((out as { error?: string }).error ?? `Request failed (${r.status})`), { status: r.status })
   return out as T
+}
+
+/** The server answered, and said no: asking again changes nothing. */
+export function refused(e: unknown): boolean {
+  const { status = 0 } = (e ?? {}) as { status?: number }
+  return status >= 400 && status < 500
+}
+
+/** Without an answer it's tried again after a moment, and once more: for what does no harm when it's said twice. */
+export async function surely<T>(work: () => Promise<T>, pauses: readonly number[] = [1_500, 5_000]): Promise<T> {
+  for (const ms of pauses)
+    try {
+      return await work()
+    } catch (e) {
+      if (refused(e)) throw e
+      await new Promise(r => setTimeout(r, ms))
+    }
+  return work()
 }
 
 export type Session = { wallet: string | null; guest: boolean }

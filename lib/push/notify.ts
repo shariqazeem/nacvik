@@ -10,10 +10,12 @@ import { money, signed } from '@/lib/agent/steps'
  * thing is never sent twice, and a deadline after which it isn't worth sending (an ask that has expired).
  * What sends one: your agent asks, your agent opens a trade on its own, a stop or take profit fills on one
  * of its trades (or Pacifica liquidates it), an order of yours that waited at a price fills or is taken back, and real
- * trading stops for the day. And, for whoever asked: your setup comes up, and your agent opens a practice trade on it.
+ * trading stops for the day. And, for whoever asked: your setup comes up, and your agent opens a practice trade on it, or
+ * price gets to a line you drew (lib/alerts.ts). For that last one no wallet is needed: "wallet" is then the random name a
+ * browser goes by.
  */
 
-export type NoticeKind = 'ask' | 'fill' | 'close' | 'order' | 'stop' | 'hello' | 'ready' | 'setup'
+export type NoticeKind = 'ask' | 'fill' | 'close' | 'order' | 'stop' | 'hello' | 'ready' | 'setup' | 'alert'
 export type Notice = {
   kind: NoticeKind
   /** Once only: a second notice with the same key is dropped. */
@@ -22,6 +24,8 @@ export type Notice = {
   body: string
   /** The page a tap opens. */
   url: string
+  /** When it happened (Unix seconds). Default: now. */
+  at?: number
   /** Not sent after this (Unix seconds). Default: an hour on. */
   until?: number
   /** A newer notice with the same tag replaces this one on the device. */
@@ -113,9 +117,10 @@ function checked(sub: PushSubscriptionInput): { endpoint: string; p256dh: string
 /**
  * This browser says yes, for this wallet. Telling it again is harmless (the screens do on every visit),
  * and a browser that signs in with another wallet moves to it. `replaces`: the subscription the browser
- * just swapped out (its service worker reports a new one). True when it's new for this wallet.
+ * just swapped out (its service worker reports a new one). True when it's new for this wallet. `hello`: the first notice's
+ * words, when it was turned on for one thing.
  */
-export function subscribe(wallet: string, sub: PushSubscriptionInput, replaces?: string | null): { added: boolean } {
+export function subscribe(wallet: string, sub: PushSubscriptionInput, replaces?: string | null, hello?: { title: string; body: string; url: string }): { added: boolean } {
   ensurePush()
   const s = checked(sub)
   const d = db()
@@ -123,7 +128,10 @@ export function subscribe(wallet: string, sub: PushSubscriptionInput, replaces?:
   const had = d.prepare('SELECT wallet FROM push_subs WHERE endpoint = ?').get(s.endpoint) as { wallet: string } | undefined
   const swapped = Boolean(replaces && replaces !== s.endpoint && d.prepare('SELECT 1 FROM push_subs WHERE endpoint = ? AND wallet = ?').get(replaces, wallet))
   d.transaction(() => {
-    if (replaces && replaces !== s.endpoint) d.prepare('DELETE FROM push_subs WHERE endpoint = ?').run(replaces)
+    if (replaces && replaces !== s.endpoint) {
+      d.prepare('DELETE FROM push_subs WHERE endpoint = ?').run(replaces)
+      d.prepare("UPDATE push_outbox SET endpoint = ? WHERE endpoint = ? AND status IN ('pending', 'sending')").run(s.endpoint, replaces)
+    }
     d.prepare(
       'INSERT INTO push_subs (endpoint, wallet, p256dh, auth, at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(endpoint) DO UPDATE SET wallet = excluded.wallet, p256dh = excluded.p256dh, auth = excluded.auth, at = excluded.at, fails = 0',
     ).run(s.endpoint, wallet, s.p256dh, s.auth, t)
@@ -135,11 +143,13 @@ export function subscribe(wallet: string, sub: PushSubscriptionInput, replaces?:
       kind: 'hello',
       key: `hello:${crypto.createHash('sha256').update(s.endpoint).digest('base64url').slice(0, 16)}:${t}`,
       endpoint: s.endpoint,
-      title: 'Notifications are on',
-      body: tellsPractice(wallet)
-        ? 'You’ll hear when your setup comes up, when your agent asks, and when a stop or take profit fills.'
-        : 'You’ll hear when your agent asks, when it opens a trade, when a stop or take profit fills, and if real trading stops for the day.',
-      url: '/agent',
+      title: hello?.title ?? 'Notifications are on',
+      body:
+        hello?.body ??
+        (tellsPractice(wallet)
+          ? 'You’ll hear when your setup comes up, when your agent asks, and when a stop or take profit fills.'
+          : 'You’ll hear when your agent asks, when it opens a trade, when a stop or take profit fills, and if real trading stops for the day.'),
+      url: hello?.url ?? '/agent',
       until: t + 600,
     })
   }
@@ -194,7 +204,7 @@ export function notify(wallet: string, n: Notice) {
       n.url,
       n.tag ?? null,
       n.endpoint ?? null,
-      t,
+      n.at ?? t,
       n.until ?? t + 3_600,
     )
   } catch (e) {
@@ -299,6 +309,29 @@ export function orderNotice(o: { id: number; symbol: string; title: string; body
     url: `/trade?m=${encodeURIComponent(`pac-${o.symbol}`)}`,
     until: now() + 6 * 3_600,
     tag: `at-price-${o.id}`,
+  }
+}
+
+const ago = (sec: number) => {
+  const m = Math.round(sec / 60)
+  const h = Math.round(sec / 3_600)
+  return m < 1 ? 'less than a minute' : m < 60 ? `${m} minute${m === 1 ? '' : 's'}` : h < 48 ? `${h} hour${h === 1 ? '' : 's'}` : `${Math.round(sec / 86_400)} days`
+}
+/** Where a tap on an alert leads: that market, with your line chosen. */
+export const alertUrl = (symbol: string, price: number) => `/trade?m=${encodeURIComponent(`pac-${symbol}`)}&line=${Number(price.toPrecision(8))}`
+
+/** Price got to a level, a zone or a line of yours that you asked about (lib/alerts.ts). What happened, and nothing about what to do. */
+export function alertNotice(o: { id: number; symbol: string; kind: 'level' | 'zone' | 'trend'; price: number; was: number; asked: number; met: number; told: number }): Notice {
+  return {
+    kind: 'alert',
+    key: `alert:${o.id}`,
+    title: `${o.symbol} got to your ${o.kind === 'trend' ? 'line' : o.kind} at ${px(o.price)}`,
+    body: `It was at ${px(o.was)} when you asked, ${ago(o.met - o.asked)} before.`,
+    url: alertUrl(o.symbol, o.price),
+    // A phone that was off gets it up to a day later, and says how long ago that was (public/sw.js).
+    at: o.met,
+    until: o.told + 86_400,
+    tag: `alert-${o.id}`,
   }
 }
 

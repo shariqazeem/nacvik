@@ -1,11 +1,17 @@
 /*
- * Nacvik's service worker, for notifications only: your setup comes up, your agent asks, opens a trade on its own, a
- * stop or take profit fills on one of its trades, or real trading stops for the day. The server sends a push, this shows
- * it, and a tap opens the page it names. No caching and no fetch handler: pages load the way they always do.
+ * Nacvik's service worker, for notifications only: price gets to a line you drew, your setup comes up, your agent asks,
+ * opens a trade on its own, a stop or take profit fills on one of its trades, or real trading stops for the day. The server
+ * sends a push, this shows it, and a tap opens the page it names. No caching and no fetch handler: pages load the way they always do.
  */
 
 self.addEventListener('install', () => self.skipWaiting())
 self.addEventListener('activate', event => event.waitUntil(self.clients.claim()))
+
+/** A price alert that comes late, to a phone that was off or after a pause of ours, says so. */
+const late = n => {
+  const min = n.kind === 'alert' && typeof n.at === 'number' ? (Date.now() / 1000 - n.at) / 60 : 0
+  return min <= 10 ? '' : `That was ${min < 90 ? `${Math.round(min)} minutes` : `${Math.round(min / 60)} hours`} ago. `
+}
 
 self.addEventListener('push', event => {
   let n = {}
@@ -15,7 +21,7 @@ self.addEventListener('push', event => {
     n = { body: event.data ? event.data.text() : '' }
   }
   const options = {
-    body: typeof n.body === 'string' ? n.body : '',
+    body: late(n) + (typeof n.body === 'string' ? n.body : ''),
     icon: '/icon-192.png',
     badge: '/badge-96.png',
     data: { url: typeof n.url === 'string' && n.url.startsWith('/') ? n.url : '/' },

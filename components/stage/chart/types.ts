@@ -75,7 +75,7 @@ export type Level = { price: number; at: number[]; role?: 'support' | 'resistanc
  * What you drew, as it's saved (lib/client/marks.ts). `pending`: not saved yet, so it's drawn dotted. `fixed`: the page
  * drew it to point something out, so there's nothing to take hold of or to choose.
  */
-export type Mark = { id: number | string; kind: MarkKind; price: number; price2?: number | null; t1?: number | null; t2?: number | null; text?: string | null; pending?: boolean; fixed?: boolean }
+export type Mark = { id: number | string; kind: MarkKind; price: number; price2?: number | null; t1?: number | null; t2?: number | null; text?: string | null; pending?: boolean; fixed?: boolean; /** An alert stands on it: at this price, or anywhere along a line. */ bell?: number | true }
 /** The parts of a mark you can hold: a level, a zone's low or high edge, the first or second point of a line or a Fib, a note. */
 export type MarkPart = 'p' | 'lo' | 'hi' | 'a' | 'b' | 'n'
 
