@@ -6,9 +6,14 @@ export const PARTS: Part[] = ['stop', 'target', 'entry']
 /** How long what a hand did stands while the page catches up, in milliseconds. */
 export const CATCH_UP = 700
 
-/** `given`: what the page last said. `mine`: a hand has moved it since. `aside`: how far its handle stands along the line, 0 to 2. */
-type Line = { p: Spring; a: Spring; held: Spring; aside: Spring; given: number | null; mine: boolean }
-const line = (): Line => ({ p: new Spring(0, 12, 1e-6), a: new Spring(0, 13, 0.004), held: new Spring(0, 14, 0.004), aside: new Spring(0, 11, 0.004), given: null, mine: false })
+/** So much room a line's words need beyond it, in pixels, or this share of a low chart. One in its place always has more. */
+const BEYOND = [31, 0.22] as const
+
+/** `given`: what the page last said. `mine`: a hand has moved it since. `aside`: how far its handle stands along the line, 0 to 2. `turn`: 1 once its words stand on the side of the price. */
+type Line = { p: Spring; a: Spring; held: Spring; aside: Spring; turn: Spring; given: number | null; mine: boolean }
+const line = (): Line => ({ p: new Spring(0, 12, 1e-6), a: new Spring(0, 13, 0.004), held: new Spring(0, 14, 0.004), aside: new Spring(0, 11, 0.004), turn: new Spring(0, 8, 0.004), given: null, mine: false })
+/** Whether a line has its words under it: they're on the side away from the price. */
+export const outward = (k: Part, side: Side) => (k === 'stop') === (side === 'long')
 
 const nameOf = (t: OnChart) => t.id ?? (t.kind === 'draft' || t.kind === 'order' ? 'draft' : `${t.by}:${t.openedAt ?? 0}`)
 
@@ -82,6 +87,7 @@ export class Lines {
       else l.p.set(price)
       l.a.go(1)
       if (atOnce || !goesOn) l.a.set(1)
+      if (!goesOn) l.turn.set(0)
     }
   }
 
@@ -108,6 +114,7 @@ export class Lines {
       if (k === 'target' && goesOn && l.a.to === 1 && (!l.p.still || jump(l.p.to, price))) l.p.go(price)
       else l.p.set(price)
       l.a.set(1)
+      if (!goesOn) l.turn.set(0)
     }
   }
   /** A hand puts a line here. `glide`: a key did. */
@@ -146,6 +153,25 @@ export class Lines {
     if (atOnce) for (const l of [stop, target]) l.aside.set(l.aside.to)
     return !stop.aside.still || !target.aside.still
   }
+  /**
+   * What lies beyond the chart is the page's, with words of its own: a line that waits at an edge has its words on the inside.
+   * `at`: where a price is on the screen. `from`, `to`: from where to where the chart goes there.
+   */
+  turn(at: (price: number) => number, from: number, to: number, atOnce: boolean): boolean {
+    const side = this.on?.side
+    if (!side) return false
+    const room = Math.min(BEYOND[0], (to - from) * BEYOND[1])
+    let busy = false
+    for (const k of PARTS) {
+      const { p, a, turn } = this.of[k]
+      const y = at(p.to)
+      turn.go((outward(k, side) ? to - y : y - from) < room + (turn.to ? 3 : -3) ? 1 : 0)
+      // Nobody has read them yet: they're where they belong from the start.
+      if (atOnce || Math.min(this.a.x, a.x, this.grow.x) < 0.5) turn.set(turn.to)
+      if (!turn.still) busy = true
+    }
+    return busy
+  }
   clear() {
     this.t = null
     this.keep = 0
@@ -162,7 +188,7 @@ export class Lines {
     for (const k of PARTS) {
       const l = this.of[k]
       l.held.go(held === k ? 1 : 0)
-      for (const s of [l.p, l.a, l.held, l.aside]) if (s.step(dt)) busy = true
+      for (const s of [l.p, l.a, l.held, l.aside, l.turn]) if (s.step(dt)) busy = true
     }
     if (this.t && this.a.still && this.a.x === 0) this.t = null
     return busy

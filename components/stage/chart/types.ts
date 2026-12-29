@@ -208,8 +208,9 @@ export type Handle = {
   aim: number
   from: number
   to: number
-  /** Its words go under its line, not over it. */
+  /** Its words go under its line, not over it. `turning`: they're on their way to its other side, and out of sight. */
   below: boolean
+  turning?: boolean
   held: boolean
   /** Only its words: it's under the finger itself, or under the words over the finger. */
   bare: boolean

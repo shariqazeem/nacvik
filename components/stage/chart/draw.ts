@@ -3,6 +3,7 @@ import { FIB, FIB_AT, fibAt } from '@/lib/agent/fib'
 import type { Candle } from '@/lib/markets/types'
 import { fading, placeOf, type View } from './camera'
 import type { Column, Label } from './column'
+import { outward } from './lines'
 import type { Over } from './overlay'
 import { across, candles, disc, dotted, endMark, figures, further, ringlet, roomFor, slanted, upright, wide, wire, words, type Pen } from './paint'
 import { clamp, decimals, mix, momentWords, priceWords, smooth, zoneOf } from './scale'
@@ -54,7 +55,7 @@ export type Frame = {
   wires: readonly ArrayLike<number>[]
   atOnce: boolean
   /** `open`: 0 while it's being set up, 1 once it runs. `entry`: where it went in. `held`: how much a hand has hold of a line. `covered`: a finger is on it, and its words stand over that. */
-  trade: { t: OnChart; a: number; open: number; grow: number; entry: number; lines: { part: Part; price: number; a: number; held: number; covered: boolean }[] } | null
+  trade: { t: OnChart; a: number; open: number; grow: number; entry: number; lines: { part: Part; price: number; a: number; held: number; covered: boolean; turned: boolean }[] } | null
   /** How high the words of its handles stand, each row of them: nothing else is written there. */
   taken: readonly number[]
   /** How much a trade that has only just ended still runs into the dot, as it did while it was open. */
@@ -326,10 +327,8 @@ export function draw(f: Frame) {
 
   // ---- what you drew, in ink ----
   // A trade's lines have words of their own at their end, a stop and a target on their far side: a Fib's names make room for them.
-  const theirs = (T?.lines ?? []).flatMap(l => {
-    const y = v.y(l.price)
-    return l.part === 'entry' ? [{ y, far: 9 }] : [{ y, far: 9 }, { y: y + (y > v.y(T!.entry) ? 25 : -25), far: 18 }]
-  })
+  const saidAt = (l: { part: Part; price: number; turned: boolean }) => clamp(v.y(l.price), top - 6, bottom + 6) + (outward(l.part, T!.t.side) !== l.turned ? 25 : -25)
+  const theirs = (T?.lines ?? []).flatMap(l => (l.part === 'entry' ? [{ y: v.y(l.price), far: 9 }] : [{ y: v.y(l.price), far: 9 }, { y: saidAt(l), far: 18 }]))
   const clearAt = (y: number) => mix(1, theirs.reduce((m, q) => Math.min(m, smooth((Math.abs(y - q.y) - q.far) / 1.5)), 1), T?.a ?? 0)
   /** Where they begin, for the line of the price itself. */
   const names: { y: number; x: number }[] = []
@@ -556,7 +555,7 @@ export function draw(f: Frame) {
     // How far each line of it keeps other words away: a stop and a target have words of their own, on their far side.
     const taken = past.lines.flatMap(l => {
       const y = v.y(l.price)
-      const own = l.part === 'entry' ? [] : [{ y: y + (y > v.y(past.entry) ? 25 : -25), far: 18, to: end + 130 }]
+      const own = l.part === 'entry' ? [] : [{ y: saidAt(l), far: 18, to: end + 130 }]
       return [{ y, far: 10, to: end }, ...own].filter(q => q.to > x1)
     })
     const clear = (y: number) => (y < top || y > bottom ? 0 : taken.reduce((m, q) => Math.min(m, smooth((Math.abs(y - q.y) - q.far) / 4)), 1))

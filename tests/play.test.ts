@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { bare, forHow, justPast, levelsThen, lineOf, lineWorth, priceOn, ranOf, wayOf, would, worthAt, worthThen, type Ran } from '../components/screens/past/play'
 import { ruleOf } from '../components/screens/past/rule'
+import { wire } from '../components/screens/past/Strand'
 import { dayOf } from '../components/screens/past/words'
 import { View } from '../components/stage/chart/camera'
 import { candles, type Pen } from '../components/stage/chart/paint'
@@ -354,4 +355,21 @@ test('a day goes without its year until it’s so long ago that you could take i
   const said = (day: string) => dayOf(Date.parse(day) / 1000, now, 'UTC')
   assert.deepEqual(['2027-01-04T00:10:00Z', '2027-01-03T23:50:00Z', '2026-12-24T12:00:00Z', '2026-03-10T12:00:00Z'].map(said), ['Today', 'Yesterday', '24 Dec', '10 Mar'])
   assert.equal(said('2026-03-09T12:00:00Z'), '9 Mar 2026')
+})
+
+test('a trade as a line: however much it was up, it stays under the day written over it, and a bigger one still goes higher', () => {
+  // How high the line itself goes, between its points too.
+  const top = (path: number[]) => {
+    const y = [...wire(path).d.matchAll(/[\d.]+ ([\d.]+)/g)].map(m => Number(m[1]))
+    let best = y[0]!
+    for (let i = 0; i + 3 < y.length; i += 3) for (let k = 0; k <= 1; k += 0.05) best = Math.min(best, (1 - k) ** 3 * y[i]! + 3 * (1 - k) ** 2 * k * y[i + 1]! + 3 * (1 - k) * k * k * y[i + 2]! + k ** 3 * y[i + 3]!)
+    return best
+  }
+  const best = [0.5, 1, 2, 3, 6, 40].map(r => top([0, r / 2, r, r, r, r, r / 2, -1]))
+  for (const [i, y] of best.entries()) {
+    assert.ok(y > 17.5, `${y}`)
+    if (i) assert.ok(y < best[i - 1]!, `${y} after ${best[i - 1]}`)
+  }
+  // Up to what it risked it's the same distance up as down.
+  assert.deepEqual([wire([0, 1]).end[1], wire([0, -1]).end[1]], [35, 73])
 })

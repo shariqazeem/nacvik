@@ -104,9 +104,31 @@ test('the prices shown: the candles in view, a level when it is near, and lines 
   near(plain.hi, hi)
   assert.ok(rangeOf(cs, 100, 200, { h: 400, near: [hi + 1] })!.hi >= hi + 1)
   near(rangeOf(cs, 100, 200, { h: 400, near: [hi * 2] })!.hi, hi)
-  // A stop far away waits at the edge: the candles keep a quarter of the height.
-  const far = rangeOf(cs, 100, 200, { h: 400, lines: [40] })!
-  near((hi - lo) / (far.hi - far.lo), 0.25, 0.01)
+  // The lines of a trade are there as long as the candles keep a quarter of the height.
+  const span = hi - lo
+  const share = (o: Parameters<typeof rangeOf>[3]) => (r => span / (r.hi - r.lo))(rangeOf(cs, 100, 200, o)!)
+  near(share({ h: 400, lines: [hi + span * 2.9] }), 1 / 3.9, 1e-6)
+  // One far away waits at the edge, and leaves the candles theirs, up to the room for its words there.
+  near(share({ h: 400, lines: [hi + span * 6] }), 1, 1e-6)
+  const far = rangeOf(cs, 100, 200, { h: 400, margin: 20, pin: 46, lines: [hi + span * 6] })!
+  near(((far.hi - hi) / (far.hi - far.lo)) * 400, 46, 0.5)
+  near(((lo - far.lo) / (far.hi - far.lo)) * 400, 20, 0.5)
+  // A target three times the price away takes nothing from the stop close by: that one is in its place, with its words.
+  const stop = lo - span * 0.2
+  const one = rangeOf(cs, 100, 200, { h: 400, margin: 20, pin: 46, lines: [stop, (lo + hi) / 2, hi + span * 9] })!
+  near(((stop - one.lo) / (one.hi - one.lo)) * 400, 46, 0.5)
+  near(((one.hi - hi) / (one.hi - one.lo)) * 400, 46, 0.5)
+  // As one goes further off, the scale never jumps: it gives way little by little.
+  for (const beside of [[], [lo - span * 0.7]]) {
+    let was: { lo: number; hi: number } | null = null
+    for (let d = 0; d < 8; d += 0.05) {
+      const r = rangeOf(cs, 100, 200, { h: 400, lines: [...beside, hi + span * d] })!
+      if (was) assert.ok(Math.abs(r.hi - was.hi) + Math.abs(r.lo - was.lo) < span * 0.13, `${beside.length} and one ${d} away`)
+      was = r
+    }
+    near(was!.hi, hi)
+    near(was!.lo, beside[0] ?? lo)
+  }
   // A line with words on it has room for them, whatever the candles do.
   const pins = rangeOf(cs, 100, 200, { h: 400, margin: 20, pin: 46, lines: [lo - 3, hi + 2] })!
   const px = 400 / (pins.hi - pins.lo)
@@ -1144,6 +1166,90 @@ test('where leverage closes you out is said in words only clear of what your sto
   const seen = new Set<boolean>()
   for (const side of ['long', 'short'] as const) for (const [phone, h] of [[true, 90], [true, 300], [false, 160], [false, 400]] as const) for (const stop of [0.004, 0.01, 0.02, 0.04, 0.055, 0.065]) seen.add(at(stop, side, phone, h))
   assert.deepEqual([...seen].sort(), [false, true], 'there when there is room, and only then')
+})
+
+test('a line that waits at an edge has its words inside, where the candles leave them room', () => {
+  const open = (side: 'long' | 'short', stop: number, target: number): OnChart => ({ kind: 'open', by: 'you', side, entry: LAST, stop: LAST * stop, target: LAST * target, openedAt: CS[380].ts, moves: ['stop', 'target'] })
+  const at = (w: ReturnType<typeof working>, key: string) => w.chart.handles().find(h => h.key === key)!
+  for (const phone of [false, true]) {
+    const box = phone ? { x: 0, y: 176, w: 370, h: 300 } : BOX
+    const [top, bottom] = [box.y, box.y + box.h]
+    for (const [side, stop, target, far] of [['long', 0.97, 3, 'target'], ['short', 1.03, 0.3, 'target'], ['long', 0.4, 1.03, 'stop'], ['short', 2.4, 0.97, 'stop']] as const) {
+      const w = working({ pull: false, rows: true, trade: open(side, stop, target) })
+      w.chart.place(box, phone ? { room: 130, dot: 8, step: 5, instant: true } : { room: 200, dot: 10, step: 8, instant: true })
+      w.rest()
+      for (const key of ['stop', 'target']) {
+        const q = at(w, key)
+        const under = (key === 'stop') === (side === 'long')
+        const what = `${side} ${key} ${phone ? 'phone' : 'laptop'}`
+        assert.equal(q.turning, undefined, what)
+        if (key === far) {
+          near(q.y, under ? bottom + 6 : top - 6, 0.01, what)
+          assert.equal(q.below, !under, `${what} waits at the edge`)
+          // Both its rows are inside, and no candle in view comes that far.
+          const row = q.y + (q.below ? 44 : -44)
+          assert.ok(row > top + 8 && row < bottom - 8, what)
+          const seen = CS.filter(c => w.chart.x(c.ts) > box.x + 80)
+          const candle = w.chart.y(under ? Math.min(...seen.map(c => c.l)) : Math.max(...seen.map(c => c.h)))
+          assert.ok(under ? candle < row - 5 : candle > row + 5, `${what}: ${candle} beside ${row}`)
+        } else {
+          near(q.y, w.chart.y(LAST * (key === 'stop' ? stop : target)), 0.01, what)
+          assert.equal(q.below, under, `${what} is in its place`)
+        }
+      }
+    }
+  }
+  // Drawn in, its words are where they belong from the first picture on. Moved to where it's seen, they change sides out of sight.
+  const w = working({ pull: false })
+  w.rest()
+  w.set({ trade: open('long', 0.97, 3) })
+  for (let i = 0; i < 90; i++) {
+    w.paint()
+    const q = at(w, 'target')
+    if (q?.a > 0.05) assert.deepEqual([q.below, q.turning], [true, undefined], `picture ${i}`)
+  }
+  w.set({ trade: open('long', 0.97, 1.02) })
+  let was = at(w, 'target')
+  let hid = 0
+  for (let i = 0; i < 200; i++) {
+    w.paint()
+    const q = at(w, 'target')
+    if (q.turning) hid++
+    if (q.below !== was.below) assert.ok(q.turning && hid > 5, 'it turns out of sight')
+    was = q
+  }
+  assert.deepEqual([was.below, was.turning], [false, undefined])
+  assert.ok(hid > 5 && hid < 40, `${hid} pictures`)
+  // In a hand its words stay on their side, however near the edge it takes the line, and over a finger they're over the finger.
+  w.rest()
+  const from = at(w, 'target')
+  w.chart.down(w.hand(from.x, from.y, { on: 'target' }))
+  for (let i = 1; i <= 80; i++) {
+    w.chart.move(w.hand(from.x, from.y + (BOX.y + 4 - from.y) * Math.min(1, i / 30)))
+    w.paint()
+    assert.deepEqual([at(w, 'target').below, at(w, 'target').turning], [false, undefined], `moved ${i}`)
+  }
+  assert.ok(at(w, 'target').y < BOX.y + 20)
+  w.chart.up(w.hand(from.x, BOX.y + 4))
+  w.rest()
+  w.set({ trade: open('long', 0.97, 3) })
+  w.rest()
+  const q = at(w, 'target')
+  assert.equal(q.below, true)
+  w.chart.down(w.hand(q.x, q.y, { on: 'target', kind: 'touch' }))
+  w.chart.move(w.hand(q.x, q.y + 30, { kind: 'touch' }))
+  w.paint(3)
+  assert.deepEqual([at(w, 'target').covered, at(w, 'target').below], [true, false])
+  w.chart.up(w.hand(q.x, q.y + 30, { kind: 'touch' }))
+})
+
+test('an order whose target waits at the edge: its own words stay clear of those', () => {
+  const order = (entry: number): OnChart => ({ kind: 'order', by: 'you', side: 'short', entry: LAST * entry, stop: LAST * entry * 1.01, target: LAST * 0.2, moves: ['stop', 'target', 'entry'] })
+  const w = working({ pull: true, rows: true, trade: order(1.01) })
+  w.rest()
+  const [entry, target] = ['entry', 'target'].map(k => w.chart.handles().find(h => h.key === k)!)
+  assert.equal(target.below, false, 'inside, at the lower edge')
+  near(entry.gap!, Math.abs(entry.y - target.y) - 44, 0.01)
 })
 
 test('a trade that is open has its lines, and only the ones named can be moved', () => {

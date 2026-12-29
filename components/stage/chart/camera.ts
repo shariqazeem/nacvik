@@ -135,9 +135,11 @@ export function stepToSee(first: number, end: number, width: number, own: number
 export const stepToFit = (candles: number, width: number, phone: boolean) => clamp((width * (phone ? 0.5 : 0.42)) / Math.max(1, candles), phone ? 2 : 2.4, phone ? 15 : 24)
 
 export type Range = { lo: number; hi: number }
+/** The lines of a trade may take so many times the height of the candles. */
+const MOST_LINES = 3
 /**
- * The prices to show: what the candles in view did, the lines of a trade, and a level when it's near. Lines far away
- * never press the candles flat: past a point they wait at the edge. `price` (when there's a dot to pull) always has
+ * The prices to show: what the candles in view did, the lines of a trade, and a level when it's near. A line far away
+ * never presses the candles flat: it waits at the edge, and takes no more there than its words need. `price` (when there's a dot to pull) always has
  * some chart above and below it. `margin`: pixels left free at both ends. `pin`: the same for a trade's lines, which
  * have words on them. `reach`: a price that counts like one of its lines, without the words.
  */
@@ -163,16 +165,23 @@ export function rangeOf(cs: Candle[], from: number, to: number, o: { lines?: num
   lo = Math.min(lo, ...near)
   hi = Math.max(hi, ...near)
   span = hi - lo
-  // The lines of a trade, as long as the candles keep a quarter of the height.
+  // The lines of a trade, the nearest first, as long as the candles keep a quarter of the height. One that's further away
+  // wouldn't be seen in its place anyway, so it leaves them theirs: at half as far again it takes nothing any more. In
+  // between it gives way little by little, or the scale would jump to and fro with every new high.
   const lines = (o.lines ?? []).filter(p => p > 0)
   const all = o.reach != null && o.reach > 0 ? [...lines, o.reach] : lines
-  const under = Math.max(0, lo - Math.min(lo, ...all))
-  const over = Math.max(0, Math.max(hi, ...all) - hi)
-  if (under + over > 0) {
-    const fit = Math.min(1, (span * 3) / (under + over))
-    lo -= under * fit
-    hi += over * fit
+  const most = span * MOST_LINES
+  let [under, over] = [0, 0]
+  for (const p of [...all].sort((a, b) => Math.max(lo - a, a - hi) - Math.max(lo - b, b - hi))) {
+    const [u, v] = [Math.max(under, lo - p), Math.max(over, p - hi)]
+    const has = under + over
+    const share = u + v <= most ? 1 : clamp(1 - (u + v - most) / (most / 2)) * ((most - has) / (u + v - has))
+    under += (u - under) * share
+    over += (v - over) * share
   }
+  const [low, high] = [lo, hi]
+  lo -= under
+  hi += over
   // Room to pull the dot either way.
   if (price != null) {
     const s = 0.17
@@ -184,7 +193,8 @@ export function rangeOf(cs: Candle[], from: number, to: number, o: { lines?: num
   // The margins are pixels, and how much price a pixel is depends on them: a few rounds and it holds still.
   const margin = Math.min(o.margin ?? 0, o.h * 0.2)
   const pin = Math.min(o.pin ?? margin, o.h * 0.25)
-  const drawn = lines.filter(p => p >= lo && p <= hi)
+  // What waits at an edge has its words there too, and the candles keep out of them.
+  const drawn = lines.flatMap(p => (p < lo ? [low] : p > hi ? [high] : [p]))
   let a = lo
   let b = hi
   for (let i = 0; i < 8; i++) {

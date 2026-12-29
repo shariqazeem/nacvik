@@ -5,7 +5,7 @@ import { isCalm } from './calm'
 import { cleaned, placeOf, speedOf, withPrice, type View } from './camera'
 import { Column } from './column'
 import { draw, endingAt, wayOf } from './draw'
-import { CATCH_UP, Lines, PARTS } from './lines'
+import { CATCH_UP, Lines, outward, PARTS } from './lines'
 import { remeasure, roomFor, type Pen } from './paint'
 import { clamp, mix, priceTicks, priceWords, smooth, timeTicks } from './scale'
 import { bounce, Shown, Spring } from './spring'
@@ -596,7 +596,10 @@ class StageChart implements Chart {
     this.at = { x, y: home + dy, a: there * (s.elsewhere ? quiet : 1 - (1 - quiet) * smooth((x - this.xe + 46) / 34)) }
     if (!n || box.h <= 24 || box.w <= 40) return busy
     // A line in your hand keeps its handle where you took it.
-    if (lines.on && !h && lines.spread(q => v.y(q), home, !this.painted)) busy = true
+    if (lines.on && !h) {
+      if (lines.spread(q => v.y(q), home, !this.painted)) busy = true
+      if (lines.turn(q => v.y(q), v.box.y, v.box.y + v.box.h, !this.painted)) busy = true
+    }
 
     const axis = 1 - quiet
     const scale = priceTicks(v.lo, v.hi, clamp(box.h / 84, 2, 7))
@@ -648,7 +651,7 @@ class StageChart implements Chart {
         open: lines.running.x,
         grow: lines.grow.x,
         entry: t.kind === 'draft' ? (price ?? t.entry) : t.kind !== 'past' && lines.has('entry') ? lines.of.entry.p.x : t.entry,
-        lines: PARTS.map(k => ({ part: k, price: lines.of[k].p.x, a: lines.of[k].a.x, held: lines.of[k].held.x, covered: this.covered(k) })),
+        lines: PARTS.map(k => ({ part: k, price: lines.of[k].p.x, a: lines.of[k].a.x, held: lines.of[k].held.x, covered: this.covered(k), turned: lines.of[k].turn.x > 0.5 })),
       },
       taken: this.wordsAt(),
       into: this.joined,
@@ -752,8 +755,9 @@ class StageChart implements Chart {
           aim: l.p.to,
           from,
           to,
-          // Its words are on the side away from the price, unless a thumb comes from below.
-          below: !covered && (k === 'stop') === (t.side === 'long'),
+          // Its words are on the side away from the price, unless it waits at an edge, or a thumb comes from below.
+          below: !covered && outward(k, t.side) !== l.turn.x > 0.5,
+          turning: (!covered && Math.abs(l.turn.x - 0.5) < 0.35) || undefined,
           held,
           bare: pulling,
           covered,
@@ -766,7 +770,7 @@ class StageChart implements Chart {
     }
     // The words at the price an order waits for stand between that and its target.
     const [entry, goal] = [out.find(q => q.key === 'entry'), out.find(q => q.key === 'target')]
-    if (entry && goal && !entry.covered) entry.gap = Math.abs(entry.y - goal.y)
+    if (entry && goal && !entry.covered) entry.gap = Math.abs(entry.y - goal.y) - (lines.of.target.turn.x > 0.5 ? 44 : 0)
     // What stands over a finger goes first: a handle beside the way isn't cut in two by it, and other words aren't under it.
     const over = out.find(q => q.covered)
     for (const q of over ? out : []) {

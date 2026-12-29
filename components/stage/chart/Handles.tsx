@@ -166,7 +166,7 @@ function dress(el: HTMLElement, h: Handle, said: Said | null, heard: Said | null
   for (const w of [b, more]) if (w.style.left !== left) w.style.left = left
   // Too long to stand clear of their own line: it stops for them.
   b.toggleAttribute('data-on', h.covered && at < 5)
-  ;[b, more].forEach((w, i) => w.toggleAttribute('data-off', (h.gap ?? Infinity) < CLEAR[i]!))
+  ;[b, more].forEach((w, i) => w.toggleAttribute('data-off', !!h.turning || (h.gap ?? Infinity) < CLEAR[i]!))
   // Your price has its words close by, as long as they stand beside it and not over it.
   const off = h.covered ? OVER : kind === 'entry' && at >= from - 2 ? 16 : 25
   css('--side', `${h.below ? off : -off}px`)
