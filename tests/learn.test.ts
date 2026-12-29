@@ -199,3 +199,13 @@ test('one way loses while the other pays: a finding with both numbers, and a rul
   assert.equal(learn(both.slice(1)).mistakes.find(x => x.key === 'side'), undefined)
   assert.equal(learn(both.map(x => ({ ...x, pnl: -1 }))).mistakes.find(x => x.key === 'side'), undefined)
 })
+
+test('what a finding came to adds up from what its trades show; the whole record stays exact', () => {
+  const up = (pnl: number) => trade({ pnl, stop: 98, exit: 98, reason: 'stop', hi: 112, lo: 98, ctx: { side: 'long', leverage: 3, riskPct: 0.1, stopPct: 0.02, ran: true } })
+  const l = learn([up(-0.3495), up(-0.4052)]) // −$0.35 and −$0.41 on the page, −$0.7547 behind the cents
+  const f = l.mistakes.find(m => m.key === 'gave-back')!
+  assert.equal(f.impact, -0.76)
+  assert.match(f.detail, /then lost \$0\.76\.$/)
+  assert.ok(Math.abs(l.pnl - -0.7547) < 1e-9)
+  assert.equal(learn([up(-0.004), up(-0.004)]).mistakes.find(m => m.key === 'gave-back'), undefined, 'two that show $0.00 cost nothing')
+})

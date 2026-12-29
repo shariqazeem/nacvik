@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { standing } from '../components/stage/places'
 import type { LoopIn } from '../components/stage/ring/ring'
+import { sizeHere } from '../components/stage/sizes'
 import type { Scene } from '../components/stage/types'
 import type { Candle } from '../lib/markets/types'
 
@@ -201,4 +202,22 @@ test('a climb too low to say anything is left out, and it can be lower once you 
   assert.ok(!at(276, false).flat, 'at 48 px it always does')
   assert.ok(at(220, true).flat, 'and with no room it never does')
   assert.ok(at(220, true).ring.R < at(265, true).ring.R, 'the ring is the small one then')
+})
+
+test('words that stand at a place for a moment take only their own size along when they go', () => {
+  const page = {}
+  const step = {}
+  const at = sizeHere()
+  assert.deepEqual(at.now, { w: 0, h: 0 })
+  at.is(page, { w: 121, h: 44 })
+  at.is(step, null) // it came and went before anything measured it
+  assert.equal(at.now.w, 121, 'the page’s own are still there')
+  at.is(step, { w: 191, h: 22 })
+  assert.equal(at.now.w, 191, 'the newest there count')
+  at.is(page, { w: 130, h: 44 })
+  assert.equal(at.now.w, 191, 'also when the ones under them grow')
+  at.is(step, null)
+  assert.deepEqual(at.now, { w: 130, h: 44 })
+  at.is(page, null)
+  assert.equal(at.now.w, 0)
 })

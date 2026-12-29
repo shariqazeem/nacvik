@@ -42,7 +42,7 @@ const { db, now: nowSec } = await import('../lib/db')
 const { ensureUser, positionsOf } = await import('../lib/practice/book')
 const { strategyOf, taughtOf, givenOf, draftOf } = await import('../lib/agent/taught')
 const teach = await import('../lib/agent/teach')
-const { agentOf, agentTick, relearn } = await import('../lib/agent/trader')
+const { agentOf, agentTick, relearn, relearnOlder } = await import('../lib/agent/trader')
 const { readinessFor } = await import('../lib/agent/gates')
 const { practiceFrom } = await import('../lib/agent/pairs')
 const { asItTrades, coached, correct, rulesFor, setRule } = await import('../lib/agent/coach')
@@ -825,6 +825,28 @@ test('one passed on to you stays until your trades write their own, and letting 
   chooseInherited(w, 'drop')
   relearn(w)
   assert.deepEqual([agentOf(w)?.status, agentOf(w)?.learned?.strategy, practiceFrom(w)], ['learning', null, 0])
+})
+
+test('findings kept by an older way are worked out again by themselves, once, and nothing else about it changes', () => {
+  const w = 'TaughtOlder11111111111111111111111111111111'
+  ensureUser(w)
+  traded(w)
+  relearn(w)
+  const is = agentOf(w)!
+  const older = (o: object, status = is.status) => db().prepare('UPDATE agents SET learned = ?, status = ? WHERE wallet = ?').run(JSON.stringify({ ...is.learned, v: undefined, ...o }), status, w)
+  // Whoever else in here is behind goes first; then nobody is.
+  for (let i = 0; i < 50 && relearnOlder(); i++);
+  assert.equal(relearnOlder(), null)
+  const found = { key: 'gave-back', title: 'Gave back a winner', detail: '', trades: [1, 2], impact: -0.7547 }
+  older({ mistakes: [found] })
+  const t = nowSec() + 3600
+  assert.equal(relearnOlder(t), w)
+  assert.deepEqual({ ...agentOf(w), updated_at: 0 }, { ...is, updated_at: 0 })
+  assert.equal(relearnOlder(t + 3600), null, 'once is enough')
+  // One you paused stays paused, whatever it holds.
+  older({ mistakes: [found] }, 'paused')
+  assert.equal(relearnOlder(t + 7200), null)
+  assert.equal(agentOf(w)!.status, 'paused')
 })
 
 test('with words, trades and one passed on, each choice goes to the one it names', async () => {

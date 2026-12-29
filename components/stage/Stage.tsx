@@ -8,6 +8,7 @@ import { cx, Go, Tip, useTo } from '@/components/ui/kit'
 import type { Tf } from '@/lib/markets/types'
 import { Handles, listen, useAllCandles, type Handle, type Mark, type Said } from './chart'
 import { SIZE_MS } from './chart/types'
+import { sizeHere } from './sizes'
 import { sceneNow, stage, useScene } from './useStage'
 import type { At, By, Id } from './types'
 import { watchWords } from './words'
@@ -183,8 +184,7 @@ function useOver(root: React.RefObject<HTMLDivElement | null>) {
 type Spot = 'you' | 'hint' | 'ring' | 'start' | 'yours' | 'its'
 
 /** Where words stand that belong to something on the stage: over, under or beside it. */
-const wide = { yours: 0, its: 0, ring: 0 }
-const high = { yours: 0, its: 0, ring: 0 }
+const here = { yours: sizeHere(), its: sizeHere(), ring: sizeHere() }
 function spot(at: Spot, s: At): string | null {
   const { dot, ring, climb, phone, E, W, colX } = s
   const by = (x: number, y: number, dx = 0, dy = 0) => `translate(${dx}%, ${dy}%) ${move(x, y)}`
@@ -207,12 +207,13 @@ function spot(at: Spot, s: At): string | null {
     case 'its': {
       if (!climb?.its.length) return null
       // Where its practice begins, or past the words under yours when there are few of those.
-      const past = climb.yours.length && wide.yours ? climb.yours[0].x - climb.r + wide.yours + (phone ? 16 : 28) : 0
+      const past = climb.yours.length && here.yours.now.w ? climb.yours[0].x - climb.r + here.yours.now.w + (phone ? 16 : 28) : 0
       if (!phone) return by(Math.max(climb.its[0].x - climb.r, past), climb.foot + 18)
       // On a low phone the ring's name can hang as low as these words. They end before it, and give way where there's no room for both.
       const name = ring.y + ring.out + 8
-      const most = wide.ring && name < climb.foot + 31 && name + high.ring > climb.foot + 12 ? W - E - wide.ring - 8 : Infinity
-      const least = past + wide.its
+      const { w, h } = here.ring.now
+      const most = w && name < climb.foot + 31 && name + h > climb.foot + 12 ? W - E - w - 8 : Infinity
+      const least = past + here.its.now.w
       return least - 8 > most ? null : by(Math.min(Math.max(climb.last.x + climb.r, least), most), climb.foot + 12, -100)
     }
   }
@@ -223,16 +224,16 @@ export function Beside({ at, className, children, ...rest }: { at: Spot; childre
   const el = useRef<HTMLDivElement>(null)
   // The words under the climb and the ring's name stand side by side, and need to know how wide the others are.
   useLayoutEffect(() => {
-    if (at !== 'yours' && at !== 'its' && at !== 'ring') return
+    const e = el.current
+    if (!e || (at !== 'yours' && at !== 'its' && at !== 'ring')) return
     const seen = new ResizeObserver(() => {
-      wide[at] = el.current?.offsetWidth ?? 0
-      high[at] = el.current?.offsetHeight ?? 0
+      here[at].is(e, { w: e.offsetWidth, h: e.offsetHeight })
       stage.wake()
     })
-    if (el.current) seen.observe(el.current)
+    seen.observe(e)
     return () => {
       seen.disconnect()
-      wide[at] = 0
+      here[at].is(e, null)
     }
   }, [at])
   useLayoutEffect(

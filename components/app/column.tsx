@@ -9,6 +9,7 @@ import { useSoon } from '@/components/screens/money/counted'
 import { useAsking, useReading } from '@/components/screens/money/reading'
 import { bring } from '@/lib/client/late'
 import { useAccount } from './account'
+import { standsIn } from './stands'
 
 /**
  * One thing to do, in the column on the right, over any page: connect a wallet, add USDC, let Nacvik place your orders,
@@ -111,8 +112,7 @@ export function useColumnState(path: string) {
     }
   }, [Steps, wanted, account, coming]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // You've just signed in: the way in stays where it is until what comes next is here, and until it's known whether you
-  // have trades to read. Someone who has none never sees that step.
+  // Whether you have trades to read is known a moment after you've signed in: until then nothing's said of it (./stands.ts).
   const first = asked === 'read'
   const { unsure } = useReading()
   useAsking(first && unsure)
@@ -125,8 +125,7 @@ export function useColumnState(path: string) {
   const was = useRef<StepName | null>(null)
   // (The list of wallets is wanted until the page knows who you are, and the store asks for what comes next in that same
   // moment: components/wallet/Core.tsx. So nothing else ever stands here in between.)
-  const signed = first && was.current === 'connect' && (!Steps || (unsure && !late))
-  const at: StepName | null = stranger ? null : signed ? 'connect' : asked === 'connect' || Steps ? asked : null
+  const { at, signed } = standsIn({ asked, was: was.current, stranger, steps: Steps != null, unsure, late })
   useEffect(() => void (was.current = at), [at])
   useSoon(asked === 'read' || signIn.asks === 'in')
 

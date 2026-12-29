@@ -198,6 +198,8 @@ test('its practice counts from the latest of them all, and never from earlier th
 
 test('the engine writes the older ones again one at a time, tries again after half an hour, and leaves those trading your words', () => {
   db().prepare('DELETE FROM agent_minds').run()
+  // What the tests above wrote by hand counts as kept by an older way, and would be worked out again too.
+  db().prepare('UPDATE agents SET learned = NULL').run()
   const [a, b, c] = ['One', 'Two', 'Words'].map(wallet)
   for (const [w, at] of [[a, 300], [b, 200], [c, 100]] as const) {
     keepMind(w, { ...S, v: undefined }, 7, S)

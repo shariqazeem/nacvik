@@ -74,7 +74,12 @@ export type Strategy = {
 /** `trades`: the ids of the trades it came from, when Claude pointed at them. */
 export type Rule = { key: string; text: string; why?: string; impact?: number; from?: string; trades?: number[] }
 
+/** How findings are worked out. What was kept by an older way is worked out again in the background (./trader.ts `relearnOlder`): 2 adds a sum up from what its trades show. */
+export const LEARN_V = 2
+
 export type Learned = {
+  /** The way it was worked out, `LEARN_V`. */
+  v?: number
   trades: number
   wins: number
   pnl: number
@@ -130,7 +135,9 @@ const byReason = (all: T[]) =>
 const money = (n: number) => `${n < 0 ? '−' : '+'}$${Math.abs(n).toFixed(2)}`
 const dollars = (n: number) => `$${Math.abs(n).toFixed(2)}`
 const pct = (f: number, dp = 1) => `${(f * 100).toFixed(dp).replace(/\.0$/, '')}%`
-const sum = (ts: T[]) => ts.reduce((s, t) => s + (t.pnl ?? 0), 0)
+const cents = (n: number) => Math.round(n * 100) / 100
+/** What some of them came to, added up from what each one shows: over −$0.35 and −$0.41 it says $0.76, whatever stands behind the cents. */
+const sum = (ts: T[]) => cents(ts.reduce((s, t) => s + cents(t.pnl ?? 0), 0))
 const won = (t: T) => (t.pnl ?? 0) > 0
 const winsOf = (ts: T[]) => ts.filter(won).length
 const ids = (ts: T[]) => ts.map(t => t.id)
@@ -439,7 +446,7 @@ function mistakes(all: T[]): Finding[] {
   }
 
   const gave = all.filter(gaveBack)
-  if (gave.length) {
+  if (sum(gave) < 0) {
     const one = gave.length === 1
     out.push({
       key: 'gave-back',
@@ -742,9 +749,10 @@ export function learn(closed: Position[]): Learned {
   const best = sourced(bestMoves(all))
   const needed = Math.max(0, MIN_TRADES - all.length)
   return {
+    v: LEARN_V,
     trades: all.length,
     wins: winsOf(all),
-    pnl: sum(all),
+    pnl: all.reduce((s, t) => s + (t.pnl ?? 0), 0),
     best,
     mistakes: bad,
     strategy: needed === 0 ? strategyFrom(all, best, bad) : null,

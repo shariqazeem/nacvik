@@ -117,7 +117,7 @@ html:has(.nv[data-menu]) { overflow: hidden }
 /* ---- a page ----
    What you read is on the left. What you do is in the column on the right, and ends in the main button, which is in the
    same place on every page. On a phone the thing is on top, the words under it, the button along the bottom. */
-.nv .page { position: relative; min-height: var(--H) }
+.nv .page { position: relative; min-height: var(--H); display: flow-root } /* the margin of what stands first stays inside it: past it, it pushed the whole frame down */
 .nv .main { display: flex; gap: 10px }
 .nv .main:not(:first-child) { margin-top: 20px }
 .nv .main .btn { flex: 1; min-width: 0; padding: 0 14px }

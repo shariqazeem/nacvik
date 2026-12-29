@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { standsIn } from '../components/app/stands'
 import { readingOf } from '../components/screens/money/reading'
 import { stepOf, waitOf } from '../components/screens/money/rise'
 
@@ -62,6 +63,31 @@ test('no answer, or an error, is said; an error it is past is not', () => {
   assert.equal(readingOf(false, null, null, true).failed, false)
   assert.equal(readingOf(false, me(0, { error: 'x', syncedAt: null })).failed, true)
   assert.equal(readingOf(false, me(0, { error: 'x', running: true, syncedAt: null })).failed, false)
+})
+
+test('the step that reads them comes once it is known whether there are any', () => {
+  const says = (now: Partial<Parameters<typeof standsIn>[0]>) => {
+    const { at, signed } = standsIn({ asked: 'read', was: null, stranger: false, steps: true, unsure: true, late: false, ...now })
+    return signed ? `${at}, kept` : at
+  }
+  // The page opened signed in: it stays as it is, and only what there is to say comes over it.
+  assert.equal(says({}), null)
+  assert.equal(says({ steps: false, unsure: false }), null)
+  assert.equal(says({ unsure: false }), 'read')
+  assert.equal(says({ late: true }), 'read', 'it takes long: then it says that it reads')
+  // You've just signed: the way in stays until then.
+  assert.equal(says({ was: 'connect' }), 'connect, kept')
+  assert.equal(says({ was: 'connect', steps: false, unsure: false }), 'connect, kept')
+  assert.equal(says({ was: 'connect', unsure: false }), 'read')
+  assert.equal(says({ was: 'connect', late: true }), 'read')
+  // Once it stands there it stays.
+  assert.equal(says({ was: 'read' }), 'read')
+  // Nothing else waits for that, only for its drawings; and without an account the way in comes first.
+  assert.equal(says({ asked: 'deposit' }), 'deposit')
+  assert.equal(says({ asked: 'deposit', steps: false }), null)
+  assert.equal(says({ asked: 'connect', steps: false }), 'connect')
+  assert.equal(says({ asked: 'deposit', stranger: true }), null)
+  assert.equal(says({ asked: null }), null)
 })
 
 const all = (to: number) => {

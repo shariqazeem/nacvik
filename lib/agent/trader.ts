@@ -6,7 +6,7 @@ import { lessonsOf } from '@/lib/live/realtrades'
 import { skillsFrom } from './skills'
 import { callSize } from '@/lib/live/callsize'
 import type { Side } from '@/lib/practice/math'
-import { learn, noteFor, type Learned, type Strategy } from './learn'
+import { learn, LEARN_V, noteFor, type Learned, type Strategy } from './learn'
 import { decide } from './decide'
 import { goesWith, overAlready, readMarket, tradeContext } from './read'
 import { movedBy, olderMinds, overlay, refreshMind } from './mind'
@@ -106,15 +106,20 @@ export function relearn(wallet: string): Learned {
   return learned
 }
 
+/** The accounts whose findings were kept by an older way of working them out. A paused agent waits for your next trade, which starts it again anyway. */
+const olderFindings = () =>
+  (db().prepare("SELECT wallet FROM agents WHERE status IN ('learning', 'trading') AND learned IS NOT NULL AND COALESCE(json_extract(learned, '$.v'), 1) < ? AND substr(wallet, 1, 6) != 'guest_' ORDER BY updated_at DESC LIMIT 1000").all(LEARN_V) as { wallet: string }[]).map(r => r.wallet)
+
 const wroteAgain = new Map<string, number>()
 /**
  * One strategy Claude wrote under older writing rules (./mind.ts), written again in the background: the engine's, one a
  * minute, so a deploy never asks Claude for all of them at once. One it couldn't write is tried again after half an
- * hour, and one you put aside for a strategy in your own words is written again when you go back to it. Whose it was,
- * or null when none is left.
+ * hour, and one you put aside for a strategy in your own words is written again when you go back to it. After those,
+ * findings kept by an older way of working them out, one a minute too. Whose it was, or null when none is left.
  */
 export function relearnOlder(t = now()): string | null {
-  const w = olderMinds().find(x => t - (wroteAgain.get(x) ?? 0) >= 1800 && tradesBy(x) !== 'given')
+  const due = (x: string) => t - (wroteAgain.get(x) ?? 0) >= 1800
+  const w = olderMinds().find(x => due(x) && tradesBy(x) !== 'given') ?? olderFindings().find(due)
   if (!w) return null
   wroteAgain.set(w, t)
   relearn(w)
