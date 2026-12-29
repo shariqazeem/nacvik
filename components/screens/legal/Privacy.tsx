@@ -48,7 +48,7 @@ export function Privacy() {
 
       <Part id="words" title="Typing a strategy without a wallet">
         <p>
-          <Go className="link" href="/agent/words">Your own words</Go> work without signing in too. Our server sends what you typed to Claude, which writes it as rules, and tests those rules on past prices. None of it is written to our database. It’s held in our server’s memory for a day, so the same words needn’t be read twice, and then it’s gone. A wallet address in it is taken out before Claude reads it. Connect a wallet within half an hour and it becomes your agent’s draft.
+          <Go className="link" href="/agent/words">Your own words</Go> work without signing in too. Our server sends what you typed to Claude, with the candle size of your chart and how far your clock is from UTC. Claude writes it as rules, and we test those on past prices. None of it is written to our database. It’s held in our server’s memory for a day, so the same words needn’t be read twice, and then it’s gone. A wallet address in it is taken out before Claude reads it. Connect a wallet within half an hour and it becomes your agent’s draft.
         </p>
       </Part>
 

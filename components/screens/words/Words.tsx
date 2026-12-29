@@ -12,7 +12,7 @@ import { useHere } from '@/lib/client/here'
 import { useMine } from '../agent/mine'
 import { NOBODY } from '../agent/nobody'
 import { UnderRing } from '../agent/UnderRing'
-import { count, wholeWords } from '../past/words'
+import { count, fewWords, wholeWords, within } from '../past/words'
 import { Month } from '../rules/Line'
 import { runOf, scaleOf, type Run } from '../rules/run'
 import { Tested } from '../rules/Tested'
@@ -80,6 +80,9 @@ export function Words() {
   const tried = useMemo(() => (run ? runOf(run) : null), [run])
   const scale = useMemo(() => scaleOf([tried, now].filter((x): x is Run => x != null)), [tried, now])
 
+  // How much of the balance a trade takes is only worth a word when you said it: with your money it starts at $25 whatever you say.
+  const rules = shown?.rules.filter(r => !(r.key === 'size' && r.from === 'basics')) ?? []
+
   // ---- giving it ----
   const testing = v.real.test != null && v.real.test.endedAt == null
   const counts = (mine.me?.agent.stats.trades ?? 0) > 0
@@ -90,6 +93,7 @@ export function Words() {
     if (here()) router.push(to('/agent'))
   }
 
+  const nothing = run != null && !run.trades && !run.open
   const main = !shown ? (
     w.closed ? (
       v.signedIn && !v.guest ? (
@@ -106,6 +110,9 @@ export function Words() {
         Try it
       </Btn>
     )
+  ) : nothing && !(v.signedIn && !v.guest) ? (
+    // It never went in: there's nothing to take along yet but the words themselves.
+    <Btn onPress={change}>Change your words</Btn>
   ) : (
     <>
       {w.yours ? (
@@ -135,16 +142,16 @@ export function Words() {
           <div className="one-screen">
             <section className="heard" aria-label="What it read">
               <p className="sentence">
-                {shown.rules.map((r, i) => (
+                {rules.map((r, i) => (
                   <span key={r.key} className={cx(r.from === 'basics' && 'add')} style={vars({ '--i': i })}>
                     {r.from === 'basics' && <span className="sr">You didn’t say: </span>}
                     {wholeWords(r.text.replace(/, inside your limits/, ''))}{' '}
                   </span>
                 ))}
               </p>
-              {shown.rules.some(r => r.from === 'basics') && (
-                <p className="grey-is" aria-hidden>
-                  In grey, what you didn’t say.
+              {rules.some(r => r.from === 'basics') && (
+                <p className="grey-is">
+                  <span aria-hidden>In grey, what you didn’t say. </span>It keeps to these rules until you change them.
                 </p>
               )}
               <Notes read={shown} />
@@ -165,7 +172,7 @@ export function Words() {
 
       <Do>
         <div className="order" aria-live="polite">
-          {shown && <Result run={run} failed={w.failed} older={w.older} now={its ? its.pnl : null} />}
+          {shown && <Result run={run} failed={w.failed} older={w.older} now={its ? its.pnl : null} out={shown.leftOut.map(x => x.what)} />}
         </div>
         <Wrong>{w.wrong}</Wrong>
         <Main>{main}</Main>
@@ -252,7 +259,7 @@ function Notes({ read }: { read: Read }) {
 }
 
 /** What it would have made. `now`: what its own rules made there. */
-function Result({ run, failed, older, now }: { run: WordsRun | null | undefined; failed: boolean; older: boolean; now: number | null }) {
+function Result({ run, failed, older, now, out }: { run: WordsRun | null | undefined; failed: boolean; older: boolean; now: number | null; out: string[] }) {
   if (failed || run === null) return <p>It couldn’t try them on past prices just now. It tries again once you give it.</p>
   if (!run) return <p className="lead">{older ? 'These look further back, so it’s reading older prices first. A minute or two.' : 'Trying them on the last 30 days of prices.'}</p>
   return (
@@ -267,13 +274,17 @@ function Result({ run, failed, older, now }: { run: WordsRun | null | undefined;
             <span>
               {count(run.trades, 'trade')} of {cash(run.marginUsd)} at {run.leverage}×, {run.wins} won.
             </span>{' '}
-            {run.worstDay != null && run.worstDay < 0 && <span>Worst day {usd(run.worstDay, { sign: true })}.</span>}
+            {fewWords(run.trades) ? <span>{fewWords(run.trades)}</span> : run.worstDay != null && run.worstDay < 0 && <span>Worst day {usd(run.worstDay, { sign: true })}.</span>}
           </>
+        ) : run.open ? (
+          `Its only trade on ${andList(run.markets)} is still open.`
         ) : (
-          `It found no trade like these on ${andList(run.markets)}.`
+          `It found no trade like these on ${andList(run.markets)}.${run.held ? ` ${run.held}` : ''}`
         )}
         {now != null && <span className="now"> Its rules now made {usd(now, { sign: true })} there.</span>}
       </p>
+      {/* On a phone the button covers what stands under the rules: what it left out is said with the result. */}
+      {out.length > 0 && <p className="sub tall">Not in it: {within(andList(out))}.</p>}
     </>
   )
 }

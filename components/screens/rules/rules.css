@@ -89,6 +89,8 @@
 .nv .tested { padding-top: 22px }
 .nv .tested h2 > span { font-size: var(--s); font-weight: 450; letter-spacing: 0; color: var(--grey); margin-left: 12px }
 .nv .tested .strands { padding-bottom: 0 }
+.nv .tested .strands li { height: 148px }
+.nv .tested .strands small { position: absolute; left: 0; top: 129px; font-size: 13.5px; line-height: 18px; color: var(--grey); white-space: nowrap }
 .nv .tested .sub { max-width: 640px; margin: 14px 0 0 }
 
 /* ---- in the column: whose they are ---- */

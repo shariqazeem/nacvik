@@ -43,7 +43,7 @@ test('one from your chart stands first, says what it did like the others, and is
   assert.equal(captionOf(at([from({ stands: 'failed' })])[0], 'WIF'), 'Its last 30 days didn’t load. Trying again.')
   const view: SetupView = { ...views[0], key, run: { ...views[0].run!, markets: ['SOL', 'WIF'] } }
   const [there] = at([from({ view })])
-  assert.deepEqual([there.stands, there.did!.pnl, whenOf(there)], ['here', 1.2, 'last 30 days'])
+  assert.deepEqual([there.stands, there.did!.pnl, whenOf(there)], ['here', 1.2, '30 days'])
   // The one it goes by: with its rules as they are now, and first of two.
   const mine = did([trade('WIF', -2)])
   const two = at([from({ view }), from({ key: 'rsi14-1h-SOL' })], { on: key, now: { did: mine, stands: 'here' } })
@@ -77,7 +77,7 @@ test('it opens on the one asked for, on the one your agent goes by, or on the fi
 
 test('what a setup did: here, being worked out, or not to be had', () => {
   const [a, b] = choicesOf(views, false, NOBODYS)
-  assert.deepEqual([a.stands, a.did!.list[0].symbol, a.did!.pnl, whenOf(a)], ['here', 'SOL', 1.2, 'last 30 days'])
+  assert.deepEqual([a.stands, a.did!.list[0].symbol, a.did!.pnl, whenOf(a)], ['here', 'SOL', 1.2, '30 days'])
   assert.deepEqual([b.stands, b.did, whenOf(b), captionOf(b, 'SOL')], ['trying', null, 'the last 30 days, in a moment', 'Working out the trades it would have made.'])
   assert.equal(captionOf(choicesOf(undefined, true, NOBODYS)[0], 'SOL'), 'Its last 30 days didn’t load. Trying again.')
 })
@@ -123,8 +123,9 @@ test('its words: what the picture is, and what it came to', () => {
   assert.equal(captionOf(c, 'BTC'), 'The thread is its one trade on BTC, −$2.00.')
   assert.equal(captionOf(c, 'ETH'), 'It found no trade like these on ETH.')
   assert.equal(captionOf({ ...c, did: did([]) }, 'SOL'), 'It found no trade like these on BTC, SOL and ETH in the last 30 days.')
-  assert.equal(factsOf(d), '3 trades of $25 at 3×, 1 won, after fees.')
-  assert.equal(factsOf(d, true), '3 trades of $25 at 3×, 1 won.')
+  assert.equal(factsOf(d), '3 trades of $25 at 3×, 1 won, after fees. Too few to tell from luck.')
+  assert.equal(factsOf(d, true), '3 trades of $25 at 3×, 1 won. Too few to tell from luck.')
+  assert.equal(factsOf({ ...d, trades: 10 }, true), '10 trades of $25 at 3×, 1 won.')
   assert.equal(factsOf(did([])), null)
   assert.equal(whenOf({ did: did([]), stands: 'here' }), 'no trades in 30 days')
   // On a phone: how much of it is on this market, unless that's all of it.

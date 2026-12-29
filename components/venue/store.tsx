@@ -15,7 +15,7 @@ import { TEST_DAYS, type TestPlan } from '@/lib/live/livetest'
 import { step } from '@/components/app/back'
 import { useSignIn } from '@/components/wallet/Wallet'
 import { fillOf, goneOf } from './gone'
-import { isDeclared } from './lib'
+import { isDeclared, OurFee } from './lib'
 import { EXAMPLE_TX, EXAMPLE_WALLET_USDC, exampleReal, readPreview, type Preview } from './preview'
 
 /**
@@ -248,6 +248,7 @@ export function VenueProvider({ children }: { children: ReactNode }) {
 
   // The last balance Pacifica gave: a moment when it doesn't answer never shows $0.00.
   const keptAccount = useRef<{ wallet: string | null; account: RealView['account'] }>({ wallet: null, account: null })
+  const ours = useContext(OurFee)
   const real: RealView = useMemo(() => {
     if (pv) return pv
     if (live.data) {
@@ -266,7 +267,8 @@ export function VenueProvider({ children }: { children: ReactNode }) {
       agentMode: 'off',
       limits: REAL_LIMITS,
       size: sizeOut(),
-      builder: null,
+      // What an order would pay on top of the exchange's: said before you connect, not after.
+      builder: ours && { ...ours, approved: false },
       mine: { now: MY_DEFAULTS, next: null },
       today: { pnl: 0, stopped: false, mineStopped: false, stopUsd: null, agentStopUsd: REAL_LIMITS.dailyLossUsd },
       positions: [],
@@ -275,7 +277,7 @@ export function VenueProvider({ children }: { children: ReactNode }) {
       proposals: [],
       activity: [],
     }
-  }, [pv, live.data, signedIn, guest, wallet])
+  }, [pv, live.data, signedIn, guest, wallet, ours])
   const funded = (real.account?.balance ?? 0) > 0 || (real.account?.equity ?? 0) > 0
   const approved = real.key.bound
 

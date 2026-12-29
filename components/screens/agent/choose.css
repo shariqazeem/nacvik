@@ -1,6 +1,7 @@
 /* Picking what your agent trades: only what no other page has. The frame, the list and the type are app/nacvik.css. */
 
-.nv .picking > .caption { position: absolute; left: var(--edge); top: 143px; text-wrap: balance; max-width: calc(100vw - var(--edge) * 2 - var(--C) - 56px); color: var(--grey) }
+.nv .picking > .caption { position: absolute; left: var(--edge); top: 143px; text-wrap: balance; max-width: calc(100vw - var(--edge) * 2 - var(--C) - 56px); color: var(--grey); transition: opacity .15s }
+.nv .picking > .caption.gives-way { opacity: 0 }
 .nv .setups .picks { margin-top: 0 }
 .nv .setups .more p + p { font-size: var(--s); color: var(--grey); margin-top: 7px }
 .nv .setups .more .link { color: var(--ink); white-space: nowrap }

@@ -13,6 +13,8 @@ export const useStrangersTry = () => useContext(StrangersTry)
 /** Whether they may type how they trade, and see what that did (lib/open.ts). */
 export const WordsOpen = createContext(true)
 export const useWordsOpen = () => useContext(WordsOpen)
+/** What Nacvik takes of an order (lib/live/builder.ts), for someone whose account nobody has read yet. Null where it takes nothing. */
+export const OurFee = createContext<{ fee: number; words: string } | null>(null)
 
 // ---- the agent's read of a chart -----------------------------------------------------------------
 

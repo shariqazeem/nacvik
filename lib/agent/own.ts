@@ -126,7 +126,7 @@ export const SPEC: Record<OwnOf, { unit: Unit; n?: Range; k?: Range }> = {
 }
 
 /** Read off the UTC day's 15-minute candles, whatever chart was named beside them. */
-const OF_DAY: readonly OwnOf[] = ['vwap', 'today-open', 'today-high', 'today-low', 'yesterday-high', 'yesterday-low', 'yesterday-close']
+export const OF_DAY: readonly OwnOf[] = ['vwap', 'today-open', 'today-high', 'today-low', 'yesterday-high', 'yesterday-low', 'yesterday-close']
 export const frameOf = (v: OwnValue): OwnTf => (OF_DAY.includes(v.of) ? '15m' : v.tf)
 export const lengthOf = (v: OwnValue): number => v.n ?? SPEC[v.of].n?.[0] ?? 0
 export const factorOf = (v: OwnValue): number => v.k ?? SPEC[v.of].k?.[0] ?? 0
@@ -304,6 +304,11 @@ function said(lists: OwnSide, past?: boolean): string {
   const text = lists.map(list).join(', or when ')
   return chart && chart !== 'mixed' ? `${text}${lists.flat().length > 1 ? ',' : ''} on ${CHART[chart]}` : text
 }
+
+/** One value by its name, as in a condition: "RSI", "price", "the 9 EMA". */
+export const valueWords = (v: OwnValue): string => nameOf(v, undefined, false)
+/** One of several conditions on its own: "RSI is under 20", and its chart when they aren't all on one. */
+export const condWords = (c: OwnCond, all: OwnCond[]): string => (new Set(all.map(oneChart)).size > 1 ? said([[c]]) : oneWords(c, { on: false }))
 
 /** Everything one side waits for: "the 9 EMA crosses above the 21 EMA and RSI is under 40, on the 1-hour chart". Null when it names nothing. */
 export const whenWords = (own: Own, side: 'long' | 'short'): string | null => (own[side]?.length ? said(own[side]!) : null)

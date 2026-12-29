@@ -13,7 +13,7 @@ export function Head({ symbol, price, change, when, onMarket }: { symbol: string
         <Down />
       </button>
       {price != null && <span className="at num">{priceWords(price)}</span>}
-      {price != null && change != null && <span className={cx('day num', tone(change * 100))}>{pct(change, { sign: true })}</span>}
+      {price != null && change != null && <span className={cx('day num', tone(change * 100))}>{pct(change, { sign: true })}{!when && <small> 24h</small>}</span>}
       {when && <span className="when num">{when}</span>}
     </div>
   )

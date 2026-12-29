@@ -37,12 +37,12 @@ type Ink = { color: string; w: number; a: number; dash?: number[] }
 
 /**
  * What a line of it is drawn with. It's all ink, like everything of yours: an average is broader and paler the more
- * candles it takes in, so the slow one is seen to be the slow one. `th`: the how-manieth of its kind.
+ * candles it takes in, so the slow one is seen to be the slow one. The fastest on the chart is in ink, whatever its
+ * length: two of them never look alike. `th`: the how-manieth of its kind, and of the averages the how-fastest.
  */
 function inkOf(C: Look, s: Study, as: Drawn['as'], th: number): Ink {
-  if (s.kind === 'ema' || s.kind === 'sma') {
-    const n = lengthsOf(s).n ?? 0
-    const [color, w, a] = n <= 12 ? ([C.ink, 1.25, 1] as const) : n <= 34 ? ([C.grey, 2.5, 0.7] as const) : n <= 120 ? ([C.grey, 3.5, 0.5] as const) : ([C.grey, 5, 0.38] as const)
+  if (average(s)) {
+    const [color, w, a] = [[C.ink, 1.25, 1], [C.grey, 2.5, 0.7], [C.grey, 3.75, 0.48], [C.grey, 5, 0.36]][Math.min(3, th)] as [string, number, number]
     return { color, w, a, dash: s.kind === 'sma' ? [w * 3.4, w * 1.8] : undefined }
   }
   if (as === 'thin') return { color: C.grey, w: 1.1, a: 0.9, dash: [4, 3] }
@@ -52,8 +52,12 @@ function inkOf(C: Look, s: Study, as: Drawn['as'], th: number): Ink {
   if (STUDIES[s.kind].strip) return th ? { color: C.grey, w: 1.5 + th * 0.75, a: 1 / th } : { color: C.ink, w: 1.5, a: 1 }
   return { color: C.grey, w: 1.25, a: 1 }
 }
-/** How many of its kind came before it. */
-const thOf = (st: Studies, q: On) => [...st.on.values()].filter(o => o.s.kind === q.s.kind && o.a.to).findIndex(o => o === q)
+const average = (s: Study) => s.kind === 'ema' || s.kind === 'sma'
+/** How many of its kind came before it; of the averages, both kinds together, how many are faster. */
+const thOf = (st: Studies, q: On) => {
+  const on = [...st.on.values()].filter(o => (o.a.to || o === q) && (average(q.s) ? average(o.s) : o.s.kind === q.s.kind))
+  return (average(q.s) ? on.sort((a, b) => (lengthsOf(a.s).n ?? 0) - (lengthsOf(b.s).n ?? 0)) : on).indexOf(q)
+}
 
 const see = (color: string, a: number) => (/^#[0-9a-f]{6}$/i.test(color) ? `${color}${Math.round(clamp(a) * 255).toString(16).padStart(2, '0')}` : color)
 /** A colour that's there as much as the candles are: it comes in at the left, and goes out under the prices. */
@@ -203,12 +207,12 @@ export function overlaid(o: Over) {
   const { look: C, g } = p
   const { cs } = v
   // The broad pale ones lie under the thin dark ones.
-  const list = [...st.on.values()].filter(q => !STUDIES[q.s.kind].strip).map(q => ({ q, wide: inkOf(C, q.s, 'line', 0).w }))
-  for (const { q } of list.sort((a, b) => b.wide - a.wide)) {
+  const list = [...st.on.values()].filter(q => !STUDIES[q.s.kind].strip).map(q => ({ q, th: Math.max(0, thOf(st, q)), wide: inkOf(C, q.s, 'line', Math.max(0, thOf(st, q))).w }))
+  for (const { q, th } of list.sort((a, b) => b.wide - a.wide)) {
     const a = q.a.x * o.axis * o.fresh
     if (a <= 0.004) continue
     for (const d of q.pieces) {
-      const ink = inkOf(C, q.s, d.as, 0)
+      const ink = inkOf(C, q.s, d.as, th)
       if (d.as === 'steps') {
         // As far as its day goes, and today's on to its number.
         const [from, to] = shown(o)

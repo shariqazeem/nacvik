@@ -2,6 +2,7 @@ import Anthropic from '@anthropic-ai/sdk'
 import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod'
 import { z } from 'zod'
 import { deadline } from '@/lib/deadline'
+import { zoneName, type Around } from './around'
 import { askHourly, spend, triedDaily, triedHourly, wordsHourly, type ClaudeKind, type Purse } from './budget'
 import { asSentence, minus } from './plain'
 import { OWN_IS, OWN_OF, OWN_TF } from './own'
@@ -125,6 +126,7 @@ export const WordsDraft = z.object({
   ok: z.boolean().describe('true when my words say when to go in. false when they don\'t describe a way to trade.'),
   ask: z.string().describe('When ok is false: one short sentence telling me what to add, under 110 characters. Empty when ok is true.'),
   headline: z.string().describe('My strategy in one plain sentence, under 100 characters, as I said it. No numbers I didn\'t give, and nothing that is in leftOut.'),
+  chart: z.enum(['named', 'not named']).describe('not named: `conditions` stand on the chart I have open, because my words name none for any of them. named: they do for at least one, or there are no conditions.'),
   entry: z.enum([...WAYS, 'own']).describe(`What finds the setups. ${WAYS_TOLD} Pick one of these four, all on 15-minute candles, only when my words mean just that. own: my words name anything else, so \`conditions\` is the way in.`),
   entryIs: z.enum(['what I said', 'the closest']).describe('the closest: my words name a way in that neither the four nor `conditions` can say (a pattern that takes an eye, the order book), so entry is only the nearest to it. Say what it does instead in leftOut.'),
   conditions: z
@@ -162,7 +164,8 @@ export const WordsDraft = z.object({
     )
     .describe('Only what my words ask for that the fields above can\'t hold, including a way in that is only the closest. Never something I didn\'t say: numbers I left out are filled in later, and I see them. Empty when they hold everything I asked.'),
 })
-export type WordsDraft = z.infer<typeof WordsDraft>
+/** One read before it was asked which chart they were on has no `chart`. */
+export type WordsDraft = Omit<z.infer<typeof WordsDraft>, 'chart'> & { chart?: 'named' | 'not named' }
 
 /** What a condition can read, and how my words become one: as ./ownread.ts works each of them out. */
 const READS_TOLD = `What you can read when you trade it: every pair on the list below, and the closed candles of its own 15-minute, 1-hour, 4-hour and daily charts.
@@ -180,15 +183,21 @@ What you can't: other pairs, charts of other lengths (5 minutes, weekly), the or
 A trade has one entry, one stop and one take profit, each a percent of the price. What closes it before those is conditions for leaving, and the two times in numbers. Never read a way out as a way in: "sell when RSI is over 70" after a buy closes the long, and is no short. When I say it as a trade of its own ("and short when it crosses back down"), it is one. A level I name as the target, like the middle band or yesterday's high, is a way out as well: for a long, price goes above it. What you can't do goes in leftOut: moving a stop, trailing it, closing part of a trade, adding to one, and a stop set by a candle or by atr.
 
 How words become conditions:
-- The chart I name holds for all of them, price too, until I name another. 15m when I name none. For "on the 1-hour chart, price above the 200 EMA", both the close and the ema are on 1h.
+- The chart I name holds for all of them, price too, until I name another. When I name none, they're on the chart I have open. For "on the 1-hour chart, price above the 200 EMA", both the close and the ema are on 1h.
 - What starts a trade is a crossing when I say it crosses, breaks, reclaims, loses, flips, or goes over or under. What only has to be so (is above, while, as long as, with) is above or below.
 - "Drops under 30 and comes back" is crosses-above 30. "Oversold" is under 30 and "overbought" over 70 on an index, when I give no number. For "high volume" with no number, volume above its average.
 - "And the other way round for shorts" is every condition turned over: above and below, 30 and 70, high and low. When I name one side only, there are conditions for that side only.
 - For leaving it is the same: it closes on the candle where the last of them becomes true. "When RSI goes over 70" is a crossing, "while" and "once it is" are above or below. Whatever undoes the way in ("until it crosses back") is the opposite crossing, for leaving.
 - Give only what I said, and each condition once for every side and every \`either\` it holds for: a filter I don't tie to one side is there for long and for short, and one that holds whichever signal comes is in each of them.`
 
+/** Whose clock a time of day is on. A part of the day has hours only on a clock somebody knows. */
+const dayTold = (ahead: number | undefined) =>
+  ahead == null
+    ? 'A time of day I give is in UTC, unless I name another place.'
+    : `My clock is ${zoneName(ahead)}. A time of day I give is on it, unless I say UTC or name another place, and you turn it into UTC. Without hours of my own, a morning is 06:00 to 12:00 on my clock, an afternoon 12:00 to 18:00, an evening 18:00 to 23:00 and a night 23:00 to 06:00.`
+
 /** Your words, read into the fields a strategy has. Nothing is filled in or improved here: what you didn't say isn't in it. `visitor`: whoever wrote them has no wallet here, and those have an hour and a day of their own. */
-export async function readWords(words: string, pairs: string[], { visitor = false } = {}): Promise<WordsDraft> {
+export async function readWords(words: string, pairs: string[], { visitor = false, chart = '15m', ahead }: Around & { visitor?: boolean } = {}): Promise<WordsDraft> {
   const r = await deadline(PATIENCE, signal => (visitor ? claude('tried', { hourCap: triedHourly(), dayCap: triedDaily() }) : claude('words', { hourCap: wordsHourly() })).beta.messages.parse({
     model: CLAUDE_MODEL,
     max_tokens: 8000,
@@ -198,7 +207,7 @@ export async function readWords(words: string, pairs: string[], { visitor = fals
     messages: [
       {
         role: 'user',
-        content: `I'm giving you a strategy in my own words, for you to trade exactly as I said it. Read it into the fields. Don't improve it and don't choose for me: a number I didn't give is never yours to pick, so leave it out. The app fills in the numbers I didn't give from its basics (a take profit at twice the stop, RSI 30) and shows me which ones, so say nothing about those.\n\n${READS_TOLD}\n\nWhere my words ask for something you can't do, keep the rest and say it in leftOut. Say it to me plainly ("I can't see the order book."). ok is false only when nothing in my words says when to go in.\n\nToday is ${new Date().toISOString().slice(0, 10)}.\n\nPairs: ${pairs.join(', ')}\n\nMy words: ${JSON.stringify(words)}`,
+        content: `I'm giving you a strategy in my own words, for you to trade exactly as I said it. Read it into the fields. Don't improve it and don't choose for me: a number I didn't give is never yours to pick, so leave it out. The app fills in the numbers I didn't give from its basics (a take profit at twice the stop, RSI 30) and shows me which ones, so say nothing about those.\n\n${READS_TOLD}\n\nWhere my words ask for something you can't do, keep the rest and say it in leftOut. Say it to me plainly ("I can't see the order book."). ok is false only when nothing in my words says when to go in.\n\nToday is ${new Date().toISOString().slice(0, 10)}. ${dayTold(ahead)}\n\nThe chart I have open: ${chart}.\n\nPairs: ${pairs.join(', ')}\n\nMy words: ${JSON.stringify(words)}`,
       },
     ],
   }, { signal }))

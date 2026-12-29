@@ -705,6 +705,35 @@ test('the page a visitor tries it on: a few reads an hour from one address, and 
   }
 })
 
+test('the chart you have open and your own clock say what your words leave open, and it says so', async () => {
+  const { aroundOf, onYourClock, zoneName } = await import('../lib/agent/around')
+  assert.deepEqual(aroundOf({ chart: '4h', ahead: 300 }), { chart: '4h', ahead: 300 })
+  // A chart it can't trade by, and a clock nobody has, are left out.
+  assert.deepEqual(aroundOf({ chart: '1m', ahead: 1000 }), {})
+  assert.deepEqual(aroundOf({ chart: 7, ahead: 'now' }), {})
+  assert.deepEqual(aroundOf(null), {})
+  assert.deepEqual([300, -210, 0, 345].map(zoneName), ['UTC+5', 'UTC−3:30', 'UTC', 'UTC+5:45'])
+  assert.equal(onYourClock([[13, 18]], 300), '18:00 to 23:00')
+  assert.equal(onYourClock([[22, 2]], -480), '14:00 to 18:00')
+  assert.equal(onYourClock([[8, 11], [13, 16]], 60), '09:00 to 12:00 and 14:00 to 17:00')
+  assert.equal(onYourClock([[8, 11]], 0), null)
+  assert.equal(onYourClock(undefined, 300), null)
+
+  const all = teach.teachDeps.pairs ? await teach.teachDeps.pairs() : []
+  const conditions = [cond(val('ema', '1h', 9), 'crosses-above', val('ema', '1h', 21))]
+  const why = (o: Partial<Draft>, around: Parameters<typeof strategyOf>[4], key: string) => strategyOf(D({ entry: 'own', conditions, ...o }), all, all, 'x', around).rules.find(r => r.key === key)
+  assert.equal(why({ chart: 'not named' }, { chart: '1h' }, 'entry')?.note, 'You named no chart, so it’s the 1-hour chart you have open.')
+  assert.equal(why({ chart: 'named' }, { chart: '1h' }, 'entry')?.note, undefined)
+  // Said by the words after all ("up 5% in 4 hours"): it isn't the chart you have open.
+  assert.equal(why({ chart: 'not named' }, { chart: '4h' }, 'entry')?.note, undefined)
+  const quarter = [cond(val('ema', '15m', 9), 'crosses-above', val('ema', '15m', 21))]
+  assert.equal(why({ chart: 'not named', conditions: quarter }, {}, 'entry')?.note, 'You named no chart, so it’s the 15-minute chart.')
+  const evening = why({ hours: [13, 18] }, { ahead: 300 }, 'hours')
+  assert.match(evening!.text, /13:00 and 18:00 UTC/)
+  assert.equal(evening!.note, '18:00 to 23:00 on your clock.')
+  assert.equal(why({ hours: [13, 18] }, { ahead: 0 }, 'hours')?.note, undefined)
+})
+
 test('a visitor’s words cost one reading a day however often they’re typed, and those of a setup it comes with cost none', async () => {
   const { tryWords } = await import('../lib/agent/tryout')
   const { SETUPS } = await import('../lib/agent/setups')
@@ -717,6 +746,11 @@ test('a visitor’s words cost one reading a day however often they’re typed, 
     const b = await tryWords('  buy the DIP on SOL,  stop 2% ')
     assert.ok('id' in a && 'id' in b && a.id !== b.id, 'each browser has an id of its own')
     assert.deepEqual(heard, [['Buy the dip on SOL, stop 2%', { visitor: true }]])
+    // Over another chart, or by another clock, the same words can mean something else.
+    await tryWords('Buy the dip on SOL, stop 2%', { chart: '4h', ahead: 300 })
+    await tryWords('Buy the dip on SOL, stop 2%', { chart: '4h', ahead: 300 })
+    assert.deepEqual(heard.pop(), ['Buy the dip on SOL, stop 2%', { chart: '4h', ahead: 300, visitor: true }])
+    assert.equal(heard.length, 1)
     Date.now = () => realNow() + 25 * 3_600_000
     await tryWords('Buy the dip on SOL, stop 2%')
     assert.equal(heard.length, 2, 'the next day it’s read again')
@@ -764,7 +798,7 @@ test('a visitor’s own practice trades run on the last 30 days too: once a quar
     teachDeps.test = async (w, s) => (assert.equal(w, ''), asked.push(s), RUN)
     const mine = { sides: ['long'], lev: 3, stopPct: 0.018, risk: 0.006, tool: 'level' }
     const r = await ask({ answers: mine })
-    assert.deepEqual([r.status, r.body.run.pnl, r.body.run.list, 'open' in r.body.run], [200, -1.2, LIST, false])
+    assert.deepEqual([r.status, r.body.run.pnl, r.body.run.list, r.body.run.open], [200, -1.2, LIST, 0])
     assert.deepEqual([asked[0].sides, asked[0].leverage, asked[0].stopPct, asked[0].entry, asked[0].markets.map(m => m.symbol)], [['long'], 3, 0.018, 'level', ['SOL']])
     // The same answers, whoever asks and whatever else they send along: the same test.
     await Promise.all([ask({ answers: { ...mine, wallet: 'x' } }), tryout.tryLessons(mine), tryout.tryLessons({ ...mine, stopPct: 0.01801 })])

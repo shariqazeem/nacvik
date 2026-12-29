@@ -58,7 +58,9 @@ export function Choose({ on, asked }: { on: On; asked: Key | null }) {
   const symbol = marketOf(c.did, tapped, chartBy(c.key)?.on ?? v.market?.symbol ?? 'SOL')
   const others = useMemo(() => drawnOn(c.did, symbol), [c.did, symbol])
   const back = account && on.key != null ? { href: AT, words: 'Your agent' } : account ? { href: `${AT}?demo=trading`, words: 'An example agent at work' } : { href: howAt('learn'), words: 'Your agent. How it works' }
-  useStage({ place: 'setup', market: { id: `pac-${symbol}`, symbol }, tf: '4h', others, ring: account ? ring : NOBODY, to: back })
+  // The candle you read says its prices where the line about the threads stands.
+  const [reads, setReads] = useState(false)
+  useStage({ place: 'setup', market: { id: `pac-${symbol}`, symbol }, tf: '4h', others, ring: account ? ring : NOBODY, to: back, on: e => e.what === 'read' && setReads(e.candle != null) })
 
   // ---- the button ----
   /** Who's looking, and what their agent goes by: until that's known there's nothing to press. */
@@ -92,14 +94,21 @@ export function Choose({ on, asked }: { on: On; asked: Key | null }) {
         {c.did && c.did.trades > 0 && <span className={cx('at num', tone(c.did.pnl))}>{usd(c.did.pnl, { sign: true })}</span>}
         {whenOf(c) && (
           <span className="when num">
-            {whereOf(c.key) && `on ${whereOf(c.key)}, `}
+            {c.did && c.did.trades > 0 ? (
+              <>
+                on past prices
+                {whereOf(c.key) && <span className="wide"> of {whereOf(c.key)}</span>}, <span className="wide">the last </span>
+              </>
+            ) : (
+              whereOf(c.key) && `on ${whereOf(c.key)}, `
+            )}
             {whenOf(c)}
             {facts && <span className="wide">, after fees</span>}
           </span>
         )}
       </div>
       {caption && (
-        <p className="caption num wide" data-over="">
+        <p className={cx('caption num wide', reads && 'gives-way')} data-over="">
           {caption}
         </p>
       )}

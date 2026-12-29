@@ -3,6 +3,7 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient, type QueryClient, type UseMutationResult, type UseQueryResult } from '@tanstack/react-query'
 import type { Change } from '@/lib/agent/adapt'
 import type { PastRun } from '@/lib/agent/backtest'
+import { around } from './around'
 import { post, reach, useSession } from './hooks'
 import type { PastState } from '@/lib/agent/past'
 import type { Taken } from '@/lib/agent/change'
@@ -388,11 +389,11 @@ export function useTaught(): UseQueryResult<Given | null> {
 
 /** Reads your words: every rule it would trade by, or the one thing to add. */
 export function useReadWords(): UseMutationResult<{ draft: Given } | { ask: string }, Error, string> {
-  return useMutation({ mutationFn: (words: string) => post<{ draft: Given } | { ask: string }>('/api/agent/teach', { words }) })
+  return useMutation({ mutationFn: (words: string) => post<{ draft: Given } | { ask: string }>('/api/agent/teach', { words, ...around() }) })
 }
 
 /** What the one it just read did on the last 30 days, after fees. Null when there are no prices to test on. */
-export type WordsRun = EditRun & Pick<PastRun, 'marginUsd' | 'leverage'>
+export type WordsRun = EditRun & Pick<PastRun, 'marginUsd' | 'leverage' | 'open' | 'held'>
 /** `reading`: conditions that look far back need older prices first. They're being read, so it asks again. */
 export type Trying = { run: WordsRun | null; reading?: true }
 export const askAgain = (q: { state: { data?: Trying } }) => (q.state.data?.reading ? 5_000 : false)

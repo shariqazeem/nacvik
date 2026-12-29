@@ -3,6 +3,7 @@
 import { useMutation, useQuery, type UseMutationResult, type UseQueryResult } from '@tanstack/react-query'
 import type { Tried } from '@/lib/agent/tryout'
 import { askAgain, type Given, type Trying } from './agent'
+import { around } from './around'
 import { post } from './hooks'
 
 /**
@@ -10,7 +11,7 @@ import { post } from './hooks'
  * nothing is stored. Connect one within half an hour, and what you tried becomes your agent's draft.
  */
 export function useTryWords(): UseMutationResult<{ tried: Tried } | { ask: string }, Error, string> {
-  return useMutation({ mutationFn: (words: string) => post<{ tried: Tried } | { ask: string }>('/api/try', { words }) })
+  return useMutation({ mutationFn: (words: string) => post<{ tried: Tried } | { ask: string }>('/api/try', { words, ...around() }) })
 }
 
 /** What they did there. Null when there are no prices to try them on. */

@@ -6,10 +6,11 @@ import { REAL_LIMITS } from '@/lib/live/limits'
 import { BASICS } from './basics'
 import type { SAID, WordsDraft } from './claude'
 import type { Learned, Rule, Strategy } from './learn'
+import { onYourClock, type Around } from './around'
 import { AGENT_LIMITS } from './limits'
 import { SAYS } from './lines'
 import { plainly } from './ownread'
-import { clock, LEAVE_AFTER, OWN_MOST, ownSides, problemOf, saysWhen, spanWords, SPEC, timeOnly, type Own, type OwnCond, type OwnHours, type OwnLeave, type OwnSide, type OwnValue } from './own'
+import { CHART, clock, LEAVE_AFTER, OF_DAY, OWN_MOST, ownSides, problemOf, saysWhen, spanWords, SPEC, timeOnly, type Own, type OwnCond, type OwnHours, type OwnLeave, type OwnSide, type OwnTf, type OwnValue } from './own'
 import { PRACTICE_PER_DAY } from './pairrecord'
 import { setupOf, type SetupKey } from './setups'
 import { RANGE_H, RSI_LOW, rangeFrom, rsiFrom, type Way } from './ways'
@@ -224,11 +225,18 @@ export function ownOf(d: Pick<WordsDraft, 'entry' | 'conditions' | 'hours' | 'da
   return { own, out, nearby, no, note }
 }
 
+/** The one chart its conditions stand on, when it is one. A number is on none, what's of the day is the day's, and a move or a high names its own time. */
+function oneChart(own: Own | undefined): OwnTf | null {
+  const all = [own?.long, own?.short, own?.leave?.long, own?.leave?.short].flatMap(s => s ?? []).flat()
+  const on = new Set(all.flatMap(c => [c.a, ...(c.b ? [c.b] : [])]).filter(v => !['number', 'change', 'highest', 'lowest'].includes(v.of) && !OF_DAY.includes(v.of)).map(v => v.tf))
+  return on.size === 1 ? [...on][0] : null
+}
+
 /**
- * The strategy your words make. `all` is every pair there is, `busy` the busiest now, `words` what you typed. `no`: the
- * first condition it can't read. Pure.
+ * The strategy your words make. `all` is every pair there is, `busy` the busiest now, `words` what you typed and
+ * `around` what stood around them (./around.ts). `no`: the first condition it can't read. Pure.
  */
-export function strategyOf(d: WordsDraft, all: Market[], busy: Market[], words = ''): { strategy: Strategy; rules: TaughtRule[]; leftOut: LeftOut[]; no?: LeftOut } {
+export function strategyOf(d: WordsDraft, all: Market[], busy: Market[], words = '', around: Around = {}): { strategy: Strategy; rules: TaughtRule[]; leftOut: LeftOut[]; no?: LeftOut } {
   const rules: TaughtRule[] = []
   const leftOut: LeftOut[] = d.leftOut.slice(0, 6).map(x => ({ what: cap(typed(x.what).replace(/\.+$/, '')).slice(0, 80), why: cap(typed(x.why)).slice(0, 160) }))
   const add = (key: string, text: string, from: From, note?: string) => rules.push({ key, text, from, ...(note ? { note } : {}) })
@@ -269,14 +277,18 @@ export function strategyOf(d: WordsDraft, all: Market[], busy: Market[], words =
   const kept = entry === 'reversal' ? heard == null || rsi === Math.round(heard) || rsi === 100 - Math.round(heard) : heard == null || rangeH === heard
   const closest = d.entryIs === 'the closest'
   const near = nearby ? `You didn’t say how near: ${NEAR}% is its usual.` : undefined
+  // The candles are yours to name: when you didn't, it says which it took.
+  const its = around.chart ?? '15m'
+  const itsChart = d.chart === 'not named' && oneChart(own) === its ? `You named no chart, so it’s ${CHART[its]}${around.chart ? ' you have open' : ''}.` : null
   const atTime = entry === 'own' && own != null && timeOnly(own)
-  add('entry', SAYS.entry({ sides: [...both], entry, rsi, rangeH, own }), kept && !closest && !(atTime && moved) ? 'you' : 'limit', closest ? 'The closest it has to what you said.' : entry === 'own' ? (atTime ? moved : near) : !kept ? (entry === 'breakout' ? 'It reads 4, 12 or 24 hours.' : `It reads an RSI low of 15 to 45.`) : !waysOwn ? (entry === 'reversal' ? `You didn’t say where RSI turns: ${RSI_LOW} is the usual.` : `You didn’t say how far back: ${RANGE_H} hours is its usual.`) : undefined)
+  add('entry', SAYS.entry({ sides: [...both], entry, rsi, rangeH, own }), kept && !closest && !(atTime && moved) ? 'you' : 'limit', closest ? 'The closest it has to what you said.' : entry === 'own' ? (atTime ? moved : [itsChart, near].filter(Boolean).join(' ') || undefined) : !kept ? (entry === 'breakout' ? 'It reads 4, 12 or 24 hours.' : `It reads an RSI low of 15 to 45.`) : !waysOwn ? (entry === 'reversal' ? `You didn’t say where RSI turns: ${RSI_LOW} is the usual.` : `You didn’t say how far back: ${RANGE_H} hours is its usual.`) : undefined)
 
   // What has to be true beside it, and when it may go in at all.
   const beside = SAYS.beside({ sides: [...both], own })
-  if (beside) add('beside', beside, 'you', near)
+  if (beside) add('beside', beside, 'you', [entry === 'own' ? null : itsChart, near].filter(Boolean).join(' ') || undefined)
   const hours = SAYS.hours({ own })
-  if (hours) add('hours', hours, moved ? 'limit' : 'you', moved)
+  const yours = onYourClock(own?.hours, around.ahead)
+  if (hours) add('hours', hours, moved ? 'limit' : 'you', [yours && `${yours} on your clock.`, moved].filter(Boolean).join(' ') || undefined)
   const leave = SAYS.leave({ sides: [...both], own })
   const { after = 0 } = own?.leave ?? {}
   if (leave) add('leave', leave, 'you', after % 15 ? `Past prices come in 15-minute candles, so there it leaves after ${spanWords(Math.ceil(after / 15) * 15)}.` : undefined)

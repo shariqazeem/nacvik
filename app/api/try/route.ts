@@ -1,5 +1,6 @@
 import type { NextRequest } from 'next/server'
 import { clientIp, fail, json, perHour } from '@/lib/api'
+import { aroundOf } from '@/lib/agent/around'
 import { ClaudeBudgetError, claudeOn } from '@/lib/agent/claude'
 import { tryLessons, tryReading, tryRun, tryWords } from '@/lib/agent/tryout'
 import type { PastRun } from '@/lib/agent/backtest'
@@ -11,23 +12,23 @@ export const dynamic = 'force-dynamic'
 const readsFrom = perHour(8)
 const runsFrom = perHour(30)
 
-const short = ({ trades, wins, pnl, days, markets, from, to, worstDay, curve, marginUsd, leverage, list }: PastRun) => ({ trades, wins, pnl, days, markets, from, to, worstDay, curve, marginUsd, leverage, list: list.slice(0, 200) })
+const short = ({ trades, wins, pnl, days, markets, from, to, worstDay, curve, marginUsd, leverage, open, held, list }: PastRun) => ({ trades, wins, pnl, days, markets, from, to, worstDay, curve, marginUsd, leverage, open, held, list: list.slice(0, 200) })
 
 /**
  * Trying it with no wallet (lib/agent/tryout.ts), as far as this server lets strangers (lib/open.ts). Nothing is stored.
- * - { words }: reads them. `tried` is every rule an agent would trade by; `ask` is the one thing to add.
+ * - { words, chart, ahead }: reads them, by the chart you have open and your own clock. `tried` is every rule an agent would trade by; `ask` is the one thing to add.
  * - { run: id }: what that did on the last 30 days, after fees, with its trades, newest first, each as it went; `reading`
  *   while it needs prices from further back first.
  * - { answers, market }: the same for what your practice trades say (lib/course/first.ts), on the market you traded.
  */
 export async function POST(req: NextRequest) {
-  const b = (await req.json().catch(() => null)) as { words?: unknown; run?: unknown; answers?: unknown; market?: unknown } | null
+  const b = (await req.json().catch(() => null)) as { words?: unknown; chart?: unknown; ahead?: unknown; run?: unknown; answers?: unknown; market?: unknown } | null
   if (!(b?.answers ? strangersTry() : wordsOpen())) return fail('Connect a wallet to try your strategy.', 403)
   try {
     if (typeof b?.words === 'string') {
       if (!claudeOn()) return fail('It can’t read words just now. Try again later.', 503)
       if (!readsFrom(clientIp(req))) return fail('That’s a lot of strategies for one hour. Try again in a while, or connect a wallet.', 429)
-      const r = await tryWords(b.words)
+      const r = await tryWords(b.words, aroundOf(b))
       return json('ask' in r ? r : { tried: r })
     }
     if (typeof b?.run === 'string') {

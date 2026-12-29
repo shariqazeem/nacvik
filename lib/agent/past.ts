@@ -4,7 +4,9 @@ import { FRAME_MS, type Candle } from '@/lib/markets/types'
 import { closedCandles, hoursOf, keptCandles, olderCandles, olderNow } from '@/lib/markets/history'
 import { mayCall, priorityNow, waitTurn, withPriority } from '@/lib/markets/pacbudget'
 import { MarketDataError } from '@/lib/markets/pacifica'
+import { BUILDER, feeWith } from '@/lib/live/builder'
 import { REAL_LIMITS } from '@/lib/live/limits'
+import { TAKER_FEE } from '@/lib/practice/math'
 import { andList } from '@/lib/client/format'
 import { adaptOf, changeWords, CHECK_DAYS, type Adapted, type Change } from './adapt'
 import { pastRun, PAST_DAYS, type PastMarket, type PastRun } from './backtest'
@@ -20,6 +22,7 @@ import { withPaths } from './path'
 import { BEFORE_DAYS } from './read'
 import { PAST_TO_JUDGE } from './readiness'
 import type { Count } from './since'
+import { heldBack } from './without'
 import { signed, step } from './steps'
 import { agentOf } from './trader'
 import { styleOf, zoneHalfOf } from './style'
@@ -63,12 +66,15 @@ function table() {
   ready = keeps()
 }
 
-/** The size every past trade is: its starting real size, $25 at its leverage (3× at most). */
-export const pastSize = (s: Strategy) => ({ marginUsd: REAL_LIMITS.perTradeUsd, leverage: Math.max(1, Math.min(REAL_LIMITS.maxLeverage, Math.floor(s.leverage) || 1)) })
+/**
+ * The size every past trade is: its starting real size, $25 at its leverage (3× at most). Its fee each way is a real
+ * order's: the exchange's, and Nacvik's on top where this server charges one.
+ */
+export const pastSize = (s: Strategy) => ({ marginUsd: REAL_LIMITS.perTradeUsd, leverage: Math.max(1, Math.min(REAL_LIMITS.maxLeverage, Math.floor(s.leverage) || 1)), fee: feeWith(TAKER_FEE, BUILDER) })
 
 /** What the test depends on: the decision's numbers and your marks, so a change to either runs it again. */
 function sigOf(s: Strategy, marks: MarkRow[], zoneHalf: number | null): string {
-  const k = { m: s.markets.map(m => m.id), sides: s.sides, t: s.withTrendOnly, e: s.entry, mv: s.maxMove1h, ...(s.rsi ? { rsi: s.rsi } : {}), ...(s.rangeH ? { rh: s.rangeH } : {}), ...(s.own ? { own: ownSig(s.own) } : {}), lev: s.leverage, st: s.stopPct, tg: s.targetPct, cd: s.cooldownMin, ...(s.anyLoss ? { al: 1 } : {}), d: s.maxPerDay, marks: marks.map(m => [m.id, m.gone]), zh: zoneHalf }
+  const k = { ...(BUILDER ? { fee: pastSize(s).fee } : {}), m: s.markets.map(m => m.id), sides: s.sides, t: s.withTrendOnly, e: s.entry, mv: s.maxMove1h, ...(s.rsi ? { rsi: s.rsi } : {}), ...(s.rangeH ? { rh: s.rangeH } : {}), ...(s.own ? { own: ownSig(s.own) } : {}), lev: s.leverage, st: s.stopPct, tg: s.targetPct, cd: s.cooldownMin, ...(s.anyLoss ? { al: 1 } : {}), d: s.maxPerDay, marks: marks.map(m => [m.id, m.gone]), zh: zoneHalf }
   return createHash('sha1').update(JSON.stringify(k)).digest('hex').slice(0, 16)
 }
 
@@ -326,7 +332,11 @@ export async function tryStrategy(wallet: string, given: Strategy): Promise<Past
   const s = coached(wallet, given, 'practice', { taken: false }).strategy
   const marks = allMarks(wallet)
   const markets = await withPriority('view', () => pastMarketsOf(s))
-  return markets.length ? drawn(pastRun({ s, markets, to: Date.now(), ...pastSize(s), yours: marksAt(marks), zoneHalf: zoneHalfOf(styleOf(marks)) }), markets) : null
+  if (!markets.length) return null
+  const input = { s, markets, to: Date.now(), ...pastSize(s), yours: marksAt(marks), zoneHalf: zoneHalfOf(styleOf(marks)) }
+  const run = pastRun(input)
+  const held = run.trades || run.open ? null : await heldBack(input)
+  return drawn({ ...run, ...(held ? { held } : {}) }, markets)
 }
 
 /** What a change of yours did to its practice count, as a sentence of its work. */

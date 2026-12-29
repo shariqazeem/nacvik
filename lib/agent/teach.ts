@@ -4,6 +4,7 @@ import { lessonsOf } from '@/lib/live/realtrades'
 import { isGuest } from '@/lib/session'
 import type { PastRun } from './backtest'
 import { dropChange } from './change'
+import type { Around } from './around'
 import { readWords } from './claude'
 import { coached } from './coach'
 import { inheritedOf, inheritedSnapshot, setKeep, tradesBy } from './inherit'
@@ -35,14 +36,14 @@ export const teachDeps = {
 }
 
 /** Reads your words. Either the strategy it would trade, kept as a draft, or the one thing to add. */
-export async function readStrategy(wallet: string, text: string): Promise<{ draft: Taught } | { ask: string }> {
+export async function readStrategy(wallet: string, text: string, around: Around = {}): Promise<{ draft: Taught } | { ask: string }> {
   if (isGuest(wallet)) throw new Error('Connect your Solana wallet to give your agent a strategy.')
-  const r = await readInto(text, wallet)
+  const r = await readInto(text, wallet, undefined, around)
   return 'ask' in r ? r : { draft: saveDraft(wallet, r.words, r.read) }
 }
 
 /** Words into the strategy they describe, for a wallet or for a visitor with none (./tryout.ts). Nothing is kept here. `read`: how they're read, when it isn't by asking Claude each time. */
-export async function readInto(text: string, wallet = '', read: typeof readWords = (...a) => teachDeps.readWords(...a)): Promise<{ words: string; read: ReturnType<typeof strategyOf> } | { ask: string }> {
+export async function readInto(text: string, wallet = '', read: typeof readWords = (...a) => teachDeps.readWords(...a), around: Around = {}): Promise<{ words: string; read: ReturnType<typeof strategyOf> } | { ask: string }> {
   // An address typed among the words goes no further: Claude never gets one.
   const words = scrub(text, wallet).replace(/\s+/g, ' ').trim()
   if (words.length < 6) throw new Error('Say when to go in, in a sentence or two.')
@@ -53,9 +54,9 @@ export async function readInto(text: string, wallet = '', read: typeof readWords
   if (its && pairs.length) return readySetup(its.key, pairs)
   const [all, busy] = await Promise.all([teachDeps.pairs(), teachDeps.busy()])
   if (!all.length) throw new Error('Pacifica didn’t answer with its pairs. Try again in a minute.')
-  const d = await read(words, all.map(m => m.symbol))
+  const d = await read(words, all.map(m => m.symbol), around)
   if (!d.ok) return { ask: d.ask.trim().slice(0, 160) || 'Say when to go in: a level, a dip in a trend, a breakout, or a turn in RSI.' }
-  const said = strategyOf(d, all, busy.length ? busy : all, words)
+  const said = strategyOf(d, all, busy.length ? busy : all, words, around)
   // Every condition it would go in on is one it can't read: there's nothing to give it yet, and it says why.
   if (said.strategy.entry === 'own' && !said.strategy.own) {
     const no = said.no ?? said.leftOut.find(x => x.why && x.what !== 'The hours' && x.what !== 'The days')

@@ -240,10 +240,10 @@ function Strands({ list, waits = [], nots = [], only, old = false, t, whyNot = '
   return (
     <ul className={cx('strands', old && 'old')}>
       {/* An order that waits at a price is the place where its trade will be. */}
-      {byStand(waits).map((o, i, all) => (
+      {byStand(waits).map(o => (
         <li key={`w${o.id}`} className="not waits">
           <Go href={address('/trade', { m: `pac-${o.symbol}` })} aria-label={`${sideWords(o.symbol, o.side)} at ${priceExact(o.price)}, ${within(standsAt(o))}`}>
-            {(!i || standsAt(all[i - 1]) !== standsAt(o)) && <time>{standsAt(o)}</time>}
+            <time>{standsAt(o)}</time>
             <b>at {priceExact(o.price)}</b>
             <span>{sideWords(o.symbol, o.side)}</span>
           </Go>
@@ -254,7 +254,7 @@ function Strands({ list, waits = [], nots = [], only, old = false, t, whyNot = '
         // A phone has no room for "Closed yesterday" beside the next day, nor for "Closed" with a year in it.
         const closed = `Closed ${d.replace(/^[TY]/, x => x.toLowerCase())}`
         const name = i !== first ? d : d.length < 8 ? closed : <><span className="wide">{closed}</span><span className="tall">{d}</span></>
-        const label = (!i || day(all[i - 1]) !== d) && <time>{name}</time>
+        const label = <time>{name}</time>
         const what = sideWords(x.symbol, x.side)
         if (!isTrade(x))
           return (

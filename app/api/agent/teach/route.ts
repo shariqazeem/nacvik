@@ -1,5 +1,6 @@
 import type { NextRequest } from 'next/server'
 import { clientIp, fail, json, perHour, signedIn } from '@/lib/api'
+import { aroundOf } from '@/lib/agent/around'
 import { ClaudeBudgetError, claudeOn } from '@/lib/agent/claude'
 import type { PastRun } from '@/lib/agent/backtest'
 import { setupBy } from '@/lib/agent/setups'
@@ -17,7 +18,7 @@ const readsFrom = perHour(40)
 const tests = perHour(60)
 
 /** What a test sends: its totals, its curve, and its newest trades. */
-const short = ({ trades, wins, pnl, days, markets, from, to, worstDay, curve, marginUsd, leverage, list }: PastRun) => ({ trades, wins, pnl, days, markets, from, to, worstDay, curve, marginUsd, leverage, list: list.slice(0, 200) })
+const short = ({ trades, wins, pnl, days, markets, from, to, worstDay, curve, marginUsd, leverage, open, held, list }: PastRun) => ({ trades, wins, pnl, days, markets, from, to, worstDay, curve, marginUsd, leverage, open, held, list: list.slice(0, 200) })
 
 /** What the screen shows of one: your words, and every rule it trades by, with the rules you already made laid over them. */
 const shown = (wallet: string, t: Taught) => ({ id: t.id, words: t.words, headline: t.strategy.headline ?? '', rules: shownRules(wallet, t), leftOut: t.leftOut, at: t.at, keep: t.keep })
@@ -32,7 +33,7 @@ export async function GET(req: NextRequest) {
 
 /**
  * Giving your agent a strategy in your own words (lib/agent/teach.ts).
- * - { words }: reads them. `draft` is every rule it would trade by; `ask` is the one thing to add.
+ * - { words, chart, ahead }: reads them, by the chart you have open and your own clock. `draft` is every rule it would trade by; `ask` is the one thing to add.
  * - { claim: id }: what you tried before you connected (app/api/try) becomes your draft.
  * - { test: id }: what that draft did on the last 30 days, after fees; `reading` while it needs prices from further back first.
  * - { test: 'trades' | 'theirs' }: the same for the strategy from your trades, or the one passed on to you, while it trades by another.
@@ -43,12 +44,12 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   const wallet = signedIn(req)
   if (!wallet || isGuest(wallet)) return fail('Connect your Solana wallet to give your agent a strategy.', 401)
-  const b = (await req.json().catch(() => null)) as { words?: unknown; claim?: unknown; test?: unknown; give?: unknown; setup?: unknown; keep?: unknown } | null
+  const b = (await req.json().catch(() => null)) as { words?: unknown; chart?: unknown; ahead?: unknown; claim?: unknown; test?: unknown; give?: unknown; setup?: unknown; keep?: unknown } | null
   try {
     if (typeof b?.words === 'string') {
       if (!claudeOn()) return fail('Your agent can’t read words just now. Try again later.', 503)
       if (!reads(wallet) || !readsFrom(clientIp(req))) return fail('That’s a lot of strategies for one hour. Try again in a while.', 429)
-      const r = await readStrategy(wallet, b.words)
+      const r = await readStrategy(wallet, b.words, aroundOf(b))
       return json('ask' in r ? r : { draft: shown(wallet, r.draft) })
     }
     if (typeof b?.claim === 'string') return json({ draft: shown(wallet, claimTry(wallet, b.claim)) })

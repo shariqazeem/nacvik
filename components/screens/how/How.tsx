@@ -146,7 +146,7 @@ export function How({ fee }: { fee: string | null }) {
           )}
           {at.key === 'unlock' && (
             <p className="aside left">
-              Your USDC sits in your own account on Pacifica.{fee && ` Nacvik takes ${fee} a trade.`} You can lose what you put in:{' '}
+              Your USDC sits in your own account on Pacifica, an exchange on Solana. Nacvik can’t take it out.{fee && ` Its fee is ${fee} of each order.`} You can lose what you put in:{' '}
               <Go href="/risks" className="link">
                 read the risks
               </Go>

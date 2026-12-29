@@ -64,6 +64,8 @@ export type PastRun = PastResult & {
   leverage: number
   /** What its closed trades made, added up in the order they closed, from 0. */
   curve: number[]
+  /** It found no trade: which part of it held it back, in a sentence (./without.ts). */
+  held?: string
 }
 
 export type PastIn = {

@@ -1,3 +1,4 @@
+import { PRACTICE_TO_READY } from '@/lib/agent/readiness'
 import type { RealAtPrice, RealOrder } from '@/lib/client/real'
 import type { By } from './Strand'
 import type { Trade } from './trades'
@@ -19,6 +20,9 @@ export function allStand(list: Pick<RealAtPrice, 'is'>[]) {
 }
 
 export const sideWords = (symbol: string, side: 'long' | 'short') => `${side === 'long' ? 'Long' : 'Short'} ${symbol}`
+/** So few trades that coin flips would often do as well: it's ready after ten of practice for the same reason (lib/agent/readiness.ts). */
+export const fewWords = (trades: number): string | null => (trades > 0 && trades < PRACTICE_TO_READY ? 'Too few to tell from luck.' : null)
+
 export const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 
 /**
@@ -27,7 +31,7 @@ export const count = (n: number, one: string, many = `${one}s`) => `${n} ${n ===
  */
 export const moneyOf = (by: By, example: boolean) => (by === 'practice' ? 'Practice money' : example ? 'Example money' : by === 'giver' ? 'Their real USDC' : 'Real USDC')
 /** The same inside a sentence: "real USDC". */
-export const within = (words: string) => words[0].toLowerCase() + words.slice(1)
+export const within = (words: string) => (/^[A-Z][A-Z\d]/.test(words) ? words : words[0].toLowerCase() + words.slice(1))
 
 /** Why somebody went in, as they said it on their order (lib/practice/draft.ts), inside a sentence. */
 export const BECAUSE: Record<string, string> = { trend: 'with the trend', level: 'at a level', dip: 'on a dip', pump: 'after a run', 'after-loss': 'after a loss', hunch: 'a hunch' }

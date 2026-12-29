@@ -186,10 +186,13 @@ export type RealView = {
 
 export { sizeOut }
 
-/** What each order pays as a fraction of its size: the account's taker fee (0.04% until it's known), plus Nacvik's once approved. */
-export function feeRate(v: Pick<RealView, 'account' | 'builder'>): number {
+/**
+ * What each order pays as a fraction of its size: the account's taker fee (0.04% until it's known), plus Nacvik's once
+ * approved. Until Nacvik may trade on an account at all it counts too: you approve both in one step, before any order.
+ */
+export function feeRate(v: Pick<RealView, 'account' | 'builder'> & { key?: Pick<RealView['key'], 'bound'> }): number {
   const taker = v.account?.takerFee != null && v.account.takerFee > 0 ? v.account.takerFee : 0.0004
-  return taker + (v.builder?.approved ? v.builder.fee : 0)
+  return taker + (v.builder && (v.builder.approved || v.key?.bound === false) ? v.builder.fee : 0)
 }
 export { MIN_DEPOSIT, MY_BOUNDS, MY_DEFAULTS, REAL_LIMITS, WITHDRAW_FEE_USD, leastMargin, lossAtStop, marginForRisk, stopOnTick, toStep }
 export type { MyLimits }

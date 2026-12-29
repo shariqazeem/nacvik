@@ -273,6 +273,7 @@ html:has(.nv[data-menu]) { overflow: hidden }
 .nv .name[data-at=ring] b { font-size: 24px; letter-spacing: -.025em; line-height: 1.25 }
 .nv .name[data-at=ring] .link { display: inline-block; margin-top: 6px; color: var(--grey); font-weight: 450 }
 .nv .name[data-at=hint] { font-weight: 600; transition: opacity .3s }
+.nv .name[data-at=hint] span { color: inherit }
 .nv .running .name[data-at=hint] { opacity: 0 }
 .nv .name.under { color: var(--grey) }
 .nv .name[data-at=start] { transition: opacity .25s }
@@ -488,6 +489,8 @@ html:has(.nv[data-menu]) { overflow: hidden }
 .nv .head .at { font-weight: 450 }
 .nv .head .day, .nv .head .when { font-size: 17px; letter-spacing: 0; font-weight: 500 }
 .nv .head .when { color: var(--grey); white-space: nowrap }
+.nv .head .day { white-space: nowrap }
+.nv .head .day small { font-size: .84em; font-weight: 450; color: var(--grey) }
 .nv .foot { position: absolute; left: var(--edge); bottom: calc(var(--foot) + 8px); display: flex; gap: 48px }
 /* its own words, under the small ring and away from yours */
 .nv .its { position: absolute; left: calc(100vw - var(--edge) - var(--C)); top: 262px; width: var(--C); line-height: 1.4; color: var(--grey); transition: opacity .3s }

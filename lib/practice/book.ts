@@ -1,6 +1,7 @@
 import { db, event, now } from '@/lib/db'
 import type { Market } from '@/lib/markets/types'
 import type { TradeContext } from '@/lib/agent/read'
+import { BUILDER, feeWith } from '@/lib/live/builder'
 import {
   START_BALANCE,
   TAKER_FEE,
@@ -21,6 +22,9 @@ import {
  * The practice book: what you and your agent hold, opening and closing positions at live prices,
  * stops, take profits, liquidations and funding. The same rules for you and for the agent.
  */
+
+/** What a real order pays each way: the exchange's fee, and Nacvik's on top where this server charges one. Practice pays the same. */
+const FEE = feeWith(TAKER_FEE, BUILDER)
 
 export type Who = 'you' | 'agent'
 
@@ -90,7 +94,7 @@ export function coverPractice(wallet: string, usd: number) {
 }
 
 /** What opening a position takes from an account: its margin and the fee on its whole size. */
-export const takesToOpen = (margin: number, leverage: number) => margin * (1 + leverage * TAKER_FEE)
+export const takesToOpen = (margin: number, leverage: number) => margin * (1 + leverage * FEE)
 
 export function positionsOf(wallet: string, who: Who, status: 'open' | 'closed', limit = 200): Position[] {
   const order = status === 'open' ? 'opened_at DESC' : 'closed_at DESC'
@@ -156,7 +160,7 @@ export async function openPosition(i: OpenInput): Promise<Position> {
   const liq = liquidationPrice(entry, i.side, i.leverage, market.maxLeverage)
   const problem = stopProblem(i.side, entry, liq, i.stop, i.target)
   if (problem) throw new TradeError(problem)
-  const fee = size * TAKER_FEE
+  const fee = size * FEE
   const balance = balanceOf(i.wallet, i.who)
   if (i.margin + fee > balance + 1e-9) throw new TradeError(`That needs $${(i.margin + fee).toFixed(2)} and you have $${balance.toFixed(2)} free.`)
   const context = await i.context(entry, i.equity)
@@ -195,7 +199,7 @@ export function closePosition(p: Position, mark: number, reason: NonNullable<Pos
     returned = 0
   } else {
     exit = fillPrice(mark, p.side, slippage(p.kind, p.qty * mark, p.liquidity), false)
-    feeClose = p.qty * exit * TAKER_FEE
+    feeClose = p.qty * exit * FEE
     returned = Math.max(0, p.margin + grossPnl(p.side, p.qty, p.entry, exit) - feeClose - p.funding)
   }
   const pnl = returned - p.margin - p.fee_open

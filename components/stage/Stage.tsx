@@ -193,7 +193,7 @@ function spot(at: Spot, s: At): string | null {
       return dot.a > 0.01 ? by(dot.x - dot.r, dot.y + dot.r + (phone ? 7 : 11)) : null
     case 'hint': {
       // Under the dot when a line runs just over it.
-      const under = stage.scene?.levels?.some(l => dot.price - s.y(l.price) > 1 && dot.price - s.y(l.price) < 26)
+      const under = stage.scene?.levels?.some(l => dot.price - s.y(l.price) > 1 && dot.price - s.y(l.price) < 48)
       return dot.a > 0.01 ? by(dot.x + dot.r + 14, dot.price + (under ? 5 : -5), 0, under ? 0 : -100) : null
     }
     case 'ring':

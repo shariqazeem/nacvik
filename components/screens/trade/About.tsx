@@ -38,7 +38,10 @@ export function About({ m }: { m: Market }) {
         <Fact name="Each hour">{funding == null ? '—' : fundingWords(funding)}</Fact>
         <Fact name="Highest leverage">{m.maxLeverage}×</Fact>
         <Fact name="Smallest order">{m.minOrder != null ? cash(m.minOrder) : '—'}</Fact>
-        <Fact name="Fee, each way">{pct(feeRate(v.real), { dp: 3 }).replace(/0+%$/, '%')}</Fact>
+        <Fact name="Fee, each way">
+          {pct(feeRate(v.real), { dp: 3 }).replace(/0+%$/, '%')}
+          {v.real.builder && feeRate(v.real) > feeRate({ account: v.real.account, builder: null }) ? `, ${v.real.builder.words} of it Nacvik’s` : ''}
+        </Fact>
         <Fact name="Settles in">USDC</Fact>
         {w && (
           <>

@@ -7,7 +7,7 @@ import { chartBy, onlyIts, type ChartKey } from '@/lib/agent/chartsetup'
 import { SETUPS, setupBy, tradesOf, type SetupKey, type SetupTrade, type SetupView } from '@/lib/agent/setups'
 import { andList, usd } from '@/lib/client/format'
 import { monthOf } from '../after/month'
-import { count } from '../past/words'
+import { count, fewWords } from '../past/words'
 
 /**
  * The setups your agent can trade: the ones it comes with, one from an indicator on your chart, your own words, your own
@@ -141,9 +141,9 @@ export function hereOf(d: Did | null, symbol: string): string | null {
 }
 
 /** What it came to, in one line. Null while there's nothing to say. `said`: that it's after fees stands beside its name already. */
-export const factsOf = (d: Did | null, said = false) => (d?.trades ? `${count(d.trades, 'trade')} of ${cash(d.marginUsd)} at ${d.leverage}×, ${d.wins} won${said ? '' : ', after fees'}.` : null)
+export const factsOf = (d: Did | null, said = false) => (d?.trades ? `${count(d.trades, 'trade')} of ${cash(d.marginUsd)} at ${d.leverage}×, ${d.wins} won${said ? '' : ', after fees'}.${fewWords(d.trades) ? ` ${fewWords(d.trades)}` : ''}` : null)
 /** Beside its name: over what. */
-export const whenOf = (c: Pick<Choice, 'did' | 'stands'>) => (c.did ? (c.did.trades ? `last ${c.did.days} days` : `no trades in ${c.did.days} days`) : c.stands === 'trying' ? 'the last 30 days, in a moment' : null)
+export const whenOf = (c: Pick<Choice, 'did' | 'stands'>) => (c.did ? (c.did.trades ? `${c.did.days} days` : `no trades in ${c.did.days} days`) : c.stands === 'trying' ? 'the last 30 days, in a moment' : null)
 
 // ---- the button ----
 

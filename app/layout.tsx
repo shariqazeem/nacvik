@@ -4,6 +4,7 @@ import { cookies } from 'next/headers'
 import './globals.css'
 import { Providers } from '@/components/Providers'
 import { firstLook } from '@/lib/markets/served'
+import { BUILDER, feeWords } from '@/lib/live/builder'
 import { strangersTry, wordsOpen } from '@/lib/open'
 import { COOKIE, isGuest, walletOf } from '@/lib/session'
 
@@ -51,7 +52,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
     <html lang="en" className={archivo.variable} suppressHydrationWarning>
       <body>
         <script dangerouslySetInnerHTML={{ __html: NIGHT }} />
-        <Providers now={Math.floor(Date.now() / 1000)} session={session} tryIt={strangersTry()} words={wordsOpen()} look={firstLook()}>
+        <Providers now={Math.floor(Date.now() / 1000)} session={session} tryIt={strangersTry()} words={wordsOpen()} fee={BUILDER && { fee: BUILDER.fee, words: feeWords(BUILDER.fee) }} look={firstLook()}>
           {children}
         </Providers>
       </body>

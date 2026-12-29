@@ -98,7 +98,13 @@ export function Rest({ symbol, gate, money, add, newcomer, example, hint, coming
       </Do>
       {hint && (
         <Beside at="hint" aria-hidden>
-          Pull to trade
+          <span className="wide">
+            Pull down to long,
+            <br />
+            up to short
+          </span>
+          {/* A phone's chart has no room for more, and its two buttons are right below. */}
+          <span className="tall">Pull to trade</span>
         </Beside>
       )}
     </>
