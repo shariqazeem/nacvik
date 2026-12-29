@@ -10,6 +10,9 @@ import { levelWas, type LevelWas } from '@/lib/levels'
 /** Whether someone without a wallet may trade with practice money here: this server's switch (lib/open.ts). */
 export const StrangersTry = createContext(false)
 export const useStrangersTry = () => useContext(StrangersTry)
+/** Whether they may type how they trade, and see what that did (lib/open.ts). */
+export const WordsOpen = createContext(true)
+export const useWordsOpen = () => useContext(WordsOpen)
 
 // ---- the agent's read of a chart -----------------------------------------------------------------
 

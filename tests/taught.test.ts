@@ -665,11 +665,14 @@ test('the page a visitor tries it on: a few reads an hour from one address, and 
   teachDeps.readWords = (async () => D()) as typeof read
   teachDeps.test = async () => ({ trades: 3, wins: 1, pnl: -0.5, days: 30, markets: [], from: 1, to: 2, worstDay: -0.4, curve: [0, -0.5], marginUsd: 10, leverage: 3, list: [], secret: 'x' }) as never
   try {
-    // Closed unless this server opens it.
-    delete process.env.STRANGERS_TRY
+    // Open unless this server closes it, and that has nothing to do with the day to practise on.
+    process.env.WORDS_OPEN = '0'
     assert.deepEqual(await ask({ words: 'follow the trend' }), { status: 403, body: { error: 'Connect a wallet to try your strategy.' } })
-    process.env.STRANGERS_TRY = '1'
+    delete process.env.WORDS_OPEN
+    delete process.env.STRANGERS_TRY
+    assert.equal((await ask({ answers: { sides: ['long'] } })).status, 403, 'the day to practise on has a switch of its own')
     const r = await ask({ words: 'follow the trend' })
+    process.env.STRANGERS_TRY = '1'
     assert.equal(r.status, 200)
     assert.deepEqual(Object.keys(r.body.tried).sort(), ['headline', 'id', 'leftOut', 'rules'])
     const t = await ask({ run: r.body.tried.id })
@@ -695,11 +698,54 @@ test('the page a visitor tries it on: a few reads an hour from one address, and 
     teachDeps.readWords = (async () => {
       throw new TypeError('fetch failed: internal host')
     }) as typeof read
-    assert.deepEqual(await ask({ words: 'follow the trend' }, '203.0.113.9'), { status: 502, body: { error: 'It couldn’t read that just now. Try again.' } })
+    assert.deepEqual(await ask({ words: 'follow another trend' }, '203.0.113.9'), { status: 502, body: { error: 'It couldn’t read that just now. Try again.' } })
     assert.equal((await ask({ run: 'nope' })).body.error, 'Read your words again first: this one is gone.')
   } finally {
     ;[teachDeps.readWords, teachDeps.test] = [read, run]
   }
+})
+
+test('a visitor’s words cost one reading a day however often they’re typed, and those of a setup it comes with cost none', async () => {
+  const { tryWords } = await import('../lib/agent/tryout')
+  const { SETUPS } = await import('../lib/agent/setups')
+  const { teachDeps } = teach
+  const [read, realNow] = [teachDeps.readWords, Date.now]
+  const heard: [string, unknown][] = []
+  teachDeps.readWords = (async (words: string, _pairs: string[], o: unknown) => (heard.push([words, o]), D())) as typeof read
+  try {
+    const a = await tryWords('Buy the dip on SOL, stop 2%')
+    const b = await tryWords('  buy the DIP on SOL,  stop 2% ')
+    assert.ok('id' in a && 'id' in b && a.id !== b.id, 'each browser has an id of its own')
+    assert.deepEqual(heard, [['Buy the dip on SOL, stop 2%', { visitor: true }]])
+    Date.now = () => realNow() + 25 * 3_600_000
+    await tryWords('Buy the dip on SOL, stop 2%')
+    assert.equal(heard.length, 2, 'the next day it’s read again')
+    Date.now = realNow
+    // One that couldn’t be read isn’t kept.
+    teachDeps.readWords = (async () => (heard.push(['no', null]), Promise.reject(new Error('Try again.')))) as unknown as typeof read
+    await assert.rejects(tryWords('short every spike of 5%'))
+    await assert.rejects(tryWords('short every spike of 5%'))
+    assert.equal(heard.length, 4)
+    const its = await tryWords(SETUPS[0].words)
+    assert.ok('rules' in its && its.rules.length > 0)
+    assert.equal(heard.length, 4, 'what it says is known')
+  } finally {
+    ;[teachDeps.readWords, Date.now] = [read, realNow]
+  }
+})
+
+test('what a visitor gave us is gone when the privacy page says so, whether anybody asks again or not', async t => {
+  const { goesAfter } = await import('../lib/forget')
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const kept = new Map([['one', { words: 'a' }], ['again', { words: 'b' }]])
+  for (const k of kept.keys()) goesAfter(kept, k, 1000)
+  t.mock.timers.tick(500)
+  kept.set('again', { words: 'b' })
+  goesAfter(kept, 'again', 1000)
+  t.mock.timers.tick(500)
+  assert.deepEqual([...kept.keys()], ['again'], 'kept anew, it has a time of its own')
+  t.mock.timers.tick(500)
+  assert.equal(kept.size, 0)
 })
 
 test('a visitor’s own practice trades run on the last 30 days too: once a quarter of an hour, and never past their limits', async () => {

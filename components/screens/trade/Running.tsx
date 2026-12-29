@@ -1,7 +1,7 @@
 'use client'
 
 import { priceWords } from '@/components/stage/chart'
-import { cash, Do, Main, Money, TextLink, tone, Twice, Wrong } from '@/components/ui/kit'
+import { Btn, cash, Do, Main, Money, TextLink, tone, Twice, Wrong } from '@/components/ui/kit'
 import { wholeWords } from '@/components/screens/past/words'
 import { pct, usd } from '@/lib/client/format'
 import type { Pos } from '@/components/venue/store'
@@ -10,7 +10,7 @@ import { useBefore } from './hand'
 import { only, useMeant } from './meant'
 import { makesAt } from './open'
 import { keyOf, type useClose } from './press'
-import { Own, type Next } from './Rest'
+import type { Next } from './Rest'
 
 /**
  * A trade that's open, with your money in it: yours, or your agent's own. What it makes if it closes now, both fees in, is
@@ -100,7 +100,7 @@ export function Running({ trade: p, money, prices, example, can, price, fee, clo
       </Wrong>
       <Main>
         {example ? (
-          <Own />
+          <Btn href="/agent" out>Train your own</Btn>
         ) : (
           <Twice
             // The finger that held its yes can still be down when the trade opens: letting go doesn't ask to close it.

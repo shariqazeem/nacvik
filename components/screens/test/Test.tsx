@@ -140,7 +140,7 @@ export function Test() {
           ) : visitor ? (
             <Btn onPress={() => v.connect()}>Connect wallet</Btn>
           ) : example ? (
-            <Btn href="/trade">Train your own</Btn>
+            <Btn href="/agent" out>Train your own</Btn>
           ) : needs === 'deposit' ? (
             <Btn onPress={() => col.show('deposit')}>Add USDC</Btn>
           ) : needs === 'approve' ? (

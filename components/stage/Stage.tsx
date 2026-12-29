@@ -199,7 +199,7 @@ function spot(at: Spot, s: At): string | null {
     case 'ring':
       if (ring.a < 0.01) return null
       if (phone) return by(W - E, ring.y + ring.out + 8, -100)
-      return s.place === 'first' || s.place === 'after' || s.place === 'answer' ? by(colX, ring.y + ring.out + 20) : by(ring.x, ring.y + ring.out + 18, -50)
+      return s.place === 'first' || s.place === 'after' || s.place === 'answer' || s.place === 'rise' ? by(colX, ring.y + ring.out + 20) : by(ring.x, ring.y + ring.out + 18, -50)
     case 'start':
       return climb && by(climb.start.x - dot.r, climb.start.y - dot.r - 10, 0, -100)
     case 'yours':

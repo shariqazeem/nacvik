@@ -2,7 +2,7 @@ import Anthropic from '@anthropic-ai/sdk'
 import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod'
 import { z } from 'zod'
 import { deadline } from '@/lib/deadline'
-import { askHourly, spend, wordsHourly, type ClaudeKind, type Purse } from './budget'
+import { askHourly, spend, triedDaily, triedHourly, wordsHourly, type ClaudeKind, type Purse } from './budget'
 import { asSentence, minus } from './plain'
 import { OWN_IS, OWN_OF, OWN_TF } from './own'
 import { WAYS } from './ways'
@@ -34,7 +34,7 @@ export class ClaudeBudgetError extends Error {
 }
 
 /** The client, once this call is counted: nothing reaches Claude without going through the budget. */
-function claude(kind: ClaudeKind, o: { hourCap?: number; purse?: Purse } = {}): Anthropic {
+function claude(kind: ClaudeKind, o: { hourCap?: number; dayCap?: number; purse?: Purse } = {}): Anthropic {
   if (!claudeOn()) throw new Error('Your agent’s AI isn’t set up on this server yet.')
   const spent = spend(kind, o)
   if (spent !== 'ok') throw new ClaudeBudgetError(spent)
@@ -187,9 +187,9 @@ How words become conditions:
 - For leaving it is the same: it closes on the candle where the last of them becomes true. "When RSI goes over 70" is a crossing, "while" and "once it is" are above or below. Whatever undoes the way in ("until it crosses back") is the opposite crossing, for leaving.
 - Give only what I said, and each condition once for every side and every \`either\` it holds for: a filter I don't tie to one side is there for long and for short, and one that holds whichever signal comes is in each of them.`
 
-/** Your words, read into the fields a strategy has. Nothing is filled in or improved here: what you didn't say isn't in it. */
-export async function readWords(words: string, pairs: string[]): Promise<WordsDraft> {
-  const r = await deadline(PATIENCE, signal => claude('words', { hourCap: wordsHourly() }).beta.messages.parse({
+/** Your words, read into the fields a strategy has. Nothing is filled in or improved here: what you didn't say isn't in it. `visitor`: whoever wrote them has no wallet here, and those have an hour and a day of their own. */
+export async function readWords(words: string, pairs: string[], { visitor = false } = {}): Promise<WordsDraft> {
+  const r = await deadline(PATIENCE, signal => (visitor ? claude('tried', { hourCap: triedHourly(), dayCap: triedDaily() }) : claude('words', { hourCap: wordsHourly() })).beta.messages.parse({
     model: CLAUDE_MODEL,
     max_tokens: 8000,
     ...FALLBACK,

@@ -551,7 +551,8 @@ test('each time you open the chart they go on for another thirty days, with a wa
 test('what it turns away', async () => {
   const k = await all()
   const b = browser()
-  assert.deepEqual(await post(k, { action: 'set', setup: 'volume-1h-SOL', subscription: b }), { status: 400, error: 'That indicator has no signal to wait for.' })
+  // An alert is on one chart anyway: the key of a setup traded on that pair alone would only be a second name for it.
+  for (const setup of ['volume-1h-SOL', 'rsi14-1h-SOL-only']) assert.deepEqual(await post(k, { action: 'set', setup, subscription: b }), { status: 400, error: 'That indicator has no signal to wait for.' })
   assert.deepEqual(await post(k, { action: 'set', setup: 'rsi14-1h-SOL' }), { status: 400, error: 'Turn notifications on first, so it can reach you.' })
   assert.deepEqual(await post(k, { action: 'set', setup: 'rsi14-1h-NOPE', subscription: b }), { status: 503, error: 'No price for NOPE right now. Try again in a moment.' })
   assert.equal(k.push.walletOfEndpoint(b.endpoint), null, 'and nothing is left of it')

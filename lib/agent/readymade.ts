@@ -3,7 +3,7 @@ import { db, keeps, now } from '@/lib/db'
 import { mayCall, withPriority } from '@/lib/markets/pacbudget'
 import { pacMarkets } from '@/lib/markets/pacifica'
 import type { PastRun } from './backtest'
-import { CHART_STOPS, chartBy, chartParts, type ChartKey, type ChartSetup, type Part } from './chartsetup'
+import { CHART_STOPS, chartBy, chartParts, pairsOf, type ChartKey, type ChartSetup, type Part } from './chartsetup'
 import type { WordsDraft } from './claude'
 import type { Strategy } from './learn'
 import { busyPairs } from './pairs'
@@ -58,7 +58,7 @@ function readChart(s: ChartSetup): WordsDraft {
   const value = (v: Part[2]): Cond['a'] => (typeof v === 'number' ? val('number', s.tf, v) : { ...val(v[0], s.tf, v[1]), factor: v[2] ?? 0 })
   const side = (side: Cond['side'], said: string, parts: Part[]) => parts.map(([a, is, b]): Cond => ({ ...cond(said, value(a), is, value(b)), side }))
   const [stopPct, takeProfitPct] = CHART_STOPS[s.tf]
-  return draft({ entry: 'own', conditions: [...side('long', buy, long), ...side('short', short, down)], numbers: { stopPct, takeProfitPct } })
+  return draft({ entry: 'own', conditions: [...side('long', buy, long), ...side('short', short, down)], numbers: { stopPct, takeProfitPct }, pairs: s.only ? [s.on] : [] })
 }
 
 /** One of them on these pairs, as if its words had just been read. */
@@ -67,8 +67,8 @@ export function readySetup(key: SetupKey, pairs: Strategy['markets']): { words: 
   const from = chartBy(key)
   const read = strategyOf({ ...(from ? readChart(from) : READ[key as ReadyKey]), headline: s.says }, pairs, pairs, s.words)
   if (!from) return { words: s.words, read }
-  // The pair whose chart it's from comes before the busiest ones, and the rule says so.
-  const text = `Any pair, ${from.on} first.`
+  // The pair whose chart it's from comes before the busiest ones, or it's the only one, and the rule says so.
+  const text = pairsOf(from)
   const first = <T extends { key: string; text: string }>(list: T[], key: string) => list.map(r => (r.key === key ? { ...r, text } : r))
   return { words: s.words, read: { ...read, rules: first(read.rules, 'pairs'), strategy: { ...read.strategy, lines: first(read.strategy.lines ?? [], 'said-pairs') } } }
 }
@@ -109,13 +109,13 @@ export async function setupPairs(): Promise<Strategy['markets']> {
   return busy
 }
 
-/** The pairs a setup is tried and practised on: those five, and before them the one whose chart it's from. Empty when there's no such pair. */
+/** The pairs a setup is tried and practised on: those five, and before them the one whose chart it's from, or that one alone. Empty when there's no such pair. */
 export async function pairsFor(key: SetupKey): Promise<Strategy['markets']> {
   const busy = await setupPairs()
-  const on = chartBy(key)?.on
+  const { on, only } = chartBy(key) ?? {}
   if (!on) return busy
   const its = busy.find(m => m.symbol === on) ?? (await setupDeps.all()).find(m => m.symbol === on)
-  return its ? [its, ...busy.filter(m => m.id !== its.id)].slice(0, FIRST_PAIRS) : []
+  return !its ? [] : only ? [its] : [its, ...busy.filter(m => m.id !== its.id)].slice(0, FIRST_PAIRS)
 }
 
 /** What its result depends on: every number it trades by, and the pairs. */

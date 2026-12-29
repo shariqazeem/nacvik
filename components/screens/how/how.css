@@ -1,0 +1,11 @@
+/* How it works: the home's frame, with a row of its five steps under the words. */
+.nv [data-page=how] .say h1 { font-size: clamp(40px, min(5vw, 8.2vh), 84px) }
+.nv [data-page=how] .promise { max-width: 720px; min-height: calc(2 * 1.38em) } /* the picture over it stands still from step to step */
+.nv [data-page=how] .head .market { cursor: default }
+.nv [data-page=how] .aside { text-wrap: pretty }
+.nv .chapters { margin: 14px 0 -10px }
+@media (max-width: 759px) {
+  .nv [data-page=how] .say h1 { font-size: min(9.6vw, 5vh) }
+  .nv [data-page=how] .promise { font-size: 16.5px; min-height: calc(3 * 1.36em); text-wrap: pretty }
+  .nv .chapters { margin: 6px 0 -8px }
+}

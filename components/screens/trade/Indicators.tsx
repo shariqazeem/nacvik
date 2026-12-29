@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { lengthsOf, STUDIES, type StudyKind } from '@/components/stage/chart/kinds'
 import { Btn, cx, Do, Main } from '@/components/ui/kit'
-import type { ChartKey } from '@/lib/agent/chartsetup'
+import { onlyIts, type ChartKey } from '@/lib/agent/chartsetup'
 import { atFactor, atLength, fits, GROUPS, put, several, spanOf, usualOf, without } from './studies'
 import { setStudies, useStudies } from './useStudies'
 
@@ -47,7 +47,7 @@ export function Indicators({ kind, setup, onKind, onDone }: { kind: StudyKind | 
       <Main>
         <Btn onPress={onDone}>Done</Btn>
         {setup && (
-          <Btn soft href={`/agent?setup=${setup}`}>
+          <Btn soft href={`/agent?setup=${onlyIts(setup, true)}`}>
             Trade this for me
           </Btn>
         )}

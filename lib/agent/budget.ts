@@ -16,8 +16,9 @@ import { db, keeps, now } from '@/lib/db'
  * CLAUDE_DAILY_CALLS=0 switches Claude off with the key still in place.
  */
 
-export type ClaudeKind = 'ask' | 'verdict' | 'strategy' | 'words'
-export const KINDS: readonly ClaudeKind[] = ['ask', 'verdict', 'strategy', 'words']
+/** `tried`: words read for someone without a wallet (./tryout.ts). */
+export type ClaudeKind = 'ask' | 'verdict' | 'strategy' | 'words' | 'tried'
+export const KINDS: readonly ClaudeKind[] = ['ask', 'verdict', 'strategy', 'words', 'tried']
 /** Who a yes or no is for: practice money, a live test's smallest orders, or an unlocked agent's. */
 export type Purse = 'practice' | 'test' | 'real'
 
@@ -36,11 +37,14 @@ export const TEST_SHARE = 0.92
 export const WORDS_SHARE = 0.7
 /** Strategies read from words, across everyone in one hour. */
 export const DEFAULT_WORDS_HOURLY = 60
+/** The same for everyone without a wallet, in one hour and in one day: a visitor costs nothing to make, so this holds whatever the caps on an address miss. */
+export const DEFAULT_TRIED_HOURLY = 30
+export const DEFAULT_TRIED_DAILY = 80
 
 /** The most calls in today's total at which `kind` may still call: Ask, words and practice their shares, a live test's yes or no a little more, an unlocked agent's the whole day. */
 export function capFor(kind: ClaudeKind, limit: number, purse: Purse = 'practice'): number {
   if (kind === 'ask') return Math.floor(limit * ASK_SHARE)
-  if (kind === 'words') return Math.floor(limit * WORDS_SHARE)
+  if (kind === 'words' || kind === 'tried') return Math.floor(limit * WORDS_SHARE)
   if (kind === 'verdict' && purse === 'real') return limit
   return Math.floor(limit * (kind === 'verdict' && purse === 'test' ? TEST_SHARE : PRACTICE_SHARE))
 }
@@ -53,6 +57,8 @@ const intEnv = (name: string, fallback: number) => {
 export const dailyCalls = () => intEnv('CLAUDE_DAILY_CALLS', DEFAULT_DAILY_CALLS)
 export const askHourly = () => intEnv('CLAUDE_ASK_HOURLY', DEFAULT_ASK_HOURLY)
 export const wordsHourly = () => intEnv('CLAUDE_WORDS_HOURLY', DEFAULT_WORDS_HOURLY)
+export const triedHourly = () => intEnv('CLAUDE_TRIED_HOURLY', DEFAULT_TRIED_HOURLY)
+export const triedDaily = () => intEnv('CLAUDE_TRIED_DAILY', DEFAULT_TRIED_DAILY)
 
 const HOUR = 3_600
 const DAY = 86_400
@@ -81,11 +87,11 @@ const usedOn = (day: number) => (db().prepare('SELECT COALESCE(SUM(calls), 0) AS
 
 /**
  * One call to Claude, counted before it's made: 'ok', or why not: 'day' when today's budget is spent (for
- * Ask and practice, their share of it; `purse` is who a verdict is for), 'hour' when `hourCap` calls
- * of this kind already went out this hour. The check and the count are one write transaction, so the web
+ * Ask and practice, their share of it; `purse` is who a verdict is for) or `dayCap` calls of this kind went out today,
+ * 'hour' when `hourCap` calls of this kind already went out this hour. The check and the count are one write transaction, so the web
  * app and the engine can't both take the last call.
  */
-export function spend(kind: ClaudeKind, o: { hourCap?: number; purse?: Purse } = {}): 'ok' | 'day' | 'hour' {
+export function spend(kind: ClaudeKind, o: { hourCap?: number; dayCap?: number; purse?: Purse } = {}): 'ok' | 'day' | 'hour' {
   table()
   const d = db()
   return d
@@ -99,6 +105,10 @@ export function spend(kind: ClaudeKind, o: { hourCap?: number; purse?: Purse } =
       if (used >= capFor(kind, limit, o.purse)) {
         if (used >= limit) d.prepare('INSERT OR IGNORE INTO claude_budget_days (day, spent_at) VALUES (?, ?)').run(day, t)
         return 'day'
+      }
+      if (o.dayCap != null) {
+        const { n } = d.prepare('SELECT COALESCE(SUM(calls), 0) AS n FROM claude_calls WHERE hour >= ? AND hour < ? AND kind = ?').get(day * 24, day * 24 + 24, kind) as { n: number }
+        if (n >= o.dayCap) return 'day'
       }
       if (o.hourCap != null) {
         const n = (d.prepare('SELECT calls FROM claude_calls WHERE hour = ? AND kind = ?').get(hour, kind) as { calls: number } | undefined)?.calls ?? 0
@@ -119,7 +129,7 @@ export function budget(): Budget {
   const t = now()
   const day = Math.floor(t / DAY)
   const rows = db().prepare('SELECT kind, SUM(calls) AS n FROM claude_calls WHERE hour >= ? AND hour < ? GROUP BY kind').all(day * 24, day * 24 + 24) as { kind: string; n: number }[]
-  const byKind: Record<ClaudeKind, number> = { ask: 0, verdict: 0, strategy: 0, words: 0 }
+  const byKind: Record<ClaudeKind, number> = { ask: 0, verdict: 0, strategy: 0, words: 0, tried: 0 }
   for (const r of rows) if ((KINDS as readonly string[]).includes(r.kind)) byKind[r.kind as ClaudeKind] = r.n
   const used = rows.reduce((s, r) => s + r.n, 0)
   const limit = dailyCalls()

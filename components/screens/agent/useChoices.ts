@@ -12,7 +12,7 @@ import type { ChartKey } from '@/lib/agent/chartsetup'
 import { useReading } from '../money/reading'
 import { useRules } from '../rules/useRules'
 import { useMine, type Mine } from './mine'
-import { chartKeyOf, choicesOf, keyOf, nameOf, NOBODYS, type Choice, type FromChart, type Key, type Stands, type Yours } from './setups'
+import { bothOf, chartKeyOf, choicesOf, keyOf, nameOf, NOBODYS, type Choice, type FromChart, type Key, type Stands, type Yours } from './setups'
 
 /** What your agent goes by now. One you've just given it counts at once: the account itself says so a moment later. */
 export type On = { state: Mine['state']; key: Key | null; name: string; /** Who passed it on to you, when that's the one. */ from: string | null }
@@ -38,7 +38,8 @@ const stood = (q: { data?: { run: WordsRun | null; reading?: true }; isError: bo
 /**
  * Every setup your agent could go by, with what each did on the last 30 days, and giving it one of them. The ones it comes
  * with are tried by the server for everyone. One of yours that it doesn't go by now is tried once you look at it: `open`.
- * `chart`: the one you came with from an indicator on a chart. It stays among them while you look at others.
+ * `chart`: the one you came with from an indicator on a chart: on its own pair, and on any pair. Both stay among them while
+ * you look at others.
  */
 export function useChoices(on: On, open: Key | null, chart: ChartKey | null): { all: Choice[]; closed: number; give: (key: Key) => Promise<unknown> } {
   const { v } = useHx()
@@ -69,13 +70,18 @@ export function useChoices(on: On, open: Key | null, chart: ChartKey | null): { 
       theirs: passed && { name: passed.name, says: theirs.data?.says ?? null, ...stood(theirs) },
     }
   }, [account, on.key, rules, typed, words.data, words.isError, closed, held, reading.first, trades.data, trades.isError, passed, theirs.data, theirs.isError]) // eslint-disable-line react-hooks/exhaustive-deps
-  /** The one you came with, and the one it goes by when that's another one from a chart. */
+  /** The one you came with, the one you're looking at first, and the one it goes by when that's another one from a chart. */
+  const both = useMemo(() => bothOf(chart), [chart])
+  const lead = both.find(k => k === open) ?? both[0] ?? null
   const goesBy = account ? chartKeyOf(on.key) : null
-  const [came, its] = [useSetup(chart), useSetup(goesBy !== chart ? goesBy : null)]
+  const other = goesBy && !both.includes(goesBy) ? goesBy : null
+  const [came, its] = [useSetup(lead), useSetup(other)]
+  // One try at a time: the other one waits until this one is there.
+  const second = useSetup(both.find(k => k !== lead) ?? null, came.data?.run != null || failed(came))
   const charts = useMemo(() => {
     const one = (key: ChartKey | null, q: typeof came): FromChart[] => (key ? [{ key, view: q.data ?? null, stands: failed(q) || (q.data && !q.data.run && !q.data.reading) ? 'failed' : 'trying' }] : [])
-    return [...one(chart, came), ...one(goesBy !== chart ? goesBy : null, its)]
-  }, [chart, goesBy, came.data, came.status, came.fetchStatus, its.data, its.status, its.fetchStatus]) // eslint-disable-line react-hooks/exhaustive-deps
+    return [...both.flatMap(k => one(k, k === lead ? came : second)), ...one(other, its)]
+  }, [both, lead, other, came.data, came.status, came.fetchStatus, second.data, second.status, second.fetchStatus, its.data, its.status, its.fetchStatus]) // eslint-disable-line react-hooks/exhaustive-deps
   const lost = failed(setups)
   const all = useMemo(() => choicesOf(setups.data, lost, yours, charts), [setups.data, lost, yours, charts])
 

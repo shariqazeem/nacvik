@@ -41,25 +41,29 @@ export async function readStrategy(wallet: string, text: string): Promise<{ draf
   return 'ask' in r ? r : { draft: saveDraft(wallet, r.words, r.read) }
 }
 
-/** Words into the strategy they describe, for a wallet or for a visitor with none (./tryout.ts). Nothing is kept here. */
-export async function readInto(text: string, wallet = ''): Promise<{ words: string; read: ReturnType<typeof strategyOf> } | { ask: string }> {
+/** Words into the strategy they describe, for a wallet or for a visitor with none (./tryout.ts). Nothing is kept here. `read`: how they're read, when it isn't by asking Claude each time. */
+export async function readInto(text: string, wallet = '', read: typeof readWords = (...a) => teachDeps.readWords(...a)): Promise<{ words: string; read: ReturnType<typeof strategyOf> } | { ask: string }> {
   // An address typed among the words goes no further: Claude never gets one.
   const words = scrub(text, wallet).replace(/\s+/g, ' ').trim()
   if (words.length < 6) throw new Error('Say when to go in, in a sentence or two.')
   if (words.length > WORDS_MAX) throw new Error(`Keep it to ${WORDS_MAX} characters.`)
+  // Word for word a setup it comes with, or one from a chart: what that says is known.
+  const its = setupOf(words)
+  const pairs = its ? await pairsFor(its.key) : []
+  if (its && pairs.length) return readySetup(its.key, pairs)
   const [all, busy] = await Promise.all([teachDeps.pairs(), teachDeps.busy()])
   if (!all.length) throw new Error('Pacifica didn’t answer with its pairs. Try again in a minute.')
-  const d = await teachDeps.readWords(words, all.map(m => m.symbol))
+  const d = await read(words, all.map(m => m.symbol))
   if (!d.ok) return { ask: d.ask.trim().slice(0, 160) || 'Say when to go in: a level, a dip in a trend, a breakout, or a turn in RSI.' }
-  const read = strategyOf(d, all, busy.length ? busy : all, words)
+  const said = strategyOf(d, all, busy.length ? busy : all, words)
   // Every condition it would go in on is one it can't read: there's nothing to give it yet, and it says why.
-  if (read.strategy.entry === 'own' && !read.strategy.own) {
-    const no = read.no ?? read.leftOut.find(x => x.why && x.what !== 'The hours' && x.what !== 'The days')
+  if (said.strategy.entry === 'own' && !said.strategy.own) {
+    const no = said.no ?? said.leftOut.find(x => x.why && x.what !== 'The hours' && x.what !== 'The days')
     return { ask: no ? `It can’t go in on “${no.what}”. ${no.why}` : 'Say when to go in: what has to happen on the chart.' }
   }
   // A time of the day has no direction of its own: with both, it would only ever go one way.
-  if (read.strategy.entry === 'own' && timeOnly(read.strategy.own!) && read.strategy.sides.length > 1) return { ask: 'At a set time it goes one way: say if it buys or shorts.' }
-  return { words, read }
+  if (said.strategy.entry === 'own' && timeOnly(said.strategy.own!) && said.strategy.sides.length > 1) return { ask: 'At a set time it goes one way: say if it buys or shorts.' }
+  return { words, read: said }
 }
 
 /**

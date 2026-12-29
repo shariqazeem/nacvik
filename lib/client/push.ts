@@ -152,7 +152,7 @@ async function read(wallet: string | null): Promise<Read> {
 export async function turnOnHere(iphone: string): Promise<PushSubscription> {
   if (!supported()) throw new Error(iosTab() ? iphone : 'This browser can’t show notifications from Nacvik.')
   const permission = Notification.permission === 'granted' ? 'granted' : await Notification.requestPermission()
-  if (permission !== 'granted') throw new Error(permission === 'denied' ? 'Notifications are blocked for Nacvik. Allow them in your browser’s site settings, then try again.' : 'Notifications stay off.')
+  if (permission !== 'granted') throw new Error(permission === 'denied' ? 'Notifications are blocked for Nacvik. Allow them in your browser’s site settings, then try again.' : 'Allow notifications for Nacvik in your browser, then tap it again.')
   const publicKey = await serverKey()
   if (!publicKey) throw new Error('Notifications aren’t set up on this server yet.')
   const want = keyBytes(publicKey)

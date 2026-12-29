@@ -2070,20 +2070,21 @@ test('on a very low chart the names of your indicators step aside for a trade, a
   assert.deepEqual([90, 140, 320].map(h => names(h, { trade })), [[], ['fast', 'slow'], ['fast', 'slow', 'strong']])
 })
 
-test('the names begin under the words that stand over the chart, unless the chart is too low for that', () => {
+test('the names begin under the words that stand over the chart, and step aside where the chart is too low for that', () => {
   const top = (h: number, below: number | null) => {
     const w = working({ studies: STUDIED })
     w.chart.place({ x: 0, y: 176, w: 370, h }, { room: 130, dot: 8, step: 5, below, instant: true })
     w.rest()
     w.paint()
-    return partsOfIt(w.chart).studies.names.get('fast')!.y
+    return partsOfIt(w.chart).studies.names.get('fast')?.y
   }
-  const usual = top(320, null)
+  const usual = top(320, null)!
   assert.equal(top(320, 150), usual, 'words above the chart')
-  near(top(320, 210), usual + 210 + 11 - 176, 0.5)
-  // On a low chart they go as far down as there's chart for them.
-  near(top(120, 210), usual + 20, 0.5)
-  assert.equal(top(90, 210), usual)
+  near(top(320, 210)!, usual + 210 + 11 - 176, 0.5)
+  // On a low chart they go as far down as there's chart for them. Where that isn't enough they'd run under the words.
+  near(top(140, 210)!, usual + 40, 0.5)
+  assert.deepEqual([top(120, 210), top(90, 210)], [undefined, undefined])
+  assert.equal(top(90, 150), usual, 'nothing stands over it')
   // What isn't said stays as it was.
   const w = working({ studies: STUDIED })
   w.chart.place({ x: 0, y: 176, w: 370, h: 320 }, { room: 130, dot: 8, step: 5, below: 210, instant: true })

@@ -234,7 +234,7 @@ export function Rules() {
             </>
           ) : pick ? (
             <>
-              <Btn href="/trade">Train your own</Btn>
+              <Btn href="/agent" out>Train your own</Btn>
               <X label="Put it back" onPress={() => (undo(), setKept(null))} />
             </>
           ) : (

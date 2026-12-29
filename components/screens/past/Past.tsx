@@ -479,7 +479,7 @@ function One({ trade, list, k, which, t, ring }: { trade: Trade; list: Trade[]; 
             </>
           ) : t.example || theirs ? (
             <>
-              <Btn href="/trade">Train your own</Btn>
+              <Btn href="/agent" out>Train your own</Btn>
               {plays && (
                 <button type="button" className="x" aria-label="Play it again" onClick={() => (undo(), play())}>
                   <Again />

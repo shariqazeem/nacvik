@@ -218,7 +218,7 @@ const today = () => {
   db().prepare('UPDATE agent_setups_pairs SET pairs = ?, at = ?').run(JSON.stringify(FIVE), Math.floor(Date.now() / 1000))
 }
 
-test('one from a chart is tried on that chart’s pair first, then on the busiest', async () => {
+test('one from a chart is tried on that chart’s pair first, then on the busiest, or on that pair alone', async () => {
   today()
   const of = async (key: Parameters<typeof pairsFor>[0]) => (await pairsFor(key)).map(m => m.symbol)
   assert.deepEqual(await of('breakout'), ['BTC', 'ETH', 'SOL', 'HYPE', 'ZEC'])
@@ -227,6 +227,28 @@ test('one from a chart is tried on that chart’s pair first, then on the busies
   assert.deepEqual(await of('ema21-1h-WIF'), ['WIF', 'BTC', 'ETH', 'SOL', 'HYPE'])
   assert.equal((await pairsFor('ema21-1h-WIF'))[0].maxLeverage, 20)
   assert.deepEqual(await of('ema21-1h-NOPE'), [])
+  assert.deepEqual([await of('ema21-1h-SOL-only'), await of('ema21-1h-WIF-only'), await of('ema21-1h-NOPE-only')], [['SOL'], ['WIF'], []])
+})
+
+test('on its own pair alone it’s a result of its own, and your agent trades no other pair by it', async () => {
+  today()
+  const may = () => true
+  try {
+    const [any, only] = ['macd-15m-SOL', 'macd-15m-SOL-only'] as const
+    const [a, o] = [await setupNow(any, may), await setupNow(only, may)]
+    assert.ok(a && a !== 'later' && a.run && o && o !== 'later' && o.run)
+    assert.deepEqual([o.key, o.run.markets], [only, ['SOL']])
+    assert.ok(o.run.trades > 0 && o.run.trades < a.run.trades)
+    const { w, cookie } = await signedIn()
+    const { POST } = await import('../app/api/agent/teach/route')
+    teach.teachDeps.readWords = async () => assert.fail('nothing has to be read')
+    const r = await POST(new NextRequest('http://localhost/api/agent/teach', { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify({ setup: only }) }))
+    assert.equal(r.status, 200)
+    const s = agentOf(w)!.learned!.strategy!
+    assert.deepEqual([s.only, s.markets.map(m => m.symbol), agentOf(w)!.learned!.taught?.setup], [true, ['SOL'], only])
+  } finally {
+    Date.now = real
+  }
 })
 
 test('one from a chart is tried when somebody looks, once for everyone who does, and again after an hour', async () => {

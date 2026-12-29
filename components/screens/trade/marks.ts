@@ -26,12 +26,14 @@ export const yoursNow = (marks: Drawn[], price: number, sec: number): YourLevel[
     return at == null ? [] : [{ price: at, kind: 'trend', to: '' }]
   })
 
-/** What you can draw, and measure: what it's for, and how. */
-export const TOOLS: Record<Tool, { title: string; why: string; how: string }> = {
-  level: { title: 'A level', why: 'It trades at the levels you draw', how: 'Tap the chart' },
-  zone: { title: 'A zone', why: 'It trades inside the zones you draw', how: 'Drag across the prices' },
-  trend: { title: 'A line', why: 'It trades where price meets your line', how: 'Tap two points on the chart' },
-  fib: { title: 'A Fib', why: 'It trades at its 0.5 and 0.618', how: 'Drag from the start of a move to its end' },
+/** What a line can do for anybody: lib/alerts.ts. */
+const HEAR = 'Your phone can tell you when price gets there'
+/** What you can draw, and measure: what it's for, and how. `alone`: what it's for while there's no agent of yours to trade at it. */
+export const TOOLS: Record<Tool, { title: string; why: string; alone?: string; how: string }> = {
+  level: { title: 'A level', why: 'It trades at the levels you draw', alone: HEAR, how: 'Tap the chart' },
+  zone: { title: 'A zone', why: 'It trades inside the zones you draw', alone: HEAR, how: 'Drag across the prices' },
+  trend: { title: 'A line', why: 'It trades where price meets your line', alone: HEAR, how: 'Tap two points on the chart' },
+  fib: { title: 'A Fib', why: 'It trades at its 0.5 and 0.618', alone: 'How much of a move price has taken back', how: 'Drag from the start of a move to its end' },
   measure: { title: 'How far', why: 'And how long it took', how: 'Drag from one place to another' },
   note: { title: 'A note', why: 'It stays on its candle, for you', how: 'Tap a candle' },
 }

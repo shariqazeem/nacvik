@@ -1,7 +1,9 @@
 import crypto from 'node:crypto'
 import { cleanAnswers, hasLessons, lessonsStrategy } from '@/lib/course/start'
+import { goesAfter } from '@/lib/forget'
 import { isGuest } from '@/lib/session'
 import type { PastRun } from './backtest'
+import type { WordsDraft } from './claude'
 import { stillReading } from './past'
 import { readInto, teachDeps } from './teach'
 import { saveDraft, type LeftOut, type Taught, type TaughtRule } from './taught'
@@ -31,14 +33,31 @@ const mine = (id: string): Held => {
   return h
 }
 
+/** What was read in a visitor's words, for whoever types the same ones that day: each reading is a call to Claude. */
+const known = new Map<string, { at: number; read: Promise<WordsDraft> }>()
+const DAY_MS = 86_400_000
+const onceADay = (words: string, pairs: string[]): Promise<WordsDraft> => {
+  const [key, t] = [words.toLowerCase(), Date.now()]
+  const hit = known.get(key)
+  if (hit && t - hit.at < DAY_MS) return hit.read
+  for (const [k, x] of known) if (t - x.at >= DAY_MS || known.size >= MOST) known.delete(k)
+  const read = teachDeps.readWords(words, pairs, { visitor: true })
+  known.set(key, { at: t, read })
+  goesAfter(known, key, DAY_MS)
+  // One that couldn't be read is asked again the next time.
+  read.catch(() => known.delete(key))
+  return read
+}
+
 /** Reads a visitor's words: the strategy they describe, or the one thing to add. */
 export async function tryWords(text: string): Promise<Tried | { ask: string }> {
-  const r = await readInto(text)
+  const r = await readInto(text, '', onceADay)
   if ('ask' in r) return r
   const t = Date.now()
   for (const [k, h] of held) if (t - h.at > KEEP_MS || held.size >= MOST) held.delete(k)
   const id = crypto.randomBytes(18).toString('base64url')
   held.set(id, { ...r, at: t })
+  goesAfter(held, id, KEEP_MS)
   return { id, headline: r.read.strategy.headline ?? '', rules: r.read.rules, leftOut: r.read.leftOut }
 }
 

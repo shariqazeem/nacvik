@@ -144,7 +144,7 @@ export type How = {
   dot?: number
   /** Where the words on the page start, so the ones on the chart start there too. */
   edge?: number
-  /** Down to here the page's own words stand over it: the names of your indicators begin under them. */
+  /** Down to here the page's own words stand over it: the names of your indicators begin under them, or step aside on a very low chart. */
   below?: number | null
 }
 

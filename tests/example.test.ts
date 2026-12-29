@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { example, type ExampleState } from '../lib/example'
-import { exampleRing } from '../lib/example/ring'
+import { exampleRing, exampleSteps } from '../lib/example/ring'
 import { editOf, sameEdit } from '../lib/agent/edit'
 import { PATH_N } from '../lib/agent/path'
 import { oddsWords } from '../lib/agent/readiness'
@@ -97,6 +97,10 @@ test('its ring alone is the same trades, oldest first', () => {
       exampleRing[key].map(s => ({ ...s })),
       [...book].reverse().map(p => ({ symbol: p.symbol, side: p.side, at: p.closed_at, pnl: p.pnl, path: paths[key][String(p.id)] })),
     )
+})
+
+test('its climb, small enough for a first page, is the one its practice made', () => {
+  assert.deepEqual(exampleSteps, example('ready').paths.climb!.steps.map(s => s.pot))
 })
 
 test('every other value of its rules was run on the same 30 days as its own', () => {

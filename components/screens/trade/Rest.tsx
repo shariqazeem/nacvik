@@ -9,13 +9,6 @@ import { only, useMeant } from './meant'
 
 export type Next = 'connect' | 'add' | 'approve' | 'limits' | 'markets'
 
-/** Out of the example, to your own. A plain link: `Go` would take the example along. */
-export const Own = () => (
-  <a className="btn" href="/trade">
-    <span>Train your own</span>
-  </a>
-)
-
 /** Nothing open and nothing in your hand: the two ways to start, or why there's nothing to start here. */
 export function Rest({ symbol, gate, money, add, newcomer, example, hint, coming, out, onSide, onNext, onPick, onAgain }: {
   symbol: string
@@ -69,14 +62,14 @@ export function Rest({ symbol, gate, money, add, newcomer, example, hint, coming
         {newcomer && !example && (
           <div className="both">
             <span>
-              {symbol} goes up,
+              You make money
               <br />
-              you make money
+              if {symbol} goes up
             </span>
             <span>
-              {symbol} goes down,
+              You make money
               <br />
-              you make money
+              if {symbol} goes down
             </span>
           </div>
         )}
@@ -88,7 +81,9 @@ export function Rest({ symbol, gate, money, add, newcomer, example, hint, coming
         )}
         <Main>
           {example ? (
-            <Own />
+            <Btn href="/agent" out>
+              Train your own
+            </Btn>
           ) : (
             <>
               <Btn {...only(meant, 250)} onPress={() => onSide('long')}>

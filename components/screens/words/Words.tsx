@@ -9,8 +9,9 @@ import { andList, usd } from '@/lib/client/format'
 import { usePast, type WordsRun } from '@/lib/client/agent'
 import { useEarly } from '@/lib/client/early'
 import { useHere } from '@/lib/client/here'
-import { UnderRing } from '../agent/UnderRing'
 import { useMine } from '../agent/mine'
+import { NOBODY } from '../agent/nobody'
+import { UnderRing } from '../agent/UnderRing'
 import { count, wholeWords } from '../past/words'
 import { Month } from '../rules/Line'
 import { runOf, scaleOf, type Run } from '../rules/run'
@@ -38,8 +39,11 @@ export function Words() {
   const router = useRouter()
   const w = useWords()
   const { read, run } = w
+  /** Nobody's signed in: there's no agent to show, and everything here works all the same. */
+  const stranger = mine.example && !h.example && v.preview == null
   // Your agent as it is now, until you give it this: only then does its practice start again.
-  useStage({ place: 'corner', ring: useRing().ring })
+  const { ring } = useRing()
+  useStage({ place: 'corner', ring: stranger ? NOBODY : ring })
   const back = useSearchParams().get('read') == null
   const shown = back ? null : read
 
@@ -112,7 +116,7 @@ export function Words() {
         // Looking at an example with a wallet connected: it goes to your own agent, on your own page.
         <Btn onPress={() => router.push(AT)}>Give it to your agent</Btn>
       ) : (
-        <Btn onPress={v.connect} under="Nothing is saved until you do">
+        <Btn onPress={v.connect} under="Then your agent practises this">
           Connect wallet
         </Btn>
       )}
@@ -122,10 +126,10 @@ export function Words() {
 
   return (
     <Page flow className="rules tell">
-      <UnderRing name={mine.name}>{mine.its}</UnderRing>
+      <UnderRing name={stranger ? 'Your agent' : mine.name}>{!stranger ? mine.its : shown ? 'It would trade by this' : 'Tell it how you trade'}</UnderRing>
 
       {!shown ? (
-        <Say w={w} onSend={send} />
+        <Say w={w} free={stranger && !w.closed} onSend={send} />
       ) : (
         <>
           <div className="one-screen">
@@ -173,7 +177,7 @@ export function Words() {
 const dateOf = (sec: number) => new Date(sec * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
 
 /** Your words, as large as they fit, and what you could begin from while there are none. */
-function Say({ w, onSend }: { w: ReturnType<typeof useWords>; onSend: () => void }) {
+function Say({ w, free, onSend }: { w: ReturnType<typeof useWords>; free: boolean; onSend: () => void }) {
   const { text, setText, reading, ask } = w
   const box = useRef<HTMLTextAreaElement>(null)
   useEarly(box, text, setText)
@@ -211,7 +215,7 @@ function Say({ w, onSend }: { w: ReturnType<typeof useWords>; onSend: () => void
             <Its /> {ask}
           </p>
         ) : (
-          <p id="words-how">{left < 80 ? `${count(left, 'character')} left.` : 'It reads this back as rules, then tries them on the last 30 days of prices. Nothing changes until you give it this.'}</p>
+          <p id="words-how">{left < 80 ? `${count(left, 'character')} left.` : `It reads this back as rules, then tries them on the last 30 days of prices. ${free ? 'Free, no wallet needed.' : 'Nothing changes until you give it this.'}`}</p>
         )}
       </form>
       <div className={cx('starts', (own || reading) && 'gone')} inert={own || reading}>

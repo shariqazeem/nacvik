@@ -25,10 +25,10 @@ export function useTo() {
   )
 }
 
-type A = { href: string; children: ReactNode } & Omit<AnchorHTMLAttributes<HTMLAnchorElement>, 'href'>
+type A = { href: string; children: ReactNode; /** Out of the example: nothing of it is taken along. */ out?: boolean } & Omit<AnchorHTMLAttributes<HTMLAnchorElement>, 'href'>
 
 /** A link. The page behind it is fetched when you reach for it, so it's there when you let go. */
-export function Go({ href, children, ...rest }: A) {
+export function Go({ href, children, out, ...rest }: A) {
   const to = useTo()
   const router = useRouter()
   if (!href.startsWith('/'))
@@ -37,7 +37,7 @@ export function Go({ href, children, ...rest }: A) {
         {children}
       </a>
     )
-  const at = to(href)
+  const at = out ? href : to(href)
   const warm = () => router.prefetch(at)
   return (
     <Link href={at} prefetch={false} onPointerEnter={warm} onPointerDown={warm} onFocus={warm} {...rest}>

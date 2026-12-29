@@ -4,7 +4,7 @@ import { useRouter } from 'next/navigation'
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Beside, ringOfStrands, stage, useStage, type Id } from '@/components/stage'
 import { Btn, Do, Go, Main, Page, Say, Side, useTo } from '@/components/ui/kit'
-import { useStrangersTry } from '@/components/venue/lib'
+import { useStrangersTry, useWordsOpen } from '@/components/venue/lib'
 import { useVenue } from '@/components/venue/store'
 import { LUCK_ODDS } from '@/lib/agent/readiness'
 import { usd } from '@/lib/client/format'
@@ -29,6 +29,7 @@ export function Home() {
   const router = useRouter()
   const to = useTo()
   const tryIt = useStrangersTry()
+  const words = useWordsOpen()
   const [{ tf, since }] = useState(homeLook)
   const { id, symbol } = HOME_MARKET
   const own = id === v.marketId
@@ -63,8 +64,8 @@ export function Home() {
         </h1>
         <p className="promise">It learns from your trades and your chart. It can’t use your money until its practice beats luck and you unlock it.</p>
         <nav className="ends wide" aria-label="More">
+          <Go href="/how">How it works</Go>
           <Go href="/read">Read any trader</Go>
-          <Go href="/agents">Agents in public</Go>
           <Go href="/risks">Risks</Go>
           <Go href="/privacy">Privacy</Go>
         </nav>
@@ -81,6 +82,19 @@ export function Home() {
       <Side>
         <Do>
           {tryIt && <p className="aside left">Practice money, yesterday’s real prices. No wallet.</p>}
+          {!tryIt && (
+            <p className="aside left links">
+              <Go href="/how" className="link tall">
+                How it works
+              </Go>
+              {words && (
+                <Go href="/agent/words" className="link">
+                  <span className="wide">Type a strategy, see its last 30 days</span>
+                  <span className="tall">Test your strategy</span>
+                </Go>
+              )}
+            </p>
+          )}
           <Main>
             <Btn href="/trade" under={v.wallet ? undefined : 'Free, no wallet needed'}>
               Open the chart

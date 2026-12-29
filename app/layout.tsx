@@ -4,7 +4,7 @@ import { cookies } from 'next/headers'
 import './globals.css'
 import { Providers } from '@/components/Providers'
 import { firstLook } from '@/lib/markets/served'
-import { strangersTry } from '@/lib/open'
+import { strangersTry, wordsOpen } from '@/lib/open'
 import { COOKIE, isGuest, walletOf } from '@/lib/session'
 
 const site = process.env.NEXT_PUBLIC_SITE_URL ?? 'http://localhost:3100'
@@ -51,7 +51,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
     <html lang="en" className={archivo.variable} suppressHydrationWarning>
       <body>
         <script dangerouslySetInnerHTML={{ __html: NIGHT }} />
-        <Providers now={Math.floor(Date.now() / 1000)} session={session} tryIt={strangersTry()} look={firstLook()}>
+        <Providers now={Math.floor(Date.now() / 1000)} session={session} tryIt={strangersTry()} words={wordsOpen()} look={firstLook()}>
           {children}
         </Providers>
       </body>

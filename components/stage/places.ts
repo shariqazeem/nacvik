@@ -12,12 +12,12 @@ import type { Box } from './chart/types'
 
 /**
  * `first`: the home. `after`: a trade has just closed and winds in. `answer`: the last 30 days, all of them.
- * `trade`: the chart as the tool. `past`: one trade played back. `setup`: 30 days of a setup's trades, on the chart.
- * `agent`: its practice, climbing to Ready. `share`: the same, for others to see.
+ * `trade`: the chart as the tool. `open`: the same over the page's big words, as wide as the page. `past`: one trade played back. `setup`: 30 days of a setup's trades, on the chart.
+ * `agent`: its practice, climbing to Ready. `share`: the same, for others to see. `rise`: the same over the page's big words, as the home's chart is.
  * `wire`, `account`: a picture of the page's own, beside the ring; in `account` it ends in the dot.
  * `corner`: only the small ring.
  */
-export type Place = 'first' | 'after' | 'answer' | 'trade' | 'past' | 'setup' | 'agent' | 'share' | 'wire' | 'account' | 'corner'
+export type Place = 'first' | 'after' | 'answer' | 'trade' | 'open' | 'past' | 'setup' | 'agent' | 'share' | 'rise' | 'wire' | 'account' | 'corner'
 
 export type Span = [from: number, to: number]
 /** Where a page's own picture goes. */
@@ -165,6 +165,10 @@ export function standing(place: Place, page: Page): Standing {
     case 'trade':
       // On a phone its question can be longer than what usually stands beside the ring: the chart begins under it.
       return at(small, phone && free.over != null ? { ...tool, box: box(Math.max(176, over - 6), top - 46, edge) } : tool, live)
+    case 'open':
+      return phone
+        ? at(small, { ...tool, box: box(132, top - 46, edge), now: edge - 112 }, live)
+        : at(small, { ...tool, box: box(164, Math.min(H * 0.625, (free.top ?? H) - 34) - 28, W - E), now: W - E - (slim ? 156 : 220) }, live)
     case 'past':
       return at(small, tool, none)
     case 'setup':
@@ -180,6 +184,11 @@ export function standing(place: Place, page: Page): Standing {
       if (phone && H >= 760 && top - 44 - own.y0 >= LEAST) return at(small, blank, { at: 'start', r: 8 }, own)
       return flat ?? at(end, blank, { at: 'start', r: phone ? 8 : 11 }, climb)
     }
+    case 'rise':
+      // The ring stands where the home's does, and as high as its practice has got.
+      return phone
+        ? (flat ?? at(end, blank, { at: 'start', r: 8 }, climb))
+        : at({ ...big, ride: null, stay: big.ride }, blank, { at: 'start', r: 11 }, { x: E, w: last - E, y0: 188, y1: Math.min(H * 0.625, (free.top ?? H) - 34) - 34 })
     case 'wire':
       return at(phone ? small : end, blank, none)
     case 'account':

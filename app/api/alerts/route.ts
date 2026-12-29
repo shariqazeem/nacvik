@@ -1,6 +1,6 @@
 import type { NextRequest } from 'next/server'
 import { concerns, dropAlert, drawn, isHere, newHere, priceNow, ringing, setAlert, takeAlerts, type AlertPlace, type Spot } from '@/lib/alerts'
-import { chartBy, chartKey, chartParts, type ChartSetup } from '@/lib/agent/chartsetup'
+import { chartKey, chartParts, signalBy, type ChartSetup } from '@/lib/agent/chartsetup'
 import { marksOf } from '@/lib/agent/marks'
 import { CHART } from '@/lib/agent/own'
 import { alertUrl, placeOf, standsOn, studyUrl } from '@/lib/alertplace'
@@ -26,7 +26,7 @@ const MOST = 1_000
 type Change = { symbol: string; was: Spot | null; is: Spot | null; off: boolean } | { setup: string }
 const changesOf = (v: unknown): Change[] =>
   (Array.isArray(v) ? v.slice(0, MOST) : []).flatMap((c): Change[] => {
-    const setup = chartBy(c?.setup)
+    const setup = signalBy(c?.setup)
     if (setup) return [{ setup: chartKey(setup) }]
     const symbol = symbolOf(c?.symbol)
     const [was, is] = [spotOf(c?.was), spotOf(c?.is)]
@@ -64,7 +64,7 @@ export async function POST(req: NextRequest) {
   const known = wallet ? null : walletOfEndpoint(endpoint)
   const owner = wallet ?? (isHere(known) ? known : null)
   if (b.action === 'list') return json(seen(owner))
-  const setup = chartBy(b.setup)
+  const setup = signalBy(b.setup)
   if (b.setup !== undefined && !setup) return fail('That indicator has no signal to wait for.')
   const now = (said: string | null = null) => json({ ...standing(owner), ...(said ? { said } : {}) })
   try {

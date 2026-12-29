@@ -7,12 +7,12 @@ import type { FirstLook } from '@/lib/markets/served'
 import { Frame } from './app/Frame'
 import { Stage } from './stage'
 import { RenderedAt } from './ui/now'
-import { StrangersTry } from './venue/lib'
+import { StrangersTry, WordsOpen } from './venue/lib'
 import { VenueProvider } from './venue/store'
 import { WalletProviders } from './wallet/Wallet'
 
 /** What every page has: one query cache, the wallet, what the market and your account say, and the frame. */
-export function Providers({ children, now, session, tryIt = false, look }: { children: ReactNode; now: number; session?: { wallet: string | null; guest: boolean }; tryIt?: boolean; look?: FirstLook }) {
+export function Providers({ children, now, session, tryIt = false, words = true, look }: { children: ReactNode; now: number; session?: { wallet: string | null; guest: boolean }; tryIt?: boolean; words?: boolean; look?: FirstLook }) {
   const [qc] = useState(() => {
     const c = new QueryClient({ defaultOptions: { queries: { staleTime: 10_000, refetchOnWindowFocus: false, retry: 1 } } })
     // The server read your session already: the first render knows who's here, on the server and in the browser.
@@ -27,13 +27,15 @@ export function Providers({ children, now, session, tryIt = false, look }: { chi
   return (
     <RenderedAt.Provider value={now}>
       <StrangersTry.Provider value={tryIt}>
-        <QueryClientProvider client={qc}>
-          <WalletProviders>
-            <VenueProvider>
-              <Frame stage={<Stage />}>{children}</Frame>
-            </VenueProvider>
-          </WalletProviders>
-        </QueryClientProvider>
+        <WordsOpen.Provider value={words}>
+          <QueryClientProvider client={qc}>
+            <WalletProviders>
+              <VenueProvider>
+                <Frame stage={<Stage />}>{children}</Frame>
+              </VenueProvider>
+            </WalletProviders>
+          </QueryClientProvider>
+        </WordsOpen.Provider>
       </StrangersTry.Provider>
     </RenderedAt.Provider>
   )

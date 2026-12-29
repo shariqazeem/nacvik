@@ -9,9 +9,9 @@ import { CHART, factorOf, lengthOf, SPEC, type OwnIs, type OwnOf, type OwnTf } f
  */
 
 export type ChartKind = 'ema' | 'sma' | 'vwap' | 'bollinger' | 'supertrend' | 'ichimoku' | 'range' | 'yesterday' | 'rsi' | 'macd' | 'stochastic' | 'stoch-rsi' | 'mfi'
-/** `n`: its length, or up to three of them for averages, the fastest first. `k`: its factor. `on`: the pair whose chart it's from. */
-export type ChartSetup = { kind: ChartKind; n: number[]; k?: number; tf: OwnTf; on: string }
-/** `ema9x21-1h-SOL`, `bollinger20x2-4h-BTC`, `macd-15m-HYPE`. */
+/** `n`: its length, or up to three of them for averages, the fastest first. `k`: its factor. `on`: the pair whose chart it's from. `only`: it's traded on that pair and no other; without it, on any pair, that one first. */
+export type ChartSetup = { kind: ChartKind; n: number[]; k?: number; tf: OwnTf; on: string; only?: true }
+/** `ema9x21-1h-SOL` and `ema9x21-1h-SOL-only`, `bollinger20x2-4h-BTC`, `macd-15m-HYPE`. */
 export type ChartKey = `${string}-${OwnTf}-${string}`
 
 /** The value whose lengths it reads. One without has none to choose. */
@@ -35,8 +35,8 @@ function sound({ kind, n, k, tf }: ChartSetup): boolean {
 
 // ---- its key ----
 
-export const chartKey = (s: ChartSetup) => `${s.kind}${[...s.n, ...(s.k != null ? [s.k] : [])].join('x')}-${s.tf}-${s.on}` as ChartKey
-const KEY = /^([a-z]+(?:-rsi)?)([\d.]+(?:x[\d.]+)*)?-(15m|1h|4h|1d)-([A-Za-z0-9]{1,20})$/
+export const chartKey = (s: ChartSetup) => `${s.kind}${[...s.n, ...(s.k != null ? [s.k] : [])].join('x')}-${s.tf}-${s.on}${s.only ? '-only' : ''}` as ChartKey
+const KEY = /^([a-z]+(?:-rsi)?)([\d.]+(?:x[\d.]+)*)?-(15m|1h|4h|1d)-([A-Za-z0-9]{1,20})(-only)?$/
 
 export function chartBy(key: unknown): ChartSetup | null {
   const m = typeof key === 'string' && key.length <= 60 ? KEY.exec(key) : null
@@ -44,10 +44,14 @@ export function chartBy(key: unknown): ChartSetup | null {
   if (!kind) return null
   const all = (m[2] ?? '').split('x').filter(Boolean).map(Number)
   const factor = SPEC[LENGTHS[kind] ?? 'close'].k ? all.pop() : undefined
-  const s: ChartSetup = { kind, n: all, ...(factor != null && { k: factor }), tf: m[3] as OwnTf, on: m[4] }
+  const s: ChartSetup = { kind, n: all, ...(factor != null && { k: factor }), tf: m[3] as OwnTf, on: m[4], ...(m[5] && { only: true as const }) }
   // One spelling for each, so two of them are never the same setup.
   return sound(s) && chartKey(s) === key ? s : null
 }
+/** What an alert is on: always one pair's chart, so there's no other kind of it to tell apart. */
+export const signalBy = (key: unknown): ChartSetup | null => ((s: ChartSetup | null) => (s?.only ? null : s))(chartBy(key))
+/** The same setup on its own pair alone, or on any pair. */
+export const onlyIts = (key: ChartKey, only: boolean): ChartKey => ((s: ChartSetup) => chartKey({ ...s, only: only || undefined }))(chartBy(key)!)
 
 // ---- what it trades, and how it says it ----
 
@@ -61,13 +65,14 @@ type Made = {
   short: string
   long: Part[]
   down: Part[]
-  /** For an alert on it (lib/setupalerts.ts): what has just happened, after the market's name, each way; and what you'd hear of, after "You’ll hear when". */
+  /** For an alert on it (lib/setupalerts.ts): what has just happened, after the market's name, each way; what you'd hear of, after "You’ll hear when"; and the same in a few words, after "Alert me". */
   came: readonly [up: string, down: string]
   hears: string
+  rings: string
 }
 const PRICE: Val = ['close']
 /** Price closed over it, or under it. */
-const closes = (it: string, on: string, that = it): Pick<Made, 'came' | 'hears'> => ({ came: [` closed above ${it}`, ` closed below ${it}`], hears: `${on} closes above or below ${that}` })
+const closes = (it: string, on: string, that = it): Pick<Made, 'came' | 'hears' | 'rings'> => ({ came: [` closed above ${it}`, ` closed below ${it}`], hears: `${on} closes above or below ${that}`, rings: 'on a cross' })
 
 const average =
   (of: 'ema' | 'sma') =>
@@ -86,7 +91,7 @@ const average =
     const [up, under]: [Part, Part] = [[[of, a], 'crosses-above', [of, b]], [[of, a], 'crosses-below', [of, b]]]
     const came = [`: the ${a} ${E} crossed above the ${b}`, `: the ${a} ${E} crossed below the ${b}`] as const
     if (c == null)
-      return { name: `${a}/${b} ${E} cross`, says: `Buys when the ${a} ${E} crosses over the ${b}, shorts when under.`, buy: `the ${a} ${E} crosses above the ${b} ${E} on ${on}`, short: 'it crosses below', long: [up], down: [under], came, hears: `the ${a} crosses the ${b}` }
+      return { name: `${a}/${b} ${E} cross`, says: `Buys when the ${a} ${E} crosses over the ${b}, shorts when under.`, buy: `the ${a} ${E} crosses above the ${b} ${E} on ${on}`, short: 'it crosses below', long: [up], down: [under], came, hears: `the ${a} crosses the ${b}`, rings: 'when they cross' }
     return {
       name: `${a}/${b}/${c} ${E}`,
       says: `The ${a}/${b} ${E} cross, on the side of the ${c}.`,
@@ -96,6 +101,7 @@ const average =
       down: [under, [PRICE, 'below', [of, c]]],
       came,
       hears: `the ${a} crosses above the ${b} over the ${c}, or below it under the ${c}`,
+      rings: 'when they cross',
     }
   }
 /** " 7", " (50, 2.5)", or nothing at its usual length. */
@@ -113,6 +119,7 @@ const index = (of: OwnOf, name: string, low: number, high: number) => (s: ChartS
   down: [[[of, s.n[0]], 'crosses-below', high]],
   came: [`: ${name}${beside(s)} came back above ${low}`, `: ${name}${beside(s)} came back below ${high}`],
   hears: `it comes back from under ${low} or over ${high}`,
+  rings: 'when it turns',
 })
 const signal = (of: 'stochastic' | 'stoch-rsi', name: string) => (s: ChartSetup, on: string): Made => {
   const [its, line]: [Val, Val] = [[of, s.n[0]], [`${of}-signal`, s.n[0]]]
@@ -125,6 +132,7 @@ const signal = (of: 'stochastic' | 'stoch-rsi', name: string) => (s: ChartSetup,
     down: [[its, 'crosses-below', line], [its, 'above', 80]],
     came: [`: ${name}${beside(s)} crossed up, under 20`, `: ${name}${beside(s)} crossed down, over 80`],
     hears: 'it crosses its signal line under 20 or over 80',
+    rings: 'on a cross',
   }
 }
 
@@ -149,6 +157,7 @@ const MADE: Record<ChartKind, (s: ChartSetup, on: string) => Made> = {
     down: [[PRICE, 'crosses-below', ['bollinger-upper', s.n[0], s.k]]],
     came: [' closed back above the lower Bollinger band', ' closed back below the upper Bollinger band'],
     hears: `${s.on} closes back inside the band`,
+    rings: 'when it’s back in',
   }),
   supertrend: (s, on) => ({
     name: 'Supertrend flip',
@@ -159,6 +168,7 @@ const MADE: Record<ChartKind, (s: ChartSetup, on: string) => Made> = {
     down: [[PRICE, 'crosses-below', ['supertrend', s.n[0], s.k]]],
     came: [`: Supertrend${beside(s)} turned up`, `: Supertrend${beside(s)} turned down`],
     hears: 'it turns up or down',
+    rings: 'when it turns',
   }),
   ichimoku: (s, on) => ({
     name: 'Cloud break',
@@ -178,6 +188,7 @@ const MADE: Record<ChartKind, (s: ChartSetup, on: string) => Made> = {
     down: [[PRICE, 'crosses-below', ['lowest', n]]],
     came: [` closed above its ${n}-candle high`, ` closed below its ${n}-candle low`],
     hears: `${its} closes above the high or below the low`,
+    rings: 'on a breakout',
   }),
   yesterday: (s, on) => ({
     name: 'Yesterday’s range',
@@ -188,6 +199,7 @@ const MADE: Record<ChartKind, (s: ChartSetup, on: string) => Made> = {
     down: [[PRICE, 'crosses-below', ['yesterday-low']]],
     came: [' closed above yesterday’s high', ' closed below yesterday’s low'],
     hears: `${s.on} closes above the high or below the low`,
+    rings: 'on a breakout',
   }),
   rsi: index('rsi', 'RSI', 30, 70),
   mfi: index('mfi', 'Money flow', 20, 80),
@@ -200,6 +212,7 @@ const MADE: Record<ChartKind, (s: ChartSetup, on: string) => Made> = {
     down: [[['macd'], 'crosses-below', ['macd-signal']]],
     came: [': MACD crossed above its signal line', ': MACD crossed below its signal line'],
     hears: 'it crosses its signal line',
+    rings: 'on a cross',
   }),
   stochastic: signal('stochastic', 'Stochastic'),
   'stoch-rsi': signal('stoch-rsi', 'Stoch RSI'),
@@ -214,16 +227,18 @@ export const chartParts = (s: ChartSetup) => MADE[s.kind](s, CHART[s.tf])
 /** What has just happened, for an alert on it: "SOL: the 9 EMA crossed above the 21". */
 export const cameWords = (s: ChartSetup, side: 'long' | 'short') => `${s.on}${chartParts(s).came[side === 'long' ? 0 : 1]}`
 
+/** The pairs it's traded on, as it says them. */
+export const pairsOf = (s: Pick<ChartSetup, 'on' | 'only'>) => (s.only ? `Only ${s.on}.` : `Any pair, ${s.on} first.`)
 /** Its name, one short line, and all of it in a sentence, as you'd type it. */
 export function chartSetup(s: ChartSetup): { key: ChartKey; name: string; says: string; words: string } {
   const { name, says, buy, short } = chartParts(s)
   const [stop, target] = CHART_STOPS[s.tf]
-  return { key: chartKey(s), name, says, words: `Buy when ${buy}, and short when ${short}. Stop ${stop}%, take profit ${target}%. Any pair, ${s.on} first.` }
+  return { key: chartKey(s), name, says, words: `Buy when ${buy}, and short when ${short}. Stop ${stop}%, take profit ${target}%. ${pairsOf(s)}` }
 }
 
 // ---- and back from its sentence ----
 
-const TAIL = /^Buy when (.+)\. Stop .+ Any pair, ([A-Za-z0-9]{1,20}) first\.$/
+const TAIL = /^Buy when (.+)\. Stop .+ (?:Any pair, ([A-Za-z0-9]{1,20}) first|Only ([A-Za-z0-9]{1,20}))\.$/
 const known = new Map<string, ChartSetup | null>()
 /** The one these words are, as long as nobody has changed them. */
 export function chartOf(words: string | null | undefined): ChartSetup | null {
@@ -232,12 +247,12 @@ export function chartOf(words: string | null | undefined): ChartSetup | null {
   const had = known.get(words)
   if (had !== undefined) return had
   if (known.size > 500) known.clear()
-  const got = read(words, m[1], m[2])
+  const got = read(words, m[1], m[2] ?? m[3], m[3] != null)
   known.set(words, got)
   return got
 }
 /** There are few it could be: each kind, at its usual length or at the ones that stand in the sentence. */
-function read(words: string, said: string, on: string): ChartSetup | null {
+function read(words: string, said: string, on: string, only: boolean): ChartSetup | null {
   const tf = (Object.keys(CHART) as OwnTf[]).find(x => said.includes(CHART[x]))
   if (!tf) return null
   const numbers = [...new Set((said.match(/\d+(?:\.\d+)?/g) ?? []).map(Number))].sort((a, b) => a - b)
@@ -247,7 +262,7 @@ function read(words: string, said: string, on: string): ChartSetup | null {
     const more = averages(kind) ? numbers.flatMap((a, i) => numbers.slice(i + 1).flatMap((b, j) => [[a, b], ...numbers.slice(i + j + 2).map(c => [a, b, c])])) : []
     for (const n of [...one, ...more])
       for (const k of at?.k ? [at.k, ...numbers] : [undefined]) {
-        const s: ChartSetup = { kind, n, ...(k != null && { k }), tf, on }
+        const s: ChartSetup = { kind, n, ...(k != null && { k }), tf, on, ...(only && { only }) }
         if (sound(s) && chartSetup(s).words === words) return s
       }
   }

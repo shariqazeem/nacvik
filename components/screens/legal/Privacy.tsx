@@ -5,6 +5,7 @@ const CONTENTS = [
   { id: 'wallet', words: 'Signing in' },
   { id: 'learning', words: 'What your agent learns from' },
   { id: 'read', words: 'Reading an address' },
+  { id: 'words', words: 'Typing a strategy' },
   { id: 'real', words: 'Real money' },
   { id: 'push', words: 'Notifications' },
   { id: 'ip', words: 'Your IP address' },
@@ -25,7 +26,7 @@ export function Privacy() {
       lead="No ads, no trackers, no analytics, and we never ask for your name or email. We keep what your trades and your agent need to work. This page lists all of it, and who else sees any of it."
       contents={CONTENTS}
       other={{ href: '/risks', words: 'Risks' }}
-      updated="25 December 2026"
+      updated="29 December 2026"
     >
       <Part id="wallet" title="When you sign in with a wallet">
         <p>
@@ -42,6 +43,12 @@ export function Privacy() {
       <Part id="read" title="Reading an address">
         <p>
           <Go className="link" href="/read">Read any trader</Go> works without signing in. Our server asks Pacifica for the address’s public history (its fills, the orders around them, its equity and its leverage settings) and works out the read in memory. Nothing about the address is written to our database. The read is held in our server’s memory for 30 minutes under a one-way hash of the address, so asking again costs nothing, and then it’s gone. The address goes in the request’s body, not its URL, so no log keeps it. If a trader turned on privacy mode on Pacifica, Nacvik doesn’t read their address.
+        </p>
+      </Part>
+
+      <Part id="words" title="Typing a strategy without a wallet">
+        <p>
+          <Go className="link" href="/agent/words">Your own words</Go> work without signing in too. Our server sends what you typed to Claude, which writes it as rules, and tests those rules on past prices. None of it is written to our database. It’s held in our server’s memory for a day, so the same words needn’t be read twice, and then it’s gone. A wallet address in it is taken out before Claude reads it. Connect a wallet within half an hour and it becomes your agent’s draft.
         </p>
       </Part>
 

@@ -80,8 +80,9 @@ class StageChart implements Chart {
   private C = DAY
   private dark = false
   private edge: number | null = null
-  /** How much further down than usual the names of your indicators begin (px). */
+  /** How much further down than usual the names of your indicators begin (px), and 1 where the chart is too low for that. */
   private readonly lower = new Spring(0, 14, 0.2)
+  private readonly under = new Spring(0, 14, 0.01)
   /** When the last frame was, on the page's clock. */
   private last = 0
   /** There has been a picture with candles in it. */
@@ -177,7 +178,7 @@ class StageChart implements Chart {
   /** How many prices were in view when a hand took hold, so the chart can't open for ever. */
   private opened = 1
 
-  private readonly glides = [this.live, this.fresh, this.leap, this.stands, this.crossA, this.toldA, this.rulerA, this.lower]
+  private readonly glides = [this.live, this.fresh, this.leap, this.stands, this.crossA, this.toldA, this.rulerA, this.lower, this.under]
   private readonly shows = [this.levels, this.marks, this.others, this.bands, this.ticks, this.times]
 
   // ================================================================ what it's given
@@ -211,10 +212,12 @@ class StageChart implements Chart {
     const edged = how.edge != null && how.edge !== this.edge
     if (edged) this.edge = how.edge!
     const { below } = how
-    // On a very low chart they stay where they are: further down they'd be under it.
-    const lower = below === undefined ? this.lower.to : clamp((below ?? 0) + 11 - box.y, 0, Math.max(0, box.h - 100))
-    const moved = lower !== this.lower.to
-    if (moved) how.instant || !this.painted ? this.lower.set(lower) : this.lower.go(lower)
+    // They go down as far as there's chart for them. Where that isn't enough they'd run under the words: they step aside.
+    const clear = (below ?? 0) + 11 - box.y
+    const lower = below === undefined ? this.lower.to : clamp(clear, 0, Math.max(0, box.h - 100))
+    const under = below === undefined ? this.under.to : clear - lower > 6 ? 1 : 0
+    const moved = lower !== this.lower.to || under !== this.under.to
+    for (const [s, to] of [[this.lower, lower], [this.under, under]] as const) if (s.to !== to) how.instant || !this.painted ? s.set(to) : s.go(to)
     if (this.s.place(box, how) || edged || moved) this.wake()
   }
 
@@ -662,7 +665,7 @@ class StageChart implements Chart {
       chosen: this.given?.chosen != null ? String(this.given.chosen) : null,
       tol: this.given?.tol ?? 0.005,
       older: this.given?.older ?? null,
-      over: kit && this.studies?.on.size && price != null ? { ink: kit.ink, p, dark: this.dark, v, st: this.studies, lies: this.studies.lie(floor), xe: this.xe, axis, fresh: this.fresh.x, edge: this.edge ?? (s.phone ? 20 : 48), top: box.y + (s.phone ? 3 : 5) + this.lower.x, names: lines.on || h?.what === 'pull' ? this.at.x - 14 : this.xe - (s.phone ? 6 : 60), trade: t ? lines.a.x : 0, price, read: this.cross && this.crossAt.i != null ? { i: this.crossAt.i, a: this.crossA.x } : null } : null,
+      over: kit && this.studies?.on.size && price != null ? { ink: kit.ink, p, dark: this.dark, v, st: this.studies, lies: this.studies.lie(floor), xe: this.xe, axis, fresh: this.fresh.x, edge: this.edge ?? (s.phone ? 20 : 48), top: box.y + (s.phone ? 3 : 5) + this.lower.x, under: this.under.x, names: lines.on || h?.what === 'pull' ? this.at.x - 14 : this.xe - (s.phone ? 6 : 60), trade: t ? lines.a.x : 0, price, read: this.cross && this.crossAt.i != null ? { i: this.crossAt.i, a: this.crossA.x } : null } : null,
       floor,
     })
     this.painted = true

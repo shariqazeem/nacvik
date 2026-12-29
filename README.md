@@ -12,13 +12,15 @@ Chart and trade perps on Solana with your own USDC, and your AI agent trades you
 
 ## How it works
 
-1. **You chart and trade.** 80 markets, from $10, with a stop on every order. Sixteen indicators, six drawing tools and candles that move every second. When you set a stop, the chart shows on how many of the last 30 days it would have been hit. Not at this price? Drag the order to the line you drew, and it waits on the exchange with its stop attached. Or tap the line, press "Alert me", and your phone tells you when price gets there. The same button beside an indicator tells you every time it gives its signal. Alerts are free too.
+Watch it on the app's own chart, step by step: [nacvik.xyz/how](https://nacvik.xyz/how).
+
+1. **You chart and trade.** 80 markets, from $10, with a stop on every order. Sixteen indicators, six drawing tools and candles that move every second. When you set a stop, the chart shows on how many of the last 30 days it would have been hit. Not at this price? Drag the order to the line you drew, and it waits on the exchange with its stop attached. Or tap the line, press "Alert me", and your phone tells you when price gets there. The same alert beside an indicator tells you every time it gives its signal. Alerts are free too.
 2. **You give your agent a setup.** An indicator on your chart, a ready-made setup, or your own words, down to the signals you go in and out on. Or it learns one from your trades, and every rule shows the trades it came from. You see each trade a setup would have made in the last 30 days before you pick it, losses included.
 3. **It practises.** Practice money, live prices, any pair, all day. Claude says yes or no to every setup, with its reason, and you can be told each time yours comes up.
 4. **It says when it's ready.** Only when luck alone would do as well at most 1 time in 20.
 5. **You unlock it.** Hold a button and it trades your balance: $25 a trade and 3× to start, and its day ends at your daily loss limit. One tap takes it back.
 
-No wallet yet? The chart is free and needs none. Pull the black dot: it's a real order on the live price, with what it loses at its stop in front of you. It asks for a wallet only when you want to open it.
+No wallet yet? The chart is free and needs none. [Type how you trade](https://nacvik.xyz/agent/words): Claude reads it back as rules, and you see every trade they would have made in the last 30 days. Or pull the black dot: it's a real order on the live price, with what it loses at its stop in front of you. It asks for a wallet only when you want to open it.
 
 ## Why "ready" means something
 
@@ -63,7 +65,7 @@ Next.js 15 and React 19, an always-on engine in TypeScript, and SQLite. Claude w
 | `lib/markets` | Prices and candles from Pacifica and CoinGecko |
 | `lib/course` | Replays, "what if" and what each trade taught |
 | `engine` | The loop that marks practice trades, looks for setups and looks after real ones |
-| `tests` | 1,444 tests in 117 files, with a made-up exchange that loses, delays and empties its answers |
+| `tests` | 1,454 tests in 118 files, with a made-up exchange that loses, delays and empties its answers |
 
 Everything in detail, from the readiness maths to what happens when an order gets no answer: [`docs/ENGINEERING.md`](docs/ENGINEERING.md).
 

@@ -78,6 +78,8 @@ export function atLength(list: Study[], kind: StudyKind, n: number): Study[] {
 }
 export const atFactor = (list: Study[], kind: StudyKind, k: number) => list.map(s => (s.kind === kind ? { ...s, k } : s))
 
+/** The tap that sets one, with what it rings on. */
+export const ringWords = (key: ChartKey) => `Alert me ${chartParts(chartBy(key)!).rings}`
 /** With an alert on it: when it last came up, or what you'll hear of. On a chart of shorter candles than it reads, it says which. */
 export function heardWords(a: SetupOn, tf: Tf, now: number): string | undefined {
   const s = chartBy(a.key)

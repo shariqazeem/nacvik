@@ -203,7 +203,7 @@ export function Share({ to: opens = 'all' }: { to?: To }) {
   )
   const start = (
     <Main>
-      <Btn href="/trade">Train your own</Btn>
+      <Btn href="/agent" out>Train your own</Btn>
     </Main>
   )
 

@@ -1,9 +1,9 @@
 import type { OnChart } from '@/components/stage/chart'
 import type { PastRun } from '@/lib/agent/backtest'
-import { PAST_TO_JUDGE } from '@/lib/agent/readiness'
+import { PAST_TO_JUDGE, PRACTICE_TO_READY } from '@/lib/agent/readiness'
 import { MIN_TRADES } from '@/lib/agent/least'
 import type { STATES } from '@/lib/agent/ready'
-import { chartBy, type ChartKey } from '@/lib/agent/chartsetup'
+import { chartBy, onlyIts, type ChartKey } from '@/lib/agent/chartsetup'
 import { SETUPS, setupBy, tradesOf, type SetupKey, type SetupTrade, type SetupView } from '@/lib/agent/setups'
 import { andList, usd } from '@/lib/client/format'
 import { monthOf } from '../after/month'
@@ -54,6 +54,10 @@ export type Yours = {
 export type FromChart = { key: ChartKey; view: SetupView | null; stands: Stands }
 /** The part of a key that says it's one of those. */
 export const chartKeyOf = (key: string | null | undefined): ChartKey | null => (chartBy(key) ? (key as ChartKey) : null)
+/** One from a chart comes twice: on the pair it's from, and on any pair. What you tapped is about the first. */
+export const bothOf = (key: ChartKey | null): ChartKey[] => (key ? [onlyIts(key, true), onlyIts(key, false)] : [])
+/** Where one from a chart is traded. Null for the others: their words say it. */
+export const whereOf = (key: string): string | null => ((s: ReturnType<typeof chartBy>) => (s ? (s.only ? s.on : 'any pair') : null))(chartBy(key))
 
 export const NOBODYS: Yours = { on: null, now: null, words: null, trades: { did: null, stands: 'none', have: 0, held: false, reading: false, says: null }, theirs: null }
 
@@ -123,6 +127,8 @@ export function captionOf(c: Pick<Choice, 'did' | 'stands'>, symbol: string): st
   if (!did.trades) return `It found no trade like these on ${andList(did.markets)} in the last ${did.days} days.`
   const here = did.list.filter(t => t.symbol === symbol)
   if (!here.length) return `It found no trade like these on ${symbol}.`
+  // On one pair it's what stands beside its name already.
+  if (did.markets.length === 1) return here.length === 1 ? `The thread is its one trade on ${symbol}.` : `Every thread is one of its ${here.length} trades on ${symbol}.`
   const made = usd(cents(here.reduce((s, t) => s + (t.pnl ?? 0), 0)), { sign: true })
   return here.length === 1 ? `The thread is its one trade on ${symbol}, ${made}.` : `Every thread is one of its ${here.length} trades on ${symbol}, ${made} together.`
 }
@@ -149,6 +155,12 @@ export type Act =
 
 /** Too many of its trades lost: with these 30 days it could never use your money (lib/agent/readiness.ts). */
 export const loses = (d: Did | null) => d != null && d.trades >= PAST_TO_JUDGE && d.pnl < 0
+/** How long the practice it needs takes, at the pace of those 30 days. Null without one. */
+export const paceOf = (d: Did | null): string | null => {
+  if (!d?.trades) return null
+  const days = Math.max(1, Math.ceil((PRACTICE_TO_READY * d.days) / d.trades))
+  return days > 90 ? 'for months: it trades rarely' : `${count(days, 'day')} or more`
+}
 
 type Now = {
   /** A wallet is signed in. */
@@ -165,10 +177,11 @@ export function actOf(c: Choice, o: Now): Act {
   if (c.on) return { does: 'go', to: '/agent', words: 'See how it’s doing' }
   if (c.key === 'words' && c.stands === 'none') return { does: 'go', to: '/agent/words', words: 'Type your setup' }
   if (c.key === 'trades' && c.stands === 'none') return { does: 'go', to: '/trade', words: o.closed ? 'Trade' : 'Make your first trade' }
-  if (!o.account) return { does: 'connect', under: 'Then your agent practises this' }
+  const pace = paceOf(c.did)
+  if (!o.account) return { does: 'connect', under: pace && !loses(c.did) ? `Then it practises this, ${pace}` : 'Then your agent practises this' }
   if (o.its === 'Trading') return { does: 'give', under: 'It stops trading your money until it’s ready on this', sure: 'Practise this, and stop trading' }
   if (o.testing) return { does: 'give', under: 'Its live test ends', sure: 'Practise this, and end the test' }
   if (o.its === 'Ready') return { does: 'give', under: 'It’s ready on another one. On this it starts again', sure: 'Practise this, and start again' }
   if (loses(c.did)) return { does: 'give', under: 'Practice money only, while these 30 days are a loss', sure: null }
-  return { does: 'give', under: o.practised ? `Its practice starts again, after ${count(o.practised, 'trade')}` : 'With practice money, on live prices', sure: null }
+  return { does: 'give', under: o.practised ? `Its practice starts again, after ${count(o.practised, 'trade')}` : pace ? `Practice money first, ${pace}` : 'With practice money, on live prices', sure: null }
 }

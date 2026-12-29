@@ -186,7 +186,7 @@ export function Draft({ order: o, symbol, money, waits: can, gate, newcomer, max
         </h2>
         {newcomer && o.going !== 'checking' && (
           <p className="plain">
-            {symbol} goes {side === 'long' ? 'up' : 'down'}, you make money.
+            You make money if {symbol} goes {side === 'long' ? 'up' : 'down'}.
           </p>
         )}
         {sizes && !going && (

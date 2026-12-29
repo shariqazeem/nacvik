@@ -1,6 +1,7 @@
 import crypto from 'node:crypto'
 import bs58 from 'bs58'
 import { learn, type Finding, type Rule } from '@/lib/agent/learn'
+import { goesAfter } from '@/lib/forget'
 import { BusyError, mayCall, refreshIn, waitTurn, withPriority } from '@/lib/markets/pacbudget'
 import { equityFrom, orderFromPacifica } from './history'
 import { pacMarkets } from '@/lib/markets/pacifica'
@@ -317,8 +318,8 @@ export async function readHeld(address: string, onStep: (s: ReadStep) => void = 
     await turn(ahead => tell({ step: 'queued', ahead }))
     try {
       const read = await readAddress(address, tell)
-      for (const [k, v] of st.kept) if (Date.now() - v.at > KEEP_MS) st.kept.delete(k)
       st.kept.set(key, read)
+      goesAfter(st.kept, key, KEEP_MS)
       return read
     } finally {
       next()

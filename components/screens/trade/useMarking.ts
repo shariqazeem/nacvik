@@ -176,8 +176,8 @@ export function useMarking({ symbol, whose, its, hourly, tol, now, price, made, 
     if (note) return { title: TOOLS.note.title, why: TOOLS.note.why, still: true }
     if (one) return { ...aboutMark(one, { its, hourly, tol, now, price: at }), ...(alert ? { why: `You’ll hear when ${symbol} gets here` } : {}), still: true }
     if (!tool) return null
-    return made != null && tool !== 'note' && tool !== 'measure' ? { title: TOOLS[tool].title, made, why: 'at your own marks so far', still: true } : { title: TOOLS[tool].title, why: TOOLS[tool].why, still: true }
-  }, [note, one, tool, made, its, hourly, tol, now, at, alert, symbol])
+    return made != null && tool !== 'note' && tool !== 'measure' ? { title: TOOLS[tool].title, made, why: 'at your own marks so far', still: true } : { title: TOOLS[tool].title, why: (whose === 'browser' && TOOLS[tool].alone) || TOOLS[tool].why, still: true }
+  }, [note, one, tool, made, its, hourly, tol, now, at, alert, symbol, whose])
 
   return {
     tool,

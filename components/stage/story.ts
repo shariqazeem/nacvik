@@ -52,7 +52,8 @@ export class Story {
     this.from = Math.max(cs[0].ts, first - 12 * 3_600_000)
     this.begins = yours[yours.length - 1]?.closed ?? this.from
     const last = its[its.length - 1]?.closed ?? this.begins
-    this.way = curve([[0, this.from], [2200, this.begins + 5 * 3_600_000], [3750, last + 5 * 3_600_000], [MS, to]])
+    // With none of its own there's nothing to wait for between yours and now.
+    this.way = curve([[0, this.from], ...(its.length ? ([[2200, this.begins + 5 * 3_600_000], [3750, last + 5 * 3_600_000]] as [number, number][]) : ([[3600, this.begins + 5 * 3_600_000]] as [number, number][])), [MS, to]])
     this.slides = phone
     this.t0 = start + 350
     this.at = this.from

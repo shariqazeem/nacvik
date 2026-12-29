@@ -77,7 +77,7 @@ function OpenIn() {
             <Whole>{wrong}</Whole>
           </b>
         ) : (
-          'This browser has no wallet in it. Yours has its own browser: open Nacvik there, and sign one message.'
+          'Your wallet has its own browser. Open Nacvik there, and sign one message: no transaction, no fee.'
         )}
       </p>
       <p className="sub">

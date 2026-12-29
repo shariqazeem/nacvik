@@ -27,10 +27,12 @@ type Look = {
 }
 
 /** The main button, or with `href` a link that looks like one. */
-export function Btn({ children, onPress, href, soft, short, under, once, doing, busy, disabled, type = 'button', className, ...rest }: Look & Rest & {
+export function Btn({ children, onPress, href, out, soft, short, under, once, doing, busy, disabled, type = 'button', className, ...rest }: Look & Rest & {
   /** What it does. Give back a promise, and it waits for it. */
   onPress?: () => unknown
   href?: string
+  /** With `href`: out of the example, to your own. */
+  out?: boolean
   /** A second, smaller line: what this one risks. */
   under?: ReactNode
   /** It moves money, or can't be taken back: a double tap counts once. */
@@ -42,7 +44,7 @@ export function Btn({ children, onPress, href, soft, short, under, once, doing, 
   const cls = cx('btn', soft && 'soft', short && 'short', under != null && 'two', className)
   if (href != null && !disabled)
     return (
-      <Go href={href} className={cls} onClick={onPress && (() => void onPress())} aria-label={rest['aria-label']}>
+      <Go href={href} out={out} className={cls} onClick={onPress && (() => void onPress())} aria-label={rest['aria-label']}>
         <span>{children}</span>
         {under != null && <small className="num">{under}</small>}
       </Go>

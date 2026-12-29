@@ -85,7 +85,7 @@ export function useTheirTrades(): Trades {
 /** The way on from somebody else's: to your own, or to making one. */
 export function useOnward(): { href: string; words: string } {
   const { v } = useHx()
-  return v.signedIn && !v.guest ? { href: '/agent', words: 'Your agent' } : { href: '/trade', words: 'Train your own' }
+  return v.signedIn && !v.guest ? { href: '/agent', words: 'Your agent' } : { href: '/agent', words: 'Train your own' }
 }
 /** The same from its trades and its rules: one that's there to take, you take on its own page, which says what that ends. */
 export function useInner(): { href: string; words: string } {

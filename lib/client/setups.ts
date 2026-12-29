@@ -17,8 +17,8 @@ export function useSetups(): UseQueryResult<SetupView[]> {
   })
 }
 
-/** One from an indicator on a chart, and what it did there: tried now when nobody has lately, so it can take some seconds. */
-export function useSetup(key: ChartKey | null): UseQueryResult<SetupView & { reading?: true }> {
+/** One from an indicator on a chart, and what it did there: tried now when nobody has lately, so it can take some seconds. `ask`: not before then; what's known of it already is there all the same. */
+export function useSetup(key: ChartKey | null, ask = true): UseQueryResult<SetupView & { reading?: true }> {
   return useQuery({
     queryKey: ['setups', key],
     queryFn: async () => {
@@ -26,7 +26,7 @@ export function useSetup(key: ChartKey | null): UseQueryResult<SetupView & { rea
       if (!r.ok) throw new Error(String(r.status))
       return ((await r.json()) as { setup: SetupView & { reading?: true } }).setup
     },
-    enabled: key != null,
+    enabled: key != null && ask,
     staleTime: 10 * 60_000,
     refetchOnWindowFocus: false,
     retry: 1,

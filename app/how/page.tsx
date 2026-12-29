@@ -1,9 +1,17 @@
 import type { Metadata } from 'next'
-import { Home } from '@/components/screens/home/Home'
+import { How } from '@/components/screens/how/How'
+import { BUILDER, feeWords } from '@/lib/live/builder'
 
-export const metadata: Metadata = { title: 'How it works' }
+const description = 'You chart and trade perps on Solana. Your agent learns from your trades or takes your setup, practises until it beats luck, and trades for you once you unlock it.'
 
-/** The home a stranger sees, for anyone: with an account the front door is Trade. */
+export const metadata: Metadata = {
+  title: 'How it works',
+  description,
+  openGraph: { title: 'How it works · Nacvik', description },
+  alternates: { canonical: '/how' },
+}
+
+/** The whole of it in five steps, on the app's own chart, dot and ring (components/screens/how/How.tsx). */
 export default function Page() {
-  return <Home />
+  return <How fee={BUILDER && feeWords(BUILDER.fee)} />
 }

@@ -31,7 +31,7 @@ export type Live = { market: string; tf: Size; candles: Candle[] | null; older: 
 const NOBODY: Free = { top: null, over: null, under: null, beside: null }
 /** The home's story waits this long for its candles, in milliseconds. After that the ring is simply there. */
 const PATIENCE = 2500
-const PICTURES: Place[] = ['agent', 'share']
+const PICTURES: Place[] = ['agent', 'share', 'rise']
 
 export class Engine {
   readonly chart: Chart = createChart()
@@ -270,6 +270,13 @@ export class Engine {
     this.ring.kick = Math.max(this.ring.kick, k * 0.8)
     this.touch()
   }
+  /** The same by itself, for whoever watches how it goes: up its climb and into the ring. Then the page says you're `inside`. */
+  climbIn = (ms: number) => {
+    if (!this.climb) return
+    this.roll = this.roll ?? 0
+    if (this.scene?.ring) this.ring.loose.go(0)
+    this.send(1, ms)
+  }
   /** A yes is being held: the wire of the trade comes out of the ring to where it will start. */
   reach = (k: number) => {
     this.yes = k > 0 ? k : null
@@ -397,7 +404,7 @@ export class Engine {
     if (this.story && (s?.place !== 'first' || next?.key !== this.story.ring.key)) this.end(now)
     if (this.story) return void (this.story.ring = next!)
     if (!next) return void (quick && this.ring.wear(null, now, true))
-    if (s!.story && !this.told && !isCalm() && s!.place === 'first' && next.loops.length && (this.ring.key !== next.key || this.waits != null)) {
+    if (s!.story && (!this.told || s!.story === 'again') && !isCalm() && s!.place === 'first' && next.loops.length && (this.ring.key !== next.key || this.waits != null)) {
       const { tf, candles, price } = this.candlesOf(s!)
       if (candles?.length) {
         this.told = true
@@ -690,6 +697,9 @@ export class Engine {
     if (!this.ox.still || !this.oy.still) busy = true
     this.tieUp()
     if (this.paintRing(p, dt, now)) busy = true
+    // With nothing on it, the canvas isn't there at all: a slow device can't go on showing its last picture behind a page of words.
+    const bare = a <= 0.004 && !this.climb && !this.thing && !this.leaving && this.you.a <= 0.004 && this.rA.x < 0.01
+    if (this.page) this.page.style.visibility = bare ? 'hidden' : ''
     return busy
   }
 

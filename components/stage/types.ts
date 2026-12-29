@@ -54,8 +54,8 @@ export type Scene = Omit<ChartIn, 'market' | 'tf' | 'candles' | 'price'> & {
   lit?: ((id: Id, by: By) => boolean) | null
   /** Where the ring's loose end is. Without it the place decides: with the dot on the home, at the end of its climb on Agent, at its own open trade on Trade. */
   tie?: 'dot' | 'climb' | { trade: OnChart; id?: Id } | null
-  /** The home's story: your trades wind into the ring one after another, then its practice. Told once a visit. */
-  story?: boolean
+  /** The home's story: your trades wind into the ring one after another, then its practice. Told once a visit, or `again` each time its ring comes. */
+  story?: boolean | 'again'
   /** This is a step's own picture: it has the whole stage, though there's a step in the column. */
   alone?: boolean
   /** Where a tap on the ring goes, and what a screen reader says it is. */

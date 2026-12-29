@@ -41,11 +41,11 @@ export function Trades() {
   const t = useTrades()
   // How many more of yours until it has rules from them.
   // Only your own agent has a log to show: an example's trades are all there is of it.
-  return <TradesOf t={t} ring={ring} left={t.example ? null : readiness?.need} go={{ href: '/trade', words: t.example ? 'Train your own' : 'Trade' }} log={t.example ? undefined : <Log />} />
+  return <TradesOf t={t} ring={ring} left={t.example ? null : readiness?.need} go={t.example ? { href: '/agent', words: 'Train your own', out: true } : { href: '/trade', words: 'Trade' }} log={t.example ? undefined : <Log />} />
 }
 
 /** Anyone's: yours, or a public agent's (../public). `log`: why it said no, where there's one to show. `foot`: what stands under its real trades. */
-export function TradesOf({ t, ring, left, go, log, foot }: { t: All; ring: RingIn | null; left?: number | null; go: { href: string; words: string }; log?: ReactNode; foot?: ReactNode }) {
+export function TradesOf({ t, ring, left, go, log, foot }: { t: All; ring: RingIn | null; left?: number | null; go: { href: string; words: string; out?: boolean }; log?: ReactNode; foot?: ReactNode }) {
   const to = useTo()
   const q = useSearchParams()
   const asked = q.get('of')
@@ -176,7 +176,9 @@ export function TradesOf({ t, ring, left, go, log, foot }: { t: All; ring: RingI
           </div>
         )}
         <Main>
-          <Btn href={go.href}>{go.words}</Btn>
+          <Btn href={go.href} out={go.out}>
+            {go.words}
+          </Btn>
         </Main>
       </Do>
     </Page>

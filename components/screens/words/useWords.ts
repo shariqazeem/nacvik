@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useHx } from '@/components/app/state'
 import { wrong as wrongOf } from '@/components/ui/kit'
-import { useStrangersTry } from '@/components/venue/lib'
+import { useWordsOpen } from '@/components/venue/lib'
 import { SETUPS } from '@/lib/agent/setups'
 import type { LeftOut, TaughtRule } from '@/lib/agent/taught'
 import { useGiveWords, useReadWords, useTaught, useTestWords } from '@/lib/client/agent'
@@ -55,7 +55,7 @@ export function useWords() {
   const [ask, setAsk] = useState<string | null>(null)
   const [wrong, setWrong] = useState<string | null>(null)
   /** Without a wallet it reads nothing here: this server says so at once, and it said so to your words if that has changed since. */
-  const open = useStrangersTry()
+  const open = useWordsOpen()
   const [closed, setClosed] = useState(false)
   const typed = useRef(false)
 
@@ -64,6 +64,7 @@ export function useWords() {
     set(t)
     setAsk(null)
     setWrong(null)
+    setClosed(false)
     save(t.trim() ? { text: t } : null)
   }, [])
 
@@ -95,7 +96,7 @@ export function useWords() {
       return true
     } catch (e) {
       const say = wrongOf(e)
-      if (!yours && /^Connect a wallet/.test(say)) setClosed(true)
+      if (!yours && /connect a wallet/i.test(say)) setClosed(true)
       setWrong(say)
       return false
     }

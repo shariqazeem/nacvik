@@ -4,16 +4,18 @@ import { useRouter } from 'next/navigation'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useAccount } from '@/components/app/account'
 import { useHx } from '@/components/app/state'
-import { useRing, useStage, type RingIn } from '@/components/stage'
+import { useRing, useStage } from '@/components/stage'
 import { Btn, cx, Do, Its, Main, Money, Page, Row, Rows, Side, tell, TextLink, tone, Twice, useTo, Ways, wrong, Wrong } from '@/components/ui/kit'
 import { usd } from '@/lib/client/format'
 import { useHere } from '@/lib/client/here'
 import { wholeWords } from '../past/words'
+import { howAt } from '../how/steps'
 import { fillWords } from '../words/useWords'
 import { chartBy } from '@/lib/agent/chartsetup'
 import { setupBy } from '@/lib/agent/setups'
+import { NOBODY } from './nobody'
 import { UnderRing } from './UnderRing'
-import { actOf, captionOf, chartKeyOf, choiceOf, doingOf, drawnOn, factsOf, hereOf, marketOf, whenOf, type Choice, type Key } from './setups'
+import { actOf, captionOf, chartKeyOf, choiceOf, doingOf, drawnOn, factsOf, hereOf, marketOf, whenOf, whereOf, type Choice, type Key } from './setups'
 import { useChoices, type On } from './useChoices'
 import './choose.css'
 
@@ -24,8 +26,6 @@ import './choose.css'
  */
 
 const AT = '/agent'
-/** A visitor has no agent yet: the ring in the corner is only a ring. */
-const NOBODY: RingIn = { key: 'nobody', loops: [], pot: 1 }
 
 export function Choose({ on, asked }: { on: On; asked: Key | null }) {
   const h = useHx()
@@ -38,7 +38,7 @@ export function Choose({ on, asked }: { on: On; asked: Key | null }) {
 
   // ---- the one you're looking at ----
   const [picked, setPicked] = useState(asked)
-  /** You came with one from your chart: it stays among them while you look at the others. */
+  /** You came with one from your chart: it stays among them, on its pair and on any, while you look at the others. */
   const [chart, setChart] = useState(() => chartKeyOf(asked))
   useEffect(() => {
     setPicked(asked)
@@ -57,7 +57,7 @@ export function Choose({ on, asked }: { on: On; asked: Key | null }) {
   const [tapped, setTapped] = useState<string | null>(null)
   const symbol = marketOf(c.did, tapped, chartBy(c.key)?.on ?? v.market?.symbol ?? 'SOL')
   const others = useMemo(() => drawnOn(c.did, symbol), [c.did, symbol])
-  const back = account && on.key != null ? { href: AT, words: 'Your agent' } : { href: `${AT}?demo=trading`, words: 'An example agent at work' }
+  const back = account && on.key != null ? { href: AT, words: 'Your agent' } : account ? { href: `${AT}?demo=trading`, words: 'An example agent at work' } : { href: howAt('learn'), words: 'Your agent. How it works' }
   useStage({ place: 'setup', market: { id: `pac-${symbol}`, symbol }, tf: '4h', others, ring: account ? ring : NOBODY, to: back })
 
   // ---- the button ----
@@ -92,6 +92,7 @@ export function Choose({ on, asked }: { on: On; asked: Key | null }) {
         {c.did && c.did.trades > 0 && <span className={cx('at num', tone(c.did.pnl))}>{usd(c.did.pnl, { sign: true })}</span>}
         {whenOf(c) && (
           <span className="when num">
+            {whereOf(c.key) && `on ${whereOf(c.key)}, `}
             {whenOf(c)}
             {facts && <span className="wide">, after fees</span>}
           </span>
@@ -102,7 +103,7 @@ export function Choose({ on, asked }: { on: On; asked: Key | null }) {
           {caption}
         </p>
       )}
-      <UnderRing href={back.href}>{known ? doingOf(its, account ? on.key : null, on.from) : '\u00a0'}</UnderRing>
+      <UnderRing href={back.href}>{!known ? '\u00a0' : account ? doingOf(its, on.key, on.from) : 'How it works'}</UnderRing>
       {c.did && c.did.markets.length > 1 && (
         <div className="foot">
           <Ways as="frames" name="Its trades on" value={symbol} words={c.did.markets.map(m => [m, m] as const)} onPick={setTapped} />
@@ -164,17 +165,18 @@ export function Choose({ on, asked }: { on: On; asked: Key | null }) {
   )
 }
 
-/** The one your agent goes by has its ring beside it. */
+/** Its name, with where it's traded when it's from a chart. The one your agent goes by has its ring beside it. */
 const Name = ({ c }: { c: Choice }) =>
   c.on ? (
     <>
       <Its />
-      {c.name}
+      {called(c)}
       <span className="sr">, the one it goes by</span>
     </>
   ) : (
-    c.name
+    called(c)
   )
+const called = (c: Choice) => (whereOf(c.key) ? `${c.name}, ${whereOf(c.key)}` : c.name)
 
 /** All of them on a phone: one line you can push along, with the one you're on in ink and in view. */
 function Strip({ all, on, onPick }: { all: Choice[]; on: Key; onPick: (key: Key) => void }) {

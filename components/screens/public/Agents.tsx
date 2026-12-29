@@ -82,7 +82,7 @@ function Column({ mine, newest, sub }: { mine?: string | null; newest?: boolean;
       </Who>
       <Do>
         <p className="aside left">{newest && 'Newest first. '}Past trades, not advice.</p>
-        <Main>{mine ? <Btn href={`/r/${mine}`}>Yours in public</Btn> : account ? <Btn href="/agent/share">Make yours public</Btn> : <Btn href="/trade">Train your own</Btn>}</Main>
+        <Main>{mine ? <Btn href={`/r/${mine}`}>Yours in public</Btn> : account ? <Btn href="/agent/share">Make yours public</Btn> : <Btn href="/agent">Train your own</Btn>}</Main>
       </Do>
     </Side>
   )

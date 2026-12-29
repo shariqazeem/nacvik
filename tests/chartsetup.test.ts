@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { CHART_KINDS, CHART_STOPS, chartBy, chartKey, chartOf, chartSetup, type ChartKind, type ChartSetup } from '../lib/agent/chartsetup'
+import { CHART_KINDS, CHART_STOPS, chartBy, chartKey, chartOf, chartSetup, onlyIts, signalBy, type ChartKind, type ChartSetup } from '../lib/agent/chartsetup'
 import { problemOf, type OwnTf } from '../lib/agent/own'
 import { readySetup } from '../lib/agent/readymade'
 import { SETUPS, setupBy, setupOf } from '../lib/agent/setups'
@@ -29,7 +29,9 @@ const AT: Record<ChartKind, { n: number[]; k?: number }[]> = {
   'stoch-rsi': [{ n: [14] }, { n: [21] }],
   mfi: [{ n: [14] }, { n: [20] }],
 }
-const all = CHART_KINDS.flatMap(kind => AT[kind].flatMap(at => TFS.filter(tf => !(kind === 'vwap' && tf === '1d')).flatMap(tf => ['SOL', 'kBONK', '1000X'].map((on): ChartSetup => ({ kind, ...at, tf, on })))))
+const any = CHART_KINDS.flatMap(kind => AT[kind].flatMap(at => TFS.filter(tf => !(kind === 'vwap' && tf === '1d')).flatMap(tf => ['SOL', 'kBONK', '1000X'].map((on): ChartSetup => ({ kind, ...at, tf, on })))))
+/** Each on any pair, and on its own alone. */
+const all = [...any, ...any.map((s): ChartSetup => ({ ...s, only: true }))]
 
 test('its key and its words are the same setup, whichever you have', () => {
   const [keys, words] = [new Set<string>(), new Set<string>()]
@@ -50,6 +52,17 @@ test('its key and its words are the same setup, whichever you have', () => {
   assert.deepEqual([keys.size, words.size], [all.length, all.length], 'no two are the same')
 })
 
+test('on its own pair, or on any: the same setup, and an alert is only ever on one chart', () => {
+  const [any, only] = ['ema9x21-1h-SOL', 'ema9x21-1h-SOL-only'] as const
+  assert.deepEqual([onlyIts(any, true), onlyIts(only, true), onlyIts(any, false), onlyIts(only, false)], [only, only, any, any])
+  assert.deepEqual([chartBy(any)?.only, chartBy(only)?.only], [undefined, true])
+  const [a, o] = [chartSetup(chartBy(any)!), chartSetup(chartBy(only)!)]
+  assert.deepEqual([a.name, a.says], [o.name, o.says])
+  assert.deepEqual([a.words.slice(-21), o.words.slice(-9)], ['Any pair, SOL first.', 'Only SOL.'].map((w, i) => ` ${w}`.slice(i ? 1 : 0)))
+  assert.deepEqual([signalBy(any)?.on, signalBy(only), signalBy('dip')], ['SOL', null, null])
+  for (const k of ['ema9x21-1h-SOL-ONLY', 'ema9x21-1h-SOL-only-only', 'ema9x21-1h--only', 'dip-only']) assert.equal(chartBy(k), null, k)
+})
+
 test('no other spelling is one: a length it can’t read, the wrong order, a chart it doesn’t know', () => {
   const no = ['', 'dip', 'ema', 'ema-1h-SOL', 'ema21x9-1h-SOL', 'ema9x9-1h-SOL', 'ema9x21x50x200-1h-SOL', 'ema1-1h-SOL', 'ema201-1h-SOL', 'ema9.5-1h-SOL', 'ema021-1h-SOL', 'ema21-5m-SOL', 'ema21-8h-SOL', 'ema21-1h-', 'ema21-1h-SO L', 'ema21-1h-SOL ', 'EMA21-1h-SOL']
   const more = ['vwap-1d-SOL', 'vwap20-1h-SOL', 'macd12-1h-SOL', 'ichimoku9-1h-SOL', 'yesterday1-1h-SOL', 'bollinger20-1h-SOL', 'bollinger-1h-SOL', 'bollinger20x9-1h-SOL', 'bollinger20x2x3-1h-SOL', 'supertrend10x7-1h-SOL', 'rsi14x2-1h-SOL', 'rsi7x14-1h-SOL', 'rsi1-1h-SOL', 'volume-1h-SOL', 'adx14-1h-SOL', 'atr14-1h-SOL', 'constructor-1h-SOL', `ema21-1h-${'S'.repeat(60)}`]
@@ -58,11 +71,12 @@ test('no other spelling is one: a length it can’t read, the wrong order, a cha
 
 test('words somebody has changed are their own', () => {
   const { words } = chartSetup(chartBy('ema9x21-1h-SOL')!)
-  const changed = [words.replace('1.5%', '2%'), words.replace('3%', '4%'), words.replace('SOL first', 'SOL only'), words.replace(', SOL first', ''), words.replace('9 EMA', '9 SMA'), words.replace('1-hour', '1-minute'), words.replace(', and short when it crosses below', ''), `${words} `, ` ${words}`, words.toLowerCase(), words.replace('21', '9'), words.replace('Stop 1.5%, take profit 3%.', '')]
+  const changed = [words.replace('1.5%', '2%'), words.replace('3%', '4%'), words.replace('SOL first', 'SOL only'), words.replace('Any pair, SOL first', 'Only on SOL'), words.replace('Any pair, SOL first', 'only SOL'), words.replace(', SOL first', ''), words.replace('9 EMA', '9 SMA'), words.replace('1-hour', '1-minute'), words.replace(', and short when it crosses below', ''), `${words} `, ` ${words}`, words.toLowerCase(), words.replace('21', '9'), words.replace('Stop 1.5%, take profit 3%.', '')]
   for (const w of [...changed, '', null, undefined]) assert.deepEqual([chartOf(w), setupOf(w)], [null, null], String(w))
   // A change that makes it another one of these is that one.
   assert.equal(setupOf(words.replace('9 EMA', '12 EMA').replace('21 EMA', '26 EMA'))?.key, 'ema12x26-1h-SOL')
   assert.equal(setupOf(words.replace('SOL', 'BTC'))?.key, 'ema9x21-1h-BTC')
+  assert.equal(setupOf(words.replace('Any pair, SOL first', 'Only SOL'))?.key, 'ema9x21-1h-SOL-only')
 })
 
 test('what it trades is what it says, on both sides', () => {
@@ -98,19 +112,20 @@ test('what it trades is what it says, on both sides', () => {
 test('every one of them can be traded: both sides, no more than its words say, and the stop its candles need', () => {
   for (const s of all.filter(s => s.on === 'SOL')) {
     const { key, words, says } = chartSetup(s)
-    const { read } = readySetup(key, PAIRS)
+    const { read } = readySetup(key, s.only ? PAIRS.slice(0, 1) : PAIRS)
     const { strategy, rules, leftOut } = read
     assert.deepEqual([leftOut, read.no ?? null], [[], null], key)
     assert.deepEqual([strategy.entry, strategy.sides, strategy.headline], ['own', ['long', 'short'], says])
     const conds = [...strategy.own!.long!.flat(), ...strategy.own!.short!.flat()]
-    assert.ok(conds.length >= 2 && conds.every(c => problemOf(c, { onePair: false }) == null), key)
+    assert.ok(conds.length >= 2 && conds.every(c => problemOf(c, { onePair: s.only === true }) == null), key)
     const [stop, target] = CHART_STOPS[s.tf]
     assert.deepEqual([strategy.stopPct, strategy.targetPct], [stop / 100, target / 100], key)
     assert.ok(words.includes(`Stop ${stop}%, take profit ${target}%.`))
     // What it's told and what it isn't: only the entry, the pairs and those two are yours.
     assert.deepEqual(rules.filter(r => r.from === 'you').map(r => r.key), ['entry', 'pairs', 'stop', 'target'], key)
-    assert.equal(rules.find(r => r.key === 'pairs')!.text, 'Any pair, SOL first.')
-    assert.equal(strategy.lines!.find(l => l.key === 'said-pairs')!.text, 'Any pair, SOL first.')
-    assert.ok(!strategy.only && strategy.markets[0].symbol === 'SOL')
+    const where = s.only ? 'Only SOL.' : 'Any pair, SOL first.'
+    assert.equal(rules.find(r => r.key === 'pairs')!.text, where)
+    assert.equal(strategy.lines!.find(l => l.key === 'said-pairs')!.text, where)
+    assert.deepEqual([Boolean(strategy.only), strategy.markets.map(m => m.symbol)], s.only ? [true, ['SOL']] : [false, PAIRS.map(p => p.symbol)], key)
   }
 })

@@ -23,6 +23,8 @@ export type Over = {
   edge: number
   top: number
   names: number
+  /** How much the page's words stand where the names would. */
+  under: number
   /** How much of a trade is on it. */
   trade: number
   /** The live price. */
@@ -40,7 +42,7 @@ type Ink = { color: string; w: number; a: number; dash?: number[] }
 function inkOf(C: Look, s: Study, as: Drawn['as'], th: number): Ink {
   if (s.kind === 'ema' || s.kind === 'sma') {
     const n = lengthsOf(s).n ?? 0
-    const [color, w, a] = n <= 12 ? ([C.ink, 1.25, 1] as const) : n <= 34 ? ([C.grey, 1.75, 1] as const) : n <= 120 ? ([C.grey, 2.75, 0.55] as const) : ([C.grey, 4.5, 0.32] as const)
+    const [color, w, a] = n <= 12 ? ([C.ink, 1.25, 1] as const) : n <= 34 ? ([C.grey, 2.5, 0.7] as const) : n <= 120 ? ([C.grey, 3.5, 0.5] as const) : ([C.grey, 5, 0.38] as const)
     return { color, w, a, dash: s.kind === 'sma' ? [w * 3.4, w * 1.8] : undefined }
   }
   if (as === 'thin') return { color: C.grey, w: 1.1, a: 0.9, dash: [4, 3] }
@@ -342,14 +344,14 @@ export function named(o: Over) {
   const x0 = box.x + o.edge
   const size = phone ? 12.5 : 13
   const rows = new Map<string, { x: number; y: number }>()
-  const low = o.trade * (1 - smooth((box.h - 104) / 16))
+  const low = Math.max(o.trade * (1 - smooth((box.h - 104) / 16)), o.under)
   for (const q of st.on.values()) {
     const { kind } = q.s
     // A strip there's no room for: its name and what it comes to stand over the candles, so nothing you put on is lost.
     // With a trade there what that says comes first: these go, and on a very low chart so do the names of the lines.
     const l = STUDIES[kind].strip && o.lies.find(l => l.strip.kind === kind)
     const bare = STUDIES[kind].strip && !l
-    const gone = l ? 0 : bare ? o.trade : low
+    const gone = l ? 0 : bare ? Math.max(o.trade, o.under) : low
     if (gone > 0.99) continue
     const row = l ? kind : 'price'
     const at = rows.get(row) ?? { x: x0, y: l ? l.top + (phone ? 6 : 7) : o.top }

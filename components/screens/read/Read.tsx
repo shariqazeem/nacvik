@@ -177,7 +177,7 @@ export function Read() {
                 </p>
               )}
               <Main>
-                {!mine && <Btn href="/trade">Train your own</Btn>}
+                {!mine && <Btn href="/agent">Train your own</Btn>}
                 <Btn soft={!mine} onPress={another} data-go="another">
                   {mine ? 'Read another' : 'Another'}
                 </Btn>

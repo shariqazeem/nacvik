@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { actOf, captionOf, chartKeyOf, choiceOf, choicesOf, doingOf, drawnOn, factsOf, hereOf, keyOf, marketOf, nameOf, NOBODYS, whenOf, type Did, type FromChart, type Yours } from '../components/screens/agent/setups'
+import { actOf, bothOf, captionOf, chartKeyOf, choiceOf, choicesOf, doingOf, drawnOn, factsOf, hereOf, keyOf, marketOf, nameOf, NOBODYS, paceOf, whenOf, whereOf, type Did, type FromChart, type Yours } from '../components/screens/agent/setups'
 import { chartBy, chartSetup, type ChartKey } from '../lib/agent/chartsetup'
 import { SETUPS, type SetupTrade, type SetupView, type Thin } from '../lib/agent/setups'
 
@@ -52,6 +52,19 @@ test('one from your chart stands first, says what it did like the others, and is
   // Its key is one only when it can be read; its name stands wherever the app names what it goes by.
   assert.deepEqual([chartKeyOf(key), chartKeyOf('dip'), chartKeyOf('ema21x9-1h-WIF'), chartKeyOf(null)], [key, null, null, null])
   assert.deepEqual([nameOf(key), doingOf('Learning', key), keyOf({ whose: 'words', setup: key })], ['9/21 EMA cross', 'Practises 9/21 EMA cross', key])
+})
+
+test('one from your chart comes twice: on its own pair, which is what you tapped, and on any pair', () => {
+  const [any, only] = ['ema9x21-1h-SOL', 'ema9x21-1h-SOL-only'] as ChartKey[]
+  assert.deepEqual([bothOf(any), bothOf(only), bothOf(null)], [[only, any], [only, any], []])
+  assert.deepEqual([only, any, 'dip', 'words'].map(whereOf), ['SOL', 'any pair', null, null])
+  const all = choicesOf(views, false, NOBODYS, bothOf(any).map((key): FromChart => ({ key, view: null, stands: 'trying' })))
+  assert.deepEqual(all.slice(0, 3).map(c => c.key), [only, any, 'breakout'])
+  assert.deepEqual([choiceOf(all, only).words.slice(-9), choiceOf(all, any).words.slice(-20)], ['Only SOL.', 'Any pair, SOL first.'])
+  // On one pair the sum stands beside its name already.
+  const c = { did: did([trade('SOL', 1.5), trade('SOL', -0.8)], { markets: ['SOL'] }), stands: 'here' as const }
+  assert.equal(captionOf(c, 'SOL'), 'Every thread is one of its 2 trades on SOL.')
+  assert.equal(captionOf({ ...c, did: did([trade('SOL', 1.5)], { markets: ['SOL'] }) }, 'SOL'), 'The thread is its one trade on SOL.')
 })
 
 test('it opens on the one asked for, on the one your agent goes by, or on the first', () => {
@@ -121,8 +134,17 @@ test('its words: what the picture is, and what it came to', () => {
 test('the button: what it does, and what it takes away from you is asked once more', () => {
   const [a, , , , , words, trades] = choicesOf(views, false, NOBODYS)
   const o = { account: true, its: 'Learning' as const, testing: false, closed: 0, practised: 0 }
-  assert.deepEqual(actOf(a, { ...o, account: false }), { does: 'connect', under: 'Then your agent practises this' })
-  assert.deepEqual(actOf(a, o), { does: 'give', under: 'With practice money, on live prices', sure: null })
+  const nothing = { ...a, did: null, stands: 'trying' as const }
+  assert.deepEqual(actOf(nothing, { ...o, account: false }), { does: 'connect', under: 'Then your agent practises this' })
+  assert.deepEqual(actOf(nothing, o), { does: 'give', under: 'With practice money, on live prices', sure: null })
+  // How long its ten practice trades take, at the pace of those 30 days: said before you pick it.
+  const often = { ...a, did: did(Array.from({ length: 17 }, () => trade('SOL', 1))) }
+  assert.deepEqual([actOf(often, { ...o, account: false }), actOf(often, o)], [
+    { does: 'connect', under: 'Then it practises this, 18 days or more' },
+    { does: 'give', under: 'Practice money first, 18 days or more', sure: null },
+  ])
+  const many = (n: number) => paceOf(did(Array.from({ length: n }, () => trade('SOL', 1))))
+  assert.deepEqual([0, 1, 3, 4, 77, 299, 300, 900].map(many), [null, 'for months: it trades rarely', 'for months: it trades rarely', '75 days or more', '4 days or more', '2 days or more', '1 day or more', '1 day or more'])
   assert.deepEqual(actOf(a, { ...o, its: 'Trading' }), { does: 'give', under: 'It stops trading your money until it’s ready on this', sure: 'Practise this, and stop trading' })
   assert.deepEqual(actOf(a, { ...o, testing: true }), { does: 'give', under: 'Its live test ends', sure: 'Practise this, and end the test' })
   assert.deepEqual(actOf(a, { ...o, its: 'Ready' }), { does: 'give', under: 'It’s ready on another one. On this it starts again', sure: 'Practise this, and start again' })
@@ -135,7 +157,8 @@ test('the button: what it does, and what it takes away from you is asked once mo
   // Its past 30 days have to be no loss before it can use your money (lib/agent/readiness.ts): said before you pick it.
   const lost = { ...a, did: did(Array.from({ length: 6 }, () => trade('SOL', -1))) }
   assert.deepEqual(actOf(lost, o), { does: 'give', under: 'Practice money only, while these 30 days are a loss', sure: null })
-  assert.equal((actOf({ ...a, did: did([trade('SOL', -1)]) }, o) as { under: string }).under, 'With practice money, on live prices')
+  assert.equal((actOf(lost, { ...o, account: false }) as { under: string }).under, 'Then your agent practises this')
+  assert.equal((actOf({ ...a, did: did([trade('SOL', -1)]) }, o) as { under: string }).under, 'Practice money first, for months: it trades rarely')
   // Practice trades already behind it count for nothing on another one. What a losing one can never do is said before that.
   assert.deepEqual([1, 12].map(practised => (actOf(a, { ...o, practised }) as { under: string }).under), ['Its practice starts again, after 1 trade', 'Its practice starts again, after 12 trades'])
   assert.equal((actOf(lost, { ...o, practised: 12 }) as { under: string }).under, 'Practice money only, while these 30 days are a loss')
