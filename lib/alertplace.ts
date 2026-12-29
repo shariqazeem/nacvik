@@ -1,4 +1,4 @@
-/** Where a price alert stands on what you drew. Pure: the page shows it and the server keeps it by the same rule. */
+/** Where a price alert stands on what you drew, and where each alert leads. Pure: the page shows it and the server keeps it by the same rule. */
 
 export type AlertKind = 'level' | 'zone' | 'trend'
 /** Where: a price, or the two points of a line (their moments in seconds). A zone is watched at the edge price comes to first. */
@@ -20,6 +20,12 @@ export type PriceAlert = {
 }
 /** A mark, as far as an alert goes: whichever kind it is, with its prices and moments. */
 export type Spot = { kind: string; price: number; price2?: number | null; t1?: number | null; t2?: number | null }
+
+const chartOf = (symbol: string) => `/trade?m=${encodeURIComponent(`pac-${symbol}`)}`
+/** Where a tap on an alert leads: that market, with your line chosen. */
+export const alertUrl = (symbol: string, price: number) => `${chartOf(symbol)}&line=${Number(price.toPrecision(8))}`
+/** One on an indicator's signal: that market at its candle size, with the indicator on and chosen. */
+export const studyUrl = (symbol: string, key: string) => `${chartOf(symbol)}&study=${encodeURIComponent(key)}`
 
 /** By any spelling: marks are kept as KBONK, and the exchange writes kBONK, which is how an alert keeps it. */
 export const sameMarket = (a: string, b: string) => a.trim().toUpperCase() === b.trim().toUpperCase()

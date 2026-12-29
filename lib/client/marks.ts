@@ -5,6 +5,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react'
 import type { MarksHeld } from '@/lib/agent/marks'
 import type { PriceAlert } from '@/lib/alertplace'
 import { zoneWrong } from '@/lib/markrule'
+import type { Standing } from './alerts'
 import { post, reach, refused, surely, useSession } from './hooks'
 import { tellHere } from './push'
 
@@ -145,12 +146,12 @@ export function useMarksHeld(on: boolean) {
 
 /** What the server answers to a change of yours stands on the chart at once. */
 async function settled(qc: QueryClient, wallet: string | null, symbol: unknown, j: Answer) {
-  const [marks, alerts] = [['marks', wallet, symbol], ['alerts', wallet, symbol]]
+  const [marks, alerts] = [['marks', wallet, symbol], ['alerts', wallet]]
   const asking = qc.isFetching({ queryKey: alerts }) > 0
   // A reading that was asked for before this knows nothing of it.
   await Promise.all([marks, alerts].map(queryKey => qc.cancelQueries({ queryKey })))
   qc.setQueryData(marks, { marks: j.marks })
-  if (j.alerts) qc.setQueryData(alerts, j.alerts)
+  if (j.alerts) qc.setQueryData<Standing>(alerts, s => s && { ...s, alerts: j.alerts! })
   // The first one after you connect also brings along what this browser asked for before: it's asked again.
   if (asking) void qc.invalidateQueries({ queryKey: alerts })
 }

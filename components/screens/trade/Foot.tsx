@@ -19,7 +19,7 @@ const SIZES: readonly (readonly [Tf, string])[] = [
  * Under the chart: how long a candle is, and with nothing in your hand, what else you can do here. Without room for all of
  * it the sizes are one word, which opens in the place of the rest (trade.css says when).
  */
-export function Foot({ tf, onTf, wait, now, tool, onTool, studying, onStudy, tools }: {
+export function Foot({ tf, onTf, wait, now, tool, onTool, studying, onStudy, told, tools }: {
   tf: Tf
   onTf: (tf: Tf) => void
   /** Candles of this length aren't there yet, and it's taking a while: the chart still has the ones before. */
@@ -32,6 +32,8 @@ export function Foot({ tf, onTf, wait, now, tool, onTool, studying, onStudy, too
   /** You're choosing indicators. */
   studying: boolean
   onStudy: () => void
+  /** What tells you: whether its list is open. null while nothing does. */
+  told: { on: boolean; onPress: () => void } | null
   /** null while something else is going on. */
   tools: { /** Its levels are on the chart. null while it has no rules, and so none to show. */ levels: boolean | null; onLevels: () => void } | null
 }) {
@@ -71,6 +73,11 @@ export function Foot({ tf, onTf, wait, now, tool, onTool, studying, onStudy, too
               <button type="button" onClick={() => onTool('level')}>
                 Draw
               </button>
+              {told && (
+                <button type="button" aria-pressed={told.on} onClick={told.onPress}>
+                  Alerts
+                </button>
+              )}
               {tools.levels != null && (
                 <button type="button" aria-pressed={tools.levels} onClick={tools.onLevels}>
                   Levels

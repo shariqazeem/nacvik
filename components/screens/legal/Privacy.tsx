@@ -52,8 +52,8 @@ export function Privacy() {
       </Part>
 
       <Part id="push" title="Notifications">
-        <p>If you turn them on, we keep your browser’s push address, so we can tell you when your agent asks, fills or stops, and when price gets to a line you asked about. Your browser’s push service delivers them, encrypted for your browser. Turning them off deletes the address, and so does signing out.</p>
-        <p>A price alert works without a wallet too. We then keep the alert and your browser’s push address under a random name, and delete the address a day after your last alert is over.</p>
+        <p>If you turn them on, we keep your browser’s push address, so we can tell you when your agent asks, fills or stops, and when price gets to a line, or an indicator gives a signal, that you asked about. Your browser’s push service delivers them, encrypted for your browser. Turning them off deletes the address, and so does signing out.</p>
+        <p>Alerts work without a wallet too. We then keep them and your browser’s push address under a random name, and delete the address a day after your last alert is over.</p>
       </Part>
 
       <Part id="ip" title="Your IP address">
@@ -66,7 +66,7 @@ export function Privacy() {
             { name: 'Claude, by Anthropic', words: 'Your trading record, your answers to your agent, a strategy you type for it, your questions to it, and, when it looks at a trade for your money, what’s in your account, so it can decide and reply. Never your wallet address. We don’t store your questions.' },
             { name: 'Pacifica', words: 'The orders placed on your Pacifica account, sent by our server, and your approval of Nacvik’s fee if you give it.' },
             { name: 'Solana', words: 'Deposits, withdrawals and your Pacifica account are on the chain, where anyone can see them.' },
-            { name: 'Push services', words: 'Your notifications and price alerts, encrypted, if you turn them on.' },
+            { name: 'Push services', words: 'Your notifications and alerts, encrypted, if you turn them on.' },
             { name: 'CoinGecko', words: 'Nothing about you. Our server fetches its prices.' },
           ]}
         />

@@ -40,7 +40,7 @@ export async function POST(req: NextRequest) {
   if (!writes(wallet)) return fail('That’s a lot of marks for one hour. Try again in a while.', 429)
   const b = (await req.json().catch(() => ({}))) as { symbol?: unknown; kind?: unknown; price?: unknown; price2?: unknown; t1?: unknown; t2?: unknown; text?: unknown; id?: unknown; remove?: unknown; back?: unknown; along?: unknown }
   const price = num(b.price) ?? NaN
-  const answer = (symbol: string, mark?: Mark, said?: string | null) => json({ ...(mark ? { mark } : {}), marks: marksOf(wallet, symbol), alerts: ringing(wallet, symbol), ...(said ? { said } : {}) })
+  const answer = (symbol: string, mark?: Mark, said?: string | null) => json({ ...(mark ? { mark } : {}), marks: marksOf(wallet, symbol), alerts: ringing(wallet), ...(said ? { said } : {}) })
   // Read for an alert alone, and the chart doesn't wait long for it: without it the engine finds out which side it waits on.
   const spot = async (symbol: string, was: Mark | null, is: Mark | null) => (concerns(wallet, symbol, was, is) ? ((await priceNow(symbol, 2_000))?.price ?? null) : null)
   try {

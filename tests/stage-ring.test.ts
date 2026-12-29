@@ -425,7 +425,7 @@ const PLACES: Place[] = ['first', 'after', 'answer', 'trade', 'past', 'setup', '
 const WINDOWS = [[1440, 900], [1440, 780], [1366, 650], [1280, 720], [1920, 1080], [1024, 768], [820, 700], [390, 844], [360, 640], [430, 932]]
 const pageOf = (W: number, H: number, more: Partial<Page> = {}): Page => {
   const phone = W < 760
-  return { W, H, phone, slack: 0.4, free: { top: phone ? H * 0.58 : null, over: null, under: null }, ...more }
+  return { W, H, phone, slack: 0.4, free: { top: phone ? H * 0.58 : null, over: null, under: null, beside: null }, ...more }
 }
 
 test('on every page and in every window the ring is all there, clear of the bar and the button', () => {

@@ -30,6 +30,7 @@ const made = (closes: number[], put: Record<number, Partial<Candle>> = {}): Cand
 const day = (price: number, own: Record<number, number> = {}) => Array.from({ length: 96 }, (_, i) => own[i] ?? price)
 const readerOf = (c: Candle[]) => ownReader(ownFrames(c))
 const says = (r: ReturnType<typeof ownReader>, c: OwnCond, T: number) => r.row(c, T).holds
+const hm = (T?: number) => (T == null ? null : new Date(T).toISOString().slice(8, 16))
 /** The moments of a stretch at which it would go in. */
 const goes = (r: ReturnType<typeof ownReader>, own: Own, from: number, to: number, side: 'long' | 'short' = 'long') => {
   const out: string[] = []
@@ -86,6 +87,42 @@ test('VWAP and today’s open begin again with the day: what stood on their othe
   // An hourly close beside it is only the day's own from the first hour on: that hour has nothing before it.
   assert.equal(says(r, up(v('close', '1h'), v('vwap')), at(2, 1)), false)
   assert.notEqual(says(r, up(v('close', '1h'), v('vwap')), at(2, 2)), null)
+})
+
+test('beside a longer candle’s close VWAP is the one it closed on: going on by itself, VWAP crosses nothing', () => {
+  // A quiet morning over 100, an hour that ends at 100 under VWAP, and a fall that pulls VWAP down through that same old close.
+  const c = made([...day(100), ...day(98, { ...Object.fromEntries(Array.from({ length: 40 }, (_, i) => [i, i < 36 ? 100.5 : 100])), ...Object.fromEntries(Array.from({ length: 12 }, (_, i) => [40 + i, 90])), 52: 100, 53: 101, 54: 101, 55: 101 })])
+  const r = readerOf(c)
+  const close = v('close', '1h')
+  const [T, vwap] = [at(1, 10), v('vwap')]
+  assert.ok(r.value(close, T)! < r.value(vwap, T)!)
+  // Three quarters of an hour later that close is still the newest one, and VWAP lies under it.
+  assert.equal(r.value(close, T + 3 * M15), r.value(close, T))
+  assert.ok(r.value(close, T + 3 * M15)! > r.value(vwap, T + 3 * M15)!)
+  const cross = up(close, vwap)
+  // It goes in where an hour closed over it, and nowhere else. Said with VWAP first, it's the same moment.
+  assert.deepEqual(goes(r, { long: [[cross]] }, at(1), at(1, 20)), ['02T14:00'])
+  assert.deepEqual(goes(r, { long: [[down(vwap, close)]] }, at(1), at(1, 20)), ['02T14:00'])
+  assert.deepEqual(goes(r, { long: [[over(close, vwap)]] }, at(1), at(1, 20)), ['02T14:00'])
+  // It holds for as long as that candle is the newest, so what comes true within the hour still goes in on it.
+  assert.deepEqual([0, 1, 2, 3, 4].map(n => r.now({ long: [[cross]] }, 'long', at(1, 14) + n * M15).met), [true, true, true, true, false])
+  // Through that hour both stand as that candle closed.
+  const row = r.row(over(close, vwap), at(1, 14))
+  assert.deepEqual([1, 2, 3].map(n => [r.row(over(close, vwap), at(1, 14) + n * M15).a, r.row(over(close, vwap), at(1, 14) + n * M15).b]), Array.from({ length: 3 }, () => [row.a, row.b]))
+  assert.deepEqual([row.a, row.b], [r.value(close, at(1, 14)), r.value(vwap, at(1, 14))])
+  // An hour ago is one of that chart's candles, on either side.
+  assert.equal(r.row(over({ ...close, ago: 1 }, { ...vwap, ago: 1 }), at(1, 14, 30)).b, r.value(vwap, at(1, 13)))
+  // A way out goes by the same: the fall takes nobody out who's short on that close being under VWAP.
+  assert.equal(hm(r.leaves({ short: [[over(close, vwap)]] }, 'short', at(1, 10), at(1, 20))?.at), '02T14:00')
+  // Beside a price every quarter of an hour, or an average of longer candles, it's read as it goes on.
+  assert.equal(r.row(over(v('close'), vwap), T + M15).b, r.value(vwap, T + M15))
+  assert.equal(r.row(over(vwap, v('sma', '1h', { n: 5 })), T + M15).a, r.value(vwap, T + M15))
+  // On the daily chart each day's close stands beside its own day's: one day ends under its VWAP, and the next climbs over its own.
+  const days = readerOf(made([...day(100), ...day(100), ...Array.from({ length: 96 }, (_, i) => 100 - i * 0.05), ...Array.from({ length: 96 }, (_, i) => 95 + i * 0.05), ...day(99)]))
+  assert.deepEqual(goes(days, { long: [[up(v('close', '1d'), vwap)]] }, at(1), at(4, 23)), ['05T00:00'])
+  assert.deepEqual(goes(days, { short: [[down(v('close', '1d'), vwap)]] }, at(1), at(4, 23), 'short'), ['04T00:00'])
+  // It reads back as far as the candle before that one closed.
+  assert.ok(readsBack({ long: [[up(v('close', '4h'), vwap)]] })['15m'] >= 32 * M15)
 })
 
 test('today’s high is the one before the candle: none for the day’s first, and the second can go past it', () => {
@@ -245,6 +282,42 @@ test('Supertrend with a wide factor or a short length turns where a chart with e
       if (line == null || c[i].c > line !== all[i].up || Math.abs(line - all[i].line) / all[i].line > 2e-3) off++
     }
     assert.equal(off, 0, `${n}, ${k}: ${off} of ${count}`)
+  }
+})
+
+test('today’s open beside a longer candle’s close is the one of that candle’s day', () => {
+  // One day goes from 100 to 110 and the next opens at 112: through its first hour, the newest hour is still the last of the day before.
+  const c = made([...Array.from({ length: 96 }, (_, i) => (i < 48 ? 100 : 110)), ...day(111)], { 96: { o: 112, h: 112 } })
+  const r = readerOf(c)
+  const open = v('today-open')
+  assert.deepEqual([r.value(open, at(1)), r.value(open, at(1, 0, 15))], [100, 112])
+  assert.deepEqual([0, 15, 30, 45, 60].map(m => says(r, over(v('close', '1h'), open), at(1, 0, m))), [true, true, true, true, false])
+  assert.deepEqual([0, 15].map(m => says(r, over(v('close'), open), at(1, 0, m))), [true, false])
+})
+
+test('a VWAP cross on each chart is one between two of its own closes: all of them, and nothing else', () => {
+  const c = walk(96 * 38, 31)
+  const r = readerOf(c)
+  const vwap = v('vwap')
+  // Worked out here from the first candle of each day on, as every chart draws it.
+  const line = new Map<number, number>()
+  let [money, volume] = [0, 0]
+  for (const k of c) {
+    if (k.ts % DAY === 0) [money, volume] = [0, 0]
+    money += ((k.h + k.l + k.c) / 3) * k.v!
+    volume += k.v!
+    line.set(k.ts + M15, money / volume)
+  }
+  const closes = new Map(c.map(k => [k.ts + M15, k.c]))
+  for (const [tf, least] of [['15m', 200], ['1h', 80], ['4h', 20]] as const) {
+    const ms = OWN_MS[tf]
+    const above = (T: number) => closes.get(T)! > line.get(T)!
+    const crossed = { long: [] as string[], short: [] as string[] }
+    // The day's first candle has none before it.
+    for (let T = at(5); T <= at(37); T += ms) if ((T - ms) % DAY && above(T) !== above(T - ms)) crossed[above(T) ? 'long' : 'short'].push(hm(T)!)
+    assert.ok(crossed.long.length + crossed.short.length > least, `${tf}: ${crossed.long.length + crossed.short.length}`)
+    const own = { long: [[up(v('close', tf), vwap)]], short: [[down(v('close', tf), vwap)]] }
+    for (const side of ['long', 'short'] as const) assert.deepEqual(goes(r, own, at(5), at(37), side), crossed[side], `${tf} ${side}`)
   }
 })
 

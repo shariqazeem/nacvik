@@ -561,9 +561,9 @@ test('without a wallet a browser sets one for itself, and the first notice says 
   assert.match((await ask(k, { action: 'set', symbol: 'SOL', mark: { kind: 'zone', price: 59, price2: 61 }, subscription: b })).error!, /SOL is in that zone right now/)
   assert.match((await ask(k, { action: 'set', symbol: 'SOL', mark: { kind: 'fib', price: 50, price2: 55, t1: T - 60, t2: T }, subscription: b })).error!, /a level, a zone or a line/)
   assert.deepEqual(prices(await ask(k, { action: 'off', symbol: 'SOL', mark: { kind: 'zone', price: 56, price2: 57 }, endpoint })), [58.9])
-  // Asked for all of them it says so, on every market. Another browser sees nothing of it.
+  // It answers with all of them, on every market. Another browser sees nothing of it.
   mark.set('BTC', 90_000)
-  assert.deepEqual(prices(await ask(k, { action: 'set', symbol: 'BTC', mark: level(80_000), subscription: b })), [80_000])
+  assert.deepEqual(prices(await ask(k, { action: 'set', symbol: 'BTC', mark: level(80_000), subscription: b })), [58.9, 80_000])
   assert.deepEqual((await ask(k, { action: 'list', endpoint })).alerts?.map(a => [a.symbol, a.price]), [['SOL', 58.9], ['BTC', 80_000]])
   assert.deepEqual((await ask(k, { action: 'list', endpoint: browser().endpoint })).alerts, [])
 })
@@ -607,7 +607,7 @@ test('everything that became of a browser’s lines comes in one word, and holds
     { was: null, is: level(56) },
     { symbol: 'BTC', was: level(80_000), is: level(79_000) },
   ]
-  assert.deepEqual(prices(await says(...word)), [54, 56, 55])
+  assert.deepEqual(prices(await says(...word)), [54, 56, 55, 79_000])
   assert.deepEqual(k.alertsOf(k.walletOfEndpoint(endpoint)!).map(a => a.side), ['down', 'down', 'down', 'down'], 'each by the price of its own market')
   assert.deepEqual(await stands(), [79_000, 56, 55, 54])
   // Said once more as the page closes: it does no harm.
@@ -699,8 +699,15 @@ test('an account’s alerts are its lines’ alone: nothing a browser says of it
     return k.alertsOf(me).map(a => a.price)
   }
   assert.deepEqual(await says(me), [57])
+  // What it takes back does: its page may not know yet that you've connected in another tab. The line stays, so an alert can stand on it again.
+  const back = { action: 'drawn', changes: [{ symbol: 'SOL', was: level(57), is: null, off: true }], endpoint }
+  await ask(k, back, me)
+  assert.deepEqual(k.alertsOf(me), [])
+  assert.deepEqual(prices(await ask(k, { action: 'set', symbol: 'SOL', mark: level(57), subscription: b }, me)), [57])
   // Your session has run out, and your agent's notices still come to this browser: what it asks for now would be your wallet's.
   assert.deepEqual(await says(null), [57])
+  await ask(k, back)
+  assert.deepEqual(k.alertsOf(me).map(a => a.price), [57])
   assert.deepEqual((await ask(k, { action: 'list', endpoint })).alerts, [])
   await ask(k, { action: 'off', symbol: 'SOL', mark: level(57), endpoint })
   const r = await ask(k, { action: 'set', symbol: 'SOL', mark: level(58), subscription: b })

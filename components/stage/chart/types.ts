@@ -144,6 +144,8 @@ export type How = {
   dot?: number
   /** Where the words on the page start, so the ones on the chart start there too. */
   edge?: number
+  /** Down to here the page's own words stand over it: the names of your indicators begin under them. */
+  below?: number | null
 }
 
 /** A finger, a pen or the mouse. `on`: the handle it's on, when it isn't the canvas itself. `lost`: the browser took it away. `shift`: a mouse with that key down measures. */

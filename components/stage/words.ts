@@ -22,7 +22,7 @@ export function watchWords(root: HTMLElement, stage: Engine): () => void {
     // While you're pulling a line the words may come and go; the chart stays where it is.
     if (stage.chart.holding) return
     const page = document.querySelector<HTMLElement>('#page > .page')
-    if (!page) return stage.leave({ top: null, over: null, under: null })
+    if (!page) return stage.leave({ top: null, over: null, under: null, beside: null })
     const phone = root.clientWidth < PHONE
     const from = page.getBoundingClientRect().top
     const box = (el: Element | null) => {
@@ -39,7 +39,12 @@ export function watchWords(root: HTMLElement, stage: Engine): () => void {
     // While you type an amount on Trade, the order comes up over the keyboard on its own ground, and the chart stays put.
     if (phone && !step && page.dataset.page === 'trade' && root.closest('[data-kb]')) return
     const tops = step ? [step.top + STEP_FADE] : stack.flatMap(el => box(el)?.top ?? [])
-    stage.leave({ top: tops.length ? Math.min(...tops) : null, over: box(page.querySelector('[data-over]'))?.bottom ?? null, under: phone ? null : (box(page.querySelector('[data-under]'))?.top ?? null) })
+    stage.leave({
+      top: tops.length ? Math.min(...tops) : null,
+      over: box(page.querySelector('[data-over]'))?.bottom ?? null,
+      under: phone ? null : (box(page.querySelector('[data-under]'))?.top ?? null),
+      beside: phone ? (box(page.querySelector('.its'))?.bottom ?? null) : null,
+    })
     for (const el of watched)
       if (!el.isConnected) {
         watched.delete(el)

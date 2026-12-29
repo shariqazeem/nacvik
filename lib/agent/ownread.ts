@@ -340,6 +340,18 @@ const CANDLE: readonly OwnOf[] = ['close', 'open', 'high', 'low']
 const before = (v: OwnValue, y: OwnValue | undefined): y is OwnValue =>
   Boolean(y && y.of !== 'number' && ((BEFORE_IT.includes(v.of) && !BEFORE_IT.includes(y.of)) || (SO_FAR.includes(v.of) && CANDLE.includes(y.of))))
 /**
+ * The day's VWAP and its open, beside a longer candle's own price, are the ones that candle closed on, as a chart of those
+ * candles draws them: the size of that candle. A quarter of an hour later the close is still the same old one, and VWAP has
+ * gone on, with a fall down through it: that would be a cross up nobody sees. Beside anything else they're read each quarter
+ * of an hour, like price.
+ */
+const closedWith = (v: OwnValue, y: OwnValue | undefined): number => (y && (v.of === 'vwap' || v.of === 'today-open') && CANDLE.includes(y.of) ? OWN_MS[y.tf] : M15)
+/** The value as it's read then, and when that is. A candle back is one of that chart's. */
+const readWith = (v: OwnValue, y: OwnValue | undefined, T: number): [OwnValue, number] => {
+  const ms = closedWith(v, y)
+  return ms === M15 ? [v, T] : [{ ...v, ago: 0 }, (Math.floor(T / ms) - (v.ago ?? 0)) * ms]
+}
+/**
  * A condition without a moment that changes nothing. A high is always the one from before the candle it's held against
  * (levelOf), so beside this candle's close "today's high a candle ago" is today's high, and says so.
  */
@@ -439,7 +451,7 @@ export function ownReader(f: OwnFrames) {
 
   /** The two values of a condition at a moment. */
   function pair(c: OwnCond, T: number): [number | null, number | null] {
-    const one = (x: OwnValue, y?: OwnValue) => (before(x, y) ? levelOf(x, y, T) : value(x, T))
+    const one = (x: OwnValue, y?: OwnValue) => (before(x, y) ? levelOf(x, y, T) : value(...readWith(x, y, T)))
     return [one(c.a, c.b), c.b ? one(c.b, c.a) : null]
   }
 
@@ -450,7 +462,8 @@ export function ownReader(f: OwnFrames) {
   /**
    * The same two a step earlier, `now` being what they are at `T`: what changed since is what price did. Midnight moves a
    * day's levels and no price, so yesterday's stand as they do now. What begins again with the day (VWAP, today's open,
-   * high and low) has nothing before it: undefined while it has only begun, or beside a candle of the day before.
+   * high and low) has nothing before it: undefined while it has only begun, or beside a candle of the day before. A daily
+   * candle has its own day's, and so has the one before it.
    */
   function earlier(c: OwnCond, T: number, step: number, now: [number | null, number | null]): [number | null, number | null] | undefined {
     const was = pair(c, T - step)
@@ -464,9 +477,10 @@ export function ownReader(f: OwnFrames) {
         was[k] ??= now[k]
         continue
       }
-      const [day, beside] = [dayOn(x, T), y as OwnValue | undefined]
-      if (dayOn(x, T - step) !== day) return undefined
-      if (beside && CANDLE.includes(beside.of) && beside.tf !== '1d' && dayOn(beside, T - step) !== day) return undefined
+      const [beside, day] = [y as OwnValue | undefined, dayOn(...readWith(x, y, T))]
+      const price = beside && CANDLE.includes(beside.of) ? beside : null
+      if (price?.tf === '1d') continue
+      if (dayOn(...readWith(x, beside, T - step)) !== day || (price && dayOn(price, T - step) !== day)) return undefined
     }
     return was
   }
@@ -475,7 +489,8 @@ export function ownReader(f: OwnFrames) {
   const setsOut = (c: OwnCond, T: number, step: number) =>
     ([[c.a, c.b], [c.b, c.a]] as const).some(([x, y]) => x?.of === 'yesterday-close' && y?.of === 'close' && y.tf !== '1d' && (x.times ?? 1) === (y.times ?? 1) && dayOn(y, T - step) !== Math.floor((T - 1) / DAY))
 
-  const stepOf = (c: OwnCond) => Math.min(OWN_MS[frameOf(c.a)], c.b && c.b.of !== 'number' ? OWN_MS[frameOf(c.b)] : Infinity)
+  /** From one look to the next: the shorter of its two candles, or the one its VWAP goes by. */
+  const stepOf = (c: OwnCond) => Math.max(closedWith(c.a, c.b), c.b ? closedWith(c.b, c.a) : 0, Math.min(OWN_MS[frameOf(c.a)], c.b && c.b.of !== 'number' ? OWN_MS[frameOf(c.b)] : Infinity))
 
   /** `out`: read for closing a trade. There a crossing is also what a new day made of one: over yesterday's VWAP a candle ago and under today's now is under it. */
   function row(c: OwnCond, T: number, out = false): OwnRow {
@@ -613,8 +628,8 @@ export function readsBack(own: Own): Record<OwnTf, number> {
       for (const [v, y] of [[c.a, c.b], [c.b, c.a]] as const) {
         if (!v || v.of === 'number') continue
         const tf = frameOf(v)
-        // A high held against a longer candle is the one from before that candle opened.
-        const further = before(v, y) ? OWN_MS[frameOf(y)] * (1 + (y.ago ?? 0)) : 0
+        // A high held against a longer candle is the one from before that candle opened, and a VWAP the one it closed on, or the one before it did.
+        const further = before(v, y) ? OWN_MS[frameOf(y)] * (1 + (y.ago ?? 0)) : closedWith(v, y) > M15 ? closedWith(v, y) * (2 + (v.ago ?? 0)) : 0
         out[tf] = Math.max(out[tf], ((READS[v.of]?.(lengthOf(v), factorOf(v)) ?? 1) + (v.ago ?? 0) + Math.max(2, (c.run ?? 1) + 1)) * OWN_MS[tf] + further)
       }
   return out

@@ -24,7 +24,7 @@ export type Span = [from: number, to: number]
 export type Room = { x: number; w: number; y0: number; y1: number }
 
 /** What the page's words leave free: where those under the thing begin, and what stands over and under a picture. */
-export type Free = { top: number | null; over: number | null; under: number | null }
+export type Free = { top: number | null; over: number | null; under: number | null; /** On a phone the words beside the ring stand over the chart's top: they end here. */ beside: number | null }
 
 export type Page = {
   W: number

@@ -28,7 +28,7 @@ import { beyond, flat } from './wire'
 /** What the live market gives, for a page that didn't bring its own candles. */
 export type Live = { market: string; tf: Size; candles: Candle[] | null; older: string | null }
 
-const NOBODY: Free = { top: null, over: null, under: null }
+const NOBODY: Free = { top: null, over: null, under: null, beside: null }
 /** The home's story waits this long for its candles, in milliseconds. After that the ring is simply there. */
 const PATIENCE = 2500
 const PICTURES: Place[] = ['agent', 'share']
@@ -217,7 +217,7 @@ export class Engine {
   /** What the page's words leave free, measured from the top of the stage. */
   leave(free: Free) {
     const was = this.free
-    if (free.top === was.top && free.over === was.over && free.under === was.under) return
+    if (free.top === was.top && free.over === was.over && free.under === was.under && free.beside === was.beside) return
     this.free = free
     this.again()
   }
@@ -371,7 +371,7 @@ export class Engine {
     if (on) {
       const { box, quiet, tone, now: at } = l.chart
       const { step } = this.give(s!, l)
-      this.chart.place(box, { quiet, tone, step, room: box.x + box.w - at, dot: l.dot.at === 'price' ? l.dot.r : 0, edge: l.E, instant: quick || this.cA.x < 0.01 })
+      this.chart.place(box, { quiet, tone, step, room: box.x + box.w - at, dot: l.dot.at === 'price' ? l.dot.r : 0, edge: l.E, below: this.free.beside, instant: quick || this.cA.x < 0.01 })
     }
     this.cA.w = on ? 6.5 : 13
     go(this.cA, on ? 1 : 0)

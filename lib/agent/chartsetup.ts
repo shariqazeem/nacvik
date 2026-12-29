@@ -54,12 +54,24 @@ export function chartBy(key: unknown): ChartSetup | null {
 type Val = readonly [of: OwnOf, n?: number, k?: number]
 /** One condition: a value, what it does, and against what. */
 export type Part = readonly [a: Val, is: OwnIs, b: Val | number]
-type Made = { name: string; says: string; buy: string; short: string; long: Part[]; down: Part[] }
+type Made = {
+  name: string
+  says: string
+  buy: string
+  short: string
+  long: Part[]
+  down: Part[]
+  /** For an alert on it (lib/setupalerts.ts): what has just happened, after the market's name, each way; and what you'd hear of, after "You’ll hear when". */
+  came: readonly [up: string, down: string]
+  hears: string
+}
 const PRICE: Val = ['close']
+/** Price closed over it, or under it. */
+const closes = (it: string, on: string, that = it): Pick<Made, 'came' | 'hears'> => ({ came: [` closed above ${it}`, ` closed below ${it}`], hears: `${on} closes above or below ${that}` })
 
 const average =
   (of: 'ema' | 'sma') =>
-  ({ n: [a, b, c] }: ChartSetup, on: string): Made => {
+  ({ n: [a, b, c], on: its }: ChartSetup, on: string): Made => {
     const E = of.toUpperCase()
     if (b == null)
       return {
@@ -69,10 +81,12 @@ const average =
         short: 'it closes below it',
         long: [[PRICE, 'crosses-above', [of, a]]],
         down: [[PRICE, 'crosses-below', [of, a]]],
+        ...closes(`the ${a} ${E}`, its),
       }
     const [up, under]: [Part, Part] = [[[of, a], 'crosses-above', [of, b]], [[of, a], 'crosses-below', [of, b]]]
+    const came = [`: the ${a} ${E} crossed above the ${b}`, `: the ${a} ${E} crossed below the ${b}`] as const
     if (c == null)
-      return { name: `${a}/${b} ${E} cross`, says: `Buys when the ${a} ${E} crosses over the ${b}, shorts when under.`, buy: `the ${a} ${E} crosses above the ${b} ${E} on ${on}`, short: 'it crosses below', long: [up], down: [under] }
+      return { name: `${a}/${b} ${E} cross`, says: `Buys when the ${a} ${E} crosses over the ${b}, shorts when under.`, buy: `the ${a} ${E} crosses above the ${b} ${E} on ${on}`, short: 'it crosses below', long: [up], down: [under], came, hears: `the ${a} crosses the ${b}` }
     return {
       name: `${a}/${b}/${c} ${E}`,
       says: `The ${a}/${b} ${E} cross, on the side of the ${c}.`,
@@ -80,6 +94,8 @@ const average =
       short: `it crosses below while price is below the ${c} ${E}`,
       long: [up, [PRICE, 'above', [of, c]]],
       down: [under, [PRICE, 'below', [of, c]]],
+      came,
+      hears: `the ${a} crosses above the ${b} over the ${c}, or below it under the ${c}`,
     }
   }
 /** " 7", " (50, 2.5)", or nothing at its usual length. */
@@ -95,6 +111,8 @@ const index = (of: OwnOf, name: string, low: number, high: number) => (s: ChartS
   short: `it crosses below ${high}`,
   long: [[[of, s.n[0]], 'crosses-above', low]],
   down: [[[of, s.n[0]], 'crosses-below', high]],
+  came: [`: ${name}${beside(s)} came back above ${low}`, `: ${name}${beside(s)} came back below ${high}`],
+  hears: `it comes back from under ${low} or over ${high}`,
 })
 const signal = (of: 'stochastic' | 'stoch-rsi', name: string) => (s: ChartSetup, on: string): Made => {
   const [its, line]: [Val, Val] = [[of, s.n[0]], [`${of}-signal`, s.n[0]]]
@@ -105,19 +123,22 @@ const signal = (of: 'stochastic' | 'stoch-rsi', name: string) => (s: ChartSetup,
     short: 'it crosses below it over 80',
     long: [[its, 'crosses-above', line], [its, 'below', 20]],
     down: [[its, 'crosses-below', line], [its, 'above', 80]],
+    came: [`: ${name}${beside(s)} crossed up, under 20`, `: ${name}${beside(s)} crossed down, over 80`],
+    hears: 'it crosses its signal line under 20 or over 80',
   }
 }
 
 const MADE: Record<ChartKind, (s: ChartSetup, on: string) => Made> = {
   ema: average('ema'),
   sma: average('sma'),
-  vwap: (_, on) => ({
+  vwap: (s, on) => ({
     name: 'VWAP cross',
     says: 'Buys when price closes over VWAP, shorts under it.',
     buy: `price closes above the day’s VWAP on ${on}`,
     short: 'it closes below it',
     long: [[PRICE, 'crosses-above', ['vwap']]],
     down: [[PRICE, 'crosses-below', ['vwap']]],
+    ...closes('the day’s VWAP', s.on, 'it'),
   }),
   bollinger: (s, on) => ({
     name: 'Bollinger bounce',
@@ -126,6 +147,8 @@ const MADE: Record<ChartKind, (s: ChartSetup, on: string) => Made> = {
     short: 'it closes back below the upper one',
     long: [[PRICE, 'crosses-above', ['bollinger-lower', s.n[0], s.k]]],
     down: [[PRICE, 'crosses-below', ['bollinger-upper', s.n[0], s.k]]],
+    came: [' closed back above the lower Bollinger band', ' closed back below the upper Bollinger band'],
+    hears: `${s.on} closes back inside the band`,
   }),
   supertrend: (s, on) => ({
     name: 'Supertrend flip',
@@ -134,30 +157,37 @@ const MADE: Record<ChartKind, (s: ChartSetup, on: string) => Made> = {
     short: 'it closes below it',
     long: [[PRICE, 'crosses-above', ['supertrend', s.n[0], s.k]]],
     down: [[PRICE, 'crosses-below', ['supertrend', s.n[0], s.k]]],
+    came: [`: Supertrend${beside(s)} turned up`, `: Supertrend${beside(s)} turned down`],
+    hears: 'it turns up or down',
   }),
-  ichimoku: (_, on) => ({
+  ichimoku: (s, on) => ({
     name: 'Cloud break',
     says: 'Buys a close over the cloud, shorts one under it.',
     buy: `price closes above the Ichimoku cloud on ${on}`,
     short: 'it closes below it',
     long: [[PRICE, 'crosses-above', ['cloud-top']]],
     down: [[PRICE, 'crosses-below', ['cloud-bottom']]],
+    ...closes('the cloud', s.on),
   }),
-  range: ({ n: [n] }, on) => ({
+  range: ({ n: [n], on: its }, on) => ({
     name: `${n}-candle break`,
     says: `Buys a new ${n}-candle high, shorts a new low.`,
     buy: `price closes above the high of the last ${n} candles on ${on}`,
     short: 'it closes below their low',
     long: [[PRICE, 'crosses-above', ['highest', n]]],
     down: [[PRICE, 'crosses-below', ['lowest', n]]],
+    came: [` closed above its ${n}-candle high`, ` closed below its ${n}-candle low`],
+    hears: `${its} closes above the high or below the low`,
   }),
-  yesterday: (_, on) => ({
+  yesterday: (s, on) => ({
     name: 'Yesterday’s range',
     says: 'Buys over yesterday’s high, shorts under its low.',
     buy: `price closes above yesterday’s high on ${on}`,
     short: 'it closes below yesterday’s low',
     long: [[PRICE, 'crosses-above', ['yesterday-high']]],
     down: [[PRICE, 'crosses-below', ['yesterday-low']]],
+    came: [' closed above yesterday’s high', ' closed below yesterday’s low'],
+    hears: `${s.on} closes above the high or below the low`,
   }),
   rsi: index('rsi', 'RSI', 30, 70),
   mfi: index('mfi', 'Money flow', 20, 80),
@@ -168,6 +198,8 @@ const MADE: Record<ChartKind, (s: ChartSetup, on: string) => Made> = {
     short: 'it crosses below',
     long: [[['macd'], 'crosses-above', ['macd-signal']]],
     down: [[['macd'], 'crosses-below', ['macd-signal']]],
+    came: [': MACD crossed above its signal line', ': MACD crossed below its signal line'],
+    hears: 'it crosses its signal line',
   }),
   stochastic: signal('stochastic', 'Stochastic'),
   'stoch-rsi': signal('stoch-rsi', 'Stoch RSI'),
@@ -178,6 +210,9 @@ export const CHART_STOPS: Record<OwnTf, readonly [stop: number, target: number]>
 
 /** What it waits for on each side, and what that's called in its own words. */
 export const chartParts = (s: ChartSetup) => MADE[s.kind](s, CHART[s.tf])
+
+/** What has just happened, for an alert on it: "SOL: the 9 EMA crossed above the 21". */
+export const cameWords = (s: ChartSetup, side: 'long' | 'short') => `${s.on}${chartParts(s).came[side === 'long' ? 0 : 1]}`
 
 /** Its name, one short line, and all of it in a sentence, as you'd type it. */
 export function chartSetup(s: ChartSetup): { key: ChartKey; name: string; says: string; words: string } {

@@ -44,6 +44,27 @@ export async function ownOn(id: string, own: Own, now = Date.now()): Promise<Mar
   return !closed.length || behind(closed, now) ? null : (ownNow(id.slice(4), closed, own, now) ?? null)
 }
 
+const M15 = 900_000
+/** When a setup came up, by its candle's close (ms), which way, and the price it closed at. */
+export type CameUp = { at: number; side: 'long' | 'short'; price: number }
+/**
+ * When a setup came up on a pair after one candle's close and up to the newest, the oldest first: for somebody who only
+ * wants to hear of it (lib/setupalerts.ts), by the same candles and the same reading an agent trades by. Null while they
+ * can't be had, or the newest isn't here yet: so it is for every setup on that pair. While only what this one reads from
+ * further back is on its way, it has read up to nowhere new.
+ */
+export async function cameUp(symbol: string, own: Own, after: number, now = Date.now()): Promise<{ upto: number; came: CameUp[] } | null> {
+  const closed = await closedCandles(symbol, { now, kind: priorityNow() })
+  const upto = formingAt(now)
+  if (!closed.length || behind(closed, now)) return null
+  const read = ownReads(symbol, closed, own, now)
+  if (!read) return { upto: after, came: [] }
+  const came: CameUp[] = []
+  for (let at = after + M15; at <= upto; at += M15)
+    for (const side of ['long', 'short'] as const) if (read.now(own, side, at).began) came.push({ at, side, price: closed.findLast(c => c.ts < at)!.c })
+  return { upto, came }
+}
+
 /** Days of kept candles before the first look of a 30-day test: what reads further back asks for older ones. */
 export const BEFORE_DAYS = KEEP_DAYS - 30
 

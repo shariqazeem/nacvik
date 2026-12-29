@@ -1,8 +1,9 @@
 import { lengthsOf, STUDIES, type Study, type StudyKind } from '@/components/stage/chart/kinds'
-import { chartBy, chartKey, CHART_KINDS, type ChartKey, type ChartKind } from '@/lib/agent/chartsetup'
-import { SPEC } from '@/lib/agent/own'
+import { cameWords, chartBy, chartKey, chartParts, CHART_KINDS, type ChartKey, type ChartKind, type ChartSetup } from '@/lib/agent/chartsetup'
+import { CHART, SPEC } from '@/lib/agent/own'
+import type { SetupOn } from '@/lib/client/alerts'
 import type { Tf } from '@/lib/markets/types'
-import type { Line } from './line'
+import { agoWords, type Line } from './line'
 
 /** Your indicators: which there are to put on the chart, in what words, and what a tap does to the list. The same list on every market. */
 
@@ -77,10 +78,19 @@ export function atLength(list: Study[], kind: StudyKind, n: number): Study[] {
 }
 export const atFactor = (list: Study[], kind: StudyKind, k: number) => list.map(s => (s.kind === kind ? { ...s, k } : s))
 
-/** What stands beside the ring while you choose: the one you're at, and what it is. */
-export function aboutStudy(list: Study[], kind: StudyKind | null): Line {
+/** With an alert on it: when it last came up, or what you'll hear of. On a chart of shorter candles than it reads, it says which. */
+export function heardWords(a: SetupOn, tf: Tf, now: number): string | undefined {
+  const s = chartBy(a.key)
+  if (!s) return undefined
+  if (a.told == null || !a.side) return `You’ll hear when ${chartParts(s).hears}${s.tf === tf ? '' : `, on ${CHART[s.tf]}`}`
+  const came = cameWords(s, a.side).replace(`${s.on}: `, '')
+  return `${came[0].toUpperCase()}${came.slice(1)}, ${agoWords(a.told, now)}`
+}
+
+/** What stands beside the ring while you choose: the one you're at, and what it is, or what an alert on it has to say (`heard`). */
+export function aboutStudy(list: Study[], kind: StudyKind | null, heard?: string): Line {
   const s = kind && list.find(s => s.kind === kind)
-  if (s) return { title: STUDIES[s.kind].name, why: ABOUT[s.kind](lengthsOf(s).n ?? 0), still: true, room: true }
+  if (s) return { title: STUDIES[s.kind].name, why: heard ?? ABOUT[s.kind](lengthsOf(s).n ?? 0), still: true, room: true }
   return { title: 'Indicators', why: list.length ? 'Tap one to change it, or to add it' : 'Tap one to put it on the chart', still: true, room: true }
 }
 
@@ -96,6 +106,14 @@ export function setupFrom(list: Study[], kind: StudyKind | null, tf: Tf, on: str
   const { k } = lengthsOf(its[0])
   const key = chartKey({ kind: kind as ChartKind, n: n.length > 3 ? [n[0], n[1], n[n.length - 1]] : n, ...(k != null && { k }), tf: tf === '1m' || tf === '5m' ? '15m' : tf, on })
   return chartBy(key) && key
+}
+
+/** The chart as an alert on one saw it: that kind at exactly its lengths, beside whatever else is on. One that gives this very signal stays as it is: of four averages, one has no part in it. */
+export function asIn(list: Study[], s: ChartSetup): Study[] {
+  const { kind, n, k } = s
+  if (setupFrom(list, kind, s.tf, s.on) === chartKey(s)) return list
+  const all = n.length ? n : [undefined]
+  return all.reduce<Study[]>((l, n) => [...l, { id: newId(l), kind, ...(n != null && { n }), ...(k != null && { k }) }], without(list, kind))
 }
 
 /** What was kept, as far as it can be drawn. Whatever else is in there is left out. */

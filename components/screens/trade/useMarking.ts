@@ -19,7 +19,7 @@ const say = (e: unknown, or: string) => tell(e instanceof Error && e.message ? e
  * it's whole, and stays chosen, so it can be moved or taken away at once, and every step can be taken back. Only a note
  * waits for its words.
  */
-export function useMarking({ symbol, whose, its, hourly, tol, now, price, made, alerts, want }: {
+export function useMarking({ symbol, whose, its, hourly, tol, now, price, made, alerts, want, onBrought }: {
   symbol: string
   /** Where they're kept: your account, this browser, or nowhere. */
   whose: Whose
@@ -33,8 +33,9 @@ export function useMarking({ symbol, whose, its, hourly, tol, now, price, made, 
   made: number | null
   /** The ones that tell you when price gets somewhere (lib/client/alerts.ts). */
   alerts: Alerts
-  /** A price of a line of yours that the address names: a notice brought you here, and it's chosen. */
+  /** A price of a line of yours that the address names: a notice brought you here, and it's chosen. Then it's said back, once. */
   want: number | null
+  onBrought: () => void
 }) {
   // An alert goes where its mark goes, also when a step is taken back.
   const kept = useMarks(symbol, whose, alerts)
@@ -59,13 +60,10 @@ export function useMarking({ symbol, whose, its, hourly, tol, now, price, made, 
     setNote(null)
     setHalf(false)
   }, [])
-  /** The line a notice named, once it was found and chosen. */
-  const brought = useRef<number | null>(null)
   // On another market, or in another account, there's nothing begun.
   useEffect(() => {
     pick(null)
     undo.clear()
-    brought.current = null
   }, [symbol, saved, pick, undo])
 
   const all = useMemo(() => kept.marks.map(m => ({ ...m, ...moved[String(m.id)] })), [kept.marks, moved])
@@ -79,15 +77,16 @@ export function useMarking({ symbol, whose, its, hourly, tol, now, price, made, 
     return note ? [...seen, { id: 'note', ...note, pending: true }] : seen
   }, [all, kept.marks, alerts.list, note])
 
-  // A notice brought you here: the line it was about is chosen, once.
+  // A notice brought you here: the line it was about is chosen.
   useEffect(() => {
-    if (want == null || brought.current === want) return
+    if (want == null) return
     const off = (m: ChartMark) => Math.min(Infinity, ...markPrices([m], now).map(p => Math.abs(p / want - 1)))
     const [m] = kept.marks.filter(m => m.kind !== 'fib' && off(m) < 0.01).sort((a, b) => off(a) - off(b))
     if (!m) return
-    brought.current = want
+    pick(null)
     setChosen(m.id)
-  }, [want, kept.marks, now])
+    onBrought()
+  }, [want, kept.marks, now, pick, onBrought])
   // A moved mark comes back as a new one: for the moment in between it's the one it was.
   const last = useRef<ChartMark | null>(null)
   const found = chosen == null ? null : (all.find(m => m.id === chosen) ?? null)

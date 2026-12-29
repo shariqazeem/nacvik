@@ -1,6 +1,9 @@
 import crypto from 'node:crypto'
+import { alertUrl, studyUrl } from '@/lib/alertplace'
 import { db, keeps, now } from '@/lib/db'
 import { px, usd } from '@/lib/client/format'
+import { chartBy, type ChartKey } from '@/lib/agent/chartsetup'
+import { CHART, type OwnTf } from '@/lib/agent/own'
 import { money, signed } from '@/lib/agent/steps'
 
 /**
@@ -10,9 +13,9 @@ import { money, signed } from '@/lib/agent/steps'
  * thing is never sent twice, and a deadline after which it isn't worth sending (an ask that has expired).
  * What sends one: your agent asks, your agent opens a trade on its own, a stop or take profit fills on one
  * of its trades (or Pacifica liquidates it), an order of yours that waited at a price fills or is taken back, and real
- * trading stops for the day. And, for whoever asked: your setup comes up, and your agent opens a practice trade on it, or
- * price gets to a line you drew (lib/alerts.ts). For that last one no wallet is needed: "wallet" is then the random name a
- * browser goes by.
+ * trading stops for the day. And, for whoever asked: your setup comes up, and your agent opens a practice trade on it, price
+ * gets to a line you drew (lib/alerts.ts), or an indicator on your chart gives a signal (lib/setupalerts.ts). For those last
+ * two no wallet is needed: "wallet" is then the random name a browser goes by.
  */
 
 export type NoticeKind = 'ask' | 'fill' | 'close' | 'order' | 'stop' | 'hello' | 'ready' | 'setup' | 'alert'
@@ -212,6 +215,14 @@ export function notify(wallet: string, n: Notice) {
   }
 }
 
+/** All notices of one alert on an indicator begin so, also one that a single browser of yours still has to get (./send.ts). */
+const ofStudy = (id: number) => `study:${id}:`
+/** You took that alert back: what it still had to say goes out no more. */
+export function withdrawStudy(wallet: string, id: number) {
+  ensurePush()
+  db().prepare("UPDATE push_outbox SET status = 'stale' WHERE wallet = ? AND status = 'pending' AND substr(key, 1, ?) = ?").run(wallet, ofStudy(id).length, ofStudy(id))
+}
+
 // ---- the words ----
 
 type Account = 'practice' | 'real'
@@ -317,9 +328,6 @@ const ago = (sec: number) => {
   const h = Math.round(sec / 3_600)
   return m < 1 ? 'less than a minute' : m < 60 ? `${m} minute${m === 1 ? '' : 's'}` : h < 48 ? `${h} hour${h === 1 ? '' : 's'}` : `${Math.round(sec / 86_400)} days`
 }
-/** Where a tap on an alert leads: that market, with your line chosen. */
-export const alertUrl = (symbol: string, price: number) => `/trade?m=${encodeURIComponent(`pac-${symbol}`)}&line=${Number(price.toPrecision(8))}`
-
 /** Price got to a level, a zone or a line of yours that you asked about (lib/alerts.ts). What happened, and nothing about what to do. */
 export function alertNotice(o: { id: number; symbol: string; kind: 'level' | 'zone' | 'trend'; price: number; was: number; asked: number; met: number; told: number }): Notice {
   return {
@@ -332,6 +340,21 @@ export function alertNotice(o: { id: number; symbol: string; kind: 'level' | 'zo
     at: o.met,
     until: o.told + 86_400,
     tag: `alert-${o.id}`,
+  }
+}
+
+/** What you wait for from an indicator on your chart has come up (lib/setupalerts.ts): what happened, on which candles and at what price, and nothing about what to do. */
+export function studyNotice(o: { id: number; key: ChartKey; title: string; tf: OwnTf; price: number; at: number; until: number }): Notice {
+  return {
+    kind: 'alert',
+    key: `${ofStudy(o.id)}${o.at}`,
+    title: o.title,
+    body: `On ${CHART[o.tf]}, at ${px(o.price)}.`,
+    url: studyUrl(chartBy(o.key)!.on, o.key),
+    at: o.at,
+    until: o.until,
+    // The newest one takes the place of the one before.
+    tag: `study-${o.id}`,
   }
 }
 

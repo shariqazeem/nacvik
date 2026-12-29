@@ -1,10 +1,11 @@
-import crypto from 'node:crypto'
 import { lineAt, marksReader } from '@/lib/agent/marks'
 import { db, keeps, now } from '@/lib/db'
 import { pacCandlesBetween, pacPrices } from '@/lib/markets/pacifica'
 import { followCandles, onStreamMinute } from '@/lib/markets/pacstream'
 import { alertNotice, ensurePush, notify, pushCount } from '@/lib/push/notify'
 import { placeOf, sameMarket as same, samePlace, standsOn, type AlertPlace, type PriceAlert, type Spot } from './alertplace'
+import { HERE, isHere } from './here'
+import { setupTable, takeSetups } from './setupalerts'
 
 /**
  * Price alerts: a level, a zone or a line you drew, and a notice on your devices when price gets there. Free, and no wallet
@@ -21,6 +22,7 @@ import { placeOf, sameMarket as same, samePlace, standsOn, type AlertPlace, type
  */
 
 export type { AlertPlace, PriceAlert, Spot } from './alertplace'
+export { isHere, newHere } from './here'
 type Row = PriceAlert & { owner: string }
 
 /** At once, for everybody. TradingView's free plan has three. */
@@ -203,15 +205,11 @@ export function drawn(owner: string, symbol: string, was: Spot | null, is: Spot 
 
 // ---- without a wallet ----
 
-const HERE = 'here_'
-/** A browser that asked without a wallet: a random name, kept only beside its notifications. */
-export const newHere = () => `${HERE}${crypto.randomBytes(16).toString('base64url')}`
-export const isHere = (owner: string | null | undefined): owner is string => Boolean(owner?.startsWith(HERE))
-
 /**
  * A wallet connected in that browser: what it waited for is the wallet's now, and so is what rang a moment ago and is still
  * on its way. `lines`: what's drawn in that browser. One that stands on none of them, nor on a line of the account, had its
- * line moved or taken away without the server hearing of it: it's over, or it would ring at a place nobody sees.
+ * line moved or taken away without the server hearing of it: it's over, or it would ring at a place nobody sees. What it
+ * waits for from its indicators goes along too (./setupalerts.ts).
  */
 export function takeAlerts(from: string, to: string, lines: readonly (Spot & { symbol: string })[] | null = null) {
   if (!isHere(from) || from === to) return
@@ -227,6 +225,7 @@ export function takeAlerts(from: string, to: string, lines: readonly (Spot & { s
       else d.prepare('UPDATE price_alerts SET owner = ? WHERE id = ?').run(to, a.id)
     }
     d.prepare("UPDATE OR IGNORE push_outbox SET wallet = ? WHERE wallet = ? AND kind = 'alert' AND status IN ('pending', 'sending')").run(to, from)
+    takeSetups(from, to)
   }).immediate()
 }
 
@@ -386,7 +385,9 @@ export async function watchAlerts(t = now()): Promise<number> {
       swept = t
       d.prepare('DELETE FROM price_alerts WHERE done < ?').run(t - KEEP_SEC)
       // Without a wallet, a browser's address is kept for its alerts alone: a day after the last one is over, it goes.
-      d.prepare("DELETE FROM push_subs WHERE substr(wallet, 1, 5) = ? AND at < ? AND NOT EXISTS (SELECT 1 FROM price_alerts a WHERE a.owner = push_subs.wallet AND (a.done IS NULL OR a.done > ?))").run(HERE, t - 86_400, t - 86_400)
+      setupTable()
+      const none = (of: string) => `NOT EXISTS (SELECT 1 FROM ${of} a WHERE a.owner = push_subs.wallet AND (a.done IS NULL OR a.done > ?))`
+      d.prepare(`DELETE FROM push_subs WHERE substr(wallet, 1, 5) = ? AND at < ? AND ${none('price_alerts')} AND ${none('setup_alerts')}`).run(HERE, t - 86_400, t - 86_400, t - 86_400)
     }
     const all = d.prepare(`SELECT ${COLS}, owner FROM price_alerts WHERE done IS NULL ORDER BY id`).all() as Row[]
     byPair = new Map()

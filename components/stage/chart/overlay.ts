@@ -19,8 +19,9 @@ export type Over = {
   xe: number
   axis: number
   fresh: number
-  /** Where words start, and how far the names may go: with a trade on the chart its own words stand at the end. */
+  /** Where words start, how far down the names begin, and how far they may go: with a trade on the chart its own words stand at the end. */
   edge: number
+  top: number
   names: number
   /** How much of a trade is on it. */
   trade: number
@@ -351,7 +352,7 @@ export function named(o: Over) {
     const gone = l ? 0 : bare ? o.trade : low
     if (gone > 0.99) continue
     const row = l ? kind : 'price'
-    const at = rows.get(row) ?? { x: x0, y: l ? l.top + (phone ? 6 : 7) : box.y + (phone ? 3 : 5) }
+    const at = rows.get(row) ?? { x: x0, y: l ? l.top + (phone ? 6 : 7) : o.top }
     const name = studyName(q.s)
     const i = read && read.a > 0.5 ? read.i : last
     // The one you read, as it is now or at the candle under the crosshair. Of a band, both its edges.

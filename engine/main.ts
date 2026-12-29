@@ -9,6 +9,7 @@ import { driftAll, pastAll, pastDeps } from '@/lib/agent/past'
 import { setupsRound } from '@/lib/agent/readymade'
 import { beat, LOOK_SEC } from '@/lib/agent/steps'
 import { watchAlerts } from '@/lib/alerts'
+import { watchSetups } from '@/lib/setupalerts'
 import { now } from '@/lib/db'
 import { watchAtPrice } from '@/lib/live/atpricewatch'
 import { reconcileOrders, watchReal } from '@/lib/live/closes'
@@ -180,6 +181,9 @@ async function loop() {
     void watchAlerts()
       .then(n => n && log(`price alerts: ${n} told`))
       .catch(e => log('price alerts failed', e instanceof Error ? e.message : e))
+    void watchSetups()
+      .then(n => n && log(`indicator alerts: ${n} told`))
+      .catch(e => log('indicator alerts failed', e instanceof Error ? e.message : e))
     try {
       await markAll()
     } catch (e) {

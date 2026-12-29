@@ -153,24 +153,48 @@ for (const [W, H] of [[1440, 900], [1366, 650], [390, 844]]) {
 test('a low phone whose words need all of it: the page goes without its chart, and no dot lies on them', async () => {
   const s = await stage(375, 553)
   const far = () => (s as unknown as { far: unknown[] }).far.length
-  s.leave({ top: 400, over: 150, under: null })
+  s.leave({ top: 400, over: 150, under: null, beside: null })
   s.show(trade)
   run(3000, undefined, 20)
   assert.ok(s.at.dot.a > 0.99, 'with room there it is')
-  s.leave({ top: 273, over: 215, under: null })
+  s.leave({ top: 273, over: 215, under: null, beside: null })
   run(1500, undefined, 20)
   assert.ok(s.at.dot.a < 0.01, `without, it still stands at ${s.at.dot.y.toFixed(0)}`)
   s.reach(0.6)
   run(500, undefined, 20)
   assert.equal(far(), 0, 'a yes that is held has no wire here')
   s.reach(0)
-  s.leave({ top: 400, over: 150, under: null })
+  s.leave({ top: 400, over: 150, under: null, beside: null })
   run(2000, undefined, 20)
   assert.ok(s.at.dot.a > 0.99 && Math.abs(s.at.dot.y - s.at.dot.price) < 1, 'and it comes back to the price')
 })
 
+test('on a phone the names of your indicators begin under the words beside the ring, and go back up when those are gone', async () => {
+  // What draws them comes in a file of its own, once somebody has one.
+  await import('../components/stage/chart/indicators')
+  const s = await stage(390, 844)
+  const chart = s.chart as unknown as { studies: { names: Map<string, { y: number }> } | null }
+  const first = () => Math.min(...[...(chart.studies?.names.values() ?? [])].map(q => q.y))
+  s.leave({ top: 600, over: null, under: null, beside: null })
+  s.show({ ...trade, studies: [{ id: 'fast', kind: 'ema', n: 9 }] } as unknown as Scene)
+  run(500, undefined, 20)
+  for (let i = 0; i < 20 && !chart.studies; i++) await new Promise(r => setImmediate(r))
+  run(2500, undefined, 20)
+  const was = first()
+  assert.ok(Number.isFinite(was))
+  s.leave({ top: 600, over: null, under: null, beside: 150 })
+  run(1500, undefined, 20)
+  assert.ok(Math.abs(first() - was) < 0.5, 'words that end above the chart move nothing')
+  s.leave({ top: 600, over: null, under: null, beside: 214 })
+  run(1500, undefined, 20)
+  assert.ok(first() >= 214 && first() - was < 60, `under the words, and no further: ${first()}, ${was} before`)
+  s.leave({ top: 600, over: null, under: null, beside: null })
+  run(1500, undefined, 20)
+  assert.ok(Math.abs(first() - was) < 0.5, 'and back')
+})
+
 test('a climb too low to say anything is left out, and it can be lower once you are in the ring', () => {
-  const at = (top: number, inside: boolean) => standing('agent', { W: 375, H: 553, phone: true, slack: 0, free: { top, over: null, under: null }, inside })
+  const at = (top: number, inside: boolean) => standing('agent', { W: 375, H: 553, phone: true, slack: 0, free: { top, over: null, under: null, beside: null }, inside })
   const high = (l: ReturnType<typeof standing>) => l.room.y1 - l.room.y0
   assert.equal(high(at(265, true)), 37)
   assert.ok(!at(265, true).flat && at(265, false).flat, 'at 37 px it only stands once you are in')

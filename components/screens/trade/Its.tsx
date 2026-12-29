@@ -8,8 +8,11 @@ import type { Line } from './line'
 /** "1-hour" stays in one piece. */
 const whole = (s?: string) => s?.split(/(\d+-\w+)/).map((x, i) => (i % 2 ? <span key={i} style={{ whiteSpace: 'nowrap' }}>{x}</span> : x))
 
+/** Something to press beside the ring. `id`: it stays the same thing when its words change, so the keyboard stays on it. */
+export type Act = { id?: string; words: string; onPress: () => void }
+
 /** What stands beside the ring. A tap leads to your agent, or to what it's about; with something else to press in it, only that leads somewhere. */
-export function Its({ line: l, acts = NONE, onSeen }: { line: Line; acts?: { words: string; onPress: () => void }[]; onSeen?: () => void }) {
+export function Its({ line: l, acts = NONE, onSeen }: { line: Line; acts?: Act[]; onSeen?: () => void }) {
   const pick = usePick()
   const words = (
     <>
@@ -47,7 +50,7 @@ export function Its({ line: l, acts = NONE, onSeen }: { line: Line; acts?: { wor
               </Go>
             )}
             {acts.map(a => (
-              <TextLink key={a.words} onPress={a.onPress}>
+              <TextLink key={a.id ?? a.words} onPress={a.onPress}>
                 {a.words}
               </TextLink>
             ))}
