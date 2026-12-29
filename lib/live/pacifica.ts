@@ -4,6 +4,7 @@ import { BusyError, costOf, countCall, mayCall, noteRate, priorityNow, refreshIn
 import { backoffMs } from '@/lib/markets/pacifica'
 import { noteOpened, streamAccount } from '@/lib/markets/pacstream'
 import { justLooking, LOOKING } from '@/lib/open'
+import { atPriceByOrder, isAll } from './atprice'
 import { signedRequest } from './sign'
 
 /**
@@ -168,6 +169,9 @@ export type PacOrder = {
   reduce_only: boolean
   created_at: number
   stop_parent_order_id?: number | null
+  /** The id it was sent with, and how much of it has filled so far: of one that waits at a price. */
+  client_order_id?: string | null
+  filled_amount?: string
 }
 
 /**
@@ -175,10 +179,24 @@ export type PacOrder = {
  * 97 open stops, 22 Dec), though it does nothing until then. It's left out, so nothing takes it for the stop of an
  * open position, or for one left behind by a position that's gone.
  */
-export async function pacOpenOrders(account: string): Promise<PacOrder[]> {
+export const pacOpenOrders = async (account: string): Promise<PacOrder[]> => (await pacBook(account)).orders
+
+/**
+ * The same, and apart from them what an order at a price of yours (./atprice.ts) left behind: cancelled with only part of it
+ * filled, its stop and its take profit never come to work, and an exchange that goes on listing them still has them name it.
+ * Taken for a working stop, one would hide that a later trade there has none, or stand in the way of moving the one it has.
+ */
+export async function pacBook(account: string): Promise<{ orders: PacOrder[]; idle: PacOrder[] }> {
   const rows = await list<PacOrder>(`/orders?account=${encodeURIComponent(account)}`)
   const open = new Set(rows.map(o => o.order_id))
-  return rows.filter(o => o.stop_parent_order_id == null || !open.has(o.stop_parent_order_id))
+  const orders: PacOrder[] = []
+  const idle: PacOrder[] = []
+  for (const o of rows) {
+    if (o.stop_parent_order_id != null && open.has(o.stop_parent_order_id)) continue
+    const its = o.stop_parent_order_id == null ? undefined : atPriceByOrder(account, o.stop_parent_order_id)
+    ;(its && !isAll(its) ? idle : orders).push(o)
+  }
+  return { orders, idle }
 }
 
 /** Per-market leverage and margin mode, for markets whose settings were ever changed. */
@@ -259,13 +277,25 @@ export function pacFillsPage(account: string, cursor: string | null = null, limi
 }
 
 /** An order as Pacifica lists it in an account's order history, stops and take profits included. */
-export type PacOrderRow = { order_id: number; symbol: string; side: string; initial_price: string | null; average_filled_price: string | null; amount: string; filled_amount: string; order_status: string; order_type: string; stop_price: string | null; stop_parent_order_id: number | null; reduce_only: boolean; created_at: number; updated_at: number }
+export type PacOrderRow = { order_id: number; client_order_id?: string | null; symbol: string; side: string; initial_price: string | null; average_filled_price: string | null; amount: string; filled_amount: string; order_status: string; order_type: string; stop_price: string | null; stop_parent_order_id: number | null; reduce_only: boolean; created_at: number; updated_at: number }
 
 /** One page of an account's orders, newest first. Public by address: no signature. */
 export function pacOrdersPage(account: string, cursor: string | null = null, limit = 100): Promise<Page<PacOrderRow>> {
   const q = new URLSearchParams({ account, limit: String(limit) })
   if (cursor) q.set('cursor', cursor)
   return page<PacOrderRow>(`/orders/history?${q}`)
+}
+
+/** One thing that happened to an order: it was put there, some or all of it filled, it was cancelled by you or by the exchange, or ran out. `filled` is all that had filled by then. */
+export type PacOrderEvent = { id: number; type: string; status: string; filled: number; at: number }
+
+/**
+ * Everything that happened to one order, oldest first. Public by its number: no signature. Unlike the lists of open orders
+ * and of fills, it also says how one ended that isn't there any more. It costs as much as a page of history (26 Dec).
+ */
+export async function pacOrderEvents(orderId: number): Promise<PacOrderEvent[]> {
+  const rows = await list<{ history_id: number; event_type: string; order_status: string; filled_amount: string; created_at: number }>(`/orders/history_by_id?order_id=${encodeURIComponent(String(orderId))}`)
+  return rows.map(r => ({ id: Number(r.history_id), type: String(r.event_type), status: String(r.order_status), filled: Number(r.filled_amount), at: Number(r.created_at) })).sort((a, b) => a.id - b.id)
 }
 
 export async function bindAgent(o: { account: string; agentWallet: string; signature: string; timestamp: number; expiryWindow: number }) {
@@ -331,6 +361,43 @@ export function marketOrderData(o: MarketOrder, id: () => string = crypto.random
 export async function marketOrder(s: Signer, o: MarketOrder, still?: Still) {
   const body = signedRequest({ type: 'create_market_order', data: marketOrderData(o), account: s.account, agentWallet: s.agentWallet, secretKey: s.secretKey })
   return call<{ order_id: number }>('/orders/create_market', { method: 'POST', body: JSON.stringify(body) }, still)
+}
+
+/** An order that waits at a price: it fills there or better, until `expiresMs` (30 days from now at most). */
+export type PriceOrder = { symbol: string; side: 'bid' | 'ask'; price: string; amount: string; clientId: string; expiresMs: number; stopLoss: string; takeProfit?: string | null; builderCode?: string | null }
+
+/** The fields of an order that waits at a price, as signed. Its stop and take profit trigger on the mark price, like a market order's. */
+export function priceOrderData(o: PriceOrder, id: () => string = crypto.randomUUID): Record<string, unknown> {
+  const data: Record<string, unknown> = {
+    symbol: o.symbol,
+    price: o.price,
+    amount: o.amount,
+    side: o.side,
+    tif: 'GTC',
+    reduce_only: false,
+    client_order_id: o.clientId,
+    order_expiry: o.expiresMs,
+    stop_loss: { stop_price: o.stopLoss, client_order_id: id(), trigger_price_type: 'mark_price' },
+  }
+  if (o.takeProfit) data.take_profit = { stop_price: o.takeProfit, client_order_id: id(), trigger_price_type: 'mark_price' }
+  if (o.builderCode) data.builder_code = o.builderCode
+  return data
+}
+
+/**
+ * Puts an order on the exchange that waits at a price, its stop loss and take profit attached. On public accounts (26 Dec)
+ * those are listed from the first moment and only work once ALL of it has filled: whoever sends one sees to the stop of
+ * what has filled before that (./atpricewatch.ts).
+ */
+export async function priceOrder(s: Signer, o: PriceOrder, still?: Still) {
+  const body = signedRequest({ type: 'create_order', data: priceOrderData(o), account: s.account, agentWallet: s.agentWallet, secretKey: s.secretKey })
+  return call<{ order_id: number }>('/orders/create', { method: 'POST', body: JSON.stringify(body) }, still)
+}
+
+/** Cancels an order that waits at a price, and what's attached to it. "Order not found" once it isn't waiting any more: then its events say why. */
+export async function cancelOrder(s: Signer, symbol: string, orderId: number) {
+  const body = signedRequest({ type: 'cancel_order', data: { symbol, order_id: orderId }, account: s.account, agentWallet: s.agentWallet, secretKey: s.secretKey })
+  return call<unknown>('/orders/cancel', { method: 'POST', body: JSON.stringify(body) })
 }
 
 /**

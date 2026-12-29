@@ -46,6 +46,9 @@
 .nv .strands .not { color: var(--grey) }
 .nv .strands .not b { font-size: 15.5px; font-weight: 550 }
 .nv .strands .not::before { background: linear-gradient(90deg, var(--faint) 50%, transparent 0) 0 0 / 8px 1.5px }
+.nv .strands .waits { color: var(--ink) }
+.nv .strands .waits b { font-size: 18px; font-weight: 650 }
+.nv .strands .waits::before { background-image: linear-gradient(90deg, var(--ink) 50%, transparent 0) }
 .nv .strands.old .run { opacity: .5 }
 /* a few of them on one line, without their days */
 .nv .strands.strip { display: flex; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain }

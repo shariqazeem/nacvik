@@ -5,9 +5,10 @@ import { isGuest } from '@/lib/session'
 import type { Side } from '@/lib/practice/math'
 import type { AgentMode } from '@/lib/live/limits'
 import { PacificaError } from '@/lib/live/pacifica'
+import { cancelAtPrice, closeYours, endKey } from '@/lib/live/atpricewatch'
 import { MarketDataError } from '@/lib/markets/pacifica'
 import { BusyError, withPriority } from '@/lib/markets/pacbudget'
-import { answerProposal, closePosition, completeBind, completeBuilder, moveLine, ourWords, placeOrder, prepareBind, prepareBuilder, prepareWithdraw, realView, recordDeposit, setAgentMode, setMyLimits, startTest, stopTest, takeKeyBack, testPlan, withdraw } from '@/lib/live/real'
+import { answerProposal, completeBind, completeBuilder, moveLine, ourWords, placeAtPrice, placeOrder, prepareBind, prepareBuilder, prepareWithdraw, realView, recordDeposit, setAgentMode, setMyLimits, startTest, stopTest, testPlan, withdraw } from '@/lib/live/real'
 
 export const dynamic = 'force-dynamic'
 
@@ -59,19 +60,22 @@ async function act(req: NextRequest) {
         if (typeof b.signature !== 'string' || !b.timestamp || !b.expiryWindow) return fail('Approve in your wallet first.')
         await completeBuilder(wallet, b.signature, Number(b.timestamp), Number(b.expiryWindow))
         return json({ ok: true })
-      case 'order': {
+      case 'order':
+      case 'at-price': {
         const market = typeof b.market === 'string' ? b.market : ''
         if (!market.startsWith('pac-')) return fail('Real orders are for perp markets.')
-        const res = await placeOrder(
-          wallet,
-          'you',
-          { symbol: market.slice(4), side: b.side as Side, marginUsd: Number(b.marginUsd), leverage: Number(b.leverage), stopPct: num(b.stopPct), targetPct: num(b.targetPct), stopPrice: num(b.stopPrice), targetPrice: num(b.targetPrice), log: b.log },
-          { waitFill: true },
-        )
+        const ask = { symbol: market.slice(4), side: b.side as Side, marginUsd: Number(b.marginUsd), leverage: Number(b.leverage), stopPct: num(b.stopPct), targetPct: num(b.targetPct), stopPrice: num(b.stopPrice), targetPrice: num(b.targetPrice), log: b.log }
+        if (b.action === 'at-price') return json(await placeAtPrice(wallet, { ...ask, price: Number(b.price) }))
+        const res = await placeOrder(wallet, 'you', ask, { waitFill: true })
         return json({ orderId: res.orderId, fill: res.fill, check: { pacifica: res.check.pacifica, coingecko: res.check.coingecko, gap: res.check.gap } })
       }
+      case 'cancel-at-price': {
+        const id = Number(b.id)
+        if (!Number.isInteger(id)) return fail('That order isn’t here any more.')
+        return json(await cancelAtPrice(wallet, id))
+      }
       case 'close':
-        return json(await closePosition(wallet, typeof b.symbol === 'string' ? b.symbol : ''))
+        return json(await closeYours(wallet, typeof b.symbol === 'string' ? b.symbol : ''))
       case 'move': {
         const [symbol, stop, target] = [typeof b.symbol === 'string' ? b.symbol : '', num(b.stop), num(b.target)]
         if (stop == null && target == null) return fail('Pick a new price for your stop or your take profit.')
@@ -99,7 +103,7 @@ async function act(req: NextRequest) {
         return json(setMyLimits(wallet, want))
       }
       case 'take-back':
-        return json({ ok: true, ...takeKeyBack(wallet) })
+        return json({ ok: true, ...(await endKey(wallet)) })
       case 'deposit':
         recordDeposit(wallet, typeof b.tx === 'string' ? b.tx : '', Number(b.amount), { declared: b.declared === true })
         return json({ ok: true })

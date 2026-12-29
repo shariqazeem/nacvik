@@ -54,6 +54,8 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
   if (/\/info(\?|$)/.test(url)) return reply([{ symbol: 'SOL', instrument_type: 'perpetual', max_leverage: 20, min_order_size: '10', tick_size: '0.01', lot_size: '0.01', funding_rate: '0' }])
   if (/\/kline(\/mark)?\?/.test(url)) return reply(klineReply(candles, url))
   if (url.includes('/account?') && accounts.has(account)) return reply(accounts.get(account))
+  // Asked beside the list before a trade is over: it says how many are open.
+  if (url.includes('/account?') && positions.has(account)) return reply({ balance: '100', account_equity: '100', available_to_spend: '100', positions_count: positions.get(account)!.length })
   throw new Error(`blocked GET ${url}`)
 }) as typeof fetch
 

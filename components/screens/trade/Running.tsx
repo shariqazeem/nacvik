@@ -16,7 +16,7 @@ import { Own, type Next } from './Rest'
  * A trade that's open, with your money in it: yours, or your agent's own. What it makes if it closes now, both fees in, is
  * the one number; everything else is on the chart.
  */
-export function Running({ trade: p, money, prices, example, can, price, fee, closing, say, held, old, gap, stopAt, targetAt, onLine, onNext }: {
+export function Running({ trade: p, money, prices, example, can, price, fee, closing, say, held, old, gap, rest, stopAt, targetAt, onLine, onNext }: {
   trade: Pos
   money: string
   /** What its prices are, when they aren't the ones now. */
@@ -36,6 +36,8 @@ export function Running({ trade: p, money, prices, example, can, price, fee, clo
   old: string | null
   /** How far its price was from CoinGecko's when it opened, for one you opened just now. */
   gap: number | null
+  /** It was an order at a price, and not all of it has filled yet. */
+  rest: string | null
   /** Where a stop or a target could go, for a trade that has none. null when it can't be set here. */
   stopAt: number | null
   targetAt: number | null
@@ -66,6 +68,7 @@ export function Running({ trade: p, money, prices, example, can, price, fee, clo
           </span>{' '}
           <span>{money}.</span> {(prices || old) && <span>{prices ?? old}.</span>}
         </p>
+        {rest && <p className="grey num">{rest}</p>}
         {p.real.closes &&
           (can ? (
             <p className="grey">{wholeWords(p.real.closing ? `It’s closing this: ${p.real.closing}.` : `It closes ${p.real.closes}.`)}</p>

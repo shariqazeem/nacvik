@@ -1,6 +1,7 @@
+import { priceExact } from '@/components/stage/chart'
 import { cash } from '@/components/ui/Numbers'
 import { usd } from '@/lib/client/format'
-import { leastMargin, lossAtStop, marginForRisk, MIN_NOTIONAL_USD, MIN_STOP_PCT, MY_BOUNDS, riskCapUsd, toStep, type MarketSpec, type MyLimits } from '@/lib/live/limits'
+import { leastMargin, lossAtStop, marginForRisk, MIN_NOTIONAL_USD, MIN_STOP_PCT, MY_BOUNDS, riskCapUsd, toStep, toStepUp, type MarketSpec, type MyLimits } from '@/lib/live/limits'
 import { lineOnTick } from '@/lib/live/move'
 import type { Market } from '@/lib/markets/types'
 import { liquidationPrice, type Side } from '@/lib/practice/math'
@@ -15,8 +16,11 @@ export { away }
  */
 
 export type Lines = { stop: number; target: number | null }
-/** What you're setting up. Its lines are prices, so they stay where you put them while the market moves. */
-export type Draft = Lines & { side: Side; amount: number; lev: number }
+/**
+ * What you're setting up. Its lines are prices, so they stay where you put them while the market moves. `at`: the price it
+ * waits for, under the market's for a long and over it for a short. Without one it opens at the price now.
+ */
+export type Draft = Lines & { side: Side; amount: number; lev: number; at?: number | null }
 
 /** Whose money a practice day has. */
 export const DAY = 'day'
@@ -41,7 +45,7 @@ export type Purse = {
 
 /** What stands in its way, in a sentence, and what puts it right. */
 export type Problem = {
-  at: 'stop' | 'target' | 'amount' | 'lev'
+  at: 'stop' | 'target' | 'amount' | 'lev' | 'entry'
   words: string
   /** The button's words, and what changes when it's pressed. */
   fix?: { words: string; to: Partial<Draft> }
@@ -52,6 +56,9 @@ export type Problem = {
 }
 
 export type Order = Lines & {
+  /** The price it opens at: the one now, or the one it waits for (`at`), on the market's tick. Everything here counts from it. */
+  entry: number
+  at: number | null
   /** Its size in dollars, on the market's lot. The lines above are on its tick. */
   size: number
   /** Both ways. */
@@ -81,9 +88,12 @@ const cents = (x: number) => Math.round(x * 100) / 100
 /** What an order needs to know about its market. Null for one with no perp, which can't be traded here. */
 export const specOf = (m: Market | undefined): MarketSpec | null => (m?.kind === 'perp' && m.tick && m.lot ? { symbol: m.symbol, maxLeverage: m.maxLeverage, minOrder: m.minOrder ?? MIN_NOTIONAL_USD, tick: m.tick, lot: m.lot } : null)
 
+/** The price an order waits at, on the market's own prices: a long never pays more than you said, a short never sells for less. */
+const waitOnTick = (side: Side, at: number, tick: number) => Number(side === 'long' ? toStep(at, tick) : toStepUp(at, tick))
 /** A trade's lines on the market's own prices, rounded as the server does it: what stands on the chart is what goes. */
-export const onTick = <L extends Lines>(side: Side, l: L, tick: number): L => ({
+export const onTick = <L extends Lines & Pick<Draft, 'at'>>(side: Side, l: L, tick: number): L => ({
   ...l,
+  ...(l.at != null && { at: waitOnTick(side, l.at, tick) }),
   stop: Number(lineOnTick(side, 'stop', l.stop, tick)),
   target: l.target == null ? null : Number(lineOnTick(side, 'target', l.target, tick)),
 })
@@ -91,9 +101,11 @@ export const onTick = <L extends Lines>(side: Side, l: L, tick: number): L => ({
 /** What its smallest size loses with a stop this far away. */
 export const leastLoses = (m: MarketSpec, price: number, lev: number, dist: number, fee: number) => lossAtStop(leastMargin(m, price, lev) * lev, dist, fee)
 
-/** `again`: where its lines would start now, for when the price has gone past one of them. */
-export function orderOf(d: Draft, price: number, m: MarketSpec, p: Purse, again?: Lines): Order {
+/** `now`: the market's price. `again`: where its lines would start now, for when the price has gone past one of them. */
+export function orderOf(d: Draft, now: number, m: MarketSpec, p: Purse, again?: Lines): Order {
   const { side, lev } = d
+  const at = d.at == null ? null : waitOnTick(side, d.at, m.tick)
+  const price = at ?? now
   const size = p.exact ? d.amount * lev : Number(toStep((d.amount * lev) / price, m.lot)) * price
   const makes = (to: number) => makesAt({ side, entry: price, amount: size / price }, to, p.fee)
   const { stop, target } = onTick(side, d, m.tick)
@@ -105,6 +117,8 @@ export function orderOf(d: Draft, price: number, m: MarketSpec, p: Purse, again?
   const least = leastMargin(m, price, lev)
   const inside = cap == null ? Infinity : marginForRisk({ riskUsd: cap, stopPct: dist, leverage: lev, fee: p.fee })
   const o: Order = {
+    entry: price,
+    at,
     size,
     stop,
     target,
@@ -118,20 +132,22 @@ export function orderOf(d: Draft, price: number, m: MarketSpec, p: Purse, again?
     cap,
     problem: null,
   }
-  return { ...o, problem: problemOf(d, o, price, m, p, again) }
+  return { ...o, problem: problemOf(d, o, now, m, p, again) }
 }
 
-function problemOf(d: Draft, o: Order, price: number, m: MarketSpec, p: Purse, again?: Lines): Problem | null {
+function problemOf(d: Draft, o: Order, now: number, m: MarketSpec, p: Purse, again?: Lines): Problem | null {
   const { lev } = d
-  const { stop, target, least, cap } = o
+  const { stop, target, least, cap, at, entry: price } = o
   const long = d.side === 'long'
   const dist = away(price, stop)
 
-  // The market moves while you think: it can come to a line before you've pressed anything.
+  // The market moves while you think: it can come to a line before you've pressed anything. An order whose price it has
+  // come to would fill at once, and that one has a button of its own. The figure in it is yours, so it doesn't change with every tick.
+  if (at != null && (long ? at >= now : at <= now)) return { at: 'entry', words: `${m.symbol} is ${at === now ? 'at' : long ? 'under' : 'over'} ${priceExact(at)} already. Open it now, or wait for a ${long ? 'lower' : 'higher'} price.`, fix: { words: 'Open it now', to: { at: null } } }
   const anew = again && { words: 'Set it again', to: { stop: again.stop } }
-  if (long ? stop >= price : stop <= price) return { at: 'stop', words: 'The price has gone past your stop.', fix: anew }
-  if (dist < MIN_STOP_PCT - 1e-12) return { at: 'stop', words: 'Your stop is too close to the price.', fix: anew }
-  if (target != null && (long ? target <= price : target >= price)) return { at: 'target', words: 'The price has gone past your target.', fix: again && { words: again.target == null ? 'Leave it out' : 'Set it again', to: { target: again.target } } }
+  if (long ? stop >= price : stop <= price) return { at: 'stop', words: at == null ? 'The price has gone past your stop.' : `Your stop has to be ${long ? 'under' : 'over'} ${priceExact(at)}.`, fix: anew }
+  if (dist < MIN_STOP_PCT - 1e-12) return { at: 'stop', words: `Your stop is too close to ${at == null ? 'the price' : priceExact(at)}.`, fix: anew }
+  if (target != null && (long ? target <= price : target >= price)) return { at: 'target', words: at == null ? 'The price has gone past your target.' : `Your target has to be ${long ? 'over' : 'under'} ${priceExact(at)}.`, fix: again && { words: again.target == null ? 'Leave it out' : 'Set it again', to: { target: again.target } } }
 
   // Closed out before its stop: less leverage leaves the stop where you put it.
   const holds = (x: number) => dist < away(price, liquidationPrice(price, d.side, x, m.maxLeverage)) * 0.95
@@ -169,16 +185,19 @@ function problemOf(d: Draft, o: Order, price: number, m: MarketSpec, p: Purse, a
 /** What it starts with: the usual amount, or what fits, in whole dollars. Never under the smallest order. */
 export const startAmount = (o: Pick<Order, 'least' | 'fit'>, want: number) => (o.fit >= want ? Math.max(want, o.least) : Math.max(o.least, Math.floor(o.fit)))
 
-/** A draft, and whether its amount is your own choice. One that isn't makes itself fit. */
-export type Kept = Draft & { own: boolean }
+/**
+ * A draft, and whether its amount is your own choice. One that isn't makes itself fit. `was`: it waited on the exchange, and is
+ * cancelled there; what's said when it's put away without having been sent again.
+ */
+export type Kept = Draft & { own: boolean; was?: string }
 
 /** The order as it would go now. An amount you picked stays as it is, and the order says what's wrong with it. */
-export function fitted(as: Kept, price: number, m: MarketSpec, p: Purse, want: number, again?: Lines): { draft: Kept; order: Order } {
+export function fitted(as: Kept, now: number, m: MarketSpec, p: Purse, want: number, again?: Lines): { draft: Kept; order: Order } {
   const d = onTick(as.side, as, m.tick)
-  const order = orderOf(d, price, m, p, again)
+  const order = orderOf(d, now, m, p, again)
   if (d.own || order.problem?.at !== 'amount' || order.problem.fix?.to.amount == null) return { draft: d, order }
   const draft = { ...d, amount: startAmount(order, want) }
-  return { draft, order: orderOf(draft, price, m, p, again) }
+  return { draft, order: orderOf(draft, now, m, p, again) }
 }
 
 /** It came down from the usual amount to fit your limit, and the usual one still doesn't fit. */

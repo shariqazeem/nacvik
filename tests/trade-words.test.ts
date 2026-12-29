@@ -136,7 +136,7 @@ test('an order nobody answered for: the account says what became of it, and noth
   const row = (o: Partial<RealOrder>) => ({ id: 41, who: 'you', symbol: 'SOL', side: 'long', notional: 60, leverage: 3, stop: null, target: null, why: null, orderId: null, error: null, at: at / 1000 + 1, ...o }) as RealOrder
   // Sent when the newest line of its log was number 40. Its call ended after 10 s with nobody knowing.
   const sent = { who: 'you' as const, symbol: 'SOL', at, after: 40, ended: at + 10_000 as number | null, taken: false }
-  const read = (o: Partial<Reading> = {}): Reading => ({ open: [], orders: [], placing: [], askedAt: at + 3_000, whole: true, ...o })
+  const read = (o: Partial<Reading> = {}): Reading => ({ open: [], orders: [], placing: [], waits: [], askedAt: at + 3_000, whole: true, ...o })
   const long = { symbol: 'SOL', by: 'you' as const }
   const waiting = { is: 'waiting' }
 

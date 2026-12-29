@@ -19,6 +19,11 @@ const WORTH = 1.2
 /** The closest a hand can put a line: the server's least, and a little for the price to move while you press. */
 const LEAST = MIN_STOP_PCT + 0.001
 
+/** An order that waits starts this far from the price when there's no level near enough. */
+const WAITS = 0.01
+/** Nearer than this and the price would be there before you've pressed anything. */
+const BESIDE = 0.001
+
 const dirOf = (side: Side) => (side === 'long' ? 1 : -1)
 /** Just past a level, on the side a stop belongs. */
 export const past = (side: Side, level: number) => level * (1 - dirOf(side) * PAST)
@@ -43,6 +48,35 @@ export function startAt(side: Side, price: number, levels: number[], fits: (dist
   const stop = tries.find(s => fits(away(price, s))) ?? tries[0]
   return { stop, target: targetFor(side, price, stop, levels) }
 }
+
+/** Where an order that waits starts out: at the nearest level behind the price, where you'd want it to turn. */
+export function waitAt(side: Side, price: number, levels: number[]): number {
+  const d = dirOf(side)
+  const behind = levels.filter(l => (d * (price - l)) / price >= NEAR && (d * (price - l)) / price <= FAR).sort((a, b) => d * (b - a))
+  return behind[0] ?? price * (1 - d * WAITS)
+}
+
+/** Prices this close are as good as one. */
+export const SAME = 0.003
+/** A zone narrower than this holds no stop of its own. */
+const WIDE = 0.005
+/**
+ * An order at something you drew: you buy at what's under the price, and short at what's over it. A zone is gone into at its
+ * near edge, with the stop just past its far one. null while the price is right there, or in it. `edges`: its prices now.
+ */
+export function atMark(edges: number[], price: number, levels: number[]): { side: Side; at: number; lines?: Lines } | null {
+  const [lo, hi] = [Math.min(...edges), Math.max(...edges)]
+  const side: Side | null = hi < price * (1 - BESIDE) ? 'long' : lo > price * (1 + BESIDE) ? 'short' : null
+  if (!side || !(lo > 0)) return null
+  const [near, far] = side === 'long' ? [hi, lo] : [lo, hi]
+  const [from, to] = waitReach(side, price)
+  if (near < from || near > to) return null
+  const stop = past(side, far)
+  return { side, at: near, ...(away(near, far) >= WIDE && { lines: { stop, target: targetFor(side, near, stop, levels) } }) }
+}
+
+/** How far from the price it can wait: from just beside it to half of it, or half as much again. */
+export const waitReach = (side: Side, price: number): [number, number] => (side === 'long' ? [price * 0.5, price * (1 - BESIDE)] : [price * (1 + BESIDE), price * 1.5])
 
 /** How far each line can be pulled: a stop from just beside the price to just before its leverage would close it out. */
 export function reach(side: Side, price: number, liq: number): { stop: [number, number]; target: [number, number] } {

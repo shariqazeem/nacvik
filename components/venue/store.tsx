@@ -10,6 +10,7 @@ import { useWithLive } from '@/lib/client/live'
 import { readFillsNow, useMarket, useMarkets, useMe, usePrices, useSession, type Me, type Prices } from '@/lib/client/hooks'
 import * as realApi from '@/lib/client/real'
 import { MY_DEFAULTS, REAL_LIMITS, feeRate, serverNow, sizeOut, useReal, type MyLimits, type RealPosition, type RealView } from '@/lib/client/real'
+import { priceWords } from '@/lib/live/limits'
 import { TEST_DAYS, type TestPlan } from '@/lib/live/livetest'
 import { step } from '@/components/app/back'
 import { useSignIn } from '@/components/wallet/Wallet'
@@ -80,6 +81,13 @@ export type Money = {
   approveFee: () => Promise<void>
   /** `price` is the one on your screen when you tapped. */
   place: (o: realApi.RealOrderAsk & { price: number }) => Promise<{ orderId: number | null; fill: number | null; check?: { pacifica: number; coingecko: number | null } }>
+  /**
+   * An order that waits on the exchange at `price` until the market comes to it (lib/client/real.ts, placeAtPrice): a long
+   * under the market's price, a short over it. `id` is its own among `real.atPrice`, which says what became of it.
+   */
+  placeAt: (o: realApi.RealOrderAsk & { price: number }) => Promise<{ id: number; orderId: number | null }>
+  /** Cancels one that waits, by that `id`, and says what became of it: all or some of it can have filled first. */
+  cancelAt: (id: number) => Promise<realApi.CancelledAtPrice>
   close: (symbol: string) => Promise<void>
   /** Moves the stop or the take profit of an open trade of yours, or sets one it hasn't got. Resolves with where both stand; a stop can't be taken away. */
   move: (o: { symbol: string; stop?: number | null; target?: number | null }) => Promise<realApi.Lines>
@@ -88,7 +96,8 @@ export type Money = {
   testPlan: () => Promise<TestPlan>
   liveTest: (go: 'start' | 'stop') => Promise<void>
   answer: (id: number, a: 'place' | 'skip') => Promise<void>
-  takeKeyBack: () => Promise<void>
+  /** Orders that wait at a price are cancelled first; `left` names the ones that couldn't be, in a sentence, or is null. */
+  takeKeyBack: () => Promise<{ left: string | null }>
   /** Your limits, changed at once. */
   setLimits: (want: Partial<MyLimits>) => Promise<{ now: MyLimits; later: Partial<MyLimits> | null }>
 }
@@ -262,6 +271,7 @@ export function VenueProvider({ children }: { children: ReactNode }) {
       today: { pnl: 0, stopped: false, mineStopped: false, stopUsd: null, agentStopUsd: REAL_LIMITS.dailyLossUsd },
       positions: [],
       orders: [],
+      atPrice: [],
       proposals: [],
       activity: [],
     }
@@ -417,6 +427,38 @@ export function VenueProvider({ children }: { children: ReactNode }) {
           }))
           return { orderId, fill: entry }
         },
+        placeAt: async o => {
+          await wait(1100)
+          const symbol = o.market.replace(/^pac-/, '')
+          const dir = o.side === 'long' ? 1 : -1
+          const notional = o.marginUsd * o.leverage
+          const stop = o.stopPrice ?? o.price * (1 - dir * (o.stopPct ?? 0.02))
+          const id = 31 + Math.floor(Math.random() * 9_000)
+          mut(r => ({
+            ...r,
+            account: r.account ? { ...r.account, available: Math.max(0, r.account.available - o.marginUsd), withdrawable: Math.max(0, r.account.withdrawable - o.marginUsd) } : r.account,
+            atPrice: [
+              {
+                id, symbol, side: o.side, price: o.price, marginUsd: o.marginUsd, leverage: o.leverage, notional, stop, target: o.targetPrice ?? (o.targetPct != null ? o.price * (1 + dir * o.targetPct) : null),
+                worstUsd: Math.ceil(notional * (Math.abs(o.price - stop) / o.price + 0.0024) * 100) / 100, at: nowS(), expiresAt: nowS() + 30 * 86_400, filled: 0,
+                is: 'waiting', words: `It waits until ${symbol} ${o.side === 'long' ? 'falls' : 'rises'} to ${priceWords(o.price)}.`, endedAt: null,
+              },
+              ...r.atPrice,
+            ],
+          }))
+          return { id, orderId: 483_000 + id }
+        },
+        cancelAt: async id => {
+          await wait(700)
+          const its = pv.atPrice.find(x => x.id === id)
+          const words = `You cancelled your ${its?.symbol ?? 'SOL'} order at ${priceWords(its?.price ?? 0)}.`
+          mut(r => ({
+            ...r,
+            account: r.account && its ? { ...r.account, available: r.account.available + its.marginUsd, withdrawable: r.account.withdrawable + its.marginUsd } : r.account,
+            atPrice: r.atPrice.map(x => (x.id === id ? { ...x, is: 'cancelled' as const, words, endedAt: nowS() } : x)),
+          }))
+          return { became: 'cancelled', words }
+        },
         close: async symbol => {
           closing.current.add(symbol)
           await wait(900)
@@ -459,7 +501,9 @@ export function VenueProvider({ children }: { children: ReactNode }) {
         },
         takeKeyBack: async () => {
           await wait(700)
-          mut(r => ({ ...r, key: { bound: false, boundAt: null, agentWallet: null }, agentMode: 'off', proposals: [] }))
+          const key = nowS()
+          mut(r => ({ ...r, key: { bound: false, boundAt: null, agentWallet: null }, agentMode: 'off', proposals: [], atPrice: r.atPrice.map(x => (x.endedAt == null ? { ...x, is: 'cancelled' as const, words: `You took the key back, so your ${x.symbol} order at ${priceWords(x.price)} was cancelled.`, endedAt: key } : x)) }))
+          return { left: null }
         },
         setLimits: async want => {
           await wait(400)
@@ -517,6 +561,8 @@ export function VenueProvider({ children }: { children: ReactNode }) {
         refresh()
         return out
       },
+      placeAt: o => realApi.placeAtPrice(o),
+      cancelAt: id => realApi.cancelAtPrice(id),
       close: async symbol => {
         closing.current.add(symbol)
         try {
@@ -543,8 +589,9 @@ export function VenueProvider({ children }: { children: ReactNode }) {
         refresh()
       },
       takeKeyBack: async () => {
-        await realApi.takeKeyBack()
+        const out = await realApi.takeKeyBack()
         refresh()
+        return out
       },
       setLimits: async want => {
         const out = await realApi.setMyLimits(want)

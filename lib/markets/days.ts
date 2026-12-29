@@ -2,9 +2,9 @@ import type { Candle } from './types'
 
 /**
  * A market's last thirty days, hour by hour, and where a trade would have ended on each of them: opened where the day opened,
- * with its side, its stop, its target and its leverage, and left alone for 24 hours. Moves are shares of the price the day
- * opened at. Pure: the server gets the days out of its candles, and the chart draws them into the trade you're setting up
- * (components/screens/trade/fan.ts).
+ * with its side, its stop, its target and its leverage, and left alone for 24 hours. An order that waits for a price goes in
+ * on the days that came to it. Moves are shares of the price the day opened at. Pure: the server gets the days out of its
+ * candles, and the chart draws them into the trade you're setting up (components/screens/trade/fan.ts).
  */
 
 const HOUR = 3_600_000
@@ -54,10 +54,16 @@ export function daysOf(hours: Candle[], now: number): Day[] {
   return out
 }
 
-/** A trade, its distances as shares of the price. `out`: how far against you its leverage closes it out. */
-export type Plan = { side: 'long' | 'short'; stop: number | null; target: number | null; out: number | null }
-/** Where a day ends for a trade: after how many hours, how far the price had gone by then, and at which of its lines. */
-export type End = { h: number; at: number; how: 'stop' | 'target' | 'day' }
+/**
+ * A trade, its distances as shares of the price. `out`: how far against you its leverage closes it out. `entry`: how far the
+ * price has to come before an order that waits for it goes in; its target can then be short of the price as well (below 0).
+ */
+export type Plan = { side: 'long' | 'short'; stop: number | null; target: number | null; out: number | null; entry?: number | null }
+/**
+ * Where a day ends for a trade: after how many hours, how far the price had gone by then, and at which of its lines. `from`:
+ * after how many hours it went in. `never`: the price didn't come to it that day.
+ */
+export type End = { from: number; h: number; at: number; how: 'stop' | 'target' | 'day' | 'never' }
 
 /** How far against you it can go before it's over: its stop, or its leverage when that comes first. */
 export const worstOf = (p: Pick<Plan, 'stop' | 'out'>): number | null => (p.stop == null ? p.out : p.out == null ? p.stop : Math.min(p.stop, p.out))
@@ -68,14 +74,21 @@ export function halfWay(days: Day[], side: Plan['side']): number {
   return Math.max(0, most[most.length >> 1] ?? 0)
 }
 
-/** An hour that reaches both ends at the worse one: nobody knows which came sooner. */
+/**
+ * An hour that reaches both ends at the worse one: nobody knows which came sooner. In the hour an order goes in only its stop
+ * counts, which is behind it: the price can have been at its target before it came to you.
+ */
 export function endOf(d: Day, p: Plan): End {
   const k = p.side === 'short' ? -1 : 1
   const [against, along] = k > 0 ? [d.lo, d.hi] : [d.hi, d.lo]
   const worst = worstOf(p)
+  let from = p.entry == null ? 0 : -1
   for (let h = 0; h < 24; h++) {
-    if (worst != null && -k * against[h] >= worst) return { h: h + 0.5, at: -k * worst, how: 'stop' }
-    if (p.target != null && k * along[h] >= p.target) return { h: h + 0.5, at: k * p.target, how: 'target' }
+    const goesIn = from < 0 && -k * against[h] >= p.entry!
+    if (goesIn) from = h + 0.4
+    if (from < 0) continue
+    if (worst != null && -k * against[h] >= worst) return { from, h: h + 0.5, at: -k * worst, how: 'stop' }
+    if (!goesIn && p.target != null && k * along[h] >= p.target) return { from, h: h + 0.5, at: k * p.target, how: 'target' }
   }
-  return { h: 24, at: d.c[23], how: 'day' }
+  return from < 0 ? { from: 24, h: 24, at: d.c[23], how: 'never' } : { from, h: 24, at: d.c[23], how: 'day' }
 }

@@ -2,12 +2,14 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useColumn } from '@/components/app/column'
+import { heardOf } from '@/components/app/ended'
 import { Turning } from '@/components/app/Leaving'
 import { Safe } from '@/components/ui/Safe'
 import { useHx } from '@/components/app/state'
 import { stage, useRing, useStage, type At } from '@/components/stage'
-import { useAllCandles, type ChartEvent, type Handle, type OnChart, type Part, type Said, type StudyKind } from '@/components/stage/chart'
-import { Btn, cash, Do, Main, Page, tell } from '@/components/ui/kit'
+import { carried, useAllCandles, type ChartEvent, type Handle, type OnChart, type Part, type Said, type StudyKind } from '@/components/stage/chart'
+import { Btn, cash, Do, Main, Page } from '@/components/ui/kit'
+import { news as inPassing } from '@/components/ui/tell'
 import { agentRead, useStrangersTry } from '@/components/venue/lib'
 import type { Money, Pos } from '@/components/venue/store'
 import { useOwnNow, type Answer, type AnswerResult, type Proposal } from '@/lib/client/agent'
@@ -36,7 +38,7 @@ import { Draft } from './Draft'
 import { Drawing } from './Drawing'
 import { Failed } from './Failed'
 import { Fan } from './fan'
-import { GONE, type Reading } from './fate'
+import { besideWords, freedBy, ONCE, type Reading } from './fate'
 import { Foot } from './Foot'
 import { Indicators } from './Indicators'
 import { gateOf, thenOf, type Gate } from './gate'
@@ -45,14 +47,14 @@ import { Head } from './Head'
 import { Its } from './Its'
 import { aboutAsk, aboutElsewhere, aboutIts, aboutNow, aboutOpen, aboutOrder, agoWords, askWaits } from './line'
 import { Kept, Markets } from './Markets'
-import { markPrices, yoursNow } from './marks'
+import { markPrices, yoursNow, type Drawn } from './marks'
 import { atStop, makesAt } from './open'
-import { DAY, onTick, START, START_PRACTICE, type Purse } from './order'
+import { DAY, onTick, START, START_PRACTICE, type Draft as DraftOf, type Purse } from './order'
 import { keyOf, useClock, useClose, useLasting, useOld } from './press'
 import { Rest, type Next } from './Rest'
 import { Running } from './Running'
 import { setLevelsShown, setListKept, setPulled, setSizeKept, useLevelsShown, useListKept, usePulled, useSizeKept, useWide } from './shown'
-import { aimAt, caught, reach, startAt } from './start'
+import { aimAt, atMark, caught, reach, startAt, waitReach } from './start'
 import { steady, useStays } from './steady'
 import { useAsk } from './useAsk'
 import { useDay } from './useDay'
@@ -63,12 +65,14 @@ import { useMarking } from './useMarking'
 import { useOrder } from './useOrder'
 import { usePastDays } from './usePastDays'
 import { useRemember } from './useRemember'
+import { useWaiting } from './useWaiting'
+import { Waiting } from './Waiting'
 import { aboutStudy, setupFrom, without } from './studies'
 import { setStudies, useStudies } from './useStudies'
 import './trade.css'
 
 /** What the page does with money and markets. The lab puts others in their place, to see what happens when one goes wrong. */
-export type Desk = Pick<Money, 'place' | 'close' | 'move'> & { pick: (id: string) => void; readAt: number; askedAt: number; placing: string[]; respond: (p: Proposal, a: Answer) => Promise<AnswerResult> }
+export type Desk = Pick<Money, 'place' | 'placeAt' | 'cancelAt' | 'close' | 'move'> & { pick: (id: string) => void; readAt: number; askedAt: number; placing: string[]; respond: (p: Proposal, a: Answer) => Promise<AnswerResult> }
 
 /** How long the figures wait for your account before the page goes on without it. */
 const WAIT = 2_500
@@ -160,7 +164,7 @@ export function Trade({ desk }: { desk?: Partial<Desk> }) {
   const everything = useMemo(() => (day.on ? (day.mine ? [day.mine] : []) : example ? [example] : all), [day.on, day.mine, example, all])
   /** What the account said last. What became of an order is read from it, also of one on a market you're not looking at. */
   const [placing, askedAt] = [desk?.placing ?? real.placing, desk?.askedAt ?? real.askedAt]
-  const account: Reading = useMemo(() => ({ open: everything, askedAt: askedAt ?? 0, whole: !real.stale?.positions, ...(trying ? { orders: NONE, placing: NONE } : { orders: real.orders, placing: placing ?? NONE }) }), [trying, everything, real.orders, real.stale, placing, askedAt])
+  const account: Reading = useMemo(() => ({ open: everything, askedAt: askedAt ?? 0, whole: !real.stale?.positions, ...(trying ? { orders: NONE, placing: NONE, waits: NONE } : { orders: real.orders, placing: placing ?? NONE, waits: real.atPrice }) }), [trying, everything, real.orders, real.atPrice, real.stale, placing, askedAt])
   const ask = useAsk({ marketId, whose, asked: h.proposals.find(p => p.marketId === marketId && p.expiresAt > clock) ?? null, account, covered, respond: doing.respond })
   const asked = ask.p?.marketId === marketId ? ask.p : null
   /** What it asks about other markets. */
@@ -168,9 +172,12 @@ export function Trade({ desk }: { desk?: Partial<Desk> }) {
   const refused = ask.failed?.p.marketId === marketId ? ask.failed : null
   const money = h.example ? 'Example money' : trying ? 'Practice money' : 'Real USDC'
   const fee = trying ? TAKER_FEE : feeRate(real)
+  /** An order can wait at a price of yours: on the exchange, with your money. A practice day has no exchange, and an example nobody's money. */
+  const canWait = !trying && !h.example
+  const freed = canWait ? freedBy(real.atPrice, heardOf) : 0
   const own: Purse = useMemo(
-    () => (real.account && v.funded ? { equity: real.account.equity, free: real.account.available, fee, mine: real.mine.now } : { equity: 0, free: Infinity, fee, mine: null }),
-    [real.account, real.mine.now, v.funded, fee],
+    () => (real.account && v.funded ? { equity: real.account.equity, free: real.account.available + freed, fee, mine: real.mine.now } : { equity: 0, free: Infinity, fee, mine: null }),
+    [real.account, real.mine.now, v.funded, fee, freed],
   )
   const purse = trying ? day.purse : own
   const start = trying ? START_PRACTICE : START
@@ -247,7 +254,11 @@ export function Trade({ desk }: { desk?: Partial<Desk> }) {
 
   // ---- your order, and your trade once it's open ----
   const { setClosed } = v
-  const order = useOrder({ market, whose, price, maxLev, purse, levels: holds, start, mine, account, covered, place: doing.place, onOpen: useCallback(() => setClosed(null), [setClosed]) })
+  const takeBack = useRef<(d: DraftOf, was: string) => boolean>(() => false)
+  const atPrice = useWaiting({ list: canWait ? real.atPrice : NONE, symbol, whose, open: mine != null || over != null, closed: yours, askedAt: askedAt ?? 0, covered, cancel: doing.cancelAt, onChange: (d, was) => takeBack.current(d, was) })
+  const resting = atPrice.it
+  const order = useOrder({ market, whose, price, maxLev, purse, levels: holds, start, mine, waiting: resting != null, account, covered, place: doing.place, placeAt: doing.placeAt, onOpen: useCallback(() => setClosed(null), [setClosed]) })
+  takeBack.current = order.take
   const { hand, draft } = order
   const lines = useLines({ mine, open: everything, price, tick: market?.tick ?? null, equity: purse.equity, limits: purse.mine, fee, move: doing.move, covered })
   const closing = useClose(mine ?? its, doing.close, { open: everything, covered })
@@ -255,7 +266,7 @@ export function Trade({ desk }: { desk?: Partial<Desk> }) {
   const gone = !h.example && v.closed?.how === 'you' && v.closed.marketId !== marketId ? v.lessonOf(v.closed) : null
   useEffect(() => {
     if (!gone) return
-    tell(`Your ${gone.symbol} ${gone.side} closed, ${usd(gone.pnl ?? 0, { sign: true })}`)
+    inPassing(`Your ${gone.symbol} ${gone.side} closed, ${usd(gone.pnl ?? 0, { sign: true })}`)
     setClosed(null)
   }, [gone?.id, setClosed]) // eslint-disable-line react-hooks/exhaustive-deps
   const held = useHolding(hand)
@@ -263,9 +274,9 @@ export function Trade({ desk }: { desk?: Partial<Desk> }) {
   const [tapped, setTapped] = useState<Part | null>(null)
 
   /** What stands in the column. Your own order comes before what your agent asks; an open trade before everything. */
-  const what = mine ? 'mine' : order.failed ? 'failed' : draft ? 'draft' : over ? 'over' : its ? 'its' : refused ? 'refused' : asked ? 'asked' : 'rest'
+  const what = mine ? 'mine' : order.failed ? 'failed' : draft ? 'draft' : resting ? (atPrice.lands ? 'lands' : 'waits') : over ? 'over' : its ? 'its' : refused ? 'refused' : asked ? 'asked' : 'rest'
   /** No order in your hand: you can draw, and look at more, also while a trade is open. Whatever comes up puts it away. */
-  const free = what === 'rest' || what === 'mine' || what === 'its' || what === 'asked'
+  const free = what === 'rest' || what === 'mine' || what === 'waits' || what === 'lands' || what === 'its' || what === 'asked'
   const drawing = free && marking.tool != null
   useDrawKeys(marking, { on: !covered, free })
   const { pick: pickTool } = marking
@@ -295,7 +306,11 @@ export function Trade({ desk }: { desk?: Partial<Desk> }) {
   /** The trade they're drawn for, as it stands. A hand is ahead of the page. */
   const inHand = () => {
     const t = hand.get() ?? (mine ? null : draft)
-    return t && price ? { side: t.side, price, stop: t.stop, target: t.target, liq: (mine ? mine.liq : order.order?.liq) ?? null } : null
+    if (!t || !price) return null
+    const at = mine ? null : (t.at ?? null)
+    // Where leverage closes it out goes along with the price it counts from.
+    const liq = mine ? mine.liq : order.order && at != null && order.order.at != null ? carried(order.order.liq, order.order.at, at) : order.order?.liq
+    return { side: t.side, price, entry: at, stop: t.stop, target: t.target, liq: liq ?? null }
   }
   useLayoutEffect(() => {
     if (fan) fan.asks = inHand
@@ -326,7 +341,7 @@ export function Trade({ desk }: { desk?: Partial<Desk> }) {
   const onNext = (n: Next) => (n === 'connect' ? v.connect() : n === 'add' ? column.show('deposit') : n === 'approve' ? column.show('approve') : n === 'limits' ? column.show('limits') : setList(true))
 
   // ---- the words by the ring ----
-  const m = market && draft && order.order && price ? { side: draft.side, lev: draft.lev, margin: draft.amount, size: order.order.size, price, stop: order.order.stop, stopUsd: order.order.loses, target: order.order.target, fee: order.order.fees / 2, liq: order.order.liq, symbol } : null
+  const m = market && draft && order.order && price ? { side: draft.side, lev: draft.lev, margin: draft.amount, size: order.order.size, price: order.order.entry, stop: order.order.stop, stopUsd: order.order.loses, target: order.order.target, fee: order.order.fees / 2, liq: order.order.liq, symbol } : null
   const remember = useRemember({ on: what === 'draft' && connected && !h.example && !trying, marketId, draft: m, levels, closed: yours, rules: h.rules, fmt: p => px(p).replace('$', '') })
   // Conditions of your own read further back than the chart does: the server says how they stand.
   /** With nothing in your hand it says what it waits for here. Conditions of your own are only looked up where it goes. */
@@ -364,24 +379,37 @@ export function Trade({ desk }: { desk?: Partial<Desk> }) {
   const shown: OnChart | null = mine
     ? { kind: 'open', by: 'you', real: true, id: keyOf(mine), side: mine.side, entry: mine.entry, stop: lines.trade?.stop ?? null, target: lines.trade?.target ?? null, liq: mine.liq, openedAt: mine.openedAt ? mine.openedAt * 1000 : undefined, moves: drawing ? NONE : lines.moves, moving: lines.moving, tick, bounds: lines.bounds ? { stop: lines.bounds.stop, target: lines.bounds.target } : undefined }
     : draft && order.order && price && what === 'draft'
-      ? { kind: 'draft', by: 'you', id: 'draft', side: draft.side, entry: price, stop: draft.stop, target: draft.target, liq: order.order.liq, moves: order.going ? [] : draft.target == null ? ['stop'] : ['stop', 'target'], tick, bounds: reach(draft.side, price, order.order.liq) }
+      ? {
+          ...(order.order.at == null ? { kind: 'draft', entry: price } : { kind: 'order', entry: order.order.at }),
+          by: 'you',
+          id: 'draft',
+          side: draft.side,
+          stop: draft.stop,
+          target: draft.target,
+          liq: order.order.liq,
+          moves: order.going ? [] : LINES.filter(k => (k === 'entry' ? order.order!.at != null : k === 'stop' || draft.target != null)),
+          tick,
+          bounds: { ...reach(draft.side, order.order.entry, order.order.liq), entry: waitReach(draft.side, price) },
+        }
+      : resting && (what === 'waits' || what === 'lands')
+        ? { kind: 'order', by: 'you', id: `at${resting.id}`, side: resting.side, entry: resting.price, stop: resting.stop, target: resting.target, moves: [] }
       : its
         ? { kind: 'open', by: 'agent', real: true, id: keyOf(its), side: its.side, entry: its.entry, stop: its.stop, target: its.target, liq: its.liq, openedAt: its.openedAt ? its.openedAt * 1000 : undefined, moves: [] }
         : asked && price && what === 'asked'
           ? { kind: 'draft', by: 'agent', id: `ask${asked.id}`, side: asked.side, entry: price, stop: asked.stop, target: asked.target, moves: [] }
           : null
-  const others: OnChart[] = practice && (mine || what === 'rest' || what === 'draft') ? [{ kind: 'open', by: 'agent', id: `p${practice.id}`, side: practice.side, entry: practice.entry, stop: null, target: null, openedAt: practice.opened_at * 1000 }] : []
+  const others: OnChart[] = practice && (mine || what === 'rest' || what === 'draft' || what === 'waits' || what === 'lands') ? [{ kind: 'open', by: 'agent', id: `p${practice.id}`, side: practice.side, entry: practice.entry, stop: null, target: null, openedAt: practice.opened_at * 1000 }] : []
 
   /** Its practice trade, as an order of yours: the same stop and target, your own amount. The button is still yours to press. */
   const take = practice && strategy && line.made != null && what === 'rest' && ready && gate.is !== 'shut' && price && takeable(practice, price) ? () => bring({ side: practice.side, stop: practice.stop!, target: practice.target ?? undefined }) : null
 
   /** How many of the last days would have ended at this line: beside it, and read out with it. */
-  const counted = (part: 'stop' | 'target') => {
+  const counted = (part: Part) => {
     const c = weighing ? fan?.counts : null
     if (!c) return { more: null, aloud: '' }
     // On a very low chart a second row of words would stand on the page's own.
     const { y0, y1 } = stage.at.chart
-    return { more: (room: number) => (y1 - y0 < 110 ? '' : `${c[part]} of ${room < 124 ? '' : 'the last '}${c.n} days`), aloud: `, ${c[part]} of the last ${c.n} days would have ended there` }
+    return { more: (room: number) => (y1 - y0 < 110 ? '' : `${c[part]} of ${room < 124 ? '' : 'the last '}${c.n} days`), aloud: part === 'entry' ? `, the price came there on ${c.entry} of the last ${c.n} days` : `, ${c[part]} of the last ${c.n} days would have ended there` }
   }
   const say = (k: Handle): Said => {
     const p = px(k.price)
@@ -389,7 +417,7 @@ export function Trade({ desk }: { desk?: Partial<Desk> }) {
     if (k.mark) return { name: `Your ${k.mark.kind === 'trend' ? 'line' : k.mark.kind === 'fib' ? 'Fib' : k.mark.kind}`, value: p, words: k.held ? p : undefined }
     const t = k.trade
     if (!t) return { name: k.key, value: p }
-    const { more, aloud } = counted(k.key === 'target' ? 'target' : 'stop')
+    const { more, aloud } = counted(k.key === 'target' || k.key === 'entry' ? k.key : 'stop')
     if (mine) {
       const sums = { side: mine.side, entry: mine.entry, amount: mine.real.amount }
       if (k.key === 'target') return { name: 'Target', value: `${p}, makes ${usd(makesAt(sums, k.price, fee))}${aloud}`, words: `Make ${usd(makesAt(sums, k.price, fee))}`, good: true, more }
@@ -400,18 +428,32 @@ export function Trade({ desk }: { desk?: Partial<Desk> }) {
       return { name: 'Stop', value: `${p}, loses ${usd(s.loses)}${aloud}`, words: `Lose ${usd(s.loses)}${limit ? ', your limit a trade' : ''}`, more }
     }
     // The line in your hand is where it is at this moment; the other one is where the order has it.
-    const at = { stop: t.stop, target: t.target, [k.key]: k.price }
-    const o = at.stop == null ? null : order.at({ side: t.side, ...at })?.order
+    if (k.key === 'entry') return { name: 'Where it opens', value: `${p}${aloud}`, words: 'Opens here', more }
+    // One that's moved whole counts from where it is now, with all three of its lines.
+    const q = hand.get()
+    const at = q?.what === 'entry' ? q : { at: t.kind === 'order' ? t.entry : null, stop: t.stop, target: t.target, [k.key]: k.price }
+    const o = at.stop == null ? null : order.at({ side: t.side, at: at.at, stop: at.stop, target: at.target })?.order
     if (!o) return { name: k.key === 'stop' ? 'Stop' : 'Target', value: p }
     if (k.key === 'stop') return { name: 'Stop', value: `${p}, loses ${usd(o.loses)}${aloud}`, words: `Lose ${usd(o.loses)}`, more }
     return { name: 'Target', value: `${p}, makes ${usd(o.makes ?? 0)}${aloud}`, words: `Make ${usd(o.makes ?? 0)}`, good: true, more }
   }
 
   const { put, forgive } = lines
+  /** What a hand took its line from: your order, or your trade. */
+  const grip = useRef<string | null>(null)
   const on = (e: ChartEvent) => {
     if (e.what === 'drawn') return month.heard(e)
     if (e.what === 'study') return void (free && toStudy(true, studies.find(s => s.id === e.id)?.kind ?? null))
     if (marking.onChart(e)) return
+    if (e.what === 'line') {
+      const of = mine ? keyOf(mine) : 'order'
+      // A key says no start.
+      if (e.phase === 'start' || grip.current == null) grip.current = of
+      const from = grip.current
+      if (e.phase === 'end' || e.phase === 'cancel') grip.current = null
+      // Your order became a trade under your hand, or the trade closed: what was meant for the one never moves the other.
+      if (from !== of) return hand.set(null)
+    }
     if (order.onChart(e)) {
       if (e.what === 'pull' && e.side && !pulled) setPulled(true)
       return void setTapped(null)
@@ -426,7 +468,7 @@ export function Trade({ desk }: { desk?: Partial<Desk> }) {
     else if (e.what === 'tap') setTapped(was => (was === e.part ? null : e.part))
   }
 
-  const pull = price != null && drawn === marketId && market?.kind === 'perp' && gate.is !== 'shut' && (!trying || (day.ready && !day.out)) && !mine && !its && !order.going && !order.failed && !h.example && !drawing
+  const pull = price != null && drawn === marketId && market?.kind === 'perp' && gate.is !== 'shut' && (!trying || (day.ready && !day.out)) && !mine && !resting && !its && !order.going && !order.failed && !h.example && !drawing
   // Until you've pulled the dot once it shows what it does: it dips and springs back, three times, and then it's quiet.
   const pulled = usePulled()
   const shows = pull && what === 'rest' && !pulled && !list && !column.at
@@ -487,7 +529,7 @@ export function Trade({ desk }: { desk?: Partial<Desk> }) {
     root.classList.toggle('pulling', held === 'pull')
     const off = stage.follow(a => {
       const q = hand.get()
-      const y = a.y((q?.what === 'target' ? q.target : q?.stop) ?? NaN)
+      const y = a.y((q?.what === 'target' ? q.target : q?.what === 'entry' ? q.at : q?.stop) ?? NaN)
       root.classList.toggle('high', y < (root.classList.contains('high') ? 204 : 190))
     })
     return () => {
@@ -515,6 +557,8 @@ export function Trade({ desk }: { desk?: Partial<Desk> }) {
 
   const open = mine ?? its
   const usual = open && price ? startAt(open.side, price, holds) : null
+  /** An order at the level, zone or line you've chosen: under the price it's a long, over it a short. */
+  const fromMark = canWait && price && gate.is !== 'shut' && ready && marking.one && (what === 'rest' || what === 'asked') ? atMark(edgesNow(marking.one, minute), price, holds) : null
   const leave = () => (ex ? setShut(true) : day.on ? day.forget() : setClosed(null))
   const coming = real.activity.find(a => a.kind === 'deposit' && a.status === 'pending')?.amount ?? null
   return (
@@ -544,7 +588,7 @@ export function Trade({ desk }: { desk?: Partial<Desk> }) {
           <Head symbol={symbol} price={price} change={day.on ? day.change : v.change} when={day.when} onMarket={() => onNext('markets')} />
           {/* A part that fails goes by itself: it never stands between you and your trade. */}
           <Safe reset={`${marketId} ${what}`}>
-            <Its line={studying ? aboutStudy(studies, study.kind) : marking.line && !(asked && drawing && !marking.one) ? marking.line : line} acts={studying ? (studies.length ? [atOne ? { words: 'Remove', onPress: () => (setStudies(l => without(l, study.kind!)), toStudy(true)) } : { words: 'Remove all', onPress: () => (setStudies(() => []), toStudy(true)) }] : undefined) : marking.one ? [{ words: 'Remove', onPress: () => void marking.remove(marking.one!.id) }] : !marking.line && line.wait ? [{ words: 'Wait', onPress: () => (h.waited(line.wait!, { kind: remember.check?.kind, market: symbol }), drop()) }] : !marking.line && take ? [{ words: 'Take it too', onPress: take }] : undefined} onSeen={seen} />
+            <Its line={studying ? aboutStudy(studies, study.kind) : marking.line && !(asked && drawing && !marking.one) ? marking.line : line} acts={studying ? (studies.length ? [atOne ? { words: 'Remove', onPress: () => (setStudies(l => without(l, study.kind!)), toStudy(true)) } : { words: 'Remove all', onPress: () => (setStudies(() => []), toStudy(true)) }] : undefined) : marking.one ? [...(fromMark ? [{ words: fromMark.side === 'long' ? 'Long from here' : 'Short from here', onPress: () => begin(fromMark.side, fromMark.lines, fromMark.at) }] : []), { words: 'Remove', onPress: () => void marking.remove(marking.one!.id) }] : !marking.line && line.wait ? [{ words: 'Wait', onPress: () => (h.waited(line.wait!, { kind: remember.check?.kind, market: symbol }), drop()) }] : !marking.line && take ? [{ words: 'Take it too', onPress: take }] : undefined} onSeen={seen} />
           </Safe>
           <Foot tf={tf} onTf={setTf} wait={silent ? (drawn === marketId ? 'Didn’t load. Trying again' : null) : slow ? 'Loading' : null} now={now ? null : () => stage.fit()} tool={drawing ? marking.tool : null} onTool={marking.pick} studying={studying} onStudy={() => toStudy(!studying)} tools={free && !(trying && newcomer) ? { levels: strategy ? levelsOn : null, onLevels: () => setLevelsShown(!levelsOn) } : null} />
           {drawing ? (
@@ -567,6 +611,7 @@ export function Trade({ desk }: { desk?: Partial<Desk> }) {
               held={held != null}
               old={old}
               gap={mine ? order.gap : null}
+              rest={mine && resting ? besideWords(resting, mine.side) : null}
               stopAt={lines.can && usual && lines.bounds ? Math.min(lines.bounds.stop[1], Math.max(lines.bounds.stop[0], usual.stop)) : null}
               targetAt={lines.can && usual ? (usual.target ?? price + 2 * (price - usual.stop)) : null}
               onLine={(part, to) => void put(part, to)}
@@ -577,6 +622,7 @@ export function Trade({ desk }: { desk?: Partial<Desk> }) {
               order={order}
               symbol={symbol}
               money={money}
+              waits={canWait}
               gate={gate}
               newcomer={newcomer}
               maxLev={maxLev}
@@ -585,10 +631,13 @@ export function Trade({ desk }: { desk?: Partial<Desk> }) {
               funding={v.prices?.[marketId]?.funding ?? market?.funding ?? null}
               levels={holds}
               tapped={tapped}
-              onAdd={() => draft && order.change({ target: order.linesFor(draft.side, draft.lev).target ?? price + 2 * (price - draft.stop) })}
+              onAdd={() => draft && order.change({ target: order.linesFor(draft.side, draft.lev, draft.at).target ?? (draft.at ?? price) + 2 * ((draft.at ?? price) - draft.stop) })}
               onTap={setTapped}
               onNext={onNext}
             />
+          ) : what === 'waits' || what === 'lands' ? (
+            // Each has buttons of its own: one that's still at work for the last order isn't this one's.
+            <Waiting key={resting!.id} order={resting!} waiting={atPrice} money={money} old={old} price={price} fee={fee} onNext={onNext} />
           ) : what === 'refused' ? (
             <Failed title={`Its ${refused!.p.side} ${didnt(refused!.words)} open`} words={refused!.words} back={asked ? 'Back to its question' : null} onAgain={ask.forget} onSkip={asked ? () => void ask.answer('skip') : undefined} onNext={onNext} />
           ) : what === 'asked' ? (
@@ -624,8 +673,11 @@ export function Trade({ desk }: { desk?: Partial<Desk> }) {
   )
 }
 const NONE: never[] = []
+const LINES: Part[] = ['entry', 'stop', 'target']
+/** What you drew that an order can wait at, as prices now. A Fib has seven lines, and a note none. */
+const edgesNow = (m: Drawn, sec: number) => (m.kind === 'level' || m.kind === 'zone' || m.kind === 'trend' ? markPrices([m], sec) : NONE)
 /** The exchange took it, and it isn't there: that's not the same as never having opened. */
-const didnt = (words: string) => (words === GONE ? 'isn’t' : 'didn’t')
+const didnt = (words: string) => (ONCE.has(words) ? 'isn’t' : 'didn’t')
 
 /** The example's own open trade, in the shape of an account's. */
 function exampleOf(t: { side: Side; entry: number; stop: number; target: number; margin: number; lev: number; openedAt: number }, m: { id: string; symbol: string; maxLeverage: number }): Pos {

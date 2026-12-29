@@ -76,14 +76,35 @@ test('its last thirty whole days: today isn’t one, and neither is a day with h
 
 test('a day ends at the first of its lines, and an hour that reaches both at the worse one', () => {
   const long: Plan = { side: 'long', stop: 0.02, target: 0.04, out: null }
-  assert.deepEqual(endOf(day(0.01), long), { h: 24, at: 0.01, how: 'day' })
-  assert.deepEqual(endOf(day(0.01, { at: 5, lo: -0.03 }), long), { h: 5.5, at: -0.02, how: 'stop' })
-  assert.deepEqual(endOf(day(0.01, { at: 5, hi: 0.05 }), long), { h: 5.5, at: 0.04, how: 'target' })
+  assert.deepEqual(endOf(day(0.01), long), { from: 0, h: 24, at: 0.01, how: 'day' })
+  assert.deepEqual(endOf(day(0.01, { at: 5, lo: -0.03 }), long), { from: 0, h: 5.5, at: -0.02, how: 'stop' })
+  assert.deepEqual(endOf(day(0.01, { at: 5, hi: 0.05 }), long), { from: 0, h: 5.5, at: 0.04, how: 'target' })
   assert.equal(endOf(day(0.01, { at: 5, hi: 0.05, lo: -0.03 }), long).how, 'stop')
   assert.equal(endOf(day(0.01, { at: 5, hi: 0.05 }), { ...long, side: 'short' }).how, 'stop')
   // Without a stop its leverage ends it, and so it does before a stop that's further away than that.
   assert.deepEqual([worstOf({ stop: null, out: 0.3 }), worstOf({ stop: 0.05, out: 0.03 }), worstOf({ stop: 0.02, out: null }), worstOf({ stop: null, out: null })], [0.3, 0.03, 0.02, null])
-  assert.deepEqual(endOf(day(0.01, { at: 5, lo: -0.06 }), { side: 'long', stop: 0.05, target: null, out: 0.03 }), { h: 5.5, at: -0.03, how: 'stop' })
+  assert.deepEqual(endOf(day(0.01, { at: 5, lo: -0.06 }), { side: 'long', stop: 0.05, target: null, out: 0.03 }), { from: 0, h: 5.5, at: -0.03, how: 'stop' })
+})
+
+test('an order that waits goes in on the days that came to its price, and only what comes after that counts', () => {
+  // A long that waits 2% under the price, with its stop 4% under it and its target 1% over it.
+  const long: Plan = { side: 'long', entry: 0.02, stop: 0.04, target: 0.01, out: null }
+  assert.deepEqual(endOf(day(0.01), long), { from: 24, h: 24, at: 0.01, how: 'never' })
+  assert.deepEqual(endOf(day(0.03, { at: 5, lo: -0.025 }), long), { from: 5.4, h: 7.5, at: 0.01, how: 'target' })
+  // Its target was reached before the price came down to it: it wasn't in yet.
+  assert.deepEqual(endOf(day(0.03, { at: 20, lo: -0.025 }), { ...long, target: 0.029 }), { from: 20.4, h: 23.5, at: 0.029, how: 'target' })
+  assert.deepEqual(endOf(day(0.001, { at: 5, lo: -0.025, hi: 0.02 }), long), { from: 5.4, h: 24, at: 0.001, how: 'day' }, 'nobody knows which came first in that hour, so its target doesn’t count')
+  assert.deepEqual(endOf(day(0.01, { at: 5, lo: -0.05 }), long), { from: 5.4, h: 5.5, at: -0.04, how: 'stop' }, 'its stop does')
+  assert.deepEqual(endOf(day(-0.03), long), { from: 15.4, h: 24, at: -0.03, how: 'day' })
+  // Its target can be short of the price it waits under.
+  assert.deepEqual(endOf(day(0.01, { at: 5, lo: -0.025 }), { ...long, target: -0.005 }), { from: 5.4, h: 6.5, at: -0.005, how: 'target' })
+  // The same, the other way up.
+  const short: Plan = { ...long, side: 'short' }
+  assert.equal(endOf(day(-0.01), short).how, 'never')
+  assert.deepEqual(endOf(day(-0.03, { at: 5, hi: 0.025 }), short), { from: 5.4, h: 7.5, at: -0.01, how: 'target' })
+  assert.deepEqual(endOf(day(-0.01, { at: 5, hi: 0.05 }), short), { from: 5.4, h: 5.5, at: 0.04, how: 'stop' })
+  // Its leverage ends it before a stop that's further away.
+  assert.deepEqual(endOf(day(0.01, { at: 5, lo: -0.05 }), { ...long, out: 0.03 }), { from: 5.4, h: 5.5, at: -0.03, how: 'stop' })
 })
 
 test('half of the days went so far a trade’s way', () => {
@@ -166,7 +187,7 @@ function paper() {
       return { stops, addColorStop: (_: number, c: string) => void stops.push(c) }
     },
   }
-  const look = { up: '#00aa00', down: '#aa0000', faint: '#cccccc', grey: '#777777', paper: '#ffffff', font: 'x' }
+  const look = { up: '#00aa00', down: '#aa0000', ink: '#000000', faint: '#cccccc', grey: '#777777', paper: '#ffffff', font: 'x' }
   return { lines, dots, words, p: { g, dpr: 1, look, phone: false } as never }
 }
 const inkOf = (l: Line) => (l.color as { stops: string[] }).stops[1]
@@ -182,7 +203,7 @@ test('a thread for each day, from the price: it ends on your line, or runs to wh
   const fan = new Fan('pac-SOL', DAYS, at)
   const t = { side: 'long' as const, price: 100, stop: 98, target: 104, liq: 70 }
   fan.asks = () => t
-  assert.deepEqual(fan.counts, { n: 4, stop: 2, target: 1 })
+  assert.deepEqual(fan.counts, { n: 4, entry: 4, stop: 2, target: 1 })
   const { lines, dots, words, busy } = settled(fan)
   assert.equal(busy, false, 'and then it rests')
   assert.equal(lines.length, 4)
@@ -202,7 +223,7 @@ test('it follows the line in your hand, and a price that only breathes changes n
   fan.asks = () => ({ side: 'long', price, stop, target: null, liq: null })
   assert.equal(fan.counts!.stop, 2)
   stop = 96.9
-  assert.deepEqual(fan.counts, { n: 4, stop: 0, target: 0 }, 'further away than any of them went')
+  assert.deepEqual(fan.counts, { n: 4, entry: 4, stop: 0, target: 0 }, 'further away than any of them went')
   stop = 98
   const { lines } = settled(fan)
   price = 100.02
@@ -215,6 +236,36 @@ test('it follows the line in your hand, and a price that only breathes changes n
   price = 97
   assert.equal(fan.counts, null)
   assert.equal(settled(fan).lines.length, 0)
+})
+
+test('an order that waits: a day has its colour from where it came to the price, and one that never did stays pale', () => {
+  const fan = new Fan('pac-SOL', [day(0.01), day(0.01, { at: 5, lo: -0.03 }), day(0.02, { at: 3, lo: -0.015 }), day(-0.012)], at)
+  let price = 100
+  let entry: number | null = 99
+  fan.asks = () => ({ side: 'long', price, entry, stop: 97.5, target: 101, liq: null })
+  assert.deepEqual(fan.counts, { n: 4, entry: 3, stop: 1, target: 1 })
+  const { lines, dots, busy } = settled(fan)
+  assert.equal(busy, false)
+  const ends = lines.map(l => ({ ink: inkOf(l), from: l.pts[0].map(Math.round), to: l.pts.at(-1)!.map(Math.round) }))
+  const x = (h: number) => Math.round(100 + 10 * h)
+  assert.deepEqual(ends.filter(e => e.ink === '#cccccc' && e.from[0] === 100).map(e => e.to), [[340, 250], [x(5.4), 350], [x(3.4), 350], [x(19.4), 350]], 'from the price to where it went in, or all the way')
+  assert.deepEqual(ends.filter(e => e.from[0] !== 100), [
+    { ink: '#cccccc', from: [x(19.4), 350], to: [340, 360] },
+    { ink: '#aa0000', from: [x(5.4), 350], to: [x(5.5), 425] },
+    { ink: '#00aa00', from: [x(3.4), 350], to: [x(11.5), 250] },
+  ])
+  assert.deepEqual(dots.filter(d => d.color === '#000000').map(d => [Math.round(d.x), Math.round(d.y)]), [[x(5.4), 350], [x(3.4), 350], [x(19.4), 350]], 'a dot in ink where it went in')
+  assert.deepEqual(dots.filter(d => d.color !== '#000000').map(d => Math.round(d.y)), [425, 250])
+  // The market has come to it: there's nothing to wait for, and nothing to count.
+  price = 99
+  assert.equal(fan.counts, null)
+  // Now, instead of at a price: all of them are in from the start.
+  price = 100
+  entry = null
+  assert.equal(fan.count(fan.asks()!)?.entry, 4)
+  const now = settled(fan)
+  assert.equal(now.lines.length, 4)
+  assert.equal(now.dots.filter(d => d.color === '#000000').length, 0)
 })
 
 test('while you pull the dot they begin at the price; a tick later they’re still tied to it', () => {

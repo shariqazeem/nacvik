@@ -187,7 +187,10 @@ test('what needs no signature is known on the next reading', async t => {
   w.real = { ...w.real, key: { ...w.real.key, bound: true } }
   w.says['take-back'] = NONE
   const still = follow(takeKeyBack())
-  await w.pass(500)
+  // What waits at a price is cancelled first, and a part that has just filled gets its stop: until then nobody says no.
+  await w.pass(11_000)
+  isOut(still)
+  await w.pass(3_000)
   failed(still, /still on/)
   w.says.limits = NONE
   const want = { ...LIMITS, riskPct: 0.01 }

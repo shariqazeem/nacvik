@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
+import { heardOf, setHeard, whereIs } from '../components/app/ended'
 import type { Reading } from '../components/screens/trade/fate'
 import { presses } from '../components/screens/trade/meant'
-import { createSent, hear, type Going } from '../components/screens/trade/sent'
+import { createSent, hear, isSent, type Going } from '../components/screens/trade/sent'
 import { steady } from '../components/screens/trade/steady'
 import type { Pos } from '../components/venue/store'
-import type { RealOrder } from '../lib/client/real'
+import type { RealAtPrice, RealOrder } from '../lib/client/real'
 
 /**
  * What you've sent, and an answer that comes when you're looking at something else. It changes its own and nothing else,
@@ -19,7 +20,7 @@ function book<X extends object>() {
   return { sent, said, is: (key: string) => sent.all()[key]?.is }
 }
 const settled = () => new Promise(r => setTimeout(r, 0))
-const reading = (o: Partial<Reading> = {}): Reading => ({ open: [], orders: [], placing: [], askedAt: Date.now(), whole: true, ...o })
+const reading = (o: Partial<Reading> = {}): Reading => ({ open: [], orders: [], placing: [], waits: [], askedAt: Date.now(), whole: true, ...o })
 type O = Going & { gap: number | null }
 const order = (symbol: string, after = 0) => ({ of: symbol, symbol, whose: 'me', after, gap: null })
 
@@ -164,6 +165,44 @@ test('left while it was still going: off the page, and what becomes of it is sti
   hear(sent, 'you', 'me', reading({ orders: [row] }), () => 'open')
   assert.equal(is('SOL'), undefined)
   assert.deepEqual(said, ['error: SOL: The exchange never filled it.'])
+})
+
+test('one at a price, and you’ve gone on: you hear how it stands now, once, and not that it waits when it has filled', () => {
+  const row = (o: Partial<RealAtPrice> = {}) => ({ id: 900, symbol: 'SOL', side: 'long', price: 58.9, is: 'waiting', words: 'It waits until SOL falls to $58.90.', filled: 0, endedAt: null, ...o }) as RealAtPrice
+  const there = (o: Partial<Going> = {}) => ({ ...order('SOL'), waits: { id: null, after: 899 }, ...o })
+  const goes = (r: RealAtPrice, here = false) => {
+    const { sent, said, is } = book<O>()
+    sent.visit(here ? 'SOL' : 'BTC')
+    sent.send('SOL', there())
+    assert.ok(isSent(sent, r), 'until then the page that sent it tells of it')
+    hear(sent, 'you', 'me', reading({ waits: [r] }), (s, its) => (s.waits ? whereIs(its) : 'open'))
+    // One that was refused has been told here, so its end isn't said a second time.
+    assert.equal(isSent(sent, r), r.is === 'unsure' || r.is === 'failed')
+    return { said: said.map(w => w.replaceAll('\u2060', '')), is: is('SOL') }
+  }
+  const over = { endedAt: 1_766_700_000 }
+  assert.deepEqual(goes(row()), { said: ['ok: Your SOL order waits at $58.90'], is: 'done' })
+  assert.deepEqual(goes(row({ id: 901, is: 'filled', words: 'Your SOL order at $58.90 filled: $20 at 3×.', ...over })), { said: ['ok: Your SOL order at $58.90 filled: $20 at 3×.'], is: 'done' })
+  assert.equal(heardOf(901)?.is, 'filled', 'nothing else says it a second time')
+  assert.deepEqual(goes(row({ id: 902, is: 'filling', filled: 0.4, words: '$8 of your $20 filled at $58.90. Its stop is being set.' })), { said: ['ok: SOL: $8 of your $20 filled at $58.90. Its stop is being set.'], is: 'done' })
+  assert.deepEqual(goes(row({ id: 903, is: 'failed', words: 'It didn’t reach the exchange, so nothing waits there and nothing was bought or sold.', ...over })), { said: ['error: SOL: It didn’t reach the exchange, so nothing waits there and nothing was bought or sold.'], is: 'not' })
+  assert.deepEqual(goes(row({ id: 904, is: 'unsure', words: 'The exchange hasn’t confirmed it yet.' })), { said: [], is: 'going' })
+  // In front of you the page shows it, and nothing is said.
+  assert.deepEqual(goes(row({ id: 905 }), true), { said: [], is: 'done' })
+  // You've cancelled it meanwhile, and know.
+  setHeard(906, 'cancelled', 'You cancelled your SOL order at $58.90.')
+  assert.deepEqual(goes(row({ id: 906, is: 'cancelled', words: 'You cancelled your SOL order at $58.90.', ...over })), { said: [], is: undefined })
+})
+
+test('refused, and a reading had caught it as it went out: the page has said why, so its end isn’t said again', () => {
+  const sent = createSent<Going>(() => {})
+  const row = (is: RealAtPrice['is']) => ({ id: 8, symbol: 'SOL', side: 'long', price: 58.9, is, words: 'Too large.', endedAt: is === 'failed' ? 5 : null }) as RealAtPrice
+  const mine = sent.send('me:SOL', { of: 'SOL', symbol: 'SOL', whose: 'me', after: 0, waits: { id: null, after: 7 } })
+  assert.ok(isSent(sent, row('sending')))
+  mine.refused('Too large.')
+  assert.ok(isSent(sent, row('failed')))
+  assert.ok(!isSent(sent, { ...row('failed'), id: 7 }), 'not one from before')
+  assert.ok(!isSent(sent, row('filled')))
 })
 
 test('given up on, and then the exchange has it after all: it’s on its way again', () => {

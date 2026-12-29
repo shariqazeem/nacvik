@@ -40,17 +40,17 @@ export class Lines {
     return this.on != null && this.of[k].a.to === 1
   }
 
-  /** What the page says. Another trade is drawn afresh; the same one glides to where its lines are now. */
-  take(t: OnChart | null, now: number, atOnce: boolean, held: Part | null) {
+  /** What the page says. Another trade is drawn afresh; the same one glides to where its lines are now. `held`: the ones a hand has. */
+  take(t: OnChart | null, now: number, atOnce: boolean, held: readonly Part[]) {
     if (!t) {
       if (now < this.keep) return
       for (const s of [this.a, this.grips]) atOnce ? s.set(0) : s.go(0)
       return
     }
     const was = this.on
-    // A draft that becomes a trade keeps its lines where they are, and so does a trade that has just closed.
+    // What you set up keeps its lines where they are as it becomes an order or a trade, and so does a trade that has just closed.
     const closed = was?.kind === 'open' && t.kind === 'past' && was.by === t.by && was.openedAt === t.openedAt
-    const goesOn = was != null && was.side === t.side && (nameOf(was) === nameOf(t) || (was.kind === 'draft' && t.kind !== 'past') || closed)
+    const goesOn = was != null && was.side === t.side && (nameOf(was) === nameOf(t) || ((was.kind === 'draft' || was.kind === 'order') && t.kind !== 'past') || closed)
     const running = t.kind === 'open' || t.kind === 'past' ? 1 : 0
     this.t = t
     if (t.moves?.length) (this.grip = t), this.grips.set(1)
@@ -68,7 +68,7 @@ export class Lines {
       const l = this.of[k]
       // A draft goes in at the live price, which has its own place. One that's over went in where it did: its line is where it would have.
       const price = k !== 'entry' ? t[k] : t.kind === 'draft' ? null : t.kind === 'past' ? (t.moves?.includes('entry') ? (t.alt?.entry ?? t.entry) : null) : t.entry
-      const waiting = held === k || (goesOn && l.mine && price === l.given && now < this.keep)
+      const waiting = held.includes(k) || (goesOn && l.mine && price === l.given && now < this.keep)
       l.given = price
       if (waiting) continue
       l.mine = false

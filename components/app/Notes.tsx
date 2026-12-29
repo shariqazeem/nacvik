@@ -2,15 +2,19 @@
 
 import { useLayoutEffect, useRef, type HTMLAttributes } from 'react'
 import { usePathname } from 'next/navigation'
+import { useEnded } from './ended'
 import { useHx } from './state'
 import { cx, Its, Whole, You } from '@/components/ui/kit'
 import { useSaid } from '@/components/ui/tell'
 
 /**
- * One message at a time, under the bar: what `tell()` said, or that your agent's state has just changed.
+ * One message at a time, under the bar: what `tell()` said, what became of an order that waited, or that your agent's state
+ * has just changed.
  */
 export function Notes() {
-  const { crossed } = useHx()
+  const { crossed, example, v } = useHx()
+  // Until your account has answered, an order that isn't on it isn't over.
+  useEnded(example || (v.real.askedAt == null && !v.preview) ? null : v.real, v.real.wallet ?? null)
   const path = usePathname() ?? '/'
   const t = useSaid()
   // Its own page shows the change itself.

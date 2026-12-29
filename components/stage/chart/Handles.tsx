@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import { pressOf } from './listen'
-import { OVER } from './touch'
+import { CLEAR, OVER } from './touch'
 import type { Chart, Handle, Mark } from './types'
 
 /**
@@ -34,6 +34,8 @@ export function Handles({ chart, follow, say, onRemove }: {
   const list = useRef<Handle[]>([])
   const saying = useRef(say)
   const [keys, setKeys] = useState<string[]>([])
+  /** The one a key is moving. */
+  const pushed = useRef<string | null>(null)
 
   const put = useCallback(() => {
     list.current = chart.handles()
@@ -69,10 +71,18 @@ export function Handles({ chart, follow, say, onRemove }: {
     const up = e.key === 'ArrowUp' || e.key === 'PageUp' ? 1 : e.key === 'ArrowDown' || e.key === 'PageDown' ? -1 : sits || h.key === 'dot' ? 0 : side
     if (e.key === 'Escape' && chart.holding) chart.key(e)
     else if ((e.key === 'Delete' || e.key === 'Backspace') && h.mark) onRemove?.(h.mark)
-    else if (up || (side && sits)) chart.push(k, { up, side: up ? 0 : side, far })
-    else return
+    else if (up || (side && sits)) {
+      chart.push(k, { up, side: up ? 0 : side, far })
+      if (k !== 'dot') pushed.current = k
+    } else return
     e.preventDefault()
     e.stopPropagation()
+  }
+  /** The key is up, or the focus went on while it was still down: either way that's where the line stays. */
+  const letGo = (k: string) => {
+    if (pushed.current !== k) return
+    pushed.current = null
+    chart.push(k, { end: true })
   }
   return (
     <div className="pins" ref={root}>
@@ -96,9 +106,12 @@ export function Handles({ chart, follow, say, onRemove }: {
           onKeyDown={key}
           // Enter or Space: a press without a pointer. A pointer's own tap is the chart's to tell.
           onClick={e => e.detail === 0 && k !== 'dot' && chart.push(k, { tap: true })}
-          onKeyUp={e => (e.key.startsWith('Arrow') || e.key.startsWith('Page')) && k !== 'dot' && chart.push(k, { end: true })}
+          onKeyUp={e => (e.key.startsWith('Arrow') || e.key.startsWith('Page')) && letGo(k)}
           onFocus={put}
-          onBlur={put}
+          onBlur={() => {
+            letGo(k)
+            put()
+          }}
         >
           {k !== 'dot' && (
             <>
@@ -153,8 +166,9 @@ function dress(el: HTMLElement, h: Handle, said: Said | null, heard: Said | null
   for (const w of [b, more]) if (w.style.left !== left) w.style.left = left
   // Too long to stand clear of their own line: it stops for them.
   b.toggleAttribute('data-on', h.covered && at < 5)
+  ;[b, more].forEach((w, i) => w.toggleAttribute('data-off', (h.gap ?? Infinity) < CLEAR[i]!))
   // Your price has its words close by, as long as they stand beside it and not over it.
-  const off = h.covered ? OVER : kind === 'entry' && at < from - 2 ? 40 : 25
+  const off = h.covered ? OVER : kind === 'entry' && at >= from - 2 ? 16 : 25
   css('--side', `${h.below ? off : -off}px`)
   css('--more', `${h.below ? off + 19 : -off - 19}px`)
 }

@@ -7,7 +7,7 @@ import type { Over } from './overlay'
 import { across, candles, disc, dotted, endMark, figures, further, ringlet, roomFor, slanted, upright, wide, wire, words, type Pen } from './paint'
 import { clamp, decimals, mix, momentWords, priceWords, smooth, zoneOf } from './scale'
 import type { Shown } from './spring'
-import { OVER } from './touch'
+import { carried, OVER } from './touch'
 import type { Band, Level, Mark, OnChart, Part, Size } from './types'
 
 /**
@@ -431,10 +431,14 @@ export function draw(f: Frame) {
     const x1 = past ? Math.min(xe, Math.max(x0 + 40, v.when(Math.max(t.closedAt ?? 0, t.upto ?? 0)) + 60)) : xe
     const back = past ? 0 : away
 
-    if (t.liq && !past) liquidation(f, t.liq, t.side, la, label)
+    // Where leverage closes it out goes along with the price it waits for, as its stop and its target do.
+    if (t.liq && !past) liquidation(f, t.kind === 'order' ? carried(t.liq, t.entry, T.entry) : t.liq, t.side, la, label)
     // Words over a finger can come to stand right on this thin line, which is no longer than they are. It makes room while they pass.
     const clear = lines.reduce((m, l) => (l.covered ? Math.min(m, mix(1, clamp((Math.abs(v.y(l.price) - OVER - ye) - 10) / 8), l.held)) : m), 1)
-    if (!past) across(p, o < 0.5 ? x0 + dot.r + 8 : x0, mix(x0, x1, grow), ye, C.ink, t.kind === 'order' ? 1.75 : 1, la * (t.kind === 'order' ? 1 : 0.2) * clear)
+    // The price an order waits for is a line of its own, from the upright one on. Where the price has come to it, the dot is in between.
+    const order = t.kind === 'order'
+    const apartBy = (dot.r + 8) * (order ? 1 - smooth((Math.abs(ye - f.home) - dot.r) / 10) : 1)
+    if (!past) across(p, o < 0.5 ? x0 + apartBy : x0, mix(x0, x1, grow), ye, C.ink, order ? 1.75 : 1, la * (order ? 1 : 0.2) * clear)
     for (const l of lines) {
       const a = la * l.a
       if (a <= 0.004) continue

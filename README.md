@@ -12,7 +12,7 @@ Chart and trade perps on Solana with your own USDC, and your AI agent trades you
 
 ## How it works
 
-1. **You chart and trade.** 80 markets, from $10, with a stop on every order. Sixteen indicators, six drawing tools and candles that move every second. When you set a stop, the chart shows on how many of the last 30 days it would have been hit.
+1. **You chart and trade.** 80 markets, from $10, with a stop on every order. Sixteen indicators, six drawing tools and candles that move every second. When you set a stop, the chart shows on how many of the last 30 days it would have been hit. Not at this price? Drag the order to the line you drew, and it waits on the exchange with its stop attached.
 2. **You give your agent a setup.** An indicator on your chart, a ready-made setup, or your own words, down to the signals you go in and out on. Or it learns one from your trades, and every rule shows the trades it came from. You see each trade a setup would have made in the last 30 days before you pick it, losses included.
 3. **It practises.** Practice money, live prices, any pair, all day. Claude says yes or no to every setup, with its reason, and you can be told each time yours comes up.
 4. **It says when it's ready.** Only when luck alone would do as well at most 1 time in 20.
@@ -36,7 +36,7 @@ The code, the data and the results are in [`research/ready-rule`](research/ready
 ## Why Solana
 
 - **A $10 trade makes sense here.** A USDC deposit confirms in seconds for a fraction of a cent, and learning needs many small trades.
-- **The markets are here.** Nacvik is built on Pacifica, where 44% of Solana's perps volume traded [last quarter](https://app.blockworks.com/report/solana-token-holder-report-q3-2026).
+- **The markets are here.** Nacvik is built on Pacifica, where 44% of Solana's perps volume traded [from July to September 2026](https://app.blockworks.com/report/solana-token-holder-report-q3-2026).
 - **Your wallet stays in charge.** It signs the deposit, the trading key and the withdrawal. Withdrawals only go to your own wallet.
 
 ## What is real today
@@ -50,7 +50,7 @@ The code, the data and the results are in [`research/ready-rule`](research/ready
 | How fast leverage liquidates: a 20× SOL long opened at midnight was gone the same day on 150 of 364 days | [`research/liquidation`](research/liquidation) |
 | The ready rule, tested on strategies with no edge | [`research/ready-rule`](research/ready-rule) |
 
-**What isn't there yet.** Every real order so far is our own: 16 by 26 December, placed by hand. No agent has been unlocked yet, ours included: it's still learning, and its practice hasn't beaten luck.
+**What isn't there yet.** Every real order so far is our own: 18 by 28 December, placed by hand. No agent has been unlocked yet, ours included: it's still learning, and its practice hasn't beaten luck.
 
 ## How it's built
 
@@ -63,7 +63,7 @@ Next.js 15 and React 19, an always-on engine in TypeScript, and SQLite. Claude w
 | `lib/markets` | Prices and candles from Pacifica and CoinGecko |
 | `lib/course` | Replays, "what if" and what each trade taught |
 | `engine` | The loop that marks practice trades, looks for setups and looks after real ones |
-| `tests` | 1,136 tests in 107 files, with a made-up exchange that loses, delays and empties its answers |
+| `tests` | 1,337 tests in 113 files, with a made-up exchange that loses, delays and empties its answers |
 
 Everything in detail, from the readiness maths to what happens when an order gets no answer: [`docs/ENGINEERING.md`](docs/ENGINEERING.md).
 

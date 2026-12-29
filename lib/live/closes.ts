@@ -6,10 +6,10 @@ import { forgetVerdict } from '@/lib/agent/verdict'
 import { withPriority } from '@/lib/markets/pacbudget'
 import { needsOpened, streamAccount } from '@/lib/markets/pacstream'
 import { closeNotice, fillNotice, notify } from '@/lib/push/notify'
-import { addsUp, asItWas, atMost, endedWhole, firstFill, FOLLOW_SEC, GIVE_UP_SEC, neverFilled, NO_FILL, openedBy, openedWith, settle, stillOpen, sum, tidy, type Settled } from './own'
+import { addsUp, asItWas, atMost, endedWhole, firstFill, FOLLOW_SEC, GIVE_UP_SEC, neverFilled, NO_FILL, opened, openedBy, openedWith, settle, stillOpen, sum, tidy, type Settled } from './own'
 import { soon } from './history'
 import { pacOpenOrders, pacPositions, pacTrades, type PacOrder, type PacPosition, type PacTrade } from './pacifica'
-import { allPositions, closePosition, hasStop, ItChangedError, NoKeyError, NoPositionError, NotItsError, UnseenCloseError, type CloseWhy } from './real'
+import { allPositions, CLOSED_IT, closePosition, hasStop, ItChangedError, NoKeyError, NoPositionError, NotItsError, UnseenCloseError, type CloseWhy } from './real'
 import { accountRow, ensure, isBound, unread, type OrderRow } from './store'
 import { followAccount } from './streamfills'
 
@@ -161,10 +161,17 @@ async function readEnd(o: OrderRow, t: number, rest: boolean, positions: PacPosi
   if (s !== 'open' && s !== 'unfilled') {
     // By their sizes alone: that what's left isn't its own was settled before it got here, and its price with it.
     const explained = (ps: PacPosition[]) => addsUp(sentAs(o), fills, openOn(o, ps), true)
-    // The list is from before the fills: something can have closed in between.
-    if ((asked.get(o.id)?.n ?? -1) < ENOUGH - 1 && !explained(positions) && !explained(await watchDeps.positions(o.wallet).catch(() => positions))) {
-      askLater(o.id, t)
-      return false
+    // Less of its order there than went out: a piece of it may still be missing, and with it what that piece made, also
+    // when the pieces missing from its close make up for it. A quarter of an hour on it filled in part, and that's all.
+    const whole = t - o.at >= GIVE_UP_SEC || opened(sentAs(o), fills) >= Number(o.amount) * (1 - 1e-6)
+    // The list is from before the fills: something can have closed in between. And one that leaves the trade out can be
+    // short of it, just when the fills shown so far come to nothing: a list that agrees with the account's own count says.
+    if ((asked.get(o.id)?.n ?? -1) < ENOUGH - 1 && (!whole || !openOn(o, positions) || !explained(positions))) {
+      const there = whole ? await watchDeps.positions(o.wallet).catch(() => null) : null
+      if (!there || !explained(there)) {
+        askLater(o.id, t)
+        return false
+      }
     }
     asked.delete(o.id)
     return record(o, s, firstFill(sentAs(o), fills), rest)
@@ -590,7 +597,7 @@ async function findOrders(): Promise<number> {
         if (db().prepare("UPDATE live_orders SET state = 'sent', order_id = ?, fill = ?, error = ? WHERE id = ? AND order_id IS NULL").run(m.orderId, m.price, part ? PART_CLOSED : null, o.id).changes !== 1) continue
         found++
         if (o.reduce_only) {
-          if (o.who === 'you') event(o.wallet, 'live_close', `You closed ${part ? 'part of ' : ''}your ${o.symbol} ${o.side}. Order ${m.orderId}.`)
+          if (o.who === 'you') event(o.wallet, 'live_close', `${o.why && o.why !== CLOSED_IT ? o.why : `You closed ${part ? 'part of ' : ''}your ${o.symbol} ${o.side}.`} Order ${m.orderId}.`)
           continue
         }
         if (o.proposal_id != null) db().prepare("UPDATE live_proposals SET status = 'placed', order_row = ? WHERE id = ? AND status IN ('placing', 'pending', 'expired')").run(o.id, o.proposal_id)

@@ -4,15 +4,16 @@ import { useSearchParams } from 'next/navigation'
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode, type RefObject, type SyntheticEvent } from 'react'
 import { useHx } from '@/components/app/state'
 import { useRing, useStage, type Id, type RingIn } from '@/components/stage'
+import { priceExact } from '@/components/stage/chart'
 import { Btn, cash, cx, Do, Go, Main, Money, Page, tone, useTo, vars } from '@/components/ui/kit'
 import { usd } from '@/lib/client/format'
-import type { RealOrder } from '@/lib/client/real'
+import type { RealAtPrice, RealOrder } from '@/lib/client/real'
 import { UnderRing } from '../agent/UnderRing'
 import { Log, Not } from './Log'
 import { Strand, type By } from './Strand'
 import { only, pairsOf, sumOf, useTrades, type Given, type Trade, type Trades as All } from './trades'
 import { useDays } from './days'
-import { address, count, ended, fate, moneyOf, sideWords, within } from './words'
+import { address, byStand, count, ended, fate, moneyOf, sideWords, standsAt, within } from './words'
 import './past.css'
 
 /**
@@ -74,6 +75,7 @@ export function TradesOf({ t, ring, left, go, log, foot }: { t: All; ring: RingI
 
   const list = t[by]
   const open = t.open[by]
+  const waits = by === 'you' && !which ? (t.waits ?? []) : []
   const kept = useMemo(() => only(list, which), [list, which])
   const before = by === 'practice' ? only(t.before, which) : []
   const sum = useMemo(() => sumOf(list, true), [list])
@@ -139,8 +141,8 @@ export function TradesOf({ t, ring, left, go, log, foot }: { t: All; ring: RingI
             </>
           ) : (
             <>
-              {open.length + kept.length > 0 && <Strands key={`${of} ${which}`} list={which ? kept : [...open, ...kept]} nots={which || by !== 'you' ? [] : t.not.filter(o => o.kind !== 'close')} only={which} t={t} whyNot={noAt} />}
-              {!open.length && !list.length && <None of={of} left={left} theirs={t.theirs} />}
+              {open.length + kept.length + waits.length > 0 && <Strands key={`${of} ${which}`} waits={waits} list={which ? kept : [...open, ...kept]} nots={which || by !== 'you' ? [] : t.not.filter(o => o.kind !== 'close')} only={which} t={t} whyNot={noAt} />}
+              {!open.length && !list.length && !waits.length && <None of={of} left={left} theirs={t.theirs} />}
               {of === 'yours' && list.length > 0 && !which && left ? <p className="lead">After {left} more, your agent writes your rules.</p> : null}
               {before.length > 0 && (
                 <>
@@ -226,7 +228,7 @@ const isTrade = (x: Trade | RealOrder): x is Trade => 'path' in x
 /** When it belongs in the list: when it closed, or for one that's open, now. */
 const when = (x: Trade | RealOrder) => (isTrade(x) ? (x.open ? Infinity : x.closedAt!) : x.at)
 
-function Strands({ list, nots = [], only, old = false, t, whyNot = '' }: { list: Trade[]; nots?: RealOrder[]; only: string | null; old?: boolean; t: All; whyNot?: string }) {
+function Strands({ list, waits = [], nots = [], only, old = false, t, whyNot = '' }: { list: Trade[]; waits?: RealAtPrice[]; nots?: RealOrder[]; only: string | null; old?: boolean; t: All; whyNot?: string }) {
   const { dayOf } = useDays()
   // An order that didn't go through is an empty place where its trade would have been.
   const all = [...list, ...nots].sort((a, b) => when(b) - when(a))
@@ -235,6 +237,16 @@ function Strands({ list, nots = [], only, old = false, t, whyNot = '' }: { list:
   const first = all.findIndex(x => isTrade(x) && !x.open)
   return (
     <ul className={cx('strands', old && 'old')}>
+      {/* An order that waits at a price is the place where its trade will be. */}
+      {byStand(waits).map((o, i, all) => (
+        <li key={`w${o.id}`} className="not waits">
+          <Go href={address('/trade', { m: `pac-${o.symbol}` })} aria-label={`${sideWords(o.symbol, o.side)} at ${priceExact(o.price)}, ${within(standsAt(o))}`}>
+            {(!i || standsAt(all[i - 1]) !== standsAt(o)) && <time>{standsAt(o)}</time>}
+            <b>at {priceExact(o.price)}</b>
+            <span>{sideWords(o.symbol, o.side)}</span>
+          </Go>
+        </li>
+      ))}
       {all.map((x, i) => {
         const d = day(x)
         // A phone has no room for "Closed yesterday" beside the next day, nor for "Closed" with a year in it.

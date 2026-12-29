@@ -18,6 +18,14 @@ import { goesBy, without, type Taking } from './taking'
 type Out = { amount: number; free: number; at: number; sure: boolean }
 const landing = (o: Out) => usd(o.amount - WITHDRAW_FEE_USD)
 
+/** What keeps your money from being free: your open trades, your orders that wait at a price, or both. */
+function heldBy(trades: number, orders: number) {
+  const its = orders === 1 ? 'your order that waits' : 'your orders that wait'
+  if (trades && orders) return { by: `your open trades and ${its}`, who: `your open trades and ${its} hold`, ends: 'close or cancel' }
+  if (orders) return { by: its, who: `${its} ${orders === 1 ? 'holds' : 'hold'}`, ends: 'cancel' }
+  return trades ? { by: 'your open trades', who: 'your open trades are holding', ends: 'close' } : null
+}
+
 /** What was asked for last, for a step that's opened again while that's still out. */
 let asked: Taking | null = null
 
@@ -39,6 +47,7 @@ export function Withdraw() {
   const [typed, type] = useTyped('withdraw', now > 0 ? asTyped(now) : '')
   const { text, free, empty, lifts } = goesBy({ text: typed, free: now }, busy ? asked : null)
   const wallet = real.wallet ? `your wallet, ${shortAddr(real.wallet)}` : 'your own wallet'
+  const held = heldBy(real.positions.length, real.atPrice.filter(o => o.endedAt == null).length)
   const kept = out && real.activity.find(a => a.kind === 'withdraw' && a.at * 1000 >= out.at - 5000 && Math.abs(a.amount - out.amount) < 0.005)
   useLifts(!out ? lifts : kept || without(out.free, out.amount, now) ? 0 : -out.amount)
 
@@ -90,7 +99,7 @@ export function Withdraw() {
         }
       >
         <p className="plain num">
-          <Whole>{have.free == null ? (whyOld(have) ?? 'Reading your account.') : (leaving ?? (real.positions.length > 0 ? 'Your open trades are holding all of it. What you close comes free.' : `There’s ${usd(free)} in your account, and Pacifica takes $${WITHDRAW_FEE_USD} to send it.`))}</Whole>
+          <Whole>{have.free == null ? (whyOld(have) ?? 'Reading your account.') : (leaving ?? (held ? `${held.who[0].toUpperCase()}${held.who.slice(1)} all of it. What you ${held.ends} comes free.` : `There’s ${usd(free)} in your account, and Pacifica takes $${WITHDRAW_FEE_USD} to send it.`))}</Whole>
         </p>
       </Step>
     )
@@ -147,7 +156,7 @@ export function Withdraw() {
         {part === 'checking' ? nobodyYet('The exchange') : more || !text ? `${usd(free)} is free to take out.` : small ? `Pacifica takes $${WITHDRAW_FEE_USD} to send it.` : `${usd(n - WITHDRAW_FEE_USD)} arrives. Pacifica takes $${WITHDRAW_FEE_USD}.`}
       </p>
       {free > 2 * WITHDRAW_FEE_USD && <Ways as="frames" name="How much" value={quick.some(([k]) => k === text) ? text : null} words={quick} onPick={change} disabled={busy} />}
-      {leaving && !busy ? <p className="sub num">{leaving}</p> : real.positions.length > 0 && <p className="sub">The rest is holding your open trades.</p>}
+      {leaving && !busy ? <p className="sub num">{leaving}</p> : held && <p className="sub">The rest is held by {held.by}.</p>}
     </Step>
   )
 }

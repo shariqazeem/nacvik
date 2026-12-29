@@ -7,10 +7,11 @@ import { toMarket, usePick, useResult } from '@/components/app/held'
 import { useHx } from '@/components/app/state'
 import { Btn, cash, Do, Go, IfRoom, Main, Money, Page, Roll, Row, Rows, Side, vars, Whole } from '@/components/ui/kit'
 import { shortAddr } from '@/components/venue/lib'
+import { priceExact } from '@/components/stage/chart'
 import type { Pos } from '@/components/venue/store'
 import { useSignIn } from '@/components/wallet/Wallet'
 import { sentences, usd } from '@/lib/client/format'
-import { REAL_LIMITS, serverNow, sizeOut, WITHDRAW_FEE_USD } from '@/lib/client/real'
+import { REAL_LIMITS, serverNow, sizeOut, WITHDRAW_FEE_USD, type RealAtPrice } from '@/lib/client/real'
 import { UnderRing } from '../agent/UnderRing'
 import { useMine } from '../agent/mine'
 import { feesOf, rate } from '../money/Fees'
@@ -18,6 +19,7 @@ import { useHave, whyOld } from '../money/have'
 import { share } from '../money/Limits'
 import { useReading } from '../money/reading'
 import { useListed } from '../money/sending'
+import { allStand } from '../past/words'
 import { Switches } from './Switches'
 import { itsWords, lastMove, tradesWords, until0, type ItsWords } from './words'
 import { usePicture } from './usePicture'
@@ -47,6 +49,7 @@ function Yours() {
   const row = (s: StepName) => ({ ...(!blank && { on: at === s, onPress: () => (at === s ? shut() : show(s)) }), 'data-row': s })
 
   const open = v.positions()
+  const waiting = real.atPrice.filter(o => o.endedAt == null)
   const [old, then] = sentences(whyOld(have) ?? '')
   const reading = have.state === 'reading'
   const moves = useListed(real.activity)
@@ -95,7 +98,7 @@ function Yours() {
           </p>
           {mineStopped && !old && <Stopped said={pnl == null} />}
           {near && <p className="sub num">Your day ends at {usd(-stopUsd)}</p>}
-          {open.length > 0 && have.free != null && have.all != null && have.all - have.free >= 0.01 && <p className="sub num">{`${usd(have.free)} is free, the rest is in ${open.length > 1 ? 'your trades' : 'a trade'}`}</p>}
+          {open.length + waiting.length > 0 && have.free != null && have.all != null && have.all - have.free >= 0.01 && <p className="sub num">{`${usd(have.free)} is free, the rest is ${heldIn(open.length, waiting.length)}`}</p>}
         </>
       }
       rows={
@@ -104,6 +107,7 @@ function Yours() {
           <Row words={yours?.trades ? `Your ${tradesWords(yours.trades)}` : 'Your trades'} right={yours && (yours.trades ? <Money n={yours.pnl} /> : unsure || failed ? null : 'None yet')} href="/agent/trades?of=yours" data-row="yours" />
           {did && did.trades > 0 && <Row words={`Its ${tradesWords(did.trades)}`} right={<Money n={did.pnl} />} href="/agent/trades?of=real" data-row="its" />}
           <Open list={open.filter(p => p.by !== 'agent')} whose="Your" />
+          <Waits list={waiting} />
           <Open list={open.filter(p => p.by === 'agent')} whose="Its" />
         </>
       }
@@ -131,6 +135,23 @@ function Yours() {
       }
       data-have={have.state}
     />
+  )
+}
+
+/** What your money is in, where not all of it is free. */
+const heldIn = (trades: number, orders: number) => (trades && orders ? 'in your trades and orders' : orders ? `held for your ${orders > 1 ? 'orders' : 'order'}` : trades > 1 ? 'in your trades' : 'in a trade')
+
+/** Your orders that wait at a price, on one line: the order, or how many. */
+function Waits({ list }: { list: RealAtPrice[] }) {
+  const pick = usePick()
+  if (!list.length) return null
+  const [o] = list
+  const id = `pac-${o.symbol}`
+  const is = { waiting: 'waiting', filling: 'filling', leaving: 'being cancelled' }[o.is as string] ?? 'on its way'
+  return list.length === 1 ? (
+    <Row words={`Your ${o.symbol} ${o.side}, ${is}`} right={`at ${priceExact(o.price)}`} href={toMarket(id)} onPress={pick(id)} data-waits={o.symbol} />
+  ) : (
+    <Row words={`Your ${list.length} orders`} right={allStand(list)} href="/agent/trades?of=yours" data-waits="all" />
   )
 }
 

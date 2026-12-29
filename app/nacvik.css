@@ -538,7 +538,7 @@ html:has(.nv[data-menu]) { overflow: hidden }
 .nv .pin.bare i { opacity: 0 }
 .nv .pin:not(.bare):focus-visible { outline: 0 } /* round the dot, like every slider's: the box would run through the number */
 .nv .pin:focus-visible i { box-shadow: 0 0 0 1px var(--ink), 0 0 0 4px var(--paper), 0 0 0 6px var(--ink) }
-.nv .pin.entry b { left: 36px; transform: translateY(calc(var(--side) * .62)) } /* beside the line, clear of the candles */
+.nv .pin.entry b { left: 36px } /* beside the line, clear of the candles */
 
 /* ---- every market at once ---- */
 .nv .sheet { position: fixed; inset: 0; z-index: 8; overflow: auto; overscroll-behavior: contain; background: var(--paper); padding: 26px var(--edge) 40px; animation: nv-sheet .28s var(--out) both }
@@ -789,6 +789,7 @@ html:has(.nv[data-menu]) { overflow: hidden }
   .nv .right .btn { flex: 1; min-width: 0; padding: 0 18px }
   .nv .hint { width: 100%; margin: 0 }
   .nv .pin b { font-size: 17px }
+  .nv .pin.entry b { font-size: 15px } /* so they end where the prices begin, and don't start on the dot */
   .nv .pin.cut b { left: 40px }
 
   .nv .sheet { padding: 8px 20px 30px }

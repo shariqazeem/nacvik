@@ -9,6 +9,7 @@ import { driftAll, pastAll, pastDeps } from '@/lib/agent/past'
 import { setupsRound } from '@/lib/agent/readymade'
 import { beat, LOOK_SEC } from '@/lib/agent/steps'
 import { now } from '@/lib/db'
+import { watchAtPrice } from '@/lib/live/atpricewatch'
 import { reconcileOrders, watchReal } from '@/lib/live/closes'
 import { historyRound } from '@/lib/live/learnreal'
 import { liveTick } from '@/lib/live/real'
@@ -30,7 +31,8 @@ pastDeps.adapt = true
  * follows your agent's real trades on Pacifica to see whether a stop or take profit closed them, and lets
  * each agent that's on look for its next trade. Following real trades, looking for new ones, practice, the tests on
  * past prices and the sending each run beside the marking and beside each other, so a slow look (Claude thinking) or a
- * slow push service never holds up a stop. Each minute leaves a heartbeat, for "Next look in". The day Claude's
+ * slow push service never holds up a stop. The orders of yours that wait at a price are followed at every turn, and what
+ * fills of one gets its stop before anything else (lib/live/atpricewatch.ts). Each minute leaves a heartbeat, for "Next look in". The day Claude's
  * budget runs out, it says so in one line (lib/agent/budget.ts).
  */
 
@@ -171,6 +173,8 @@ let lastPractice = lastLook
 async function loop() {
   for (;;) {
     const t = Date.now()
+    // Real money first, and beside everything: nothing here waits for it, and it waits for nothing.
+    void watchAtPrice().catch(e => log('orders at a price failed', e instanceof Error ? e.message : e))
     try {
       await markAll()
     } catch (e) {

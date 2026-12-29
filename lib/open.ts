@@ -12,3 +12,11 @@ export const strangersTry = () => (process.env.STRANGERS_TRY ? process.env.STRAN
  */
 export const justLooking = () => process.env.NACVIK_COPY === '1'
 export const LOOKING = 'This is a copy to look around in. Nothing on it moves your money.'
+
+/**
+ * Whether orders may wait at a price (lib/live/atprice.ts). AT_PRICE=0 on this server closes that: no new one is taken, and
+ * the engine takes back every one that waits. A version that doesn't know them would leave them on the exchange and show
+ * them nowhere, so this comes before going back to one.
+ */
+export const atPriceOpen = () => process.env.AT_PRICE !== '0'
+export const AT_PRICE_CLOSED = 'Orders at a price are paused right now, so nothing was sent.'

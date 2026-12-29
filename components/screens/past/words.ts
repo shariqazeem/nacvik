@@ -1,8 +1,22 @@
-import type { RealOrder } from '@/lib/client/real'
+import type { RealAtPrice, RealOrder } from '@/lib/client/real'
 import type { By } from './Strand'
 import type { Trade } from './trades'
 
 /** The few words these pages share: whose trade, which way, when, and how it ended. */
+
+/** How an order at a price of yours stands, over its place in the list of trades. */
+export const standsAt = (o: Pick<RealAtPrice, 'is'>) => (o.is === 'waiting' ? 'Waiting' : o.is === 'filling' ? 'Filling' : o.is === 'leaving' ? 'Cancelling' : 'On its way')
+const STANDS: RealAtPrice['is'][] = ['waiting', 'filling', 'leaving', 'sending', 'unsure']
+/** The ones that stand the same beside each other. */
+export const byStand = (list: RealAtPrice[]) => [...list].sort((a, b) => STANDS.indexOf(a.is) - STANDS.indexOf(b.is))
+/** How several of them stand, in one or two words: "Waiting", "2 waiting". */
+export function allStand(list: Pick<RealAtPrice, 'is'>[]) {
+  for (const [is, all, some] of [['waiting', 'Waiting', 'waiting'], ['filling', 'Filling', 'filling'], ['leaving', 'Being cancelled', 'being cancelled']] as const) {
+    const n = list.filter(o => o.is === is).length
+    if (n) return n === list.length ? all : `${n} ${some}`
+  }
+  return 'On their way'
+}
 
 export const sideWords = (symbol: string, side: 'long' | 'short') => `${side === 'long' ? 'Long' : 'Short'} ${symbol}`
 export const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`

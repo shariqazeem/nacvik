@@ -30,6 +30,14 @@ export function priceWords(p: number, dp = decimals(p)): string {
   return grouped(p.toFixed(dp))
 }
 
+/** How many figures a price has after its dot. */
+export function figures(p: number): number {
+  const [n, tens] = String(+p.toPrecision(12)).split('e-')
+  return (n.split('.')[1] ?? '').length + Number(tens ?? 0)
+}
+/** A price somebody picked, and not one the market happens to be at: every figure of it, and at least as many as on the scale. */
+export const priceExact = (p: number): string => (figures(p) > decimals(p) ? grouped(p.toFixed(figures(p))) : priceWords(p))
+
 const NICE = [1, 2, 2.5, 5, 10]
 /** Round prices between lo and hi, at least `(hi - lo) / want` apart. */
 export function priceTicks(lo: number, hi: number, want: number): { step: number; dp: number; list: number[] } {

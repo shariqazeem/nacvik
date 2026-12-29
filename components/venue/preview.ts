@@ -1,16 +1,17 @@
 import type { Proposal } from '@/lib/client/agent'
 import { MY_DEFAULTS, REAL_LIMITS, sizeOut, type RealView } from '@/lib/client/real'
+import { priceWords } from '@/lib/live/limits'
 
 /**
  * Dev-only previews of the real-money and return screens, for looking at them without a wallet:
- * ?preview=open|funded|small|test|key|proposal|tomorrow. small is a $10 account, Pacifica's least deposit; test is
- * that account with a live test running.
+ * ?preview=open|funded|small|test|key|proposal|waiting|tomorrow. small is a $10 account, Pacifica's least deposit; test is
+ * that account with a live test running; waiting has an order at a price, one that's filling and one that was cancelled.
  * Every number here is EXAMPLE data and the screen says so. Production never reads this: the switch is
  * compiled out unless NODE_ENV is development.
  */
 
-export type Preview = 'open' | 'funded' | 'small' | 'test' | 'key' | 'proposal' | 'tomorrow'
-const ALL: Preview[] = ['open', 'funded', 'small', 'test', 'key', 'proposal', 'tomorrow']
+export type Preview = 'open' | 'funded' | 'small' | 'test' | 'key' | 'proposal' | 'waiting' | 'tomorrow'
+const ALL: Preview[] = ['open', 'funded', 'small', 'test', 'key', 'proposal', 'waiting', 'tomorrow']
 
 /** Said out loud in each of them, so the build leaves what follows it out of everyone's page. */
 export function readPreview(): Preview | null {
@@ -44,6 +45,7 @@ export function exampleReal(p: Preview, sol: number): RealView {
     today: { pnl: 0, stopped: false, mineStopped: false, stopUsd: null, agentStopUsd: REAL_LIMITS.dailyLossUsd },
     positions: [],
     orders: [],
+    atPrice: [],
     proposals: [],
     activity: [],
   }
@@ -71,6 +73,21 @@ export function exampleReal(p: Preview, sol: number): RealView {
     today: day(25, position.upnl),
   }
   if (p === 'key') return funded
+  if (p === 'waiting') {
+    const at = Math.round(sol * 96) / 100
+    const one = { side: 'long' as const, marginUsd: 5, leverage: 3, notional: 15, worstUsd: 0.35, at: t - 7_200, expiresAt: t + 29 * 86_400, filled: 0, endedAt: null }
+    return {
+      ...funded,
+      positions: [{ ...position, symbol: 'ETH', side: 'short', amount: 8 / 2950, entry: 2950, mark: 2948, liquidation: 3900, upnl: 0.01, marginUsd: 2.67, stop: 3010, target: 2830, openedAt: t - 20 }],
+      account: { balance: 25, equity: 25.01, available: 14.8, withdrawable: 14.8 },
+      today: day(25, 0.01),
+      atPrice: [
+        { ...one, id: 12, symbol: 'SOL', price: at, stop: at * 0.98, target: at * 1.04, is: 'waiting', words: `It waits until SOL falls to ${priceWords(at)}.` },
+        { ...one, id: 11, symbol: 'ETH', side: 'short', price: 2950, stop: 3010, target: 2830, filled: 0.533, is: 'filling', words: `$2.67 of your $5 filled at ${priceWords(2950)}. Its stop is at ${priceWords(3010)}.` },
+        { ...one, id: 9, symbol: 'BTC', price: 63250, stop: 62000, target: null, is: 'cancelled', words: 'You cancelled your BTC order at $63,250.', endedAt: t - 90 },
+      ],
+    }
+  }
   if (p === 'proposal') {
     const stop = sol * 0.9835
     return {

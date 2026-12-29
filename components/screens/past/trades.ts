@@ -12,7 +12,7 @@ import { failed } from '@/lib/client/failed'
 import type { Me } from '@/lib/client/hooks'
 import { usd } from '@/lib/client/format'
 import { useLessons } from '@/lib/client/pass'
-import type { RealOrder } from '@/lib/client/real'
+import type { RealAtPrice, RealOrder } from '@/lib/client/real'
 import type { PositionView } from '@/lib/views'
 import { useMine, type Mine } from '../agent/mine'
 import type { By } from './Strand'
@@ -172,6 +172,8 @@ export type Trades = Pick<Mine, 'state' | 'example' | 'name' | 'its'> & {
   pairs: Me['agent']['pairs']
   /** Whether your money can go to a pair it practises on, and why. */
   pairLine: (symbol: string) => string | null
+  /** Your orders that wait at a price, newest first. Nobody else's page has any. */
+  waits?: RealAtPrice[]
   /** Your orders that didn't simply go through, newest first. */
   not: RealOrder[]
   /** The rules it has from your trades, if it has any yet. */
@@ -225,7 +227,8 @@ export function useTrades(): Trades {
     return { you: held.filter(t => t.by === 'you'), real: held.filter(t => t.by === 'real'), practice: its, giver: [] }
   }, [me, marks, positions, example, agentPos]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const { orders } = v.real
+  const { orders, atPrice } = v.real
+  const waits = useMemo(() => (example ? [] : atPrice.filter(o => o.endedAt == null)), [atPrice, example])
   const not = useMemo(() => (example ? [] : orders).filter(o => o.who === 'you' && o.error).sort((a, b) => b.at - a.at), [orders, example])
 
   const { pairs: recs, learned } = me?.agent ?? {}
@@ -261,6 +264,7 @@ export function useTrades(): Trades {
     open,
     pairs: recs?.filter(r => !own.has(r.symbol)),
     pairLine,
+    waits,
     not,
     rules: learned?.strategy ?? null,
   }

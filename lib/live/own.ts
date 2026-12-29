@@ -108,6 +108,9 @@ export function firstFill(o: Sent, fills: PacTrade[]): number | null {
   return ids.length ? Math.min(...ids) : null
 }
 
+/** How much its order opened, from the fills: all it was for, unless it filled in part or the history doesn't show all of it yet. */
+export const opened = (o: Sent, fills: PacTrade[]) => fillsOf(o, fills).size
+
 /** How much of what its order opened is still open, from the fills: an order can fill in part, and part of it may have closed. */
 export const stillOpen = (o: Sent, fills: PacTrade[]) => fillsOf(o, fills).left
 

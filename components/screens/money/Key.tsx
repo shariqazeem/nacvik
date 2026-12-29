@@ -14,15 +14,19 @@ export function Key() {
   const { v } = useHx()
   const { real, money } = v
   const { shut } = useColumn()
-  const { ask, going, wrong } = useAsk('key', (_, here) => {
+  const { ask, going, wrong } = useAsk<{ left: string | null }>('key', ({ left }, here) => {
     if (here) shut()
-    tell('The trading key is gone. Nacvik can’t place orders.', 'ok')
+    // An order of yours that waits at a price and couldn't be cancelled first: that's yours to do now.
+    if (left) tell(left, 'error')
+    else tell('The trading key is gone. Nacvik can’t place orders.', 'ok')
   })
   const checking = usePart('key') === 'checking'
   const since = real.key.boundAt
   const testing = real.test != null && real.test.endedAt == null
   /** Its own trades with a way out you gave it: closing one takes the key. */
   const byRule = real.positions.filter(p => p.who === 'agent' && p.closes).map(p => p.symbol)
+  /** Your orders that wait at a price go first, while there's still a key to cancel them with. */
+  const waits = real.atPrice.filter(o => o.endedAt == null).map(o => o.symbol)
   // Nothing to sign: we delete the only copy.
   const remove = () => ask(() => money.takeKeyBack(), { wallet: false })
   return (
@@ -42,7 +46,8 @@ export function Key() {
       </p>
       <p className="sub">
         {since != null && `You allowed it ${day(since)}. `}
-        Without it you can’t trade here, and your agent stops{testing ? ', its live test too' : ''}. {real.positions.length ? `Your open trades stay, with their stops${byRule.length ? `, but your agent can’t close its ${andList(byRule)} ${byRule.length > 1 ? 'trades' : 'trade'} by your rule any more` : ''}.` : ''}
+        Without it you can’t trade here, and your agent stops{testing ? ', its live test too' : ''}. {real.positions.length ? `Your open trades stay, with their stops${byRule.length ? `, but your agent can’t close its ${andList(byRule)} ${byRule.length > 1 ? 'trades' : 'trade'} by your rule any more` : ''}. ` : ''}
+        {waits.length > 0 && `Your ${waits.length > 1 ? 'orders' : 'order'} waiting on ${andList(waits)} ${waits.length > 1 ? 'are' : 'is'} cancelled first.`}
       </p>
     </Step>
   )

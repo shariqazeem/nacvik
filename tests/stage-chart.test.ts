@@ -1206,6 +1206,207 @@ test('a line that is tapped and not moved says so, by hand and by Enter; one hel
   assert.deepEqual(said.at(-1), { what: 'tap', part: 'stop' })
 })
 
+/** What it says of an order's line, and where its three lines stand. */
+type Moved = { what: 'line'; phase: string; part: string; price: number; stop?: number | null; target?: number | null }
+const WAITS: OnChart = { kind: 'order', by: 'you', side: 'long', entry: LAST * 0.98, stop: LAST * 0.96, target: LAST * 1.02, moves: ['entry', 'stop', 'target'], bounds: { entry: [LAST * 0.5, LAST * 0.999] }, tick: 0.01 }
+
+test('an order that waits is moved whole: its stop and its target go along, as far from its price as they were', () => {
+  const { chart, paint, hand, set, said, rest } = working({ trade: WAITS })
+  rest()
+  const at = (k: string) => chart.handles().find(h => h.key === k)!
+  assert.deepEqual(chart.handles().map(h => h.key).sort(), ['dot', 'entry', 'stop', 'target'], 'and the dot can still be pulled')
+  near(at('entry').y, chart.y(WAITS.entry), 0.01)
+  assert.ok(at('entry').x > chart.dot().x + 20, 'its handle stands beside the upright line')
+  const { x, y } = at('entry')
+  const down = chart.y(LAST * 0.965) - y
+  chart.down(hand(x, y, { on: 'entry' }))
+  for (const k of [0.3, 0.7, 1]) {
+    chart.move(hand(x, y + down * k))
+    paint()
+    const e = said.at(-1) as Moved
+    assert.deepEqual([e.what, e.part], ['line', 'entry'])
+    near(e.stop! / e.price, 0.96 / 0.98, 2e-4)
+    near(e.target! / e.price, 1.02 / 0.98, 2e-4)
+    for (const p of [e.price, e.stop!, e.target!]) near(Math.round(p / 0.01) * 0.01, p, 1e-9, 'on one of the market’s own prices')
+    // All three are where it says, in this very picture.
+    near(at('entry').price, e.price, 1e-6)
+    near(at('stop').price, e.stop!, 1e-6)
+    near(at('target').price, e.target!, 1e-6)
+  }
+  // The page still says the old prices while your hand is on it: the hand knows better.
+  set({ price: LAST * 1.0001 })
+  paint()
+  near(at('stop').price, (said.filter(e => e.what === 'line').at(-1) as Moved).stop!, 1e-6)
+  chart.up(hand(x, y + down))
+  const end = said.filter(e => e.what === 'line').at(-1) as Moved
+  assert.equal(end.phase, 'end')
+  near(end.price, LAST * 0.965, 0.02)
+  // The page has it now: nothing jumps.
+  const was = [at('entry').price, at('stop').price, at('target').price]
+  set({ trade: { ...WAITS, entry: end.price, stop: end.stop!, target: end.target! } })
+  paint()
+  assert.deepEqual([at('entry').price, at('stop').price, at('target').price].map(p => p.toFixed(6)), was.map(p => p.toFixed(6)))
+  rest()
+  near(at('stop').price, end.stop!, 1e-6)
+})
+
+test('the words at its price know how far off its target is, and over a finger they need not', () => {
+  const { chart, hand, set, rest } = working({ trade: WAITS })
+  rest()
+  const at = (k: string) => chart.handles().find(h => h.key === k)!
+  near(at('entry').gap!, at('entry').y - at('target').y, 1e-9)
+  assert.equal(at('stop').gap, undefined, 'the stop has its words on its other side')
+  chart.down(hand(at('entry').x, at('entry').y, { on: 'entry', kind: 'touch' }))
+  chart.move(hand(at('entry').x, at('entry').y + 20, { kind: 'touch' }))
+  assert.equal(at('entry').covered, true)
+  assert.equal(at('entry').gap, undefined)
+  chart.up({ ...hand(at('entry').x, at('entry').y, { kind: 'touch' }), lost: true })
+  set({ trade: { ...WAITS, target: null, moves: ['entry', 'stop'] } })
+  rest()
+  assert.equal(at('entry').gap, undefined, 'and without one there is nothing in their way')
+})
+
+test('moved back and forth it comes back to where it was, and Escape puts all three lines back', () => {
+  const { chart, paint, hand, said, rest } = working({ trade: WAITS })
+  rest()
+  const at = (k: string) => chart.handles().find(h => h.key === k)!
+  const { x, y } = at('entry')
+  chart.down(hand(x, y, { on: 'entry' }))
+  for (const dy of [12, 40, -5, 33, 0]) chart.move(hand(x, y + dy))
+  const back = said.at(-1) as Moved
+  near(back.price, WAITS.entry, 0.011)
+  near(back.stop!, WAITS.stop!, 0.011)
+  near(back.target!, WAITS.target!, 0.011)
+  chart.move(hand(x, y + 40))
+  paint()
+  assert.equal(chart.key({ key: 'Escape', shiftKey: false }), true)
+  const e = said.at(-1) as Moved
+  assert.deepEqual([e.phase, e.price, e.stop, e.target], ['cancel', WAITS.entry, WAITS.stop, WAITS.target])
+  rest()
+  for (const k of ['entry', 'stop', 'target'] as const) near(at(k).price, WAITS[k]!, 1e-6)
+})
+
+test('it keeps to its own side of the price, and so close to it that it would open at once it can’t go', () => {
+  const { chart, hand, said, rest } = working({ trade: WAITS })
+  rest()
+  const at = chart.handles().find(h => h.key === 'entry')!
+  chart.down(hand(at.x, at.y, { on: 'entry' }))
+  chart.move(hand(at.x, chart.y(LAST * 1.02)))
+  const e = said.at(-1) as Moved
+  assert.ok(e.price <= LAST * 0.999 && e.price > LAST * 0.998, `${e.price} of ${LAST}`)
+  assert.ok(e.stop! < e.price)
+})
+
+test('by the keys it moves whole too, from where the first press found it', () => {
+  const { chart, set, said, rest } = working({ trade: WAITS })
+  rest()
+  for (let i = 0; i < 12; i++) chart.push('entry', { up: i % 2 ? 1 : -1 })
+  const same = said.at(-1) as Moved
+  near(same.price, WAITS.entry, 0.03)
+  near(same.stop!, (WAITS.stop! * same.price) / WAITS.entry, 0.011, 'one press after another adds up to nothing')
+  chart.push('entry', { up: -1, far: true })
+  const far = said.at(-1) as Moved
+  near(far.price, same.price - LAST * 0.01, 0.02)
+  near(far.stop! / far.price, 0.96 / 0.98, 2e-4)
+  chart.push('entry', { end: true })
+  const end = said.at(-1) as Moved
+  assert.deepEqual([end.phase, end.price, end.stop, end.target], ['end', far.price, far.stop, far.target])
+  set({ trade: { ...WAITS, entry: end.price, stop: end.stop!, target: end.target! } })
+  rest()
+  near(chart.handles().find(h => h.key === 'target')!.price, far.target!, 1e-6)
+  // A stop is moved alone, as ever, and says nothing of the others.
+  chart.push('stop', { up: 1 })
+  assert.equal((said.at(-1) as Moved).target, undefined)
+})
+
+test('moved down to the edge, the chart opens so that its stop stays in the picture', () => {
+  const { chart, paint, hand, rest } = working({ trade: WAITS })
+  rest()
+  const at = (k: string) => chart.handles().find(h => h.key === k)!
+  const { x, y } = at('entry')
+  const { y1 } = chart.ends()
+  assert.ok(at('stop').y < y1)
+  chart.down(hand(x, y, { on: 'entry' }))
+  // The finger stays well inside, and its stop would be under the edge.
+  const to = y1 - 40
+  chart.move(hand(x, to))
+  paint()
+  const before = at('stop').y
+  paint(90)
+  assert.ok(at('stop').y < before - 4 || before < y1 - 30, `${before} and then ${at('stop').y} of ${y1}`)
+  assert.ok(at('stop').y <= y1 + 1, `its stop is at ${at('stop').y}, and the prices end at ${y1}`)
+  near(at('entry').y, to, 1, 'and the line stays under the finger')
+  chart.up(hand(x, to))
+})
+
+test('where leverage closes it out goes along with the price it waits for', () => {
+  const liq = LAST * 0.94
+  const { chart, calls, paint, hand, rest } = working({ trade: { ...WAITS, liq } })
+  rest()
+  /** The prices beside it, which are painted figure by figure. */
+  const beside = () => {
+    calls.length = 0
+    paint()
+    const rows = new Map<string, [number, string][]>()
+    for (const [, s, px, py] of calls.filter(c => /^fillText [\d.,] /.test(c)).map(c => c.split(' '))) rows.set(py, [...(rows.get(py) ?? []), [Number(px), s]])
+    return [...rows.values()].map(r => r.sort((a, b) => a[0] - b[0]).map(q => q[1]).join(''))
+  }
+  const says = (p: number) => beside().includes(priceWords(p))
+  assert.ok(says(liq), beside().join(' '))
+  const { x, y } = chart.handles().find(h => h.key === 'entry')!
+  chart.down(hand(x, y, { on: 'entry' }))
+  chart.move(hand(x, y + 12))
+  paint()
+  const { price } = chart.handles().find(h => h.key === 'entry')!
+  assert.notEqual(priceWords((liq * price) / WAITS.entry), priceWords(liq))
+  assert.ok(says((liq * price) / WAITS.entry), 'while a hand is on it')
+  assert.ok(!says(liq))
+  chart.up(hand(x, y + 12))
+})
+
+test('on a very low chart the price under a hand that keeps still stays what it is', () => {
+  const { chart, paint, hand, rest } = working({ trade: WAITS })
+  chart.place({ ...BOX, h: 90 }, { room: 200, dot: 10, step: 8, instant: true })
+  rest()
+  const at = (k: string) => chart.handles().find(h => h.key === k)!
+  const { x, y } = at('entry')
+  const { y1 } = chart.ends()
+  assert.ok(y1 - at('stop').y < 46, 'its stop is at the edge from the start')
+  chart.down(hand(x, y, { on: 'entry' }))
+  chart.move(hand(x, y + 5))
+  paint()
+  const price = at('entry').price
+  assert.ok(price < WAITS.entry)
+  paint(180)
+  near(at('entry').price, price, 1e-6)
+  // Held at the edge itself it goes on, like every line.
+  chart.move(hand(x, y1 + 4))
+  paint()
+  const there = at('entry').price
+  paint(60)
+  assert.ok(at('entry').price < there - 0.05, `${there} and then ${at('entry').price}`)
+  chart.up(hand(x, y1 + 4))
+})
+
+test('one that waits already has its lines and nothing to take hold of, and keeps them where they are when it opens', () => {
+  const { chart, paint, set, calls, rest } = working({ trade: WAITS })
+  rest()
+  const lines = () => (calls.length = 0, paint(), chart.y(WAITS.stop!))
+  const y = lines()
+  // Placed: another order for the page, the same one on the chart.
+  set({ trade: { ...WAITS, id: 'at7', moves: [] }, pull: false })
+  paint()
+  assert.deepEqual(chart.handles().filter(h => h.a > 0.98).map(h => h.key), [], 'no handle is all there any more')
+  near(chart.y(WAITS.stop!), y, 2)
+  rest()
+  assert.equal(chart.handles().length, 0)
+  // It filled.
+  set({ trade: { ...WAITS, kind: 'open', id: 'SOL:long', openedAt: CS[399].ts, moves: ['stop', 'target'] }, price: WAITS.entry })
+  rest()
+  assert.deepEqual(chart.handles().map(h => h.key).sort(), ['stop', 'target'])
+  near(chart.handles().find(h => h.key === 'stop')!.price, WAITS.stop!, 1e-6)
+})
+
 test('what if: the grey way has an entry of its own, with a handle, and the real way stays', () => {
   const [a, b] = [CS[330], CS[360]]
   const was: OnChart = { kind: 'past', by: 'you', side: 'long', entry: a.c, exit: b.c, stop: a.c * 0.97, target: a.c * 1.05, openedAt: a.ts + HOUR, closedAt: b.ts + HOUR, moves: ['stop', 'target', 'entry'] }

@@ -38,6 +38,8 @@ const x = {
   off: 0,
   /** What becomes of the next closes: through; through with no answer; lost with no answer; refused; filled in two pieces, the second one shown that many minutes later; or only that much of it filled. */
   next: [] as ('ok' | 'silent' | 'lost' | 'refused' | number | { only: number })[],
+  /** What the next lists of positions say in place of the truth; null for the truth. */
+  lists: [] as ('another' | null)[],
   /** What your agent sent. */
   sent: [] as string[],
 }
@@ -82,6 +84,7 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
     return reply({ order_id: order })
   }
   if (at('/account')) return reply({ balance: '60', account_equity: '60', available_to_spend: '60', available_to_withdraw: '60', taker_fee: '0', positions_count: x.pos ? 1 : 0 })
+  if (at('/positions') && x.lists.shift() === 'another') return reply([{ symbol: 'HYPE', side: 'bid', amount: '1', entry_price: '30', margin: '0', funding: '0', isolated: false, liquidation_price: null, created_at: Date.now() }])
   if (at('/positions')) return reply(x.pos ? [{ symbol: 'SOL', side: 'bid', amount: x.pos.amount.toFixed(2), entry_price: String(six(x.pos.entry + x.off)), margin: '0', funding: '0', isolated: false, liquidation_price: null, created_at: x.pos.at }] : [])
   if (at('/orders')) return reply(x.stop ? [{ order_id: 1, symbol: 'SOL', side: 'ask', price: '0', initial_amount: '0', stop_price: x.stop, order_type: 'stop_loss_market', reduce_only: true, created_at: 0 }] : [])
   if (at('/trades/history')) {
@@ -137,7 +140,7 @@ const shown = async () => ((real.forgetReads(wallet), await real.realView(wallet
 const NO_STOP = { closed: 'My SOL long had no stop on the exchange, so I closed it. Every trade I make has a stop.', sent: 'My SOL long had no stop on the exchange, so I sent its close. I look again in a minute to see that it went through.' }
 
 beforeEach(async () => {
-  Object.assign(x, { pos: null, fills: [], late: 0, down: false, stop: null, off: 0, next: [], sent: [] })
+  Object.assign(x, { pos: null, fills: [], late: 0, down: false, stop: null, off: 0, next: [], lists: [], sent: [] })
   at(-1)
   const k = nacl.sign.keyPair()
   wallet = bs58.encode(k.publicKey)
@@ -431,7 +434,10 @@ test('its order filled in part, the history shows nothing of it and its stop is 
   assert.deepEqual([x.sent, ended().close_reason], [[], null])
   assert.ok(said().some(t => t.startsWith('Your SOL long has no stop on the exchange. The exchange doesn’t show yet how much of that position is mine, so I haven’t closed it.')), said().join(' | '))
   await looks(7, 14)
-  assert.deepEqual([x.sent, x.pos, ended().close_reason], [['0.06'], null, 'closed'])
+  assert.deepEqual([x.sent, x.pos, ended().close_reason], [['0.06'], null, null])
+  // Less than it ordered: what it made is written down once a quarter of an hour has shown that nothing more filled.
+  await looks(15, 17)
+  assert.equal(ended().close_reason, 'closed')
 })
 
 test('its close filled in part, and then you sold some and bought more: what’s left of its own is the history’s to say, not the last look’s', async () => {
@@ -444,6 +450,24 @@ test('its close filled in part, and then you sold some and bought more: what’s
   // Three of the six hundredths left were its own and went first: three are left, and five are yours.
   await looks(7, 20)
   assert.deepEqual([x.sent, x.pos?.amount, ended().close_reason], [['0.10', '0.03'], 0.05, 'closed'])
+})
+
+test('taken by the exchange and not filled, a close of yours isn’t done because a list leaves that position out as another one opens', async () => {
+  opens([[0.1]])
+  x.next = [{ only: 0 }]
+  // The position, then only the new one: the account counted one just before that opened, so the two agree.
+  x.lists = [null, 'another']
+  await assert.rejects(real.closePosition(wallet, 'SOL'), /still shows as open/)
+  assert.deepEqual(db().prepare('SELECT state, rest FROM live_orders WHERE wallet = ? AND reduce_only = 1').all(wallet), [{ state: 'unknown', rest: 0.1 }])
+  // One that did close, with another open since: said at the next look.
+  Object.assign(x, { pos: null, fills: [] })
+  at(3)
+  real.forgetReads(wallet)
+  db().prepare('DELETE FROM live_orders WHERE wallet = ?').run(wallet)
+  opens([[0.1]])
+  x.lists = [null, 'another', null]
+  await real.closePosition(wallet, 'SOL')
+  assert.deepEqual([x.pos, db().prepare('SELECT state, rest FROM live_orders WHERE wallet = ? AND reduce_only = 1').all(wallet)], [null, [{ state: 'sent', rest: 0 }]])
 })
 
 test('two looks at once on a trade with no stop: one close goes, and nothing says that it didn’t go through', async () => {

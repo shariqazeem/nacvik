@@ -1,14 +1,17 @@
 'use client'
 
 import { useLayoutEffect, useSyncExternalStore } from 'react'
-import { tell } from '@/components/ui/tell'
-import { toldOf, type Reading } from './fate'
+import { heardOf, setHeard } from '@/components/app/ended'
+import { news } from '@/components/ui/tell'
+import type { RealAtPrice } from '@/lib/client/real'
+import { rowOf, toldOf, type Reading, type Waits } from './fate'
 
 /**
  * What you've sent and what became of it, kept by the thing it was for: an order or a yes by its market, a close or a moved
  * line by its trade. It's kept here and not by the page, because an answer can take seconds, and by then you may be looking
  * at something else. An answer changes its own and nothing else. What went wrong with one that isn't in front of you is said
- * in passing as well: nothing you sent fails in silence, and nothing is said about the wrong trade.
+ * in passing as well: nothing you sent fails in silence, nothing is said about the wrong trade, and two of them never talk
+ * over each other.
  */
 
 /** One of them. `X`: what else is kept of it. */
@@ -33,7 +36,7 @@ export type Sent<X extends object = object> = X & {
 /** Nobody reads why something didn't go in less than this (ms). */
 const GLANCE = 1_500
 
-export function createSent<X extends object = object>(say: typeof tell = tell) {
+export function createSent<X extends object = object>(say: typeof news = news) {
   let all: Readonly<Record<string, Sent<X>>> = {}
   let here: string | null = null
   let covered = false
@@ -72,12 +75,13 @@ export function createSent<X extends object = object>(say: typeof tell = tell) {
       else if (s?.is === 'left') set(key, null)
       if (!s || !kept || !inFront(s)) passing(symbol, words)
     },
-    /** Your account shows it. `words`: for when you're looking at something else. */
-    done(words?: string) {
+    /** Your account shows it. `words`: for when you're looking at something else, and only asked for then. */
+    done(words?: () => string) {
       const s = all[key]
       if (s?.n !== n) return
       set(key, { ...s, is: 'done', ended: s.ended ?? Date.now(), words: null })
-      if (words && s.of !== here) say(words, 'ok')
+      const says = s.of !== here && words?.()
+      if (says) say(says, 'ok')
     },
   })
 
@@ -139,18 +143,28 @@ export function useSent<X extends object>(sent: SentBook<X>, of: string | null, 
   return useSyncExternalStore(sent.on, sent.all, sent.all)
 }
 
-/** What's kept of an order, yours or its. `whose`: the account it went to. `after`: the newest line of its log when it went. */
-export type Going = { whose: string; after: number }
+/** What's kept of an order, yours or its. `whose`: the account it went to. `after`: the newest line of its log when it went. `waits`: it waits at a price, and is in a list of its own. */
+export type Going = { whose: string; after: number; waits?: Waits | null }
 
 /**
  * What the account says about every order on its way, each time it's read: also one on a market you're not looking at.
- * `opened`: what's said of one that's open now, for someone who's looking at something else.
+ * `opened`: what's said of one that's open now, for someone who's looking at something else. `row`: one at a price as it stands.
  */
-export function hear<X extends Going>(sent: SentBook<X>, who: 'you' | 'agent', whose: string, a: Reading, opened: (s: Sent<X>) => string): void {
+export function hear<X extends Going>(sent: SentBook<X>, who: 'you' | 'agent', whose: string, a: Reading, opened: (s: Sent<X>, row?: RealAtPrice) => string): void {
   for (const [key, s] of Object.entries(sent.all())) {
     if ((s.is !== 'going' && s.is !== 'left') || s.whose !== whose) continue
+    const row = s.waits ? rowOf({ waits: s.waits, symbol: s.symbol }, a.waits) : undefined
+    // How it ended has been said: you cancelled it.
+    if (row && heardOf(row.id)) {
+      sent.forget(key)
+      continue
+    }
     const told = toldOf({ ...s, who }, a)
-    if (told.is === 'open') sent.about(key, s).done(opened(s))
-    else if (told.is !== 'waiting') sent.about(key, s).refused(told.words)
+    if (told.is === 'waiting') continue
+    if (told.is === 'open') sent.about(key, s).done(() => opened(s, row))
+    else sent.about(key, s).refused(told.words)
+    if (row?.endedAt != null) setHeard(row.id, row.is, row.words)
   }
 }
+/** Whether this order at a price is one of these, still on its way: then the page that sent it says what becomes of it (`hear`). Or one that was refused, and has been told: a reading had caught it as it went out. */
+export const isSent = <X extends Going>(sent: SentBook<X>, o: RealAtPrice) => Object.values(sent.all()).some(s => s.waits != null && (s.is === 'going' || s.is === 'left' || (s.is === 'not' && o.is === 'failed')) && rowOf({ waits: s.waits, symbol: s.symbol }, [o]) != null)

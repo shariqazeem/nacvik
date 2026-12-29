@@ -266,6 +266,20 @@ export type BuiltOrder = {
 }
 
 const money = (n: number) => `$${n.toFixed(2).replace(/\.00$/, '')}`
+/** A price to the digit, as you'd type it: an order waits at exactly that one. $58.90, $63,250.5, $0.01234. */
+export function priceWords(price: string | number): string {
+  const [n, text] = [Number(price), typeof price === 'number' ? String(+price.toPrecision(12)) : price]
+  const its = (text.split('.')[1] ?? '').replace(/0+$/, '').length
+  const digits = Math.max(its, n >= 1 && n < 10_000 ? 2 : 0)
+  return `$${n.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits })}`
+}
+/** What's said when the trading key is gone and these orders at a price are still out there. null when none is. */
+export function leftWords(left: { symbol: string; price: string | number }[]): string | null {
+  if (!left.length) return null
+  const each = left.map((o, i) => `${i ? 'your' : 'Your'} ${o.symbol} order at ${priceWords(o.price)}`)
+  const which = each.length < 2 ? each[0] : `${each.slice(0, -1).join(', ')} and ${each[each.length - 1]}`
+  return `${which} couldn’t be cancelled in time, and can still fill. Cancel ${left.length === 1 ? 'it' : 'them'} on pacifica.fi with this wallet.`
+}
 const pctWord = (f: number) => `${(f * 100).toFixed(f * 100 < 1 ? 1 : 0)}%`
 const ok =(n: unknown): n is number => typeof n === 'number' && Number.isFinite(n)
 
@@ -320,6 +334,23 @@ export function buildOrder(m: MarketSpec, mark: number, o: OrderAsk, takerFee = 
   }
   return { symbol: m.symbol, side: o.side, pacSide: long ? 'bid' : 'ask', amount, mark, notional, marginUsd: o.marginUsd, leverage: o.leverage, stop, target, liquidation, worstUsd }
 }
+
+/**
+ * The price an order waits at, on the market's tick: a long never pays more than you said, a short never sells for less.
+ * Throws, in a sentence, when the price is there already: that one would fill at once, and has a button of its own.
+ */
+export function waitPrice(m: Pick<MarketSpec, 'symbol' | 'tick'>, side: Side, at: number, mark: number): string {
+  if (side !== 'long' && side !== 'short') throw new Error('Pick long or short.')
+  if (!(mark > 0)) throw new Error(`No live price for ${m.symbol} right now. Try again in a moment.`)
+  const price = ok(at) && at > 0 ? (side === 'long' ? toStep(at, m.tick) : toStepUp(at, m.tick)) : ''
+  if (!(Number(price) > 0)) throw new Error('Pick a price for your order.')
+  if (side === 'long' ? Number(price) >= mark : Number(price) <= mark) throw new Error(`${m.symbol} is at ${priceWords(toStep(mark, m.tick))} already. Open it now, or pick a price ${side === 'long' ? 'under' : 'over'} that.`)
+  return price
+}
+
+/** An order that waits is kept this long at most: the exchange takes 30 days from now, and its clock may be a little behind. */
+export const WAIT_DAYS = 30
+export const waitUntilMs = (nowMs: number) => nowMs + WAIT_DAYS * 86_400_000 - 600_000
 
 /** One tick as a share of the price: the most rounding can move a stop away from where it was asked. */
 export const tickPct = (m: Pick<MarketSpec, 'tick'>, mark: number) => (m.tick > 0 && mark > 0 ? m.tick / mark : 0)

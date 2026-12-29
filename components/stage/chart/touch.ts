@@ -14,6 +14,8 @@ export const TWICE = { ms: 320, px: 32 }
 export const TAP = 280
 /** How far above a line its words stand while a finger is on it, in pixels: there they can be read. */
 export const OVER = 42
+/** The next line has to be this far off for the words between the two, and for the row beyond them. Without that they're left out. */
+export const CLEAR = [40, 58] as const
 
 /** A place to take hold of something, and how far from it you still have it. */
 export type Grip = { hit: Hit; x: number; y: number; r: number }
@@ -99,9 +101,14 @@ export function onStep(price: number, [from, to]: [number, number], tick?: numbe
   return [n, n + 1, n - 1].map(i => Number((i * tick).toPrecision(12))).find(x => x >= from && x <= to) ?? p
 }
 
+/** Where a line of an order goes when the order goes somewhere else: as far from it as it was, as a share of its price. */
+export const carried = (line: number, from: number, to: number) => (line * to) / from
+
+/** This close to the edge of the chart, in pixels, a finger is at it. */
+export const EDGE = 16
 /** A finger held at the edge of the chart opens it further that way: by which share of its height, in dt seconds. */
 export function opening(y: number, box: Box, dt: number): { under: number; over: number } {
-  const push = (d: number) => clamp((d + 16) / 46) * 0.6 * dt
+  const push = (d: number) => clamp((d + EDGE) / 46) * 0.6 * dt
   return { under: push(y - (box.y + box.h)), over: push(box.y - y) }
 }
 

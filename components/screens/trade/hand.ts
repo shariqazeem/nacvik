@@ -8,8 +8,11 @@ import type { Side } from '@/lib/practice/math'
  * drag, so only the words that count from it listen here, and nothing else on the page renders while it moves.
  */
 export type Held = {
-  what: 'pull' | 'stop' | 'target'
+  /** `entry`: an order that waits for its price, with its stop and target along with it. */
+  what: 'pull' | 'stop' | 'target' | 'entry'
   side: Side
+  /** The price it waits for, when it does. */
+  at?: number | null
   /** Where its lines are at this moment. */
   stop: number | null
   target: number | null

@@ -9,11 +9,11 @@ import { money, signed } from '@/lib/agent/steps'
  * them (lib/push/send.ts), paced, so the web app never talks to a push service. A notice has a key, so one
  * thing is never sent twice, and a deadline after which it isn't worth sending (an ask that has expired).
  * What sends one: your agent asks, your agent opens a trade on its own, a stop or take profit fills on one
- * of its trades (or Pacifica liquidates it), and real trading stops for the day. And, for whoever asked: your setup
- * comes up, and your agent opens a practice trade on it.
+ * of its trades (or Pacifica liquidates it), an order of yours that waited at a price fills or is taken back, and real
+ * trading stops for the day. And, for whoever asked: your setup comes up, and your agent opens a practice trade on it.
  */
 
-export type NoticeKind = 'ask' | 'fill' | 'close' | 'stop' | 'hello' | 'ready' | 'setup'
+export type NoticeKind = 'ask' | 'fill' | 'close' | 'order' | 'stop' | 'hello' | 'ready' | 'setup'
 export type Notice = {
   kind: NoticeKind
   /** Once only: a second notice with the same key is dropped. */
@@ -284,6 +284,22 @@ export function readyNotice(o: { at: number; n: number; odds: string }): Notice 
 /** Its live test ended on its own: its trades, its week or its −$2 (lib/live/livetest.ts). */
 export function testNotice(o: { id: number; text: string }): Notice {
   return { kind: 'stop', key: `test:${o.id}`, title: 'Your agent’s live test is over', body: o.text.replace(/^My live test is over: (.)/, (_, c: string) => c.toUpperCase()), url: '/agent/test', until: now() + 86_400, tag: 'live-test' }
+}
+
+/**
+ * An order of yours that waited at a price: it filled, or it was taken back by anything but you (lib/live/atprice.ts has the
+ * words). `bare`: what filled has no stop yet. `after`: what became of it after all, when you had been told something else.
+ */
+export function orderNotice(o: { id: number; symbol: string; title: string; body: string; bare?: boolean; after?: boolean }): Notice {
+  return {
+    kind: o.bare ? 'stop' : 'order',
+    key: `at-price:${o.id}${o.bare ? ':stop' : o.after ? ':after' : ''}`,
+    title: o.title,
+    body: o.body,
+    url: `/trade?m=${encodeURIComponent(`pac-${o.symbol}`)}`,
+    until: now() + 6 * 3_600,
+    tag: `at-price-${o.id}`,
+  }
 }
 
 /** Real trading stopped for the day at your day stop. */

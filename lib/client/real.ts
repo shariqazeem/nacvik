@@ -8,7 +8,8 @@ import bs58 from 'bs58'
 import { useSession } from './hooks'
 import { bring } from './late'
 import { limit } from './limit'
-import { MIN_DEPOSIT, MY_BOUNDS, MY_DEFAULTS, REAL_LIMITS, WITHDRAW_FEE_USD, leastMargin, lossAtStop, marginForRisk, stopOnTick, toStep, type MyLimits } from '@/lib/live/limits'
+import { asksEvery, atServer, clockFrom, serverNow } from './readings'
+import { MIN_DEPOSIT, MY_BOUNDS, MY_DEFAULTS, REAL_LIMITS, WITHDRAW_FEE_USD, leastMargin, leftWords, lossAtStop, marginForRisk, stopOnTick, toStep, type MyLimits } from '@/lib/live/limits'
 import { sizeOut, type SizeView } from '@/lib/live/earned'
 import type { LiveTest, TestPlan } from '@/lib/live/livetest'
 
@@ -64,6 +65,36 @@ export type RealOrder = {
   kind?: 'open' | 'close'
   /** Your agent's trades, once Pacifica shows them closed: when, at what price, the result with fees, and how. */
   closed?: { at: number; exit: number | null; pnl: number | null; how: 'stop' | 'target' | 'rule' | 'liquidated' | 'settled' | 'you' | 'closed' }
+}
+/** An order of yours that waits at a price, or one that was over in the last ten minutes. */
+export type RealAtPrice = {
+  id: number
+  symbol: string
+  side: 'long' | 'short'
+  /** Where it fills: a long at this price or lower, a short at this price or higher. */
+  price: number
+  marginUsd: number
+  leverage: number
+  notional: number
+  stop: number
+  target: number | null
+  /** The loss if it fills and its stop does, with the fees. It counts in the day for as long as it waits. */
+  worstUsd: number
+  at: number
+  /** It waits until then (Unix seconds), about 30 days. */
+  expiresAt: number
+  /** How much of it has filled, from 0 to 1. What has filled is a position of yours. */
+  filled: number
+  /**
+   * `sending`: on its way to the exchange. `unsure`: the exchange never confirmed it, and what became of it is being looked
+   * up. `waiting`. `filling`: part of it has filled, and the rest waits a minute more. `leaving`: it's being cancelled.
+   * Over: `filled`, `part` (the rest was cancelled), `cancelled`, `expired`, `failed` (it never waited there).
+   */
+  is: 'sending' | 'unsure' | 'waiting' | 'filling' | 'leaving' | 'filled' | 'part' | 'cancelled' | 'expired' | 'failed'
+  /** The same in a sentence, with why. */
+  words: string
+  /** When it was over (Unix seconds); null while it isn't. */
+  endedAt: number | null
 }
 export type RealProposal = {
   id: number
@@ -135,6 +166,8 @@ export type RealView = {
   today: { pnl: number | null; stopped: boolean; mineStopped: boolean; stopUsd: number | null; agentStopUsd: number }
   positions: RealPosition[]
   orders: RealOrder[]
+  /** Your orders that wait at a price, newest first, then the ones that were over in the last ten minutes. A market has one at most, and takes no other order while it waits. */
+  atPrice: RealAtPrice[]
   /** Markets the server is working on an order for right now. It may have no line in `orders` yet, so nobody can say it didn't go. */
   placing?: string[]
   /** When this browser asked for this reading (ms): what was sent well before that, the server knows of. */
@@ -212,17 +245,14 @@ async function getView(): Promise<RealView> {
   }
   const body = await r.json().catch(() => ({}))
   if (!r.ok) throw new Error((body as { error?: string }).error ?? 'Real money didn’t load. Try again.')
-  // Its answer says what time it is there, to the second.
-  const there = Date.parse(r.headers.get('date') ?? '')
-  if (Math.abs(there - serverNow()) > 1_500) ahead = there - Date.now()
-  return { ...(body as RealView), askedAt, day: dayOf(askedAt + ahead) }
+  clockFrom(r.headers.get('date'))
+  // A server from before orders could wait at a price says nothing of them.
+  return { ...(body as RealView), atPrice: (body as Partial<RealView>).atPrice ?? [], askedAt, day: dayOf(atServer(askedAt)) }
 }
 
 const DAY = 86_400_000
 const dayOf = (ms: number) => Math.floor(ms / DAY)
-/** How far the server's clock is ahead of this one (ms): a day ends at 00:00 UTC there, whatever it says here. */
-let ahead = 0
-export const serverNow = () => Date.now() + ahead
+export { serverNow }
 
 /** A reading from the day before says nothing about today: not what it came to, and not that it has stopped. */
 export const onDay = (r: RealView, day: number): RealView => (r.day == null || r.day === day ? r : { ...r, today: { ...r.today, pnl: null, stopped: false, mineStopped: false, stopUsd: null } })
@@ -275,9 +305,7 @@ export function useReal(): UseQueryResult<RealView> {
     enabled: !session.isLoading,
     staleTime: 5_000,
     select: useCallback((r: RealView) => onDay(r, day), [day]),
-    // Every 3 seconds while a trade is open (the server reads it from Pacifica's live stream), else every 10; and at once
-    // when a new day begins.
-    refetchInterval: ({ state: { data: r } }) => (r?.state !== 'open' ? 60_000 : r.day != null && r.day !== day ? 1_000 : r.positions.length ? 3_000 : 10_000),
+    refetchInterval: ({ state: { data: r } }) => asksEvery(r, day),
   })
 }
 
@@ -340,9 +368,9 @@ const NOBODY = 'Nobody could say whether it went through. Your account will show
 /**
  * Sends it, and says how it ended: never a guess. No answer isn't a no, because it may have gone through all the same. Then
  * your account is read until it shows it (`so`), or until a reading asked for after `over` (ms from now), when nothing of
- * it can arrive any more, still doesn't: then it's a no, in the words of `no`.
+ * it can arrive any more, still doesn't: then it's a no, in the words of `no`, unless that says our server is still at it.
  */
-async function sure<T>(what: Asked, send: () => Promise<T>, o: { so: (r: RealView) => T | null; no: (r: RealView) => Error; over?: number; whose?: string; answered?: (e: CallError) => boolean }): Promise<T> {
+async function sure<T>(what: Asked, send: () => Promise<T>, o: { so: (r: RealView) => T | null; no: (r: RealView) => Error | null; over?: number; whose?: string; answered?: (e: CallError) => boolean }): Promise<T> {
   const went = Date.now()
   isAt(what, 'asked')
   try {
@@ -359,7 +387,8 @@ async function sure<T>(what: Asked, send: () => Promise<T>, o: { so: (r: RealVie
       if (r.state !== 'open' || r.wallet !== (whose ??= r.wallet ?? undefined)) throw new MoneyError(NOBODY, true)
       const yes = o.so(r)
       if (yes != null) return yes
-      if (r.askedAt! >= last) throw o.no(r)
+      const no = r.askedAt! >= last ? o.no(r) : null
+      if (no) throw no
     }
     await sleep(i < 40 ? 1_500 : 10_000)
   }
@@ -454,6 +483,32 @@ export type RealOrderAsk = {
 export async function placeRealOrder(o: RealOrderAsk): Promise<{ orderId: number | null; fill: number | null; check: PriceCheckOut }> {
   try {
     return await call<{ orderId: number | null; fill: number | null; check: PriceCheckOut }>({ action: 'order', ...o })
+  } finally {
+    refresh()
+  }
+}
+
+/**
+ * An order of yours that waits on the exchange at `price`, with its stop and take profit, until the market comes to it: a
+ * long under the market's price, a short over it, for about 30 days. Everything `placeRealOrder` checks is checked here
+ * too, at that price, and a stop or take profit given as a distance counts from it. Resolves once the exchange has it;
+ * `id` is its own among `RealView.atPrice`, which says from then on what it's doing and what became of it.
+ */
+export async function placeAtPrice(o: RealOrderAsk & { price: number }): Promise<{ id: number; orderId: number | null }> {
+  try {
+    return await call<{ id: number; orderId: number | null }>({ action: 'at-price', ...o })
+  } finally {
+    refresh()
+  }
+}
+
+/** What became of an order at a price when you cancelled it. `leaving`: that isn't known yet, and the account's next readings say it. */
+export type CancelledAtPrice = { became: 'cancelled' | 'filled' | 'part' | 'expired' | 'failed' | 'leaving'; words: string }
+
+/** Cancels an order of yours that waits at a price, by its `id`, and says what became of it: all or some of it can have filled first. */
+export async function cancelAtPrice(id: number): Promise<CancelledAtPrice> {
+  try {
+    return await call<CancelledAtPrice>({ action: 'cancel-at-price', id })
   } finally {
     refresh()
   }
@@ -588,18 +643,24 @@ export async function answerProposal(id: number, answer: 'place' | 'skip'): Prom
 /**
  * Deletes the trading key (our only copy) and turns your agent off. Pacifica documents no revoke, so this
  * is the whole of it: Nacvik can't place orders until you approve a new key. Positions stay open, with
- * their stops on Pacifica. No signature needed.
+ * their stops on Pacifica. Orders that wait at a price are cancelled first: `left` names the ones the exchange didn't
+ * confirm in time, in a sentence, and is null when there are none. No signature needed.
  */
-export async function takeKeyBack(): Promise<void> {
+export async function takeKeyBack(): Promise<{ left: string | null }> {
   return one('key', async () => {
     const shown = showMode('off')
     try {
-      await sure('key', () => call({ action: 'take-back' }), {
-        so: r => !r.key.bound || null,
-        no: () => new MoneyError('Your trading key is still on: taking it back didn’t go through. Try again.'),
+      const { left } = await sure<{ left?: string | null }>('key', () => call({ action: 'take-back' }), {
+        // Whatever still waits then couldn't be cancelled first, and nobody has said so yet.
+        so: r => (r.key.bound ? null : { left: leftWords(r.atPrice.filter(o => o.endedAt == null)) }),
+        // The key goes last, once the orders that wait at a price are cancelled.
+        no: r => (r.atPrice.some(o => o.is === 'leaving') ? null : new MoneyError('Your trading key is still on: taking it back didn’t go through. Try again.')),
+        // What has just filled gets its stop before the key goes, and that shows nowhere here.
+        over: 12_000,
       })
       shown.settle()
       showNow(r => ({ ...r, key: { bound: false, boundAt: null, agentWallet: null } }))
+      return { left: left ?? null }
     } catch (e) {
       shown.undo()
       throw e

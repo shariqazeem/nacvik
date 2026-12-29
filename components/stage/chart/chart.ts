@@ -11,7 +11,7 @@ import { clamp, mix, priceTicks, priceWords, smooth, timeTicks } from './scale'
 import { bounce, Shown, Spring } from './spring'
 import { sameSpan, Stand } from './stand'
 import type { Studies } from './studies'
-import { best, boundsOf, drawn, HOLD, hitOf, markKey, movedTo, onStep, OVER, partAt, partsOf, pulled, SLOP, spotAt, TAP, TWICE, twoPoints, under, whole, type Drawn, type Grip, type Rail } from './touch'
+import { best, boundsOf, carried, CLEAR, drawn, EDGE, HOLD, hitOf, markKey, movedTo, onStep, OVER, partAt, partsOf, pulled, SLOP, spotAt, TAP, TWICE, twoPoints, under, whole, type Drawn, type Grip, type Rail } from './touch'
 import { SIZE_MS, type Band, type Box, type Chart, type ChartEvent, type ChartIn, type Handle, type Hit, type How, type Level, type Look, type Mark, type MarkPart, type OnChart, type Part, type Phase, type Press, type Side, type Size, type Spot, type Turn } from './types'
 
 /**
@@ -60,6 +60,8 @@ type Hand = Down &
 const BARE = 1_500
 /** This far above or below where a trade ended (px), the price has gone somewhere else. */
 const AWAY = 44
+/** The words at a line reach this far beyond it (px). */
+const WORDS = 30
 /** Which trade it is, on its own page as on this one. */
 const tradeKey = (t: OnChart) => String(t.id ?? `${t.by} ${t.openedAt}`)
 
@@ -115,6 +117,11 @@ class StageChart implements Chart {
   private again: ReturnType<typeof setTimeout> | undefined
   /** How far it has dipped by itself, in this picture. */
   private dip = 0
+  /**
+   * An order that waits for a price is moved whole: where its lines were when it was taken hold of, for its stop and its
+   * target to stay as far from it. `seen`: its stop was in the picture then, and stays in it. `at`: where it was put last.
+   */
+  private along: { entry: number; stop: number | null; target: number | null; seen: boolean; at: number } | null = null
   /** How high it was in the picture before this one, and how much of that way is left. */
   private from: number | null = null
   private leap = new Spring(0, 9, 0.05)
@@ -375,7 +382,7 @@ class StageChart implements Chart {
   private takeTrade(atOnce = false) {
     // While the dot is pulled, the trade is what the pull makes of it.
     if (this.hand?.what === 'pull') return
-    this.lines.take(this.given?.trade ?? null, this.clock(), atOnce, this.hand?.what === 'line' ? this.hand.part : null)
+    this.lines.take(this.given?.trade ?? null, this.clock(), atOnce, this.hand?.what !== 'line' ? NONE : this.along ? PARTS : [this.hand.part])
   }
 
   // ================================================================ one frame
@@ -432,7 +439,7 @@ class StageChart implements Chart {
     const { s, hand: h, lines, given: g } = this
     if (h && (h.what === 'pull' || h.what === 'line' || h.what === 'mark' || h.what === 'draw' || h.what === 'measure') && Number.isFinite(s.lo.x)) {
       const reaching = (h.what === 'pull' && h.side != null) || (h.what === 'line' && h.began)
-      if (!s.against(reaching ? h.y : null, dt, this.opened * 8)) return false
+      if (!s.against(reaching ? this.edgeOf(h.y) : null, dt, this.opened * 8)) return false
       // The finger is still, and the prices under it aren't.
       this.v = s.see()
       if (h.what === 'pull') this.pullTo('move')
@@ -700,7 +707,7 @@ class StageChart implements Chart {
   }
   private canPull() {
     const t = this.given?.trade
-    return !!this.given?.pull && this.works && !!this.given.price && this.s.cs.length > 0 && (!t || t.kind === 'draft')
+    return !!this.given?.pull && this.works && !!this.given.price && this.s.cs.length > 0 && (!t || t.kind === 'draft' || t.kind === 'order')
   }
 
   handles(): Handle[] {
@@ -750,6 +757,9 @@ class StageChart implements Chart {
         })
       }
     }
+    // The words at the price an order waits for stand between that and its target.
+    const [entry, goal] = [out.find(q => q.key === 'entry'), out.find(q => q.key === 'target')]
+    if (entry && goal && !entry.covered) entry.gap = Math.abs(entry.y - goal.y)
     // What stands over a finger goes first: a handle beside the way isn't cut in two by it, and other words aren't under it.
     const over = out.find(q => q.covered)
     for (const q of over ? out : []) {
@@ -777,7 +787,7 @@ class StageChart implements Chart {
   /** How high the words of your trade's lines stand: what each would make or lose, and the row beyond it. As Handles.tsx puts them. */
   private wordsAt(): number[] {
     const rows = this.given?.rows ? [0, 19] : [0]
-    return this.handles().flatMap(q => (q.trade && q.key !== 'entry' && q.a > 0.1 ? rows.map(more => q.y + (q.below ? 1 : -1) * ((q.covered ? OVER : 25) + more)) : []))
+    return this.handles().flatMap(q => (q.trade && (q.key !== 'entry' || q.trade.kind === 'order') && q.a > 0.1 ? rows.filter((_, i) => (q.gap ?? Infinity) >= CLEAR[i]!).map(more => q.y + (q.below ? 1 : -1) * ((q.covered ? OVER : 25) + more)) : []))
   }
 
   /** A finger is on this line, so its words stand over that. */
@@ -923,6 +933,7 @@ class StageChart implements Chart {
       if (!this.lines.has(hit.part)) return false
       const { x } = this.lines.of[hit.part].p
       this.hand = { ...base, what: 'line', part: hit.part, off: e.y - v.y(x), began: false, was: x }
+      this.takeAlong(hit.part)
     } else if (hit?.on === 'mark' && hit.part) {
       const mark = this.saved.find(m => m.id === hit.id)
       if (!mark) return false
@@ -1075,7 +1086,38 @@ class StageChart implements Chart {
     const under = v.price(h.y - h.off)
     const price = onStep(this.given?.catch?.(h.part, under) ?? under, boundsOf(t, h.part, this.given?.price ?? null), t.tick)
     this.lines.put(h.part, price)
-    this.say({ what: 'line', phase, part: h.part, price })
+    this.goAlong(price)
+    this.lineSays(phase, h.part, price)
+  }
+  private takeAlong(part: Part) {
+    const { lines, v } = this
+    const { stop, target, entry } = lines.of
+    if (part !== 'entry' || lines.t?.kind !== 'order') return void (this.along = null)
+    const y = v && lines.has('stop') ? v.y(stop.p.x) : null
+    // On a very low chart its stop is at the edge from the start. There only the finger opens it, or the price under a hand that keeps still would go on by itself.
+    const clear = WORDS + EDGE
+    this.along = { entry: entry.p.to, stop: lines.has('stop') ? stop.p.to : null, target: lines.has('target') ? target.p.to : null, seen: y != null && y > v!.box.y + clear && y < v!.box.y + v!.box.h - clear, at: entry.p.to }
+  }
+  private goAlong(price: number, glide = false) {
+    const { along, lines } = this
+    if (!along) return
+    along.at = price
+    for (const k of ['stop', 'target'] as const) {
+      const was = along[k]
+      if (was != null) lines.put(k, onStep(carried(was, along.entry, price), [0, Infinity], lines.t?.tick), glide)
+    }
+  }
+  private lineSays(phase: Phase, part: Part, price: number) {
+    const { along, lines } = this
+    const to = (k: 'stop' | 'target') => (along?.[k] == null ? null : lines.of[k].p.to)
+    this.say({ what: 'line', phase, part, price, ...(along && { stop: to('stop'), target: to('target') }) })
+  }
+  /** What comes to the edge of the prices first: the finger, or the stop that goes along with it, and the words on that. */
+  private edgeOf(y: number): number {
+    const { v, along, lines } = this
+    if (!v || !along?.seen) return y
+    const at = v.y(lines.of.stop.p.x)
+    return lines.t?.side === 'long' ? Math.max(y, at + WORDS) : Math.min(y, at - WORDS)
   }
   /** What you're drawing, for the chart and for the page. */
   private sketch(phase: Phase) {
@@ -1115,11 +1157,15 @@ class StageChart implements Chart {
     else if (h.what === 'read') this.stopReading()
     else if (h.what === 'pull') this.release(h, lost)
     else if (h.what === 'line' && h.began) {
-      const { x } = this.lines.of[h.part].p
-      if (lost) this.lines.putBack(h.part, h.was)
-      else this.lines.leave(this.clock())
+      const { lines, along } = this
+      const { x } = lines.of[h.part].p
+      if (lost) {
+        lines.putBack(h.part, h.was)
+        for (const k of ['stop', 'target'] as const) if (along?.[k] != null) lines.putBack(k, along[k])
+      } else lines.leave(this.clock())
       this.wakeIn(CATCH_UP)
-      this.say({ what: 'line', phase: lost ? 'cancel' : 'end', part: h.part, price: lost ? h.was : x })
+      this.lineSays(lost ? 'cancel' : 'end', h.part, lost ? h.was : x)
+      this.along = null
     } else if (h.what === 'line') {
       // Held for a while without moving isn't a tap: you thought better of it.
       if (!lost && e.t - h.t0 < TAP * 2) this.say({ what: 'tap', part: h.part })
@@ -1260,11 +1306,15 @@ class StageChart implements Chart {
       if (!by.end) {
         const { tick } = lines.t!
         const far = tick && Math.abs(share * price) < tick ? Math.sign(share) * tick : share * price
+        // One key after another moves the order from where the first one found it.
+        if (part !== 'entry' || this.along?.at !== l.p.to) this.takeAlong(part)
         lines.put(part, onStep(l.p.to + far, boundsOf(lines.t!, part, price), tick), true)
+        this.goAlong(l.p.to, true)
         lines.leave(this.clock())
         this.wakeIn(CATCH_UP)
       }
-      this.say({ what: 'line', phase: by.end ? 'end' : 'move', part, price: l.p.to })
+      this.lineSays(by.end ? 'end' : 'move', part, l.p.to)
+      if (by.end) this.along = null
       return this.wake()
     }
     if (hit?.on !== 'mark' || !hit.part) return

@@ -172,8 +172,8 @@ export type ChartEvent =
   | { what: 'wake' }
   /** The dot is pulled: down is long, up is short, and it's the stop. `side` is null this close to the price. By keyboard there's no `stop`: you choose. */
   | { what: 'pull'; phase: Phase; side: Side | null; stop: number | null; target: number | null }
-  /** One of the trade's lines moves. */
-  | { what: 'line'; phase: Phase; part: Part; price: number }
+  /** One of the trade's lines moves. With the price an order waits for, its stop and its target went along to here. */
+  | { what: 'line'; phase: Phase; part: Part; price: number; stop?: number | null; target?: number | null }
   /** One of its lines was tapped and not moved: by a finger, a mouse, or Enter. */
   | { what: 'tap'; part: Part }
   /** A mark of yours moves: `to` is what changed, as it's saved. */
@@ -215,6 +215,8 @@ export type Handle = {
   covered: boolean
   /** Pixels from it to the chart's numbers. Words that need more than that begin further left. */
   room: number
+  /** How far off the next line is that its words could lie on. Without it there's none on that side. */
+  gap?: number
   /** On its way out, with its last words: nobody can take hold of it any more. */
   gone?: boolean
   /** A line's trade as it is right now, also while a pull is still making it: what the words count from. */
