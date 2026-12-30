@@ -4,9 +4,29 @@
 .nv .read .point { position: absolute; pointer-events: auto }
 .nv .read .aside b { color: var(--ink); font-weight: 600 }
 
+.nv .read .coins { display: block; margin-top: 2px }
+/* what could be luck, under what's more than that */
+.nv .read .maybe { margin: 14px 0 0; font-size: var(--xs); font-weight: 500; letter-spacing: 0; line-height: 1.3; color: var(--grey) }
+.nv .read .maybe + .rows { margin-top: 0 }
+.nv .read .yours { margin-top: 10px }
+.nv .read .picks .row { scroll-margin-bottom: 26px }
+
+@media (min-width: 760px) {
+  /* More of it than the window is tall: the list scrolls, and its button stays. */
+  .nv .read[data-is=all] .who { flex: 0 1 auto; min-height: 0; margin: 0 -12px; padding: 0 12px 24px; overflow: auto; overscroll-behavior: contain; scrollbar-width: none; pointer-events: auto; -webkit-mask-image: linear-gradient(#000 calc(100% - 22px), transparent); mask-image: linear-gradient(#000 calc(100% - 22px), transparent) }
+  .nv .read[data-is=all] .do { padding-top: 0 }
+}
+@media (min-width: 760px) and (max-height: 699px) { .nv .read .coins { display: inline } }
 @media (max-width: 759px) {
   /* its title and the small ring on one line, the wire, the words, the button */
   .nv .read .who { position: static }
   .nv .read .who h1 { position: absolute; left: 20px; top: 74px; margin: 0; font-size: var(--l); letter-spacing: -.04em; line-height: 1 }
   .nv .read .lead { margin-top: 0; font-size: 16.5px }
+  .nv .read .picks .row { scroll-margin-bottom: calc(var(--foot) + 92px) }
+  /* All of it is read: the words keep a place of their own under the wire, and go on below the button when there are more. */
+  .nv .read[data-is=all] { padding-top: max(292px, calc(158px + 21vh)) }
+  .nv .read[data-is=all]::before { display: none }
+  .nv .read[data-is=all] .do { position: sticky; bottom: 0; margin: auto -20px calc(var(--foot) * -1); width: auto; padding: 34px 20px var(--foot); background: linear-gradient(transparent 4px, var(--paper) 30px); pointer-events: none }
+  .nv .read[data-is=all] .do > * { pointer-events: auto }
+  .nv:has(.read[data-is=all]) .top { background: linear-gradient(var(--paper) 78%, transparent) }
 }

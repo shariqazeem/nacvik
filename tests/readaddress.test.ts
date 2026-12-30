@@ -175,6 +175,9 @@ test('an address with trades is read whole: its trades, its net after fees, what
   assert.equal(r.markets, 2)
   assert.equal(r.first, T0)
   assert.equal(r.needed, 0)
+  // Six trades fall 64 ways.
+  const { better, asWell } = r.coins!
+  assert.ok(better < asWell && asWell <= 1 && Number.isInteger(better * 64) && Number.isInteger(asWell * 64), `${better} ${asWell}`)
   assert.ok(r.rules.length > 0 && r.rules.length <= 4)
   assert.ok(r.mistakes.length > 0 && r.mistakes.every(f => f.impact < 0))
   assert.ok(r.best.every(f => f.impact > 0))

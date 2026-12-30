@@ -4,7 +4,7 @@ import { useSearchParams } from 'next/navigation'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useHx } from '@/components/app/state'
 import { useRing, useStage } from '@/components/stage'
-import { Btn, cash, cx, Do, Go, Main, Money, Page, Row, Rows, Switch, TextLink, tone, useTo, X } from '@/components/ui/kit'
+import { Btn, cash, cx, Do, Go, Main, Money, Page, Row, Rows, Switch, TextLink, tone, useInto, useTo, X } from '@/components/ui/kit'
 import type { Change } from '@/lib/agent/adapt'
 import { countAfter, sameEdit } from '@/lib/agent/edit'
 import { heldWords, times } from '@/lib/agent/held'
@@ -257,17 +257,10 @@ const Words = ({ said: [before, value, after], turns }: { said: Said; turns: boo
   </>
 )
 
-/** What's inside an open one. On a small screen it may open below the edge: then the page goes there. */
+/** What's inside an open one. */
 function Inside({ id, open, children }: { id: string; open: boolean; children: ReactNode }) {
   const el = useRef<HTMLDivElement>(null)
-  const was = useRef(open)
-  useEffect(() => {
-    const now = open && !was.current
-    was.current = open
-    if (!now) return
-    const wait = setTimeout(() => el.current?.closest('.row')?.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }), 380)
-    return () => clearTimeout(wait)
-  }, [open])
+  useInto(open, () => el.current?.closest('.row'))
   return (
     <div className="inside" ref={el} data-inside={id}>
       {children}

@@ -1,10 +1,8 @@
+import { strongest } from '@/lib/agent/chance'
 import type { Finding } from '@/lib/agent/learn'
 
-/** What pays and what costs in someone's trades, most first. What made or lost nothing isn't worth a line. */
-export function foundIn(l: { best: Finding[]; mistakes: Finding[] } | null | undefined): [pays: Finding[], costs: Finding[]] {
-  if (!l) return [[], []]
-  return [l.best.filter(f => f.impact > 0.005).sort((a, b) => b.impact - a.impact), l.mistakes.filter(f => f.impact < -0.005).sort((a, b) => a.impact - b.impact)]
-}
+/** What pays and what costs in someone's trades: what's more than luck before what could be, most first. */
+export const foundIn = (l: { best: Finding[]; mistakes: Finding[] } | null | undefined, most?: number): [pays: Finding[], costs: Finding[]] => (l ? [strongest(l.best, 1, most), strongest(l.mistakes, -1, most)] : [[], []])
 
 /** After the number of trades it's about. The learner's own titles speak to one person ("Your longs lost"); these are about anyone's trades. */
 const ABOUT: Record<string, string | ((f: Finding) => string)> = {

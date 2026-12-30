@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { LUCK, chanceOf, luckSays, saidOf, sure } from '../lib/agent/chance'
+import { LUCK, byWeight, chanceOf, coinSays, coinsOf, luckSays, saidOf, sure } from '../lib/agent/chance'
 import { learn, noteFor, sourceOf, theirSource, MIN_TRADES } from '../lib/agent/learn'
 import type { Position } from '../lib/practice/book'
 
@@ -59,6 +59,52 @@ test('what lost by more than luck becomes a rule, and so does what is dangerous 
   assert.ok(s.stopPct > 0 && s.targetPct >= 1.5 * s.stopPct)
   assert.ok(s.rules.some(r => r.includes('chasing')))
   assert.ok(s.rules.some(r => r.includes('high-leverage')))
+})
+
+test('had a coin decided every trade, for the same money and the same fees: how often it would come to this much', () => {
+  const of = (...pnl: number[]) => pnl.map(x => ({ pnl: x, fee_open: 0, fee_close: 0 }))
+  // Five won: none of the 32 ways does better, and one as well. Five lost: every way does as well, and all but one better.
+  assert.deepEqual(coinsOf(of(1, 1, 1, 1, 1)), { better: 0, asWell: 1 / 32 })
+  assert.deepEqual(coinsOf(of(-1, -1, -1, -1, -1)), { better: 31 / 32, asWell: 1 })
+  // Two of five won, all of the same size: 16 of the 32 ways win three or more, and 10 win two as well.
+  assert.deepEqual(coinsOf(of(1, -1, 1, -1, -1)), { better: 16 / 32, asWell: 26 / 32 })
+  // One big one is worth more than how many: a way does as well when it wins that one and two of the five small ones.
+  assert.deepEqual(coinsOf(of(9, 1, 1, -1, -1, -1)), { better: 16 / 64, asWell: 26 / 64 })
+  // What it moved, before the fees: they're paid whichever way it falls. Of five that moved $1 for you and cost $0.40 each, one way does as well.
+  assert.deepEqual(coinsOf([1, 1, 1, 1, 1].map(() => ({ pnl: 0.6, fee_open: 0.2, fee_close: 0.2 }))), { better: 0, asWell: 1 / 32 })
+  assert.deepEqual(coinsOf([1, 1, 1, 1, 1].map(() => ({ pnl: -0.4, fee_open: 0.2, fee_close: 0.2 }))), { better: 0, asWell: 1 }, 'nothing moved, so every coin comes to the same')
+  assert.equal(coinsOf(of(5, 5, 5, 5)), null, 'four trades say nothing')
+  const ways = (n: number, k: number): number => (k ? (ways(n - 1, k - 1) * n) / k : 1)
+  const exact = (k: number, n: number) => Array.from({ length: n + 1 - k }, (_, i) => Math.round(ways(n, k + i))).reduce((a, b) => a + b) / 2 ** n
+  const won = (k: number, n: number) => of(...Array.from({ length: n }, (_, i) => (i < k ? 1 : -1)))
+  // Up to fifteen trades every way is looked at: seven or more of fifteen.
+  assert.deepEqual(coinsOf(won(7, 15)), { better: exact(8, 15), asWell: exact(7, 15) })
+  // Beyond that they're flipped ten thousand times, the same way each time it's asked, and close to what it comes to.
+  const flipped = coinsOf(won(9, 20))!
+  assert.ok(Math.abs(flipped.asWell - exact(9, 20)) < 0.015, `${flipped.asWell} for ${exact(9, 20)}`)
+  assert.ok(Math.abs(flipped.better - exact(10, 20)) < 0.015, `${flipped.better} for ${exact(10, 20)}`)
+  assert.deepEqual(coinsOf(won(9, 20)), flipped)
+  assert.deepEqual(coinsOf(won(30, 30)), { better: 0, asWell: 1 / 10_001 }, 'never none at all')
+  const say = (better: number, asWell = better) => coinSays({ better, asWell })
+  assert.deepEqual([coinSays(null), say(1), say(0.995), say(0.99), say(0.634), say(0.5, 0.81), ...[0.5, 0.312, 0.051, 0.05, 0.031, 0.01, 0.0005].map(x => say(x))], [
+    '',
+    'Coin flips would do better almost every time.',
+    'Coin flips would do better almost every time.',
+    'Coin flips would do better 99% of the time.',
+    'Coin flips would do better 63% of the time.',
+    // Half of them do better, and many exactly as well: what's said is true of each.
+    'Coin flips would do this well 81% of the time.',
+    'Coin flips would do this well 50% of the time.',
+    'Coin flips would do this well 31% of the time.',
+    'Coin flips would do this well 5% of the time.',
+    'Coin flips would do this well 5% of the time. That’s more than luck.',
+    'Coin flips would do this well 3% of the time. That’s more than luck.',
+    'Coin flips would do this well 1% of the time. That’s more than luck.',
+    'Coin flips would do this well less than 1% of the time. That’s more than luck.',
+  ])
+  // What says something comes first, the most money first; what can't be asked of luck says something.
+  const f = (impact: number, luck?: number) => ({ impact, luck })
+  assert.deepEqual([f(9, 0.4), f(-3, 0.02), f(2), f(-20, 0.06), f(-4)].sort(byWeight).map(x => x.impact), [-4, -3, 2, -20, 9])
 })
 
 test('could it be luck: as many trades picked by chance, and how often they come out as badly', () => {

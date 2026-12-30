@@ -1,6 +1,6 @@
 'use client'
 
-import { useId, useState, type MouseEvent, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import { cx } from './cx'
 import { useFold } from './fold'
 import { Go } from './Go'
@@ -40,6 +40,20 @@ export function Door({ children, short, lead, href, onPress }: { children: React
       )}
     </li>
   )
+}
+
+/** What opens in place may open below the edge, or behind a button that stays there: once it's open, its row is brought into view. */
+export function useInto(open: unknown, row: () => Element | null | undefined) {
+  const find = useRef(row)
+  find.current = row
+  const was = useRef(open)
+  useEffect(() => {
+    const now = open && open !== was.current
+    was.current = open
+    if (!now) return
+    const wait = setTimeout(() => find.current()?.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }), 380)
+    return () => clearTimeout(wait)
+  }, [open])
 }
 
 /** Something that comes later. It opens smoothly, and what's around it makes room for it. */

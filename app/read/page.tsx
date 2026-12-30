@@ -3,7 +3,7 @@ import { shared } from '@/lib/share'
 
 export const metadata = shared({
   title: 'Read any trader',
-  description: 'Paste a Solana address that trades on Pacifica. See how it trades, what makes it money and what costs it. No wallet, and nothing is saved.',
+  description: 'Paste a Solana address that trades on Pacifica. See how it trades, and how much of it could be luck. No wallet, and nothing is saved.',
   path: '/read',
 })
 

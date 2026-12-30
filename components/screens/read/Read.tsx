@@ -1,12 +1,13 @@
 'use client'
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useAccount } from '@/components/app/account'
 import { useHx } from '@/components/app/state'
 import { Beside, idOf, stage, useStage, type RingIn } from '@/components/stage'
-import { Btn, Do, Main, Money, Page, Row, Rows, Side, TextLink, Tip, vars, Who, Whole } from '@/components/ui/kit'
+import { Btn, Do, Main, Money, Page, Row, Rows, Side, TextLink, Tip, useInto, vars, Who, Whole } from '@/components/ui/kit'
 import { useSignIn } from '@/components/wallet/Wallet'
-import { saidOf } from '@/lib/agent/chance'
+import { coinSays, LUCK, saidOf, sure } from '@/lib/agent/chance'
+import type { Finding } from '@/lib/agent/learn'
 import { useEarly } from '@/lib/client/early'
 import { useExample } from '@/lib/client/example'
 import { usd } from '@/lib/client/format'
@@ -20,8 +21,9 @@ import './read.css'
 
 /**
  * Read any trader: paste an address that trades on Pacifica, and its trades are read one by one into a ring, the way your
- * agent reads yours. What came of them is beside it, and what pays and what costs, most first; press one to see which
- * trades it's about. It needs no wallet, and nothing is saved.
+ * agent reads yours. What came of them is beside it, how often coin flips would do as well, and what pays and what costs:
+ * what's more than luck first, then what could be. Press one to see which trades it's about. It needs no wallet, and
+ * nothing is saved.
  */
 export function Read() {
   const { v } = useHx()
@@ -106,7 +108,7 @@ export function Read() {
                 trader
               </h1>
               <p className="lead">
-                <Whole>How they trade, from their own trades. No wallet needed.</Whole>
+                <Whole>How they trade, and how much of it could be luck. No wallet needed.</Whole>
               </p>
             </>
           ) : state.is === 'reading' ? (
@@ -119,7 +121,17 @@ export function Read() {
               </p>
             </>
           ) : (
-            <Trades known={state.known} n={n} title={title} open={open} setOpen={setOpen} />
+            <Trades known={state.known} n={n} title={title} open={open} setOpen={setOpen}>
+              {all && !mine && state.known.who && (
+                <p className="sub yours">
+                  Yours?{' '}
+                  <TextLink onPress={v.connect} onPointerEnter={warm} onFocus={warm}>
+                    Connect your wallet
+                  </TextLink>
+                  {' and your agent starts from them.'}
+                </p>
+              )}
+            </Trades>
           )}
         </Who>
         <Do>
@@ -168,15 +180,6 @@ export function Read() {
             </Main>
           ) : (
             <>
-              {all && !mine && state.known.who && (
-                <p className="aside left">
-                  Yours?{' '}
-                  <TextLink onPress={v.connect} onPointerEnter={warm} onFocus={warm}>
-                    Connect your wallet
-                  </TextLink>
-                  {' and your agent starts from them.'}
-                </p>
-              )}
               <Main>
                 {!mine && <Btn href="/agent">Train your own</Btn>}
                 <Btn soft={!mine} onPress={another} data-go="another">
@@ -201,9 +204,10 @@ function where({ waits, at, fills }: On) {
 }
 
 /** What came of them, and what they show. */
-function Trades({ known, n, title, open, setOpen }: { known: Known; n: number; title: React.RefObject<HTMLHeadingElement | null>; open: string | null; setOpen: (key: string | null) => void }) {
-  const { trades, wins, net, found, markets, first, fills, complete } = known
+function Trades({ known, n, title, open, setOpen, children }: { known: Known; n: number; title: React.RefObject<HTMLHeadingElement | null>; open: string | null; setOpen: (key: string | null) => void; children: ReactNode }) {
+  const { trades, wins, net, coins, found, markets, first, fills, complete } = known
   const all = n >= trades.length
+  useInto(open, () => title.current?.closest('.who')?.querySelector('[aria-expanded=true]')?.closest('.row'))
   if (!trades.length)
     return (
       <>
@@ -215,6 +219,18 @@ function Trades({ known, n, title, open, setOpen }: { known: Known; n: number; t
       </>
     )
   const words = `${n.toLocaleString('en-US')} ${n === 1 ? 'trade' : 'trades'}`
+  const list = (fs: Finding[]) => (
+    <Rows className="picks">
+      {fs.map(f => (
+        <Row key={f.key} words={theirs(saysOf(f))} right={<Money n={f.impact} />} open={open === f.key} onOpen={is => setOpen(is ? f.key : null)} data-found={f.key}>
+          <p>{theirs(saidOf(f))}</p>
+        </Row>
+      ))}
+    </Rows>
+  )
+  const [clear, maybe] = [found.filter(sure), found.filter(f => !sure(f))]
+  // Where coin flips do as well, that says it already.
+  const promise = !coins || coins.asWell <= LUCK
   return (
     <>
       <h1 ref={title} tabIndex={-1} className="num" style={vars({ '--n': `${trades.length.toLocaleString('en-US')} trades`.length })}>
@@ -224,25 +240,25 @@ function Trades({ known, n, title, open, setOpen }: { known: Known; n: number; t
         {all ? (
           <>
             {wins} won, <Money n={net} /> after fees.
+            {coins && <span className="coins"> {coinSays(coins)}</span>}
           </>
         ) : (
           'Reading them, one by one.'
         )}
       </p>
-      {all && found.length > 0 && (
-        <Rows className="picks">
-          {found.map(f => (
-            <Row key={f.key} words={theirs(saysOf(f))} right={<Money n={f.impact} />} open={open === f.key} onOpen={is => setOpen(is ? f.key : null)} data-found={f.key}>
-              <p>{theirs(saidOf(f))}</p>
-            </Row>
-          ))}
-        </Rows>
+      {all && clear.length > 0 && list(clear)}
+      {all && maybe.length > 0 && (
+        <>
+          <h2 className="maybe">Could be luck</h2>
+          {list(maybe)}
+        </>
       )}
       {all && (
         <p className="sub num">
-          <Whole>{`${first != null ? `On ${count(markets, 'market')}, since ${low(dayOf(first / 1000))}. ` : ''}${complete ? '' : `From its newest ${fills.toLocaleString('en-US')} fills. `}Past trades, not a promise.`}</Whole>
+          <Whole>{[first != null && `On ${count(markets, 'market')}, since ${low(dayOf(first / 1000))}.`, !complete && `From its newest ${fills.toLocaleString('en-US')} fills.`, promise && 'Past trades, not a promise.'].filter(Boolean).join(' ')}</Whole>
         </p>
       )}
+      {children}
     </>
   )
 }

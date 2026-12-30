@@ -20,10 +20,11 @@ globalThis.fetch = (async (input: string | URL | Request) => {
 }) as typeof fetch
 
 const { learn } = await import('../lib/agent/learn')
-const { saidOf } = await import('../lib/agent/chance')
+const { coinSays, saidOf, strongest, sure } = await import('../lib/agent/chance')
 const { ofThem, rulesOf } = await import('../components/screens/rules/rules')
 const { answerOf, START } = await import('../components/screens/ask/example')
 const { foundIn, saysOf, theirs } = await import('../components/screens/read/found')
+const { known, knownOf } = await import('../components/screens/read/reader')
 const { example } = await import('../lib/example')
 const { db } = await import('../lib/db')
 const { ensureUser } = await import('../lib/practice/book')
@@ -106,11 +107,35 @@ test('a loss is the reason once it’s more than luck, and the whole of it says 
   assert.equal(ofThem('SOL paid you most: $6.51.'), 'SOL made them $6.51.')
 })
 
+test('Read any trader: how often coin flips would do better, and what’s more than luck before what could be', () => {
+  const ex = knownOf(example('learning'))
+  assert.equal(coinSays(ex.coins), 'Coin flips would do better 58% of the time.')
+  assert.deepEqual(
+    ex.found.map(f => [saysOf(f), sure(f)]),
+    [
+      ['5 that hit the target', true],
+      ['6 longs', true],
+      ['7 against the trend', true],
+      ['4 with the trend', true],
+      ['3 that were up, then lost', true],
+      ['5 on SOL', false],
+    ],
+  )
+  // An address's come as the server picked them: three that pay and three that cost, each with how far it is from luck.
+  const f = (key: string, impact: number, luck?: number) => ({ key, kind: impact > 0 ? 'best' : 'mistake', title: '', detail: '', trades: [1], impact, luck }) as never
+  const picked = strongest([f('a', 5, 0.3), f('b', 1), f('c', 9, 0.4), f('d', 3, 0.05), f('e', 0.004), f('g', 2, 0.9)] as { key: string; impact: number; luck?: number }[], 1, 3)
+  assert.deepEqual(picked.map(x => x.key), ['d', 'b', 'c'])
+  const read = { fills: 12, complete: true, trades: 6, wins: 3, net: -4, coins: { better: 0.61, asWell: 0.62 }, markets: 2, first: 0, best: picked, mistakes: [f('h', -8, 0.02), f('i', -20, 0.2)], rules: [], needed: 0, results: [], at: 0 }
+  const it = known('abcd…wxyz', read as never)
+  assert.deepEqual([it.found.map(x => x.key), it.coins], [['h', 'd', 'b', 'i', 'c'], { better: 0.61, asWell: 0.62 }])
+})
+
 test('Read any trader: what was found, about somebody else, and what could be luck says so', () => {
   const [pays, costs] = foundIn(example('ready').me.agent.learned)
-  assert.deepEqual(pays.map(saysOf), ['5 that hit the target', '5 on SOL', '4 with the trend'])
+  // What's more than luck stands before what could be, whatever the money.
+  assert.deepEqual(pays.map(saysOf), ['5 that hit the target', '4 with the trend', '5 on SOL'])
   assert.deepEqual(costs.map(saysOf), ['6 longs', '7 against the trend', '3 that were up, then lost', '7 straight after a loss'])
-  assert.deepEqual([pays[1], costs[0], costs[3]].map(f => theirs(saidOf(f))), [
+  assert.deepEqual([pays[2], costs[0], costs[3]].map(f => theirs(saidOf(f))), [
     'They won 4 of 5 on SOL: +$6.51. That could be luck.',
     'Their 6 longs lost $9.22. Their 8 shorts made $6.80. Luck would do that 1 time in 44.',
     '7 trades opened within 15 minutes of a loss lost $3.18, 3 of them bigger than the trade before. That could be luck.',

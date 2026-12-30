@@ -1,5 +1,6 @@
 import crypto from 'node:crypto'
 import bs58 from 'bs58'
+import { coinsOf, strongest, type Coins } from '@/lib/agent/chance'
 import { learn, type Finding, type Rule } from '@/lib/agent/learn'
 import { goesAfter } from '@/lib/forget'
 import { BusyError, mayCall, refreshIn, waitTurn, withPriority } from '@/lib/markets/pacbudget'
@@ -56,6 +57,8 @@ export type AddressRead = {
   wins: number
   /** After every fee. */
   net: number
+  /** How often coin flips would do as well, or null with too few trades to say. */
+  coins: Coins | null
   markets: number
   /** When the first of those trades opened, in milliseconds. */
   first: number | null
@@ -100,13 +103,6 @@ const usd = (n: number) => {
 }
 /** The learner writes dollars plainly ("$6957.78"); a read shows them the way the rest of it does ("$6,958"). */
 const plainDollars = (s: string) => s.replace(/\$(\d+(?:\.\d+)?)/g, (_, n: string) => usd(Number(n)))
-
-/** What pays (sign 1) or costs (sign −1), most first, three at most. */
-const top = (fs: Finding[], sign: 1 | -1) =>
-  fs
-    .filter(f => f.impact * sign > 0.005)
-    .sort((a, b) => b.impact * sign - a.impact * sign)
-    .slice(0, 3)
 
 /**
  * One history request when Pacifica's window has room for it, saying so while it waits. A read is someone
@@ -214,9 +210,10 @@ export async function readAddress(address: string, onStep: (s: ReadStep) => void
   const learned = learn(lessons)
   onStep({ step: 'trades', trades: learned.trades })
 
+  const closed = lessons.filter(p => p.status === 'closed' && p.pnl != null)
   const whole = trades.filter(t => t.closedAt != null && !t.truncated && t.exit != null)
-  const best = top(learned.best, 1)
-  const mistakes = top(learned.mistakes, -1)
+  const best = strongest(learned.best, 1, 3)
+  const mistakes = strongest(learned.mistakes, -1, 3)
   const rules = (learned.strategy?.lines ?? []).slice(0, 4).map(r => (r.why ? { ...r, why: plainDollars(r.why) } : r))
 
   return {
@@ -225,14 +222,14 @@ export async function readAddress(address: string, onStep: (s: ReadStep) => void
     trades: learned.trades,
     wins: learned.wins,
     net: round2(learned.pnl),
+    coins: coinsOf(closed),
     markets: new Set(whole.map(t => t.symbol)).size,
     first: whole.length ? Math.min(...whole.map(t => t.openedAt)) : null,
     best,
     mistakes,
     rules,
     needed: learned.needed,
-    results: lessons
-      .filter(p => p.status === 'closed' && p.pnl != null)
+    results: closed
       .sort((a, b) => (a.closed_at ?? 0) - (b.closed_at ?? 0) || a.id - b.id)
       .map(p => ({ id: p.id, symbol: p.symbol, pnl: Math.round((p.pnl ?? 0) * 10_000) / 10_000, at: (p.closed_at ?? 0) * 1000 })),
     at: Date.now(),

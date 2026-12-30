@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ReadLine } from '@/app/api/read/route'
+import { byWeight, coinsOf, type Coins } from '@/lib/agent/chance'
 import type { Finding } from '@/lib/agent/learn'
 import type { Example } from '@/lib/example'
 import type { AddressRead } from '@/lib/live/readaddress'
@@ -20,7 +21,9 @@ export type Known = {
   wins: number
   /** After every fee. */
   net: number
-  /** What pays, most first, then what costs. */
+  /** How often coin flips would do as well (lib/agent/chance.ts), or null with too few trades to say. */
+  coins: Coins | null
+  /** What pays and what costs: first what's more than luck, then what could be. */
   found: Finding[]
   markets: number
   /** When the first of them opened, in milliseconds. */
@@ -42,7 +45,7 @@ const STOPPED = 'The read stopped before the end. Try again in a minute.'
 const FAILED = 'That didn’t work. Try again in a minute.'
 
 let reads = 0
-function known(who: string, r: AddressRead): Known {
+export function known(who: string, r: AddressRead): Known {
   // How each one went on the way isn't in it, only what it came to: its loop bends as much as it made or lost, beside the others.
   const usual = r.results.map(t => Math.abs(t.pnl)).sort((a, b) => a - b)[r.results.length >> 1] || 1
   return {
@@ -51,7 +54,8 @@ function known(who: string, r: AddressRead): Known {
     trades: r.results.map(t => ({ ...t, went: null, path: [0, Math.max(-1.5, Math.min(2.5, t.pnl / usual))] })),
     wins: r.wins,
     net: r.net,
-    found: [...r.best, ...r.mistakes],
+    coins: r.coins,
+    found: [...r.best, ...r.mistakes].sort(byWeight),
     markets: r.markets,
     first: r.first,
     fills: r.fills,
@@ -62,7 +66,7 @@ function known(who: string, r: AddressRead): Known {
 /** The example's trader, in the same shape. */
 export function knownOf(ex: Example): Known {
   const { closed, stats } = ex.me.you
-  const [pays, costs] = foundIn(ex.me.agent.learned)
+  const [pays, costs] = foundIn(ex.me.agent.learned, 3)
   const list = [...closed].sort((a, b) => (a.closed_at ?? 0) - (b.closed_at ?? 0))
   return {
     key: `example ${++reads}`,
@@ -70,7 +74,8 @@ export function knownOf(ex: Example): Known {
     trades: list.map(p => ({ id: p.id, symbol: p.symbol, pnl: p.pnl ?? 0, at: (p.closed_at ?? 0) * 1000, went: legOf(p, 'you', ex.paths.you[p.id]).went, path: ex.paths.you[p.id] ?? [0, 0] })),
     wins: stats.wins,
     net: stats.pnl,
-    found: [...pays.slice(0, 3), ...costs.slice(0, 3)],
+    coins: coinsOf(list),
+    found: [...pays, ...costs].sort(byWeight),
     markets: new Set(list.map(p => p.symbol)).size,
     first: list.length ? Math.min(...list.map(p => p.opened_at)) * 1000 : null,
     fills: list.length * 2,

@@ -1,3 +1,4 @@
+import { MIN_TRADES } from './least'
 import { LUCK_ODDS } from './readiness'
 
 /**
@@ -12,6 +13,8 @@ export const LUCK = 1 / LUCK_ODDS
 
 /** Every way of picking them is looked at, one by one, while there are no more than this many. Beyond it, as many draws as this. */
 const [WAYS, DRAWS] = [5_000, 2_000]
+/** The same for coin flips (coinsOf), which are quicker to look at: every way up to this many trades, and this many flips of all of them beyond. */
+const [EVERY, FLIPS] = [15, 10_000]
 /** How many ways there are to pick `k` of `n`. */
 function waysOf(n: number, k: number) {
   let w = 1
@@ -84,3 +87,49 @@ export function luckSays(luck: number | undefined): string {
 
 /** What a finding says, and how far that is from luck. */
 export const saidOf = (f: { detail: string; luck?: number }) => [f.detail, luckSays(f.luck)].filter(Boolean).join(' ')
+
+/** What says something first, then what could be luck; the most money first in both. */
+export const byWeight = (a: { luck?: number; impact: number }, b: { luck?: number; impact: number }) => Number(sure(b)) - Number(sure(a)) || Math.abs(b.impact) - Math.abs(a.impact)
+
+/** What pays (sign 1) or what costs (sign −1), `most` of them at most, by weight. What made or lost nothing isn't worth a line. */
+export const strongest = <F extends { luck?: number; impact: number }>(fs: readonly F[], sign: 1 | -1, most = Infinity): F[] =>
+  fs
+    .filter(f => f.impact * sign > 0.005)
+    .sort(byWeight)
+    .slice(0, most)
+
+/** How often coin flips would come to more than some trades did, and how often to at least as much: 0 to 1. */
+export type Coins = { better: number; asWell: number }
+
+/**
+ * Had a coin decided every trade, for the same money and the same fees: how often would it have come to this much?
+ * Not asked of fewer than five: whatever they did, a coin does as well too often to say anything.
+ */
+export function coinsOf(trades: readonly { pnl: number | null; fee_open: number; fee_close: number | null }[]): Coins | null {
+  const n = trades.length
+  if (n < MIN_TRADES) return null
+  // What each moved, before its fees: those are paid whichever way it falls.
+  const moves = trades.map(t => (t.pnl ?? 0) + t.fee_open + (t.fee_close ?? 0))
+  const made = moves.reduce((s, m) => s + m, 0)
+  let [more, same] = [0, 0]
+  const flip = (heads: (i: number) => boolean) => {
+    const over = moves.reduce((s, m, i) => s + (heads(i) ? m : -m), 0) - made
+    if (over > 1e-9) more++
+    else if (over > -1e-9) same++
+  }
+  if (n <= EVERY) {
+    for (let way = 0; way < 2 ** n; way++) flip(i => ((way >> i) & 1) === 1)
+    return { better: more / 2 ** n, asWell: (more + same) / 2 ** n }
+  }
+  const random = dice(n)
+  for (let d = 0; d < FLIPS; d++) flip(() => random() < 0.5)
+  return { better: more / FLIPS, asWell: (more + same + 1) / (FLIPS + 1) }
+}
+
+/** "Coin flips would do better 63% of the time." */
+export function coinSays(c: Coins | null): string {
+  if (!c) return ''
+  const often = (x: number) => (x < 0.01 ? 'less than 1% of the time' : x > 0.99 ? 'almost every time' : `${Math.round(x * 100)}% of the time`)
+  if (c.better > 0.5) return `Coin flips would do better ${often(c.better)}.`
+  return `Coin flips would do this well ${often(c.asWell)}.${c.asWell <= LUCK ? ' That’s more than luck.' : ''}`
+}
