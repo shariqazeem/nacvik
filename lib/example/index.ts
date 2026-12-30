@@ -3,7 +3,6 @@ import { pairRecord } from '@/lib/agent/pairrecord'
 import type { Change } from '@/lib/agent/adapt'
 import type { PastRun } from '@/lib/agent/backtest'
 import { LUCK_ODDS, luckOf, readinessOf, riskAtEntry, type PracticeTrade } from '@/lib/agent/readiness'
-import { skillsFrom } from '@/lib/agent/skills'
 import type { AgentPaths } from '@/lib/client/paths'
 import type { Me } from '@/lib/client/hooks'
 import type { Position } from '@/lib/practice/book'
@@ -73,8 +72,7 @@ export function example(state: ExampleState): Example {
   const real = state === 'trading' ? newest(file.after.map((r, i) => its(r, REAL + i))) : []
   const now = (real[0] ?? practice[0]).closed_at!
 
-  const lessons = learn(yours)
-  const learned = { ...lessons, skills: skillsFrom(yours, lessons) }
+  const learned = learn(yours)
   const tested = practice.map(counted)
   const { steps, pot } = luckOf(tested)
   const symbols = [...new Set(practice.map(p => p.symbol))]

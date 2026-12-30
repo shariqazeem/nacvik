@@ -10,7 +10,6 @@ import { cleanEdit, driftOf, editOf, sameEdit, startsOver } from '../lib/agent/e
 import { movedIn, SAYS } from '../lib/agent/lines'
 import { waitOf } from '../lib/agent/nearest'
 import { diffRules } from '../lib/agent/proven'
-import { skillsFrom } from '../lib/agent/skills'
 import type { MarketRead } from '../lib/agent/market-read'
 import { across, endsOn, ownSig, placeProblemOf, placeWords, type Own, type OwnStop, type OwnTarget, type OwnTf, type OwnValue } from '../lib/agent/own'
 import { olderFor, ownAt, readerOf } from '../lib/agent/ownread'
@@ -390,8 +389,6 @@ test('a take profit on the chart, on its rules page, as anyone reads it, and bef
   const fees = { key: 'fees', source: 'correction', active: true, value: 20, text: 'At least twenty times the fees.', why: null, fromTrade: 12 }
   const told = (x: Strategy) => (({ words, why }) => [plain(words), why])(toldOf(x as never, { playbook: [fees] } as never).rules.find(r => r.key === 'target')!)
   assert.deepEqual([told(st), told({ ...st, own: { ...st.own, target: { ...TOP, least: 0.016 } } })], [[`Its target is ${PLACE}.`, null], [`Its target is ${PLACE}.`, 'From its trader’s trade 12.']])
-  const trades = [1, -1, 2].map((pnl, i) => ({ id: i, status: 'closed', symbol: 'SOL', side: 'long', leverage: 3, margin: 10, reason: 'manual', opened_at: i, closed_at: i + 1, context: null, pnl }))
-  assert.ok(skillsFrom(trades as never, { best: [], mistakes: [], strategy: st } as never).find(x => x.key === 'exits')!.line.startsWith(`Stop 2% away, on every trade. Take profit ${PLACE}.`))
   const diff = (x: Strategy, y: Strategy) => diffRules(x, y).map(d => [d.key, d.safer, d.words])
   assert.deepEqual(diff(st, withChange(st, three)), [['target', false, 'take profit 3%']])
   assert.deepEqual(diff(withChange(st, three), st), [['target', false, `take profit ${PLACE}`]])
@@ -482,10 +479,6 @@ test('as anyone reads it, and among what it has learned', () => {
   // Twenty times the fees is 1.6%: the reason under its take profit only where that's what it keeps to.
   assert.deepEqual(told(swing({}, { least: 0.016 }), 'target'), ['Its target is 2× the stop.', 'From its trader’s trade 12.'])
   assert.deepEqual(told(swing(), 'target'), ['Its target is 2× the stop.', null])
-  const trades = [1, -1, 2].map((pnl, i) => ({ id: i, status: 'closed', symbol: 'SOL', side: 'long', leverage: 3, margin: 10, reason: 'manual', opened_at: i, closed_at: i + 1, context: null, pnl }))
-  const exits = (st: Strategy) => skillsFrom(trades as never, { best: [], mistakes: [], strategy: st } as never).find(x => x.key === 'exits')!.line
-  assert.ok(exits(swing()).startsWith('Stop 0.1% under the 10-hour low for a long, 0.1% over the 10-hour high for a short, 8% away at most. Take profit twice as far away as the stop.'), exits(swing()))
-  assert.ok(exits(s(undefined, { stopPct: 0.02, targetPct: 0.04 })).startsWith('Stop 2% away, take profit 4% away.'))
 })
 
 test('before its real trades: another place is another stop, and says which', () => {

@@ -6,11 +6,11 @@ export function foundIn(l: { best: Finding[]; mistakes: Finding[] } | null | und
   return [l.best.filter(f => f.impact > 0.005).sort((a, b) => b.impact - a.impact), l.mistakes.filter(f => f.impact < -0.005).sort((a, b) => a.impact - b.impact)]
 }
 
-/** After the number of trades it's about. The learner's own titles speak to one person ("Your longs lose"); these are about anyone's trades. */
+/** After the number of trades it's about. The learner's own titles speak to one person ("Your longs lost"); these are about anyone's trades. */
 const ABOUT: Record<string, string | ((f: Finding) => string)> = {
   side: f => (/longs/i.test(f.title) ? 'longs' : 'shorts'),
   market: f => `on ${f.title.split(' ')[0]}`,
-  'leverage-band': f => `at ${f.title.split(' ').pop()}`,
+  'leverage-band': f => `at ${f.title.split(' paid')[0]}`,
   leverage: 'at high leverage',
   'backed-off': 'at lower leverage',
   liquidated: 'liquidated',

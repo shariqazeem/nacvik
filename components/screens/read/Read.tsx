@@ -6,6 +6,7 @@ import { useHx } from '@/components/app/state'
 import { Beside, idOf, stage, useStage, type RingIn } from '@/components/stage'
 import { Btn, Do, Main, Money, Page, Row, Rows, Side, TextLink, Tip, vars, Who, Whole } from '@/components/ui/kit'
 import { useSignIn } from '@/components/wallet/Wallet'
+import { saidOf } from '@/lib/agent/chance'
 import { useEarly } from '@/lib/client/early'
 import { useExample } from '@/lib/client/example'
 import { usd } from '@/lib/client/format'
@@ -232,7 +233,7 @@ function Trades({ known, n, title, open, setOpen }: { known: Known; n: number; t
         <Rows className="picks">
           {found.map(f => (
             <Row key={f.key} words={theirs(saysOf(f))} right={<Money n={f.impact} />} open={open === f.key} onOpen={is => setOpen(is ? f.key : null)} data-found={f.key}>
-              <p>{theirs(f.detail)}</p>
+              <p>{theirs(saidOf(f))}</p>
             </Row>
           ))}
         </Rows>

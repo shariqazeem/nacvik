@@ -5,6 +5,7 @@ import { lessonsOf } from '@/lib/live/realtrades'
 import { andList } from '@/lib/client/format'
 import { learn, MIN_TRADES, sourceOf, type Learned, type Strategy } from './learn'
 import { budgetLeft } from './budget'
+import { luckSays } from './chance'
 import { ClaudeBudgetError, claudeOn, writeStrategy, type StrategyDraft } from './claude'
 import type { TradeContext } from './read'
 import { step } from './steps'
@@ -88,8 +89,8 @@ export function recordOf(wallet: string, closed = lessonsOf(wallet).slice(0, 60)
         ...(c?.ran ? { wentForMe: r4(p.side === 'long' ? p.hi / p.entry - 1 : 1 - p.lo / p.entry), wentAgainstMe: r4(p.side === 'long' ? 1 - p.lo / p.entry : p.hi / p.entry - 1) } : {}),
       }
     }),
-    bestMoves: learned.best.map(f => ({ title: f.title, detail: f.detail, usd: r2(f.impact) })),
-    mistakes: learned.mistakes.map(f => ({ title: f.title, detail: f.detail, usd: r2(f.impact) })),
+    bestMoves: learned.best.map(f => ({ title: f.title, detail: f.detail, usd: r2(f.impact), ...(f.luck != null ? { luck: luckSays(f.luck) } : {}) })),
+    mistakes: learned.mistakes.map(f => ({ title: f.title, detail: f.detail, usd: r2(f.impact), ...(f.luck != null ? { luck: luckSays(f.luck) } : {}) })),
     baseline: learned.strategy && { markets: learned.strategy.markets, sides: learned.strategy.sides, entry: learned.strategy.entry, withTrendOnly: learned.strategy.withTrendOnly, leverage: learned.strategy.leverage, marginPct: learned.strategy.marginPct, stopPct: learned.strategy.stopPct, targetPct: learned.strategy.targetPct, cooldownMin: learned.strategy.cooldownMin, maxPerDay: learned.strategy.maxPerDay },
     limits: { maxLeverage: AGENT_LIMITS.maxLeverage, marginPct: AGENT_LIMITS.marginPct, stopPct: AGENT_LIMITS.stopPct, targetPct: AGENT_LIMITS.targetPct, cooldownMin: AGENT_LIMITS.cooldownMin, maxPerDay: AGENT_LIMITS.maxPerDay, alwaysAStop: true },
     totals: { trades: learned.trades, wins: learned.wins, pnl: r2(learned.pnl) },

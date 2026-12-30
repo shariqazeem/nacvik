@@ -65,7 +65,7 @@ export const NOBODYS: Yours = { on: null, now: null, words: null, trades: { did:
 
 const NOTHING = { did: null, stands: 'none' } as const
 const TYPE = { words: 'Say it the way you’d tell a friend: when to go in, your stop, your take profit. It reads that back as rules and shows you their last 30 days.', says: 'Say it the way you’d tell a friend.' }
-const LEARN = { words: 'After five real trades your agent writes a setup from them. What works for you goes in, and what loses stays out.', says: 'After five trades it writes your setup.' }
+const LEARN = { words: 'After five real trades your agent writes a setup from them: how you go in, your size, your stop. It makes a rule against what loses, once that’s more than luck.', says: 'After five trades it writes your setup.' }
 
 /** What one is called, wherever a page names it. */
 const MINE = { trades: 'From your trades', words: 'Your own words' } as const
@@ -83,7 +83,7 @@ export function choicesOf(setups: SetupView[] | undefined, failed: boolean, o: Y
   const { trades, words, theirs } = o
   const learned = trades.have >= MIN_TRADES && (o.on === 'trades' || trades.says != null || trades.stands !== 'none')
   const fromTrades: Choice = learned
-    ? { key: 'trades', name: MINE.trades, words: trades.says ?? 'What works for you in your own trades, without what loses.', says: trades.says ?? 'What works for you in your own trades.', note: null, ...tried('trades', trades) }
+    ? { key: 'trades', name: MINE.trades, words: trades.says ?? 'How you trade: where you go in, your size, your stop. It makes a rule against what loses, once that’s more than luck.', says: trades.says ?? 'How you trade.', note: null, ...tried('trades', trades) }
     : { key: 'trades', name: MINE.trades, ...(trades.reading ? { words: 'It’s reading your past trades.', says: 'It’s reading your past trades.' } : trades.held ? { words: 'It learns when your trade closes.', says: 'It learns when your trade closes.' } : LEARN), note: `${Math.min(trades.have, MIN_TRADES)} of ${MIN_TRADES}`, ...NOTHING, on: false }
   const typed: Choice = words
     ? { key: 'words', name: MINE.words, words: `“${words.text}”`, says: `“${words.text}”`, note: null, ...tried('words', words) }

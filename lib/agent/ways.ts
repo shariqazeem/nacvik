@@ -32,15 +32,6 @@ export const wayIn = (w: Way) => ({ level: 'in at a level', trend: 'in with the 
 /** The same with its own RSI or hours, for a change of only that: "in when RSI turns at 25", "in on a 24-hour breakout". */
 export const wayOwn = (w: WayOf) => (w.entry === 'reversal' ? `in when RSI turns at ${w.rsi ?? RSI_LOW}` : w.entry === 'breakout' ? `in on a ${w.rangeH ?? RANGE_H}-hour breakout` : wayIn(w.entry))
 
-/** What its entry waits for, as a sentence about your agent. */
-export const WAY_LINE: Record<Way, string> = {
-  level: 'It waits for price to come back to a level.',
-  trend: 'It joins the trend after a pause, never in the middle of a run.',
-  breakout: 'It goes in when price closes past its own high or low.',
-  reversal: 'It goes in when RSI turns back from an extreme.',
-  own: 'It goes in when its signal comes.',
-}
-
 /** One side of it in a sentence: "buy SOL when it closes above its 12-hour high". */
 export function wayWords(w: WayOf, side: 'long' | 'short', m: string): string {
   const long = side === 'long'

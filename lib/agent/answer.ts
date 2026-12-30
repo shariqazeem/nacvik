@@ -1,6 +1,7 @@
 import { lastTest } from '@/lib/live/livetestof'
 import { TEST_TRADES, testScore } from '@/lib/live/livetest'
 import { positionsOf } from '@/lib/practice/book'
+import { saidOf } from './chance'
 import { coached } from './coach'
 import { readinessFor } from './gates'
 import { inheritedOf, withInherited } from './inherit'
@@ -60,15 +61,15 @@ const untilThen = (wallet: string) => {
   return { practisingUntilThen: { from: lessons ? 'my answers in the first lessons' : 'the basics, the same for everyone', rules: s.rules, countsTowardReady: false }, tradesOfMineNeeded: Math.max(0, MIN_TRADES - lessonsOf(wallet).length) }
 }
 
-const finding = (lead: string, f: Finding) => `${lead}: ${f.title}. ${asSentence(f.detail)}`
+/** The most of it, and how far that is from luck. */
+const most = (lead: string, [f]: Finding[]) => (f ? `${lead}: ${asSentence(saidOf(f))}` : '')
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
 
 export function recordAnswer(wallet: string, question: string, why = NO_CLAUDE): string {
   const q = question.toLowerCase()
   const closed = lessonsOf(wallet).slice(0, 60)
   const learned = withTaught(withInherited(overlay(learn(closed), wallet), wallet), wallet)
-  const worst = learned.mistakes[0]
-  const best = learned.best[0]
+  const [worst, best] = [most('What cost you most', learned.mistakes), most('What paid you most', learned.best)]
   const totals = learned.trades
     ? `You’ve closed ${plural(learned.trades, 'trade')}, ${learned.wins} up, ${signed(learned.pnl)} in all.`
     : 'You haven’t closed a trade yet, so your record has nothing to answer from.'
@@ -89,11 +90,11 @@ export function recordAnswer(wallet: string, question: string, why = NO_CLAUDE):
     const pnl = mine.reduce((s, p) => s + (p.pnl ?? 0), 0)
     body = mine.length ? `I’ve closed ${plural(mine.length, 'practice trade')}, ${mine.filter(p => (p.pnl ?? 0) > 0).length} up, ${signed(pnl)} in all, in practice money.` : 'I haven’t closed a practice trade yet.'
   } else if (/worst|mistake|wrong|cost|los[se]|bad|habit|improve|better|fix|stop doing/.test(q)) {
-    body = worst ? finding('What costs you most', worst) : `${totals} Nothing in it stands out as costing you yet.`
+    body = worst || `${totals} Nothing in it stands out as costing you yet.`
   } else if (/best|good|well|work|strength|right|edge/.test(q)) {
-    body = best ? finding('What works best for you', best) : `${totals} Nothing in it stands out as working best yet.`
+    body = best || `${totals} Nothing in it stands out as working best yet.`
   } else {
-    body = [totals, worst ? finding('What costs you most', worst) : best ? finding('What works best for you', best) : ''].filter(Boolean).join(' ')
+    body = [totals, worst || best].filter(Boolean).join(' ')
   }
   return `${why}\n\n${body}`
 }

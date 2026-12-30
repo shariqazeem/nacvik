@@ -43,14 +43,16 @@ test('what it learned is what its trader’s trades say, worked out by the app',
     'Short only.',
     'Trade with the 1-hour trend.',
     'Take the profit at 2.3%.',
-    'After a loss, wait an hour.',
     'Always set a stop loss, about 1.5% away.',
     '3× or less.',
+    'After a loss, wait an hour.',
     'SOL first. 6 trades a day at most.',
   ])
   assert.equal(L.strategy!.lines![0].why, 'Your 6 longs lost $9.22. Your 8 shorts made $6.80.')
-  assert.equal(L.skills!.length, 6)
-  for (const line of L.strategy!.lines!) assert.ok(line.why || line.key === 'stop', `a rule without a reason: ${line.text}`)
+  // Both losses it made a rule of are more than luck. Going straight back in after a loss isn't: seven of them lost, and any seven might have.
+  const luck = (key: string) => L.mistakes.find(m => m.key === key)!.luck!
+  assert.ok(luck('side') <= 1 / 20 && luck('against-trend') <= 1 / 20 && luck('revenge') > 1 / 20, ['side', 'against-trend', 'revenge'].map(luck).join(' '))
+  for (const line of L.strategy!.lines!) assert.ok(line.why, `a rule without a reason: ${line.text}`)
 })
 
 test('its practice keeps to its rules, and every number adds up', () => {

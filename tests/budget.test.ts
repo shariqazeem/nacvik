@@ -437,7 +437,7 @@ test('Ask past its share answers from your record, and says so in one plain sent
   assert.equal(r.status, 200)
   const text = await r.text()
   assert.ok(text.startsWith(`${NO_CLAUDE}\n\n`), text)
-  assert.match(text, /What costs you most: Trading without a stop loss\. 2 losing trades had no stop and lost \$10\.00/)
+  assert.match(text, /What cost you most: 2 losing trades had no stop and lost \$10\.00/)
   assert.equal(reached.length, 0)
   assert.equal(budget().used, 8)
 

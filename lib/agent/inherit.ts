@@ -140,7 +140,7 @@ export function inheritedSnapshot(wallet: string): Snapshot | null {
 
 /**
  * What your agent knows, with an inherited skill laid in: while you keep theirs, it trades by the inherited
- * strategy; your own record, findings and skills stay yours either way. Pure apart from the one read.
+ * strategy; your own record and findings stay yours either way. Pure apart from the one read.
  */
 export function withInherited(learned: Learned, wallet: string): Learned {
   const r = rowOf(wallet)

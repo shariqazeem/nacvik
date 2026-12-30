@@ -101,7 +101,7 @@ test('the agent learns from your own marks: what you drew, with what it made or 
   ])
   const own = won.best.find(f => f.key === 'own-levels')
   assert.ok(own, 'a best move from your own marks')
-  assert.equal(own!.title, 'Your own marks work')
+  assert.equal(own!.title, 'Your own marks paid')
   assert.match(own!.detail, /Going in at your own marks you won 2 of 2: \+\$2\.10\. Away from them you won 0 of 2: −\$1\.10\./)
   const lost = learn([position(0, -1, { marks: { had: 1, entry: 100 } }), position(1, -0.4, { marks: { had: 1, entry: 100 } }), position(2, 0.5, {})])
   assert.equal(lost.mistakes.find(f => f.key === 'own-levels')?.title, 'Your own marks haven’t held yet')

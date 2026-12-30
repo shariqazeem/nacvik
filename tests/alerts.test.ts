@@ -1004,9 +1004,11 @@ test('alerts nobody can hear end, and there’s a limit to all of them together'
   assert.equal(await sets(me), undefined)
   // The engine gets through all of them in one look, and lets go of what has no browser.
   const looks = async (at: number) => {
-    const began = Date.now()
+    // The work it takes, not the time that passes: the tests beside this one take their share of that.
+    const began = process.cpuUsage()
     await k.watchAlerts(at)
-    assert.ok(Date.now() - began < 2_000)
+    const { user, system } = process.cpuUsage(began)
+    assert.ok(user + system < 2_000_000, `${Math.round((user + system) / 1_000)} ms`)
   }
   const standing = () => (k.db.prepare('SELECT COUNT(*) AS n FROM price_alerts WHERE done IS NULL').get() as { n: number }).n
   await looks(t + 700)

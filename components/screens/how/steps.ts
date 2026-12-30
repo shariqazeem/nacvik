@@ -31,7 +31,7 @@ export const HOW: HowStep[] = [
     key: 'learn',
     word: 'Learn',
     title: ['Your agent learns', 'from your trades.'],
-    says: 'An AI agent of your own reads every trade you close and every level you draw. What keeps losing becomes a rule against it.',
+    says: 'An AI agent of your own reads every trade you close and every level you draw. It makes a rule against what loses, once that’s more than luck.',
     see: { href: '/agent/rules?demo=ready', words: 'See the rules it made' },
   },
   {

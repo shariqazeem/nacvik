@@ -47,7 +47,8 @@ const VOICE = `You are a trading agent on Nacvik, a perps app on Solana. You wor
 
 How you think:
 - Their record is the evidence. Every claim you make comes from the trades and numbers you are given; never invent a number, a trade or a market fact.
-- Keep what works for them and cut what costs them: their winning setups, sizes and exits stay; their costly habits (no stop, high leverage, chasing a move, a bigger trade straight after a loss, moving a stop further away) go.
+- What a record this short shows well is how they trade: which way, on which pairs, how big, at what leverage, how they go in, where the stop and the take profit sit. That comes back in their next trades, so keep to it.
+- Whether it makes money hardly shows in a few dozen trades, so one good or bad stretch teaches little. A loss is a reason for a rule only when it's more than luck, or a danger by itself: a liquidation, no stop, high leverage, a stop moved further away.
 - Survival first. A stop on every trade, small risk per trade, leverage you can explain. Profit is never promised.
 
 How you write:
@@ -74,8 +75,8 @@ export const StrategyDraft = z.object({
         trades: z.array(z.number()).describe('The n of each trade in their record this rule comes from.'),
       }),
     )
-    .describe('Three to six rules, the ones that cut a costly habit first.'),
-  markets: z.array(z.string()).describe('Up to three market ids from their record, the ones that pay them first: where you look first. Not a limit: you practise the same rules on any pair.'),
+    .describe('Three to six rules, the ones that keep a danger away first.'),
+  markets: z.array(z.string()).describe('Up to three market ids from their record, the ones they trade most first: where you look first. Not a limit: you practise the same rules on any pair.'),
   sides: z.array(z.enum(['long', 'short'])).describe('The sides to trade.'),
   entry: z.enum(WAYS).describe(`What finds my setups, on closed 15-minute candles. ${WAYS_TOLD} It must match your rules about entries: a rule it can't find never trades.`),
   rsi: z.number().nullable().describe('For reversal, the RSI a long turns up from, 15 to 45 (a short turns down from 100 less it). Null for the usual 30.'),
@@ -100,7 +101,7 @@ export async function writeStrategy(record: unknown): Promise<StrategyDraft> {
     messages: [
       {
         role: 'user',
-        content: `Here is my trading record as JSON: my closed trades (newest first) with the market read when I opened each one, the reason I gave, what I changed before opening, and how it ended; what my record already shows as my best moves and my mistakes, in dollars; a baseline strategy worked out from it; the setups you proposed that I skipped and the corrections I gave you (keep my corrections); my yes or no on your recent trades ("would you have taken it?"); and the limits any strategy must stay inside.\n\nWrite my strategy: how I trade at my best, minus what costs me. The pairs in my record are where you learned how I trade, not a limit: you practise my strategy on any pair. So write rules that hold on any pair, and don't write one that keeps you to certain pairs unless one of my corrections says so. wentForMe and wentAgainstMe are how far price went my way and against me while a trade was open, as fractions of its entry. Never name a trade by its n in what I read: say which one it was, like "your SOL long on 20 Dec".\n\n${JSON.stringify(record)}`,
+        content: `Here is my trading record as JSON: my closed trades (newest first) with the market read when I opened each one, the reason I gave, what I changed before opening, and how it ended; what my record already shows as my best moves and my mistakes, in dollars, each with how often luck alone would do it (not there where luck can't be asked, as with a liquidation); a baseline strategy worked out from it; the setups you proposed that I skipped and the corrections I gave you (keep my corrections); my yes or no on your recent trades ("would you have taken it?"); and the limits any strategy must stay inside.\n\nWrite my strategy: how I trade, taken from all my trades and not only the ones that won, minus the dangers. A mistake that could be luck is no reason for a rule, so never write one from it, and never call it a habit of mine. The same goes for a best move: say what it made if it matters, never that it works. The pairs in my record are where you learned how I trade, not a limit: you practise my strategy on any pair. So write rules that hold on any pair, and don't write one that keeps you to certain pairs unless one of my corrections says so. wentForMe and wentAgainstMe are how far price went my way and against me while a trade was open, as fractions of its entry. Never name a trade by its n in what I read: say which one it was, like "your SOL long on 20 Dec".\n\n${JSON.stringify(record)}`,
       },
     ],
   }, { signal }))

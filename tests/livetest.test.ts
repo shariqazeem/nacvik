@@ -338,9 +338,11 @@ test('a pair CoinGecko has no price for is practice only: said once, and Claude 
   await real.startTest(wallet)
   const [n, before] = [orders().length, asked]
   const real0 = Date.now
+  // Each minute it begins with another pair, so these are four minutes in a row: from the start of one, or a full minute passing in between would leave a pair out.
+  const start = Math.ceil(real0() / 60_000) * 60_000 - real0()
   try {
     for (let i = 0; i < 4; i++) {
-      Date.now = () => real0() + i * 60_000
+      Date.now = () => real0() + start + i * 60_000
       assert.equal((await real.liveTick()).placed, 1)
       closes(wallet, 0.1)
     }

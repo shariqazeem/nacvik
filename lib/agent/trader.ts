@@ -3,10 +3,10 @@ import { styleFor, yourLevelsFor } from './marks'
 import { getMarket, pricesFor } from '@/lib/markets/universe'
 import { balanceOf, coverPractice, equityOf, lastClosed, lastLoss, openPosition, positionsOf, saveNote, takesToOpen, type Position } from '@/lib/practice/book'
 import { lessonsOf } from '@/lib/live/realtrades'
-import { skillsFrom } from './skills'
 import { callSize } from '@/lib/live/callsize'
 import type { Side } from '@/lib/practice/math'
 import { learn, LEARN_V, noteFor, type Learned, type Strategy } from './learn'
+import { sure } from './chance'
 import { linesFor } from './chartstop'
 import { decide } from './decide'
 import { goesWith, overAlready, readMarket, tradeContext } from './read'
@@ -48,27 +48,23 @@ export function agentOf(wallet: string): AgentRow | null {
   return { ...r, learned: r.learned ? (JSON.parse(r.learned) as Learned) : null }
 }
 
-/** What it learned, with the six skills drawn from the same trades. */
-const withSkills = (l: Learned, lessons: Position[]): Learned => ({ ...l, skills: skillsFrom(lessons, l) })
-
 /**
  * What your agent trades by, laid together: what your trades taught it and Claude's writing of it, then a skill passed
  * on to you (./inherit.ts), then a strategy you gave it in words (./taught.ts). The last one in force is the one.
  */
-const composed = (raw: Learned, lessons: Position[], wallet: string): Learned => withTaught(withInherited(withSkills(overlay(raw, wallet), lessons), wallet), wallet)
+const composed = (raw: Learned, wallet: string): Learned => withTaught(withInherited(overlay(raw, wallet), wallet), wallet)
 
 /** The strategy from your trades, whether or not it trades by it now. Null before there are enough of them. */
 export const fromTrades = (wallet: string) => overlay(learn(lessonsOf(wallet)), wallet).strategy ?? null
 
 /** Re-reads every real trade you've closed (on Nacvik and on Pacifica itself) and updates what the agent knows and its strategy. */
 export function relearn(wallet: string): Learned {
-  const lessons = lessonsOf(wallet)
-  const raw = learn(lessons)
+  const raw = learn(lessonsOf(wallet))
   // Claude's strategy, written from your record, when it has one; it rewrites it in the background below.
-  const learned = composed(raw, lessons, wallet)
+  const learned = composed(raw, wallet)
   const given = learned.taught?.keep === 'given'
   const cur = agentOf(wallet)
-  const seen = new Set((cur?.learned?.mistakes ?? []).map(f => f.key))
+  const seen = new Set((cur?.learned?.mistakes ?? []).filter(sure).map(f => f.key))
   // Its practice starts on its own once there's a strategy, and never asks: asking you first is for real money. Without
   // one (you went back to your trades, and there aren't five yet) it's learning, and practises the basics.
   const status: AgentStatus = learned.strategy ? 'trading' : 'learning'
@@ -93,15 +89,14 @@ export function relearn(wallet: string): Learned {
     const id = event(wallet, 'agent_ready', 'Your agent has a strategy from your trades. It practises it now: practice money on live prices, sized like its real trades. It tells you when it’s ready.')
     step(wallet, 'practice', 'learn', 'I have a strategy from your trades. I practise it now: practice money, live prices, sized like my real trades.', { key: `e:${id}` })
   }
-  // A habit it hadn't seen in your trades before: noticed once.
+  // Something that costs you, once it's more than luck or a danger by itself: noticed once.
   if (cur?.learned) {
-    for (const f of learned.mistakes) if (!seen.has(f.key)) step(wallet, 'practice', 'notice', `I noticed: ${f.title}. ${signed(f.impact)} so far.`, { key: `n:${f.key}` })
+    for (const f of learned.mistakes.filter(sure)) if (!seen.has(f.key)) step(wallet, 'practice', 'notice', `I noticed: ${f.title}. ${signed(f.impact)} so far.`, { key: `n:${f.key}` })
   }
   // While it trades by your words, the strategy from your trades isn't in use: Claude writes it again when you go back.
   if (given) return learned
   refreshMind(wallet, raw, () => {
-    const again = lessonsOf(wallet)
-    const fresh = composed(learn(again), again, wallet)
+    const fresh = composed(learn(lessonsOf(wallet)), wallet)
     db().prepare('UPDATE agents SET learned = ?, version = version + 1, updated_at = ? WHERE wallet = ?').run(JSON.stringify(fresh), now(), wallet)
   })
   return learned

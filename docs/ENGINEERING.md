@@ -46,7 +46,12 @@ Come back after a while and the first thing beside the ring is what changed sinc
 
 ## How your agent learns
 
-**From your trades.** It needs five closed trades to write a strategy, and your Pacifica history counts from the moment you connect. The learner (`lib/agent/learn.ts`) is plain arithmetic: which side made money and which cost it, entries at a level or with the trend, trades right after a loss, leverage above your usual, how wide your stops were and how far your winners went. Each finding has its dollars and the trades it came from, and so does every rule. When Claude writes the strategy it cites your trades by number and our code works out the words from those trades, so a source can't be made up.
+**From your trades.** It needs five closed trades to write a strategy, and your Pacifica history counts from the moment you connect. The learner (`lib/agent/learn.ts`) is plain arithmetic, and it keeps two things apart:
+
+- *How you trade* comes from all of your trades, whatever they made: which ways you go, at a level or with the trend, how big, at what leverage, how far your stop. That is what a trader still does in their next trades.
+- *What cost you* becomes a rule only when it's more than luck, or a danger by itself: a liquidation, no stop, high leverage, a stop moved further away. To ask whether it's luck, as many of your own trades are picked by chance, in every way there is or two thousand times (`lib/agent/chance.ts`). When those do as badly more often than 1 time in 20, it says "That could be luck." and makes no rule of it. The worst of five pairs looks bad by luck five times as easily, and that's counted in.
+
+Each finding has its dollars and the trades it came from, and so does every rule. When Claude writes the strategy it's told the same odds, it cites your trades by number, and our code works out the words from those trades, so a source can't be made up.
 
 **From what you do in the middle of a trade.** A stop moved to your entry or past it, moved closer, or moved further away; a trade closed by hand before its stop or target; a take profit that filled; a trade that was up first and gave it back. Each is read from Pacifica's order history and from the candles in between, and becomes a finding with its dollars.
 

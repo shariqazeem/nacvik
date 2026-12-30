@@ -1,4 +1,5 @@
 import type { Change } from '@/lib/agent/adapt'
+import { saidOf, sure } from '@/lib/agent/chance'
 import type { Taken } from '@/lib/agent/change'
 import type { Finding, Learned, Rule, Strategy } from '@/lib/agent/learn'
 import { AGENT_LIMITS } from '@/lib/agent/limits'
@@ -89,7 +90,7 @@ const pairsOf = (s: Pick<Numbers, 'markets' | 'only'>) => (s.markets.length ? `$
 
 // ---- why, from your own trades ----
 
-/** What each setting comes from in your record (lib/agent/learn.ts), what cost you before what paid you. */
+/** The findings a setting can come from (lib/agent/learn.ts), what cost you before what paid you. Only where they're more than luck; otherwise it's from how you trade (`likeYours`). */
 const FROM: Record<Key, string[]> = {
   sides: ['side'],
   entry: ['at-level', 'against-trend', 'with-trend'],
@@ -133,22 +134,35 @@ const median = (xs: number[]) => {
   const v = [...xs].sort((a, b) => a - b)
   return v.length % 2 ? v[(v.length - 1) / 2] : (v[v.length / 2 - 1] + v[v.length / 2]) / 2
 }
-/** Its stop and its leverage start from your winning trades, or from all of them while only one has won. */
+/**
+ * A setting that's like your own trades, all of them, whatever they made: that's what it learns from you. Only where it's
+ * true: one Claude or you moved has another reason.
+ */
 function likeYours(key: Key, s: Numbers, yours: PositionView[]): Pick<Setting, 'why' | 'trades'> | null {
-  const won = yours.filter(p => (p.pnl ?? 0) > 0)
-  const [from, name] = won.length > 1 ? [won, 'winning trades'] : [yours, 'trades']
+  /** "13 of your 14 trades went long.", once that's `least` of them. */
+  const did = (at: PositionView[], of: PositionView[], what: string, least = 0.5) =>
+    at.length > 1 && at.length >= least * of.length ? { why: `${at.length === of.length ? `All ${of.length}` : at.length} of your ${at.length === of.length ? '' : `${of.length} `}trades ${what}.`, trades: at.map(p => p.id) } : null
   if (key === 'stop') {
-    const stops = from.filter(p => p.context?.stopPct != null)
-    // Only where it's true: a stop you set, or one Claude moved, has another reason.
+    const stops = yours.filter(p => p.context?.stopPct != null)
     if (!stops.length || Math.abs(median(stops.map(p => p.context!.stopPct!)) - s.stopPct) > 0.0002) return null
-    return { why: `Your ${name} had theirs there.`, trades: stops.map(p => p.id) }
+    return { why: 'Your trades had theirs there.', trades: stops.map(p => p.id) }
   }
-  if (key === 'leverage') {
-    const at = from.filter(p => Math.round(p.leverage) <= s.leverage)
-    return at.length > 1 && at.length * 2 >= from.length ? { why: at.length === from.length ? `All ${from.length} of your ${name} did.` : `${at.length} of your ${from.length} ${name} did.`, trades: at.map(p => p.id) } : null
+  if (key === 'leverage') return did(yours.filter(p => Math.round(p.leverage) <= s.leverage), yours, 'did')
+  if (key === 'sides') {
+    const longs = yours.filter(p => p.side === 'long')
+    if (s.sides.length === 1) return did(s.sides[0] === 'long' ? longs : yours.filter(p => p.side === 'short'), yours, `went ${s.sides[0]}`, 0.9)
+    return longs.length && longs.length < yours.length ? { why: `You went long ${times(longs.length)} and short ${times(yours.length - longs.length)}.`, trades: [] } : null
+  }
+  if (key === 'where' || key === 'pairs') return did(yours.filter(p => s.markets.some(m => m.symbol === p.symbol)), yours, `were on ${andList(s.markets.map(m => m.symbol))}`)
+  const read = yours.filter(p => p.context?.withTrend != null)
+  if (key === 'trend' || (key === 'entry' && s.entry === 'trend')) return did(read.filter(p => p.context!.withTrend === s.withTrendOnly), read, `went ${s.withTrendOnly ? 'with' : 'against'} ${key === 'entry' ? 'the trend' : 'it'}`)
+  if (key === 'entry' && s.entry === 'level') {
+    const known = yours.filter(p => p.context?.atLevel != null)
+    return did(known.filter(p => p.context!.atLevel), known, 'went in near a level') ?? did(read.filter(p => !p.context!.withTrend), read, 'went against the trend')
   }
   return null
 }
+const times = (n: number) => (n === 1 ? 'once' : n === 2 ? 'twice' : `${n} times`)
 
 function whyOf(key: Key, s: Numbers, learned: Pick<Learned, 'best' | 'mistakes'>, yours: PositionView[]): Pick<Setting, 'why' | 'more' | 'trades'> {
   const all = [...learned.mistakes, ...learned.best]
@@ -159,10 +173,13 @@ function whyOf(key: Key, s: Numbers, learned: Pick<Learned, 'best' | 'mistakes'>
     if (key === 'sides') return s.sides.length === 1
     return true
   }
-  const f = FROM[key].filter(fits).map(k => all.find(x => x.key === k)).find(Boolean)
+  // Which pair it looks at first is no rule against anything: that one may be luck, and says so. But it has to be that pair.
+  const holds = (x: Finding) => (x.key === 'market' ? s.markets.some(m => x.title.startsWith(`${m.symbol} `)) : sure(x))
+  const f = FROM[key].filter(fits).map(k => all.find(x => x.key === k && holds(x))).find(Boolean)
   if (!f) return { why: null, more: null, trades: [], ...likeYours(key, s, yours) }
   const why = SHORT[f.key]?.(f) ?? f.detail
-  return { why, more: f.detail === why ? null : f.detail, trades: f.trades }
+  const more = saidOf(f)
+  return { why, more: more === why ? null : more, trades: f.trades }
 }
 
 // ---- what whoever wrote it said about each ----
@@ -189,7 +206,7 @@ const FILLED = 'You didn’t say, so it’s from the basics.'
 export const ofThem = (text: string) =>
   text
     .replace(/^Your (.+)\. Your (.+)\.$/, '$1, $2.')
-    .replace(/^(\S+) is your market: (\$[\d.,]+)\.$/, '$1 made them $2.')
+    .replace(/^(\S+) (?:is your market|paid you most): (\$[\d.,]+)\.$/, '$1 made them $2.')
     .replace(/\b(y)our(s?)\b/gi, (_, y: string, s: string) => `${y === 'Y' ? 'T' : 't'}heir${s}`)
     .replace(/\b(y)ou\b/gi, (_, y: string) => `${y === 'Y' ? 'T' : 't'}hey`)
 /** What changed a rule after it was written (lib/agent/taught.ts, CHANGED_BY). */
@@ -230,7 +247,8 @@ export function rulesOf(s: Omit<Strategy, 'marginPct'> & Partial<Pick<Strategy, 
     const w = whyOf(key, s, learned, yours)
     // Claude's own reason, in full, under the one line your trades give it, with the trades it named.
     const own = l?.key.startsWith('mind-') ? l : null
-    return { ...base, ...w, why: w.why ?? own?.why ?? null, more: own ? [own.text, own.why].filter(Boolean).join(' ') : w.more, trades: own?.trades?.length ? own.trades : w.trades, filled: false }
+    const basic = l?.why?.startsWith('From the basics') ? 'From the basics.' : null
+    return { ...base, ...w, why: w.why ?? own?.why ?? basic, more: own ? [own.text, own.why].filter(Boolean).join(' ') : w.more, trades: own?.trades?.length ? own.trades : w.trades, filled: false }
   })
 
   const found = [...learned.mistakes, ...learned.best]
