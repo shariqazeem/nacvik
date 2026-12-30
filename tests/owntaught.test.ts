@@ -64,6 +64,70 @@ test('each side its own signal, any of two, and the hours, all in words', () => 
   assert.deepEqual(p.extras, ['It only goes in between 08:00 and 16:00 UTC, Monday to Friday.'])
 })
 
+const dip = (o: Partial<Cond>) => cond(val('rsi', '1h'), 'below', val('number', '1h', 30), { said: 'RSI was oversold', ...o })
+const touch = cond(val('low', '1h'), 'below', val('ema', '1h', 21), { said: 'price dips to the 21' })
+const why = (r: ReturnType<typeof strategyOf>, k: string) => r.rules.find(x => x.key === k)?.note
+
+test('what only had to be so lately, and what came first', () => {
+  const lately = give({ conditions: [CROSS, dip({ when: 'lately', back: 5, event: 1 })] })
+  assert.deepEqual(lately.strategy.own!.long![0][1], { a: { of: 'rsi', tf: '1h' }, is: 'below', b: { of: 'number', tf: '1h', n: 30 }, last: 5, event: 1 })
+  assert.equal(text(lately, 'entry'), 'Buy when the 9 EMA crosses above the 21 EMA and RSI was under 30 within the last 5 candles, on the 1-hour chart.')
+  assert.equal(why(lately, 'entry'), undefined)
+  // First the cross, then the dip. How far apart they may be you didn't say, and it tells you what it took.
+  const first = give({ conditions: [{ ...CROSS, when: 'first', back: 0, event: 1 }, touch] })
+  assert.equal(text(first, 'entry'), 'Buy when the candle’s low is below the 21 EMA, at most 20 candles after the 9 EMA crossed above the 21 EMA, on the 1-hour chart.')
+  assert.equal(why(first, 'entry'), 'You didn’t say how far back: 20 candles is its usual.')
+  // Said for one of them, it holds from each to the next; further than it looks is said too.
+  const three = give({ conditions: [dip({ when: 'first', back: 8, event: 1 }), { ...CROSS, when: 'first', back: 0, event: 2 }, touch] })
+  assert.deepEqual(three.strategy.own!.long![0].map(c => [c.last, c.event, c.first]), [[8, 1, true], [8, 2, true], [undefined, undefined, undefined]])
+  assert.equal(text(three, 'entry'), 'Buy when the candle’s low is below the 21 EMA, after RSI was under 30 and then the 9 EMA crossed above the 21 EMA, at most 8 candles from one to the next, on the 1-hour chart.')
+  const far = give({ conditions: [CROSS, dip({ when: 'lately', back: 90, event: 1 })] })
+  assert.equal(far.strategy.own!.long![0][1].last, 50)
+  assert.equal(why(far, 'entry'), 'It looks back 50 candles at most.')
+})
+
+test('the closest it has still says what it filled in', () => {
+  const quick = (c: Cond): Cond => ({ ...c, a: { ...c.a, candles: '15m' }, b: { ...c.b, candles: '15m' } })
+  const r = give({ chart: 'not named', entryIs: 'the closest', conditions: [quick({ ...CROSS, when: 'first', back: 0, event: 1 }), quick(touch)] })
+  assert.equal(why(r, 'entry'), 'The closest it has to what you said. You named no chart, so it’s the 15-minute chart. You didn’t say how far back: 20 candles is its usual.')
+})
+
+test('with nothing left for the candle it goes in on, the last thing that happened is the signal', () => {
+  const both = give({ conditions: [dip({ when: 'first', back: 10, event: 1 }), { ...CROSS, when: 'first', back: 10, event: 2 }] })
+  assert.deepEqual(both.strategy.own!.long![0].map(c => [c.last, c.first]), [[10, true], [undefined, undefined]])
+  assert.equal(text(both, 'entry'), 'Buy when the 9 EMA crosses above the 21 EMA, at most 10 candles after RSI was under 30, on the 1-hour chart.')
+  const alone = give({ conditions: [dip({ when: 'lately', back: 5, event: 1 })] })
+  assert.equal(text(alone, 'entry'), 'Buy when RSI is under 30 on the 1-hour chart.')
+  assert.equal(why(give({ conditions: [dip({ when: 'lately', back: 0, event: 1 })] }), 'entry'), undefined, 'nothing was filled in')
+  assert.equal(give({ conditions: [CROSS, dip({ when: 'lately', back: 1, event: 1 })] }).strategy.own!.long![0][1].last, undefined, 'the last candle is the one it goes in on')
+})
+
+test('a way out that looks back says what it filled in there', () => {
+  const r = give({ conditions: [CROSS, cond(val('close', '1h'), 'crosses-below', val('ema', '1h', 9), { for: 'leaving' }), cond(val('rsi', '1h'), 'above', val('number', '1h', 70), { for: 'leaving', when: 'first', back: 0, event: 1 })] })
+  assert.equal(text(r, 'leave'), 'Close it when price crosses below the 9 EMA, at most 20 candles after RSI was over 70, on the 1-hour chart.')
+  assert.equal(why(r, 'leave'), 'You didn’t say how far back: 20 candles is its usual.')
+  assert.equal(why(r, 'entry'), undefined)
+})
+
+test('a take profit as a multiple of the stop, whichever stop that is', () => {
+  const at = (...numbers: [Exclude<WordsDraft['numbers'][number]['field'], never>, number][]) => give({ conditions: [CROSS], numbers: numbers.map(([field, value]) => ({ field, value })) })
+  const two = at(['stopPct', 2], ['takeProfitR', 3])
+  assert.deepEqual([two.strategy.stopPct, two.strategy.targetPct, why(two, 'target')], [0.02, 0.06, '3 times your stop.'])
+  assert.equal(two.rules.find(r => r.key === 'target')!.from, 'you')
+  // Without a stop of yours it's the basics' one, and still the times you said.
+  const none = at(['takeProfitR', 3])
+  assert.deepEqual([none.strategy.stopPct, none.strategy.targetPct], [0.015, 0.045])
+  assert.equal(why(at(['stopPct', 2], ['takeProfitR', 1]), 'target'), 'As far as your stop.')
+  // From a take profit in percent, the stop.
+  const back = at(['takeProfitPct', 6], ['takeProfitR', 3])
+  assert.deepEqual([back.strategy.stopPct, back.strategy.targetPct, why(back, 'stop')], [0.02, 0.06, 'Your take profit is 3 times this.'])
+  // Two that don't agree: one is said to be left out. Two that do: nothing to say.
+  assert.deepEqual(at(['stopPct', 2], ['takeProfitPct', 5], ['takeProfitR', 3]).leftOut, [{ what: 'A take profit of 3 times the stop', why: 'It holds one take profit, so it uses your 5%.' }])
+  assert.deepEqual(at(['stopPct', 2], ['takeProfitPct', 6], ['takeProfitR', 3]).leftOut, [])
+  const far = at(['stopPct', 5], ['takeProfitR', 10])
+  assert.deepEqual([far.strategy.targetPct, why(far, 'target')], [0.3, 'You said 10 times your stop. Its take profits are 0.75% to 30%.'])
+})
+
 test('a way in it knows, with something of yours beside it', () => {
   const r = give({ entry: 'breakout', conditions: [cond(val('volume', '1h'), 'above', val('volume-average', '1h', 20), { times: 2, said: 'double volume' })], numbers: [{ field: 'hours', value: 24 }], leftOut: [] })
   assert.deepEqual([r.strategy.entry, r.strategy.own?.also, r.strategy.rangeH], ['breakout', true, 24])

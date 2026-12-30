@@ -1,5 +1,5 @@
 import type { Candle } from '@/lib/markets/types'
-import { dueAt, factorOf, frameOf, lengthOf, OWN_MS, type Own, type OwnCond, type OwnLeave, type OwnLeft, type OwnNow, type OwnOf, type OwnRow, type OwnTf, type OwnValue } from './own'
+import { byWhen, dueAt, factorOf, frameOf, lengthOf, OWN_MS, type Own, type OwnCond, type OwnEvent, type OwnLeave, type OwnLeft, type OwnNow, type OwnOf, type OwnRow, type OwnTf, type OwnValue } from './own'
 
 /**
  * Whether your own conditions (./own.ts) hold, worked out from closed candles: one reader for past prices, practice and
@@ -346,6 +346,9 @@ const before = (v: OwnValue, y: OwnValue | undefined): y is OwnValue =>
  * of an hour, like price.
  */
 const closedWith = (v: OwnValue, y: OwnValue | undefined): number => (y && (v.of === 'vwap' || v.of === 'today-open') && CANDLE.includes(y.of) ? OWN_MS[y.tf] : M15)
+/** From one look to the next: the shorter of its two candles, or the one its VWAP goes by. "In the last 5 candles" counts these. */
+const stepOf = (c: OwnCond): number => Math.max(closedWith(c.a, c.b), c.b ? closedWith(c.b, c.a) : 0, Math.min(OWN_MS[frameOf(c.a)], c.b && c.b.of !== 'number' ? OWN_MS[frameOf(c.b)] : Infinity))
+const stepOfEvent = (e: OwnEvent): number => Math.min(...e.conds.map(stepOf))
 /** The value as it's read then, and when that is. A candle back is one of that chart's. */
 const readWith = (v: OwnValue, y: OwnValue | undefined, T: number): [OwnValue, number] => {
   const ms = closedWith(v, y)
@@ -489,11 +492,8 @@ export function ownReader(f: OwnFrames) {
   const setsOut = (c: OwnCond, T: number, step: number) =>
     ([[c.a, c.b], [c.b, c.a]] as const).some(([x, y]) => x?.of === 'yesterday-close' && y?.of === 'close' && y.tf !== '1d' && (x.times ?? 1) === (y.times ?? 1) && dayOn(y, T - step) !== Math.floor((T - 1) / DAY))
 
-  /** From one look to the next: the shorter of its two candles, or the one its VWAP goes by. */
-  const stepOf = (c: OwnCond) => Math.max(closedWith(c.a, c.b), c.b ? closedWith(c.b, c.a) : 0, Math.min(OWN_MS[frameOf(c.a)], c.b && c.b.of !== 'number' ? OWN_MS[frameOf(c.b)] : Infinity))
-
-  /** `out`: read for closing a trade. There a crossing is also what a new day made of one: over yesterday's VWAP a candle ago and under today's now is under it. */
-  function row(c: OwnCond, T: number, out = false): OwnRow {
+  /** One condition on the newest candle. `out`: read for closing a trade. There a crossing is also what a new day made of one: over yesterday's VWAP a candle ago and under today's now is under it. */
+  function rowNow(c: OwnCond, T: number, out = false): OwnRow {
     const [a, b] = pair(c, T)
     const say = (holds: boolean | null): OwnRow => ({ cond: c, holds, a, b })
     if (c.is === 'rising' || c.is === 'falling') {
@@ -523,10 +523,99 @@ export function ownReader(f: OwnFrames) {
     return say(stands(c, a, b) && !stands(c, a0, b0))
   }
 
+  // A window looks at the same candles again and again: what a condition was on each of them is worked out once.
+  const onces = new WeakMap<OwnCond, Map<number, boolean | null>>()
+  function once(c: OwnCond, t: number, out: boolean): boolean | null {
+    let kept = onces.get(c)
+    if (!kept) onces.set(c, (kept = new Map()))
+    const key = out ? -t : t
+    const had = kept.get(key)
+    if (had !== undefined) return had
+    const h = rowNow(c, t, out).holds
+    kept.set(key, h)
+    return h
+  }
+  /** Whether all of an event was so on the candle that closed at `t`. */
+  function held(e: OwnEvent, t: number, out: boolean): boolean | null {
+    let known = true
+    for (const c of e.conds) {
+      const h = once(c, t, out)
+      if (h === false) return false
+      if (h == null) known = false
+    }
+    return known ? true : null
+  }
+  /** The newest of its candles, from the one closed at `from` back, on which it was. Null: none of them; undefined: nobody can say. */
+  function lastTime(e: OwnEvent, from: number, out: boolean): number | null | undefined {
+    let known = true
+    for (let k = 0, t = from; k < e.last; k++, t -= stepOfEvent(e)) {
+      const h = held(e, t, out)
+      if (h) return t
+      if (h == null) known = false
+    }
+    return known ? null : undefined
+  }
+  const whens = new WeakMap<OwnCond[], ReturnType<typeof byWhen>>()
+  const whenOf = (list: OwnCond[]) => whens.get(list) ?? ((w: ReturnType<typeof byWhen>) => (whens.set(list, w), w))(byWhen(list))
+  /** The last candle of an event's chart that closed before `t`. */
+  const closedBefore = (e: OwnEvent, t: number) => ((step: number) => Math.ceil(t / step) * step - step)(stepOfEvent(e))
+  const chains = new WeakMap<OwnEvent, Map<number, number | null>>()
+  /**
+   * The newest candle closed before `before` on which the `i`th of these was, with the ones that come first in their
+   * places before it. Null: none. Kept for each candle it counts back from, or three of them would be searched through
+   * and through at every moment.
+   */
+  function chainAt(first: OwnEvent[], i: number, before: number, out: boolean): number | null {
+    const e = first[i]
+    const from = closedBefore(e, before)
+    let kept = chains.get(e)
+    if (!kept) chains.set(e, (kept = new Map()))
+    const key = out ? -from : from
+    const had = kept.get(key)
+    if (had !== undefined) return had
+    let at: number | null = null
+    for (let k = 0, t = from; k < e.last && at == null; k++, t -= stepOfEvent(e)) if (held(e, t, out) && (!i || chainAt(first, i - 1, t, out) != null)) at = t
+    kept.set(key, at)
+    return at
+  }
+
+  /** Everything a list waits for at a moment, each by when it has to be so. `came`: when the ones that only had to be so earlier last were. */
+  function look(list: OwnCond[], T: number, out = false): { rows: OwnRow[]; came: (number | null)[] } {
+    const { now, lately, first } = whenOf(list)
+    const rows: OwnRow[] = []
+    const came: (number | null)[] = list.map(() => null)
+    for (const i of now) rows[i] = rowNow(list[i], T, out)
+    const set = (e: OwnEvent, t: number | null | undefined) =>
+      e.at.forEach(i => {
+        const [a, b] = pair(list[i], t ?? T)
+        rows[i] = { cond: list[i], holds: t === undefined ? null : t !== null, a, b }
+        came[i] = t ?? null
+      })
+    for (const e of lately) set(e, lastTime(e, Math.floor(T / stepOfEvent(e)) * stepOfEvent(e), out))
+    if (first.length) {
+      // They came before the candle it goes in on, which is the newest of those that have to be so now; before one of
+      // their own when nothing has to.
+      const last = first[first.length - 1]
+      const here = Math.max(...(now.length ? now.map(i => stepOf(list[i])) : [stepOfEvent(last)]).map(step => Math.floor(T / step) * step))
+      const times: number[] = []
+      for (let i = first.length - 1, t: number | null = here; i >= 0 && t != null; i--) if ((t = chainAt(first, i, t, out)) != null) times[i] = t
+      if (times[0] != null) first.forEach((e, i) => set(e, times[i]))
+      // Not in that order, or not at all: which one is missing, counted back from the one after it.
+      else
+        for (let i = first.length - 1, before = here; i >= 0; i--) {
+          const t = lastTime(first[i], closedBefore(first[i], before), out)
+          set(first[i], t)
+          before = t ?? before
+        }
+    }
+    return { rows, came }
+  }
+  const row = (c: OwnCond, T: number, out = false): OwnRow => (c.last ? look([c], T, out).rows[0] : rowNow(c, T, out))
+
   /** Whether a condition that holds at `T` held a candle before, or null when nobody can say. A level that midnight moved is no news; what the day's first candle settles for the whole day is. */
   function heldBefore(c: OwnCond, T: number, out = false): boolean | null {
     if (firstOfDay(T) && setAtOpen(c)) return false
-    if (!c.b || crosses(c)) return row(c, T - M15, out).holds
+    if (!c.b || crosses(c)) return rowNow(c, T - M15, out).holds
     const was = earlier(c, T, M15, pair(c, T))
     if (!was) return true
     return was[0] == null || was[1] == null ? null : stands(c, was[0], was[1])
@@ -535,24 +624,37 @@ export function ownReader(f: OwnFrames) {
   /** Every condition of a list at a moment: all of them, none known to be false but one unknown, or not. */
   const all = (list: OwnCond[], T: number, out = false): boolean | null => {
     let known = true
+    const back = list.some(c => c.last)
+    // What has to be so now first: most moments end there, and nobody has to look back.
     for (const c of list) {
-      const h = row(c, T, out).holds
+      if (c.last) continue
+      const h = back ? once(c, T, out) : rowNow(c, T, out).holds
       if (h === false) return false
       if (h == null) known = false
     }
+    if (back)
+      for (const { holds } of look(list, T, out).rows) {
+        if (holds === false) return false
+        if (holds == null) known = false
+      }
     return known ? true : null
   }
 
   /** Whether a list that's all true at `T` became so with this candle. With too few candles to say, nothing has begun. */
   function begins(own: Own, list: OwnCond[], T: number): boolean {
+    const back = list.some(c => c.last)
     if (inTime(own, T - M15)) {
-      const held = list.map(c => heldBefore(c, T))
+      const was = back ? look(list, T - M15).rows : []
+      const held = list.map((c, i) => (c.last ? was[i].holds : heldBefore(c, T)))
       if (!held.some(h => h === false)) return false
     }
     // A crossing holds for as long as its candle is the newest, a daily one for a day. Everything was true since it came
-    // already: that was its trade, however often the rest of the list, or the hours, come and go meanwhile.
-    const since = Math.min(...list.filter(crosses).map(c => Math.floor(T / stepOf(c)) * stepOf(c)))
-    for (let t = T - M15; t >= since; t -= M15) if (inTime(own, t) && all(list, t)) return false
+    // already: that was its trade, however often the rest of the list, or the hours, come and go meanwhile. One that came
+    // first, like a golden cross, has the first pullback after it, and no second one; a newer cross has its own.
+    const { came } = back ? look(list, T) : { came: [] }
+    const same = (t: number) => !back || look(list, t).came.every((x, i) => x === came[i] || !crosses(list[i]))
+    const since = Math.min(...list.map((c, i) => (!crosses(c) ? Infinity : c.last ? (came[i] ?? Infinity) : Math.floor(T / stepOf(c)) * stepOf(c))))
+    for (let t = T - M15; t >= since; t -= M15) if (inTime(own, t) && all(list, t) && same(t)) return false
     return true
   }
 
@@ -570,7 +672,7 @@ export function ownReader(f: OwnFrames) {
     let near: OwnRow[] = []
     let most = -1
     for (const list of lists) {
-      const rows = list.map(c => row(c, T))
+      const { rows } = look(list, T)
       const n = rows.filter(r => r.holds).length
       if (n === list.length && here) {
         met = true
@@ -583,7 +685,7 @@ export function ownReader(f: OwnFrames) {
   }
 
   /** Whether a way out that's true at `T` has just become so: it wasn't a candle ago, or price has moved past a level that midnight moved too. */
-  const turns = (list: OwnCond[], T: number) => all(list, T, true) === true && (all(list, T - M15, true) !== true || list.some(c => heldBefore(c, T, true) === false))
+  const turns = (list: OwnCond[], T: number) => all(list, T, true) === true && (all(list, T - M15, true) !== true || list.some(c => !c.last && heldBefore(c, T, true) === false))
 
   /**
    * What closes a trade that went in on the candle closed at `from`, by `T`, or null while nothing has: the first candle
@@ -597,7 +699,7 @@ export function ownReader(f: OwnFrames) {
     if (lists.length)
       for (let t = (Math.floor(Math.max(from, seen) / M15) + 1) * M15; t <= T && t < due; t += M15) {
         const list = lists.find(l => turns(l, t))
-        if (list) return { at: t, rows: list.map(c => row(c, t, true)) }
+        if (list) return { at: t, rows: look(list, t, true).rows }
       }
     return T >= due ? { at: due, rows: [] } : null
   }
@@ -623,15 +725,18 @@ export function readerOf(m15: Candle[], deep: Partial<OwnFrames> = {}): OwnReade
 /** The candles a value reads before the one it's worked out on, in milliseconds: how far back its history has to go. */
 export function readsBack(own: Own): Record<OwnTf, number> {
   const out: Record<OwnTf, number> = { '15m': 0, '1h': 0, '4h': 0, '1d': 0 }
-  for (const list of [...(own.long ?? []), ...(own.short ?? []), ...(own.leave?.long ?? []), ...(own.leave?.short ?? [])])
+  for (const list of [...(own.long ?? []), ...(own.short ?? []), ...(own.leave?.long ?? []), ...(own.leave?.short ?? [])]) {
+    // What came first may lie as far back as all of them together, one after the other.
+    const chain = byWhen(list).first.reduce((s, e) => s + (e.last + 1) * Math.max(...e.conds.map(stepOf)), 0)
     for (const c of list)
       for (const [v, y] of [[c.a, c.b], [c.b, c.a]] as const) {
         if (!v || v.of === 'number') continue
         const tf = frameOf(v)
         // A high held against a longer candle is the one from before that candle opened, and a VWAP the one it closed on, or the one before it did.
         const further = before(v, y) ? OWN_MS[frameOf(y)] * (1 + (y.ago ?? 0)) : closedWith(v, y) > M15 ? closedWith(v, y) * (2 + (v.ago ?? 0)) : 0
-        out[tf] = Math.max(out[tf], ((READS[v.of]?.(lengthOf(v), factorOf(v)) ?? 1) + (v.ago ?? 0) + Math.max(2, (c.run ?? 1) + 1)) * OWN_MS[tf] + further)
+        out[tf] = Math.max(out[tf], ((READS[v.of]?.(lengthOf(v), factorOf(v)) ?? 1) + (v.ago ?? 0) + Math.max(2, (c.run ?? 1) + 1)) * OWN_MS[tf] + further + (c.first ? chain : (c.last ?? 0) * stepOf(c)))
       }
+  }
   return out
 }
 

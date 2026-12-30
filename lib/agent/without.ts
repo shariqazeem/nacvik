@@ -1,7 +1,7 @@
 import { PAST_DAYS, pastRun, type PastIn } from './backtest'
 import type { Strategy } from './learn'
 import { SAYS } from './lines'
-import { condWords, SPEC, timeOnly, timeWords, valueWords, type Own, type OwnCond, type OwnSide } from './own'
+import { condWords, itself, SPEC, timeOnly, timeWords, valueWords, type Own, type OwnCond, type OwnSide } from './own'
 import { readerOf } from './ownread'
 
 /**
@@ -39,7 +39,7 @@ export function partsOf(s: Strategy): Part[] {
           const next: Own = { ...own, [side]: less(own[side]!, i, j), ...(mirrored ? { short: less(own.short!, i, j) } : {}) }
           const other = mirrored ? condWords(own.short![i][j], all) : null
           const words = condWords(c, all)
-          out.push({ words: other && other !== words ? `“${words}” and “${other}”` : `“${words}”`, s: { ...s, own: next }, signal: crosses(c), ...(other && other !== words ? {} : { c }) })
+          out.push({ words: other && other !== words ? `“${words}” and “${other}”` : `“${words}”`, s: { ...s, own: next }, signal: crosses(c) && !c.last, ...(other && other !== words ? {} : { c }) })
         }),
       )
     }
@@ -62,12 +62,13 @@ export function nearest(c: OwnCond, o: Pick<PastIn, 'markets' | 'to' | 'days'>, 
   const unit = SPEC[c.a.of].unit
   if (c.b?.of !== 'number' || c.is === 'near' || (unit === 'price' && o.markets.length > 1) || unit === 'volume' || unit === 'macd') return null
   const up = c.is === 'above' || c.is === 'crosses-above'
+  const by = itself(c)
   const to = Math.floor(o.to / M15) * M15
   let most: number | null = null
   for (const m of o.markets) {
     const read = readerOf(m.m15, m.older)
     for (let T = to - (o.days ?? PAST_DAYS) * 86_400_000; T < to; T += M15) {
-      const { a } = read.row(c, T)
+      const { a } = read.row(by, T)
       if (a != null && (most == null || (up ? a > most : a < most))) most = a
     }
   }

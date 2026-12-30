@@ -38,8 +38,14 @@ export type OwnValue = { of: OwnOf; tf: OwnTf; n?: number; k?: number; ago?: num
 export const OWN_IS = ['above', 'below', 'crosses-above', 'crosses-below', 'rising', 'falling', 'near'] as const
 export type OwnIs = (typeof OWN_IS)[number]
 
-/** One condition. `b` is what it's held against (nothing for rising and falling), `pct` how near is near, `run` how many candles in a row. */
-export type OwnCond = { a: OwnValue; is: OwnIs; b?: OwnValue; pct?: number; run?: number }
+/**
+ * One condition. `b` is what it's held against (nothing for rising and falling), `pct` how near is near, `run` how many
+ * candles in a row. Without `last` it has to be so on the newest candle. With it, on one of the last so many of its chart
+ * ("RSI was under 30 in the last 5 candles"), and those of a list with the same `event` on one and the same candle.
+ * `first`: that candle came before the one it goes in on ("a golden cross, then a pullback"), the events in the order of
+ * their numbers, each at most `last` candles after the one before.
+ */
+export type OwnCond = { a: OwnValue; is: OwnIs; b?: OwnValue; pct?: number; run?: number; last?: number; event?: number; first?: true }
 
 /** A side's conditions: any of the lists, and everything in that list. */
 export type OwnSide = OwnCond[][]
@@ -61,6 +67,28 @@ export type OwnLeft = { at: number; rows: OwnRow[] }
 
 /** The most conditions one strategy holds, those it leaves on among them. */
 export const OWN_MOST = 12
+/** The most candles back something that came before may lie. */
+export const LAST_MOST = 50
+
+/** A condition by itself, whenever it has to be so. */
+export const itself = ({ last: _, event: __, first: ___, ...c }: OwnCond): OwnCond => c
+/** What happened on one candle: its conditions, by their places in the list. */
+export type OwnEvent = { at: number[]; conds: OwnCond[]; last: number }
+/** A list by when each has to be so: on the newest candle, on one of the last ones, and what came first, in its order. */
+export function byWhen(list: OwnCond[]): { now: number[]; lately: OwnEvent[]; first: OwnEvent[] } {
+  const now: number[] = []
+  const [lately, first] = [new Map<number, OwnEvent>(), new Map<number, OwnEvent>()]
+  list.forEach((c, i) => {
+    if (!c.last) return void now.push(i)
+    const [of, n] = [c.first ? first : lately, c.event ?? 0]
+    const e = of.get(n) ?? { at: [], conds: [], last: 0 }
+    e.at.push(i)
+    e.conds.push(c)
+    e.last = Math.max(e.last, c.last)
+    of.set(n, e)
+  })
+  return { now, lately: [...lately.values()], first: [...first.entries()].sort((a, b) => a[0] - b[0]).map(([, e]) => e) }
+}
 /** The shortest and the longest it can hold a trade by the clock, in minutes: one candle, and two weeks. */
 export const LEAVE_AFTER = [15, 14 * 1_440] as const
 
@@ -147,6 +175,7 @@ export function problemOf(c: OwnCond, o: { onePair: boolean }): string | null {
     if (s.n && !whole(v.n, s.n[1], s.n[2])) return `It reads ${s.n[1]} to ${s.n[2]} candles there.`
     if (s.k && v.k != null && !(v.k >= s.k[1] && v.k <= s.k[2])) return `That number can be ${s.k[1]} to ${s.k[2]}.`
     if (!whole(v.ago, 0, 20)) return 'It looks back 20 candles at most.'
+    if (!whole(c.last, 1, LAST_MOST)) return `It looks back ${LAST_MOST} candles at most.`
     if (v.times != null && !(v.times > 0 && v.times <= 100)) return 'It isn’t clear which number.'
   }
   const [ua, ub] = [SPEC[c.a.of].unit, c.b ? SPEC[c.b.of].unit : null]
@@ -245,43 +274,63 @@ function nameOf(v: OwnValue, beside: OwnValue | undefined, on: boolean): string 
   return of(PLAIN[v.of] ?? v.of)
 }
 
-/** One condition: "the 9 EMA crosses above the 21 EMA". `past` says it as something that has just happened. */
-function oneWords(c: OwnCond, o: { on: boolean; past?: boolean }): string {
+/** One condition: "the 9 EMA crosses above the 21 EMA". `past` says it as something that has just happened, `was` as something that was so on an earlier candle. */
+function oneWords(c: OwnCond, o: { on: boolean; past?: boolean; was?: boolean }): string {
   const { a, b } = c
   const A = nameOf(a, b, o.on)
+  const [is, isnt] = o.was ? ['was', 'wasn’t'] : ['is', 'isn’t']
   if (c.is === 'rising' || c.is === 'falling') {
     const up = c.is === 'rising'
     const run = c.run ?? 1
     if (a.of === 'close') return `price closed ${up ? 'higher' : 'lower'}${run > 1 ? ` ${run} candles in a row` : ' than the candle before'}`
-    return run > 1 ? `${A} has ${up ? 'risen' : 'fallen'} ${run} candles in a row` : `${A} is ${up ? 'rising' : 'falling'}`
+    if (run > 1) return `${A} ${o.was ? (up ? 'rose' : 'fell') : `has ${up ? 'risen' : 'fallen'}`} ${run} candles in a row`
+    return `${A} ${is} ${up ? 'rising' : 'falling'}`
   }
   const up = c.is === 'above' || c.is === 'crosses-above'
   const cross = c.is === 'crosses-above' || c.is === 'crosses-below'
   // A candle that closed up is a close above its own open.
   if (!cross && c.is !== 'near' && a.of === 'close' && b?.of === 'open' && a.tf === b.tf && (a.ago ?? 0) === (b.ago ?? 0) && !b.times) {
-    const which = !a.ago ? 'the last candle' : a.ago === 1 ? 'the candle before it' : `the candle ${a.ago} before it`
+    const which = !a.ago ? (o.was ? 'a candle' : 'the last candle') : a.ago === 1 ? 'the candle before it' : `the candle ${a.ago} before it`
     return `${which} closed ${up ? 'up' : 'down'}`
   }
-  if (c.is === 'near') return `${A} is within ${n2(c.pct ?? 0)}% of ${nameOf(b!, a, o.on)}${b!.of !== 'number' && (b!.times ?? 1) !== 1 ? ` ${b!.times! > 1 ? 'plus' : 'less'} ${n2(Math.abs(b!.times! - 1) * 100)}%` : ''}`
+  if (c.is === 'near') return `${A} ${is} within ${n2(c.pct ?? 0)}% of ${nameOf(b!, a, o.on)}${b!.of !== 'number' && (b!.times ?? 1) !== 1 ? ` ${b!.times! > 1 ? 'plus' : 'less'} ${n2(Math.abs(b!.times! - 1) * 100)}%` : ''}`
   if (a.of === 'change' && b?.of === 'number' && !cross) {
     const x = (b.n ?? 0) * (b.times ?? 1)
-    const over = `over ${lately(a)}`
-    if (x === 0) return `price is ${up ? 'up' : 'down'} ${over}`
+    // Of an earlier candle "the last 4 hours" would be heard as the ones up to now.
+    const over = `over ${o.was ? lately(a).replace(/^the last (?=\d)/, '').replace(/^the last (?=hour)/, 'an ').replace(/^the last /, 'a ') : lately(a)}`
+    if (x === 0) return `price ${is} ${up ? 'up' : 'down'} ${over}`
     // Under +5% it may as well have fallen: that isn't "up less than 5%".
-    return up === x > 0 ? `price is ${x > 0 ? 'up' : 'down'} more than ${n2(Math.abs(x))}% ${over}` : `price isn’t ${x > 0 ? 'up' : 'down'} ${n2(Math.abs(x))}% or more ${over}`
+    return up === x > 0 ? `price ${is} ${x > 0 ? 'up' : 'down'} more than ${n2(Math.abs(x))}% ${over}` : `price ${isnt} ${x > 0 ? 'up' : 'down'} ${n2(Math.abs(x))}% or more ${over}`
   }
   const B = nameOf(b!, a, o.on)
-  const goes = cross ? `${o.past ? 'crossed' : 'crosses'} ${up ? 'above' : 'below'}` : null
+  const goes = cross ? `${o.past || o.was ? 'crossed' : 'crosses'} ${up ? 'above' : 'below'}` : null
   const unit = SPEC[a.of].unit
   const times = b!.of === 'number' ? 1 : (b!.times ?? 1)
   if (unit === 'price' && times !== 1) {
     const p = n2(Math.abs(times - 1) * 100)
     // "More than 3% below it" reads as you'd say it; a band the other way is said as one.
-    if (!goes && up === times > 1) return `${A} is more than ${p}% ${up ? 'above' : 'below'} ${B}`
-    return `${A} ${goes ?? `is ${up ? 'above' : 'below'}`} ${B} ${times > 1 ? 'plus' : 'less'} ${p}%`
+    if (!goes && up === times > 1) return `${A} ${is} more than ${p}% ${up ? 'above' : 'below'} ${B}`
+    return `${A} ${goes ?? `${is} ${up ? 'above' : 'below'}`} ${B} ${times > 1 ? 'plus' : 'less'} ${p}%`
   }
-  const is = goes ?? `is ${unit === 'price' ? (up ? 'above' : 'below') : up ? 'over' : 'under'}`
-  return `${A} ${is} ${times !== 1 ? `${n2(times)}× ` : ''}${B}`
+  const stands = goes ?? `${is} ${unit === 'price' ? (up ? 'above' : 'below') : up ? 'over' : 'under'}`
+  return `${A} ${stands} ${times !== 1 ? `${n2(times)}× ` : ''}${B}`
+}
+
+const candles = (n: number) => (n === 1 ? 'one candle' : `at most ${n} candles`)
+/** Everything a list waits for, by when: what has to be so now, "RSI was under 30 within the last 5 candles", and ", at most 20 candles after the 50 EMA crossed above the 200 EMA". */
+function listWords(l: OwnCond[], one: (c: OwnCond, was: boolean) => string): string {
+  const { now, lately, first } = byWhen(l)
+  const was = (e: OwnEvent) => andList(e.conds.map(c => one(c, true)))
+  // In the order you gave them, but for what happened together: its own "and" would run into the others'.
+  const parts = [
+    ...[...now.map(i => [i, one(l[i], false)] as const), ...lately.filter(e => e.conds.length === 1).map(e => [e.at[0], `${was(e)} within the last ${e.last} candles`] as const)].sort((a, b) => a[0] - b[0]).map(x => x[1]),
+    ...lately.filter(e => e.conds.length > 1).map(e => `${was(e)} on one of the last ${e.last} candles`),
+  ]
+  const text = andList(parts)
+  if (!first.length) return text
+  const last = Math.max(...first.map(e => e.last))
+  if (!text) return `${first.map(was).join(' and then ')} ${candles(last)} before`
+  return first.length === 1 ? `${text}, ${candles(last)} after ${was(first[0])}` : `${text}, after ${first.map(was).join(' and then ')}, ${candles(last)} from one to the next`
 }
 
 /** Which chart a condition is on, or null when it needs none named. A price held against the candle before it does: that says which candle. */
@@ -289,18 +338,17 @@ function oneChart(c: OwnCond): OwnTf | null | 'mixed' {
   const on = new Set([c.a, c.b].flatMap(v => (v && (chartOf(v) || (v.of === 'close' && !c.b)) ? [v.tf] : [])))
   return on.size > 1 ? 'mixed' : ([...on][0] ?? null)
 }
-function said(lists: OwnSide, past?: boolean): string {
+function said(lists: OwnSide, past?: boolean, before?: boolean): string {
   // Said once at the end only when all of them are on it: a price beside an hourly RSI is looked at each quarter of an hour.
   const on = new Set(lists.flat().map(oneChart))
   const chart = on.size > 1 ? 'mixed' : ([...on][0] ?? null)
   const list = (l: OwnCond[]) =>
-    andList(
-      l.map(c => {
-        if (chart !== 'mixed') return oneWords(c, { on: false, past })
-        const its = oneChart(c)
-        return its === 'mixed' ? oneWords(c, { on: true, past }) : `${oneWords(c, { on: false, past })}${its ? ` on ${CHART[its]}` : ''}`
-      }),
-    )
+    listWords(l, (c, late) => {
+      const was = late || before
+      if (chart !== 'mixed') return oneWords(c, { on: false, past, was })
+      const its = oneChart(c)
+      return its === 'mixed' ? oneWords(c, { on: true, past, was }) : `${oneWords(c, { on: false, past, was })}${its ? ` on ${CHART[its]}` : ''}`
+    })
   const text = lists.map(list).join(', or when ')
   return chart && chart !== 'mixed' ? `${text}${lists.flat().length > 1 ? ',' : ''} on ${CHART[chart]}` : text
 }
@@ -308,7 +356,7 @@ function said(lists: OwnSide, past?: boolean): string {
 /** One value by its name, as in a condition: "RSI", "price", "the 9 EMA". */
 export const valueWords = (v: OwnValue): string => nameOf(v, undefined, false)
 /** One of several conditions on its own: "RSI is under 20", and its chart when they aren't all on one. */
-export const condWords = (c: OwnCond, all: OwnCond[]): string => (new Set(all.map(oneChart)).size > 1 ? said([[c]]) : oneWords(c, { on: false }))
+export const condWords = (c: OwnCond, all: OwnCond[]): string => (new Set(all.map(oneChart)).size > 1 ? said([[c]]) : listWords([c], (x, was) => oneWords(x, { on: false, was })))
 
 /** Everything one side waits for: "the 9 EMA crosses above the 21 EMA and RSI is under 40, on the 1-hour chart". Null when it names nothing. */
 export const whenWords = (own: Own, side: 'long' | 'short'): string | null => (own[side]?.length ? said(own[side]!) : null)
@@ -406,9 +454,14 @@ export function whyWords(own: Own, now: OwnNow): string {
 export const barredWords = (own: Own, now: OwnNow): string => missingWords(own.also ? own : { hours: own.hours, days: own.days }, own.also ? now : { ...now, rows: [] })
 
 const apart = (a: number, b: number) => `${n2(Math.abs(a / b - 1) * 100)}%`
+/** The first thing it still waits for, in the order they have to come. */
+export function missingRow(rows: OwnRow[]): OwnRow | undefined {
+  const place = ({ cond: c }: OwnRow) => (c.first ? (c.event ?? 0) - 1_000 : 0)
+  return rows.filter(r => r.holds !== true).sort((x, y) => place(x) - place(y))[0]
+}
 /** What it still waits for, as the end of "It would wait: …": the first condition that isn't true, with its value now. */
 export function missingWords(own: Own, now: OwnNow): string {
-  const r = now.rows.find(x => x.holds !== true)
+  const r = missingRow(now.rows)
   if (!now.inTime) return `it only goes in ${timeWords(own) ?? 'at its own hours'}`
   // Everything is true and was before: it goes in the moment it becomes true, and that has passed.
   if (!r) return now.rows.length ? 'all of it was true already, and it goes in when it becomes true' : `it goes in ${openWords(own)}`
@@ -417,7 +470,20 @@ export function missingWords(own: Own, now: OwnNow): string {
   const on = ((t: ReturnType<typeof oneChart>) => (t && t !== 'mixed' ? ` on ${CHART[t]}` : ''))(oneChart(c))
   const mixed = oneChart(c) === 'mixed'
   const A = nameOf(c.a, c.b, mixed).replace(QUARTER, 'the last 15-minute close')
-  if (c.is === 'rising' || c.is === 'falling') return `${A} isn’t ${c.is}${(c.run ?? 1) > 1 ? ` ${c.run} candles in a row` : ''}${on}`
+  const run = (c.run ?? 1) > 1 ? ` ${c.run} candles in a row` : ''
+  if (c.last) {
+    const up = c.is === 'above' || c.is === 'crosses-above'
+    const cross = c.is === 'crosses-above' || c.is === 'crosses-below' ? ` ${up ? 'above' : 'below'}` : null
+    const stood = c.is === 'rising' || c.is === 'falling' ? `${c.is}${run}` : c.is === 'near' ? `within ${n2(c.pct ?? 0)}% of` : SPEC[c.a.of].unit === 'price' ? (up ? 'above' : 'below') : up ? 'over' : 'under'
+    const times = c.b && c.b.of !== 'number' && (c.b.times ?? 1) !== 1 ? `${n2(c.b.times!)}× ` : ''
+    const what = c.b ? ` ${times}${nameOf(c.b, c.a, mixed)}` : ''
+    const candles = c.last === 1 ? 'candle' : `${c.last} candles`
+    // What came first is looked for before the thing after it, once that is there, and before this candle until then.
+    const after = c.first ? byWhen(now.rows.map(x => x.cond)).first.find(e => e.conds[0].event! > c.event! && e.at.every(i => now.rows[i].holds)) : undefined
+    if (after) return `${A} ${cross ? `didn’t cross${cross}` : `wasn’t ${stood}`}${what}${on} in the ${candles} before ${andList(after.conds.map(x => said([[itself(x)]], false, true)))}`
+    return `${A} hasn’t ${cross ? `crossed${cross}` : `been ${stood}`}${what} in the ${c.first ? `${candles} before this one` : `last ${candles}`}${on}`
+  }
+  if (c.is === 'rising' || c.is === 'falling') return `${A} isn’t ${c.is}${run}${on}`
   if (!c.b || b == null) return 'there are too few candles yet'
   const B = nameOf(c.b, c.a, mixed).replace(QUARTER, 'the last 15-minute close')
   if (c.is === 'crosses-above' || c.is === 'crosses-below') return `${A} hasn’t just crossed ${c.is === 'crosses-above' ? 'above' : 'below'} ${B}${on}`
@@ -433,7 +499,8 @@ export function missingWords(own: Own, now: OwnNow): string {
 
 /** Each condition with what it was worked out from, for Claude's yes or no. */
 export const rowsSaid = (now: OwnNow): { condition: string; holds: boolean | null; now: number | null; against: number | null }[] =>
-  now.rows.map(r => ({ condition: said([[r.cond]]), holds: r.holds, now: r.a, against: r.b }))
+  // What stood on an earlier candle isn't what stands now.
+  now.rows.map(r => ({ condition: said([[r.cond]]), holds: r.holds, now: r.cond.last ? null : r.a, against: r.cond.last ? null : r.b }))
 
 /** What makes two sets of conditions the same: a changed one is tested, practised and judged again. */
 export const ownSig = (own: Own | undefined): string => (own ? JSON.stringify([own.long ?? 0, own.short ?? 0, own.hours ?? 0, own.days ?? 0, own.also ?? 0, ...(own.leave ? [[own.leave.long ?? 0, own.leave.short ?? 0, own.leave.after ?? 0, own.leave.at ?? -1]] : [])]) : '')

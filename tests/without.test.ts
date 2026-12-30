@@ -61,6 +61,14 @@ test('one that came true at times, but never with the rest, says that', async ()
   assert.equal(nearest({ ...price('above', 100), run: 20 }, o({})), null)
 })
 
+test('a cross that had to come first isn’t what it goes in on', async () => {
+  const first: OwnCond = { ...up, last: 5, first: true, event: 1 }
+  const x = o({ long: [[first, price('crosses-below', 50)]] })
+  assert.deepEqual(partsOf(x.s).map(p => [p.words, p.signal]), [['“price crossed above $100 at most 5 candles before”', false], ['“price crosses below $50”', true]])
+  // And what was so lately is measured by itself: price never got there.
+  assert.match((await heldBack(o({ long: [[up, { ...price('below', 50), last: 5, event: 1 }]] })))!, /^Without “price was below \$50 within the last 5 candles” it would have found \d+\. Price went no lower than \$99 there\.$/)
+})
+
 test('the hours and the days you gave', async () => {
   const n = pastRun(o({ long: [[up]] }))
   assert.equal(await heldBack(o({ long: [[up]], hours: [[13, 18]] })), `Without “only between 13:00 and 18:00 UTC” it would have found ${n.trades + n.open}.`)

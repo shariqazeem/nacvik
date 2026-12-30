@@ -2,7 +2,7 @@ import type { Side } from '@/lib/practice/math'
 import { bare, decide, waitsFor } from './decide'
 import type { Strategy } from './learn'
 import type { MarketRead } from './market-read'
-import { barredWords, lets, missingWords, saysWhen, SPEC, whenWords } from './own'
+import { barredWords, itself, lets, missingRow, missingWords, saysWhen, SPEC, whenWords } from './own'
 import { RANGE_H, RSI_LOW } from './ways'
 
 /**
@@ -49,9 +49,10 @@ export function waitOf(s: Strategy, r: MarketRead, side: Side, symbol: string): 
     const missing = now.rows.filter(x => x.holds !== true)
     // True since before: it goes in when it becomes true, so all of it has to come again.
     if (!missing.length) return now.rows.length ? wait('It’s true already. It goes in when it becomes true again', `On ${symbol} it’s true already. It goes in when it becomes true again.`, now.rows.length) : wait(begin(missingWords(own, now)), `${begin(missingWords(own, now))}.`, FAR)
-    const { cond, a, b, holds } = missing[0]
+    const { cond, a, b, holds } = missingRow(now.rows)!
     if (holds == null) return null
-    const until = `it waits until ${whenWords({ long: [[cond]] }, 'long')}`
+    // Once is enough for what only had to be so lately, or first.
+    const until = `it waits until ${whenWords({ long: [[itself(cond)]] }, 'long')}`
     const gap = a == null || !b ? 0.99 : Math.min(0.99, Math.abs(a / b - 1) * (SPEC[cond.a.of].unit === 'price' ? 10 : 1))
     return wait(begin(until), `On ${symbol} ${until}.`, missing.length - 1 + gap)
   }

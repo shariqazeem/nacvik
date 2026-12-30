@@ -112,7 +112,7 @@ export async function writeStrategy(record: unknown): Promise<StrategyDraft> {
 // ---- 1b. Reading a strategy you give it in your own words ------------------------------------------
 
 /** The numbers a strategy can give, each as people say it: percents as percents (1.5 for 1.5%). */
-export const SAID = ['stopPct', 'takeProfitPct', 'leverage', 'marginPct', 'waitMinutes', 'tradesADay', 'rsi', 'hours', 'fastMovePct', 'closeAfterMinutes', 'closeAtHour'] as const
+export const SAID = ['stopPct', 'takeProfitPct', 'takeProfitR', 'leverage', 'marginPct', 'waitMinutes', 'tradesADay', 'rsi', 'hours', 'fastMovePct', 'closeAfterMinutes', 'closeAtHour'] as const
 // No field here is optional or "or null": each of those roughly doubles what the format costs to compile.
 /** One value a condition reads (lib/agent/own.ts). */
 const Reads = z.object({
@@ -142,6 +142,9 @@ export const WordsDraft = z.object({
         times: z.number().describe('b times this: 2 for twice its average, 1.03 for 3% above it, 0.97 for 3% below it. 1 when I said nothing like that.'),
         within: z.number().describe('For near, how many percent apart. 0 when I didn\'t say, and for everything else.'),
         run: z.number().describe('For rising and falling, how many candles in a row. 1 when I didn\'t say, and for everything else.'),
+        when: z.enum(['now', 'lately', 'first']).describe('now: it has to be so on the candle the trade goes in on. lately: it only has to have been so on one of the last candles, that one too ("RSI was oversold in the last 5 candles"). first: it came before the rest, on an earlier candle ("a golden cross, then a pullback": the cross is first, the pullback is now).'),
+        back: z.number().describe('For lately and first, how many candles back at most: 5 for "in the last 5 candles". 0 when I didn\'t say, and for now.'),
+        event: z.number().describe('For lately and first: 1 for what happened first, 2 for the next thing. Conditions that have to be so on one and the same candle share a number. 0 for now.'),
       }),
     )
     .describe('Everything my words say must be true to go in, one by one, all of them together, and what they say closes the trade again. With own the ones for going in are the way in: it goes in once, on the candle where the last of them becomes true. With one of the four, only what must be true beside it. Empty when there is nothing.'),
@@ -153,7 +156,7 @@ export const WordsDraft = z.object({
   numbers: z
     .array(z.object({ field: z.enum(SAID), value: z.number() }))
     .describe(
-      'Only the numbers my words give, each once. stopPct and takeProfitPct: percent from the entry, 1.5 for 1.5% (for a ratio such as 2 to 1, work the take profit out from my stop, and leave it out when I gave no stop). leverage: 3 for 3×. marginPct: percent of the balance a trade. waitMinutes: the wait after a losing trade. tradesADay: the most trades a day. rsi: with reversal, the RSI it turns from. hours: with breakout, how far back it looks, 24 for a day. fastMovePct: skip a pair that moved more than this percent in the last hour. closeAfterMinutes: the longest it holds a trade, 240 for 4 hours, 1440 for a day. closeAtHour: the time of day it closes what is open, in UTC, 20 for 20:00 and 13.5 for 13:30; 24 for the end of the day.',
+      'Only the numbers my words give, each once. stopPct and takeProfitPct: percent from the entry, 1.5 for 1.5%. takeProfitR: the take profit as a multiple of the stop, 3 for 3R, for 1:3 and for three times the stop. leverage: 3 for 3×. marginPct: percent of the balance a trade. waitMinutes: the wait after a losing trade. tradesADay: the most trades a day. rsi: with reversal, the RSI it turns from. hours: with breakout, how far back it looks, 24 for a day. fastMovePct: skip a pair that moved more than this percent in the last hour. closeAfterMinutes: the longest it holds a trade, 240 for 4 hours, 1440 for a day. closeAtHour: the time of day it closes what is open, in UTC, 20 for 20:00 and 13.5 for 13:30; 24 for the end of the day.',
     ),
   leftOut: z
     .array(
@@ -164,8 +167,10 @@ export const WordsDraft = z.object({
     )
     .describe('Only what my words ask for that the fields above can\'t hold, including a way in that is only the closest. Never something I didn\'t say: numbers I left out are filled in later, and I see them. Empty when they hold everything I asked.'),
 })
-/** One read before it was asked which chart they were on has no `chart`. */
-export type WordsDraft = Omit<z.infer<typeof WordsDraft>, 'chart'> & { chart?: 'named' | 'not named' }
+type Drafted = z.infer<typeof WordsDraft>
+type Late = 'when' | 'back' | 'event'
+/** One read before it was asked which chart they were on has no `chart`, and one from before it could look back says nothing of when. */
+export type WordsDraft = Omit<Drafted, 'chart' | 'conditions'> & { chart?: 'named' | 'not named'; conditions: (Omit<Drafted['conditions'][number], Late> & Partial<Pick<Drafted['conditions'][number], Late>>)[] }
 
 /** What a condition can read, and how my words become one: as ./ownread.ts works each of them out. */
 const READS_TOLD = `What you can read when you trade it: every pair on the list below, and the closed candles of its own 15-minute, 1-hour, 4-hour and daily charts.
@@ -186,6 +191,7 @@ How words become conditions:
 - The chart I name holds for all of them, price too, until I name another. When I name none, they're on the chart I have open. For "on the 1-hour chart, price above the 200 EMA", both the close and the ema are on 1h.
 - What starts a trade is a crossing when I say it crosses, breaks, reclaims, loses, flips, or goes over or under. What only has to be so (is above, while, as long as, with) is above or below.
 - "Drops under 30 and comes back" is crosses-above 30. "Oversold" is under 30 and "overbought" over 70 on an index, when I give no number. For "high volume" with no number, volume above its average.
+- What came before the candle it goes in on says so in \`when\`. "RSI was oversold in the last 5 candles" is lately, 5 back. "A golden cross, then a pullback to the 50", "after a sweep of the low", "once it has broken out, buy the retest": what happened first is first, what comes last is now. A wick under a low and a close back above it on the same candle are one event. When nothing says that one came before the other, both are now.
 - "And the other way round for shorts" is every condition turned over: above and below, 30 and 70, high and low. When I name one side only, there are conditions for that side only.
 - For leaving it is the same: it closes on the candle where the last of them becomes true. "When RSI goes over 70" is a crossing, "while" and "once it is" are above or below. Whatever undoes the way in ("until it crosses back") is the opposite crossing, for leaving.
 - Give only what I said, and each condition once for every side and every \`either\` it holds for: a filter I don't tie to one side is there for long and for short, and one that holds whichever signal comes is in each of them.`
