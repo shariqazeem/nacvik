@@ -3,13 +3,14 @@ import { db, keeps, now } from '@/lib/db'
 import { mayCall, withPriority } from '@/lib/markets/pacbudget'
 import { pacMarkets } from '@/lib/markets/pacifica'
 import type { PastRun } from './backtest'
-import { CHART_STOPS, chartBy, chartParts, pairsOf, type ChartKey, type ChartSetup, type Part } from './chartsetup'
+import { CHART_STOPS, chartBy, chartParts, pairsOf, withoutEach, withParts, type ChartKey, type ChartSetup, type Part } from './chartsetup'
 import type { WordsDraft } from './claude'
 import type { Strategy } from './learn'
 import { busyPairs } from './pairs'
 import { pastDeps, pastMarketsOf, pastSize, stillReading } from './past'
 import { SETUPS, setupBy, thinOf, type ReadyKey, type SetupKey, type SetupRun, type SetupView } from './setups'
 import { FIRST_PAIRS, strategyOf } from './taught'
+import { heldBack, type Part as LeftOff } from './without'
 
 /**
  * The setups your agent comes with (./setups.ts), as strategies: read from their words once, by hand, so giving one asks
@@ -52,13 +53,14 @@ const READ: Record<ReadyKey, WordsDraft> = {
   level: draft({ entry: 'level', sides: ['long'], trend: 'with', numbers: { leverage: 2, stopPct: 1, takeProfitPct: 3 } }),
 }
 
-/** The same for one from a chart: its two sides, and the stop its candles need. */
+/** The same for one from a chart: its two sides, what has to agree on each, and the stop its candles need. */
 function readChart(s: ChartSetup): WordsDraft {
   const { long, down, buy, short } = chartParts(s)
-  const value = (v: Part[2]): Cond['a'] => (typeof v === 'number' ? val('number', s.tf, v) : { ...val(v[0], s.tf, v[1]), factor: v[2] ?? 0 })
+  const beside = withParts(s)
+  const value = (v: Part[2]): Cond['a'] => (v == null ? val('number', s.tf) : typeof v === 'number' ? val('number', s.tf, v) : { ...val(v[0], s.tf, v[1]), factor: v[2] ?? 0 })
   const side = (side: Cond['side'], said: string, parts: Part[]) => parts.map(([a, is, b]): Cond => ({ ...cond(said, value(a), is, value(b)), side }))
   const [stopPct, takeProfitPct] = CHART_STOPS[s.tf]
-  return draft({ entry: 'own', conditions: [...side('long', buy, long), ...side('short', short, down)], numbers: { stopPct, takeProfitPct }, pairs: s.only ? [s.on] : [] })
+  return draft({ entry: 'own', conditions: [...side('long', buy, [...long, ...beside.long]), ...side('short', short, [...down, ...beside.short])], numbers: { stopPct, takeProfitPct }, pairs: s.only ? [s.on] : [] })
 }
 
 /** One of them on these pairs, as if its words had just been read. */
@@ -127,12 +129,23 @@ const rows = () => new Map(SETUPS.flatMap(({ key }) => ((r: Row | undefined) => 
 
 const due = (r: Row | undefined, sig: string) => !r || now() - r.tried >= (r.sig === sig && r.at === r.tried ? AGAIN : RETRY) || (r.sig !== sig && r.at === r.tried)
 
+/** What can come off the chart one at a time, by name, each with the setup that's left. Nothing but a signal: its conditions. */
+function offOf(key: ChartKey, s: Strategy): LeftOff[] | undefined {
+  const each = withoutEach(key).map(x => ({ words: x.name, signal: false, s: { ...s, own: readySetup(x.key, s.markets).read.strategy.own } }))
+  return each.length ? each : undefined
+}
+
 /** Tries one and keeps what it did. One that couldn't be tried keeps what it did before, and is tried again in a while. */
 async function tryIt(key: SetupKey, s: Strategy, sig: string): Promise<void> {
   let run: PastRun | null = null
   try {
     const markets = await pastMarketsOf(s)
-    if (markets.length) run = pastDeps.run({ s, markets, to: Date.now(), ...pastSize(s) })
+    if (markets.length) {
+      const o = { s, markets, to: Date.now(), ...pastSize(s) }
+      run = pastDeps.run(o)
+      // One from a chart that found nothing says which part of it was in the way.
+      if (!run.trades && !run.open && chartBy(key)) run = { ...run, held: (await heldBack(o, offOf(key as ChartKey, s))) ?? undefined }
+    }
   } catch (e) {
     console.error('setup', key, e instanceof Error ? e.message : e)
   }

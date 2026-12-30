@@ -24,6 +24,21 @@ test('every link in the app leads to a page', () => {
   for (const [to, f] of links) if (!to.startsWith('/api/')) assert.ok(page(to), `${f}: ${to}`)
 })
 
+test('a link to any page shows its words and a picture where it’s shared', async () => {
+  const { shared } = await import('../lib/share')
+  const { title, openGraph, twitter, alternates } = shared({ title: 'How it works', description: 'In five steps.', path: '/how' })
+  const [o, t] = [openGraph, twitter] as unknown as { title: string; description: string; images: { url: string; width: number; height: number }[] }[]
+  assert.deepEqual([title, o.title, t.title, o.description, t.description, alternates!.canonical], ['How it works', 'How it works · Nacvik', 'How it works · Nacvik', 'In five steps.', 'In five steps.', '/how'])
+  assert.equal(shared({ title: 'Trade', headline: 'Chart and trade', description: '', path: '/trade' }).openGraph!.title, 'Chart and trade')
+  for (const { images: [card] } of [o, t]) {
+    const png = fs.readFileSync(path.join(process.cwd(), 'app', card.url))
+    assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [card.width, card.height])
+  }
+  // A page's own openGraph takes the place of the site's, picture and all: four pages were shared without one.
+  for (const f of files('app', /(^|\/)page\.tsx$/))
+    if (/openGraph:/.test(fs.readFileSync(path.join(process.cwd(), f), 'utf8'))) assert.ok(fs.existsSync(path.join(process.cwd(), path.dirname(f), 'opengraph-image.tsx')), `${f}: use shared() from lib/share.ts`)
+})
+
 test('an old address leads to a page, and there’s none left behind it', async () => {
   const old = await config.redirects!()
   assert.ok(old.length > 3)

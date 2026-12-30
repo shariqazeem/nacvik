@@ -1,5 +1,5 @@
 import { lengthsOf, STUDIES, type Study, type StudyKind } from '@/components/stage/chart/kinds'
-import { cameWords, chartBy, chartKey, chartParts, CHART_KINDS, type ChartKey, type ChartKind, type ChartSetup } from '@/lib/agent/chartsetup'
+import { averagesBeside, cameWords, chartBy, chartKey, chartParts, CHART_KINDS, WITH_KINDS, type ChartKey, type ChartKind, type ChartSetup } from '@/lib/agent/chartsetup'
 import { CHART, SPEC } from '@/lib/agent/own'
 import type { SetupOn } from '@/lib/client/alerts'
 import type { Tf } from '@/lib/markets/types'
@@ -96,24 +96,43 @@ export function aboutStudy(list: Study[], kind: StudyKind | null, heard?: string
   return { title: 'Indicators', why: list.length ? 'Tap one to change it, or to add it' : 'Tap one to put it on the chart', still: true, room: true }
 }
 
-/**
- * The setup in the indicator you're at, as it stands on this chart, for your agent to trade. Of several averages the two
- * fastest cross, on the side of the slowest. It reads closed candles of 15 minutes and longer, so a shorter chart counts as
- * that. Null for one that has no direction, like volume.
- */
-export function setupFrom(list: Study[], kind: StudyKind | null, tf: Tf, on: string): ChartKey | null {
-  const its = list.filter(s => s.kind === kind)
-  if (!its.length || !(CHART_KINDS as readonly string[]).includes(kind!)) return null
+/** All of one kind there, in lengths and a factor. Of more than three averages, the two fastest and the slowest. */
+const lengthsIn = (its: Study[]): { n: number[]; k?: number } => {
   const n = [...new Set(its.map(s => lengthsOf(s).n).filter((n): n is number => n != null))].sort((a, b) => a - b)
   const { k } = lengthsOf(its[0])
-  const key = chartKey({ kind: kind as ChartKind, n: n.length > 3 ? [n[0], n[1], n[n.length - 1]] : n, ...(k != null && { k }), tf: tf === '1m' || tf === '5m' ? '15m' : tf, on })
-  return chartBy(key) && key
+  return { n: n.length > 3 ? [n[0], n[1], n[n.length - 1]] : n, ...(k != null && { k }) }
 }
+/**
+ * The setup on this chart, for your agent to trade: the indicator you're at says when, and the others there have to agree.
+ * Of several averages the two fastest cross, on the side of the slowest. It reads closed candles of 15 minutes and longer,
+ * so a shorter chart counts as that. `alone`: without the others, which is what an alert hears. Null for one that has no
+ * direction, like volume.
+ */
+export function setupFrom(list: Study[], kind: StudyKind | null, tf: Tf, on: string, alone = false): ChartKey | null {
+  const its = list.filter(s => s.kind === kind)
+  if (!its.length || !(CHART_KINDS as readonly string[]).includes(kind!)) return null
+  const signal: ChartSetup = { kind: kind as ChartKind, ...lengthsIn(its), tf: tf === '1m' || tf === '5m' ? '15m' : tf, on }
+  if (!chartBy(chartKey(signal))) return null
+  let s = signal
+  for (const k of alone ? [] : WITH_KINDS) {
+    const beside = k === kind ? [] : list.filter(x => x.kind === k)
+    if (!beside.length) continue
+    const { n: every, k: factor } = lengthsIn(beside)
+    const n = every.slice(-averagesBeside(signal.kind))
+    // One more, as long as it's still something it can trade. A band is read by its middle there, however wide it is.
+    const more: ChartSetup = { ...s, with: [...(s.with ?? []), { kind: k, n, ...(factor != null && k !== 'bollinger' && { k: factor }) }] }
+    if (chartBy(chartKey(more))) s = more
+  }
+  return chartKey(s)
+}
+
+/** The same while you're at none of them: the one you put on last says when. */
+export const offered = (list: Study[], tf: Tf, on: string): ChartKey | null => list.reduceRight<ChartKey | null>((key, s) => key ?? setupFrom(list, s.kind, tf, on), null)
 
 /** The chart as an alert on one saw it: that kind at exactly its lengths, beside whatever else is on. One that gives this very signal stays as it is: of four averages, one has no part in it. */
 export function asIn(list: Study[], s: ChartSetup): Study[] {
   const { kind, n, k } = s
-  if (setupFrom(list, kind, s.tf, s.on) === chartKey(s)) return list
+  if (setupFrom(list, kind, s.tf, s.on, true) === chartKey(s)) return list
   const all = n.length ? n : [undefined]
   return all.reduce<Study[]>((l, n) => [...l, { id: newId(l), kind, ...(n != null && { n }), ...(k != null && { k }) }], without(list, kind))
 }

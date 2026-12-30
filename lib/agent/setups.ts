@@ -18,10 +18,13 @@ export const SETUPS = [
 /** One of those. */
 export type ReadyKey = (typeof SETUPS)[number]['key']
 export type SetupKey = ReadyKey | ChartKey
-export type Setup = { key: SetupKey; name: string; says: string; words: string }
+/** `plus`: on one from your chart, what has to agree with it. */
+export type Setup = { key: SetupKey; name: string; plus?: string; says: string; words: string }
 
 const from = (s: ChartSetup | null): Setup | null => s && chartSetup(s)
 export const setupBy = (key: unknown): Setup | null => SETUPS.find(s => s.key === key) ?? from(chartBy(key))
+/** Its whole name, where there's room for it. */
+export const wholeName = (s: Pick<Setup, 'name' | 'plus'>): string => (s.plus ? `${s.name} + ${s.plus}` : s.name)
 /** The one these words are, as long as nobody has changed them. */
 export const setupOf = (words: string | null | undefined): Setup | null => SETUPS.find(s => s.words === words) ?? from(chartOf(words))
 
@@ -30,8 +33,8 @@ export const setupOf = (words: string | null | undefined): Setup | null => SETUP
 const HOWS = ['stop', 'target', 'rule'] as const
 /** One closed trade: which market (its place in `markets`), short or not, when and where it went in, its stop and its target, when and where it closed, by what, and what it made. */
 export type Thin = [market: number, short: 0 | 1, at: number, entry: number, stop: number, target: number, exitAt: number, exit: number, how: number, pnl: number]
-/** What it did, all in: `list` is its closed trades, newest first. */
-export type SetupRun = Pick<PastRun, 'trades' | 'wins' | 'pnl' | 'worstDay' | 'days' | 'markets' | 'from' | 'to' | 'marginUsd' | 'leverage'> & { list: Thin[] }
+/** What it did, all in: `list` is its closed trades, newest first. `held`: when there are none, what held it back. */
+export type SetupRun = Pick<PastRun, 'trades' | 'wins' | 'pnl' | 'worstDay' | 'days' | 'markets' | 'from' | 'to' | 'marginUsd' | 'leverage' | 'held'> & { list: Thin[] }
 /** What the page gets of each: null while it's being tried, for the first time or because it couldn't be. */
 export type SetupView = { key: SetupKey; run: SetupRun | null; /** When it was tried, Unix seconds. */ at: number | null }
 
@@ -39,12 +42,12 @@ export type SetupView = { key: SetupKey; run: SetupRun | null; /** When it was t
 const short = (p: number) => Number(p.toPrecision(7))
 
 export function thinOf(r: PastRun): SetupRun {
-  const { trades, wins, pnl, worstDay, days, markets, from, to, marginUsd, leverage } = r
+  const { trades, wins, pnl, worstDay, days, markets, from, to, marginUsd, leverage, held } = r
   const at = new Map(markets.map((m, i) => [m, i]))
   const list = r.list.flatMap((t): Thin[] =>
     t.exitAt == null || t.exit == null || t.pnl == null || !at.has(t.symbol) ? [] : [[at.get(t.symbol)!, t.side === 'short' ? 1 : 0, t.at, short(t.entry), short(t.stop), short(t.target), t.exitAt, short(t.exit), HOWS.indexOf(t.how ?? 'stop'), t.pnl]],
   )
-  return { trades, wins, pnl, worstDay, days, markets, from, to, marginUsd, leverage, list }
+  return { trades, wins, pnl, worstDay, days, markets, from, to, marginUsd, leverage, ...(held && { held }), list }
 }
 
 /** Its trades as every other run on past prices has them, newest first. */

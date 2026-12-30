@@ -65,7 +65,7 @@ test('opened from a notice, the chart has that indicator as it was asked for, an
     const s = chartBy(key)!
     const now = asIn(had, s)
     // It's the very setup the alert is on: its link says "Cancel alert", and not "Alert me".
-    assert.equal(setupFrom(now, s.kind, s.tf, s.on), key)
+    assert.equal(setupFrom(now, s.kind, s.tf, s.on, true), key)
     assert.equal(new Set(now.map(x => x.id)).size, now.length)
     for (const x of had) if (x.kind !== s.kind) assert.ok(now.includes(x), `${key} keeps the ${x.kind}`)
   }

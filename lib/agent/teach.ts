@@ -14,7 +14,7 @@ import { stillReading, testPastSoon, tryStrategy } from './past'
 import { busyPairs } from './pairs'
 import { scrub } from './public'
 import { pairsFor, readySetup, setupDeps } from './readymade'
-import { setupOf, type SetupKey } from './setups'
+import { setupOf, wholeName, type SetupKey } from './setups'
 import { step } from './steps'
 import { draftOf, giveDraft, givenOf, saveDraft, setTaughtKeep, strategyOf, taughtOf, WORDS_MAX, type Taught, type TaughtRule } from './taught'
 import { agentOf, fromTrades, relearn } from './trader'
@@ -131,8 +131,8 @@ export function giveStrategy(wallet: string, id: number): Taught {
     .immediate()
   forgetVerdicts(wallet)
   const its = setupOf(given.words)
-  const ev = event(wallet, 'agent_taught', `${its ? `You picked ${its.name} for your agent.` : 'You gave your agent a strategy in your own words.'} It practises it now: practice money, live prices.${locked ? ' It trades none of your money until it’s ready on it.' : ''}`)
-  step(wallet, 'practice', 'learn', `${its ? `You picked ${its.name} for me.` : 'You gave me a strategy in your own words.'} I practise it now: practice money, live prices. I tell you when I’m ready on it.${locked ? ' Until then I trade none of your money.' : ''}`, { key: `e:${ev}` })
+  const ev = event(wallet, 'agent_taught', `${its ? `You picked ${wholeName(its)} for your agent.` : 'You gave your agent a strategy in your own words.'} It practises it now: practice money, live prices.${locked ? ' It trades none of your money until it’s ready on it.' : ''}`)
+  step(wallet, 'practice', 'learn', `${its ? `You picked ${wholeName(its)} for me.` : 'You gave me a strategy in your own words.'} I practise it now: practice money, live prices. I tell you when I’m ready on it.${locked ? ' Until then I trade none of your money.' : ''}`, { key: `e:${ev}` })
   relearn(wallet)
   testPastSoon(wallet)
   return given
@@ -143,7 +143,8 @@ export function keepStrategy(wallet: string, keep: Taught['keep']): string {
   const taught = taughtOf(wallet)
   if (!taught) throw new Error('You haven’t given it a strategy yet.')
   /** "Breakout" for one it comes with, "your words" for one you typed. */
-  const its = setupOf(taught.words)?.name
+  const by = setupOf(taught.words)
+  const its = by && wholeName(by)
   const t = now()
   // It trades by one passed on to you, and your own trades haven't written a strategy yet: there's nothing to go to.
   if (keep === 'trades' && tradesBy(wallet) === 'theirs') {

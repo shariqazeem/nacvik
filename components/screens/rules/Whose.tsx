@@ -3,9 +3,9 @@
 import { useState } from 'react'
 import { useHx } from '@/components/app/state'
 import { Btn, Go, Money, TextLink } from '@/components/ui/kit'
-import { setupBy } from '@/lib/agent/setups'
+import { setupBy, wholeName } from '@/lib/agent/setups'
 import { useKeepInherited, useTaught } from '@/lib/client/agent'
-import { count, dayOf } from '../past/words'
+import { count, dayOf, wholeWords } from '../past/words'
 import type { RulesView } from './useRules'
 
 /**
@@ -30,7 +30,7 @@ export function Whose({ r }: { r: RulesView }) {
             {stranger ? 'Its rules, from' : 'From'} {r.from} {stranger ? 'trades' : 'of your trades'}
           </Go>
         ) : (
-          <span>{whose === 'words' ? (taught!.setup ? `${setupBy(taught!.setup)!.name}, since ${day(taught!.at)}` : `Your own words, ${day(taught!.at)}`) : whose === 'theirs' ? `${theirs!.name}’s, passed on ${day(theirs!.at)}` : 'Until it has your rules'}</span>
+          <span>{whose === 'words' ? (taught!.setup ? `${wholeName(setupBy(taught!.setup)!)}, since ${day(taught!.at)}` : `Your own words, ${day(taught!.at)}`) : whose === 'theirs' ? `${theirs!.name}’s, passed on ${day(theirs!.at)}` : 'Until it has your rules'}</span>
         )}
       </div>
       {r.state === 'here' && !stranger && <About r={r} />}
@@ -56,7 +56,7 @@ function About({ r }: { r: RulesView }) {
   return (
     <div className="whose">
       {whose === 'trades' && r.headline && <p>{r.headline}</p>}
-      {whose === 'words' && given && <p className="quoted">“{given.words}”</p>}
+      {whose === 'words' && given && <p className="quoted">“{wholeWords(given.words)}”</p>}
       {whose === 'words' && r.settings.some(x => x.filled) && <p className="grey">In grey, what you didn’t say: it’s from the basics.</p>}
       {whose === 'theirs' && (
         <p>

@@ -79,9 +79,9 @@ export function nearest(c: OwnCond, o: Pick<PastIn, 'markets' | 'to' | 'days'>, 
   return `${valueWords(c.a).replace(/^./, x => x.toUpperCase())} went no ${up ? 'higher' : 'lower'} than ${said} there.`
 }
 
-/** What held it back, in a sentence or two, or null when no one part of it did. `o`: the test that found nothing. */
-export async function heldBack(o: PastIn): Promise<string | null> {
-  const parts = partsOf(o.s).slice(0, MOST)
+/** What held it back, in a sentence or two, or null when no one part of it did. `o`: the test that found nothing. `all`: its parts, where they have names of their own. */
+export async function heldBack(o: PastIn, all: Part[] = partsOf(o.s)): Promise<string | null> {
+  const parts = all.slice(0, MOST)
   if (!parts.length) {
     // One condition is all there is to it.
     const all = [...(o.s.own?.long ?? []), ...(o.s.own?.short ?? [])].flat()

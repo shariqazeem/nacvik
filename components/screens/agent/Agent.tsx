@@ -11,6 +11,7 @@ import { Btn, cx, Do, Door, Doors, Down, Hold, Main, Money, Page, Side, tell, Te
 import type { Pos } from '@/components/venue/store'
 import { MIN_TRADES } from '@/lib/agent/readiness'
 import { useWatching, type Proposal } from '@/lib/client/agent'
+import { wholeName } from '@/lib/agent/setups'
 import { usd } from '@/lib/client/format'
 import { usePush, useToldOfPractice } from '@/lib/client/push'
 import { REAL_LIMITS } from '@/lib/client/real'
@@ -345,15 +346,21 @@ function Terms({ list, still, why }: { list: string[]; still?: boolean; why?: st
 function Head({ on, t, trading, onPick }: { on: On; t: Trades; trading: boolean; onPick: (() => void) | null }) {
   const { list, money } = recordOf(t, trading)
   const made = sumOf(list).pnl
+  const name = (
+    <span>
+      {on.name}
+      {on.plus && <span className="plus"> + {on.plus}</span>}
+    </span>
+  )
   return (
     <div className="head">
       {onPick ? (
-        <button type="button" className="market" aria-label={`${on.name}. Pick another setup`} onClick={onPick}>
-          {on.name}
+        <button type="button" className="market" aria-label={`${wholeName(on)}. Pick another setup`} onClick={onPick}>
+          {name}
           <Down />
         </button>
       ) : (
-        <span className="market">{on.name}</span>
+        <span className="market">{name}</span>
       )}
       {list.length > 0 && <span className={cx('at num', tone(made))}>{usd(made, { sign: true })}</span>}
       {list.length > 0 && <span className="when">in {money}</span>}

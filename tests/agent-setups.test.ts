@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { actOf, bothOf, captionOf, chartKeyOf, choiceOf, choicesOf, doingOf, drawnOn, factsOf, hereOf, keyOf, marketOf, nameOf, NOBODYS, paceOf, whenOf, whereOf, type Did, type FromChart, type Yours } from '../components/screens/agent/setups'
+import { actOf, captionOf, chartKeyOf, choiceOf, choicesOf, doingOf, drawnOn, factsOf, hereOf, keyOf, marketOf, nameOf, NOBODYS, paceOf, waysOf, whenOf, whereOf, type Did, type FromChart, type Yours } from '../components/screens/agent/setups'
 import { chartBy, chartSetup, type ChartKey } from '../lib/agent/chartsetup'
 import { SETUPS, type SetupTrade, type SetupView, type Thin } from '../lib/agent/setups'
 
@@ -54,11 +54,13 @@ test('one from your chart stands first, says what it did like the others, and is
   assert.deepEqual([nameOf(key), doingOf('Learning', key), keyOf({ whose: 'words', setup: key })], ['9/21 EMA cross', 'Practises 9/21 EMA cross', key])
 })
 
-test('one from your chart comes twice: on its own pair, which is what you tapped, and on any pair', () => {
+test('one from your chart comes twice: on its own pair, which is what you tapped, and on any pair; without what stood beside it, once more', () => {
   const [any, only] = ['ema9x21-1h-SOL', 'ema9x21-1h-SOL-only'] as ChartKey[]
-  assert.deepEqual([bothOf(any), bothOf(only), bothOf(null)], [[only, any], [only, any], []])
+  assert.deepEqual([waysOf(any), waysOf(only), waysOf(null)], [[only, any], [only, any], []])
+  const more = ['ema9x21~rsi14-1h-SOL', 'ema9x21~rsi14-1h-SOL-only'] as ChartKey[]
+  for (const k of more) assert.deepEqual(waysOf(k), [more[1], only, more[0]])
   assert.deepEqual([only, any, 'dip', 'words'].map(whereOf), ['SOL', 'any pair', null, null])
-  const all = choicesOf(views, false, NOBODYS, bothOf(any).map((key): FromChart => ({ key, view: null, stands: 'trying' })))
+  const all = choicesOf(views, false, NOBODYS, waysOf(any).map((key): FromChart => ({ key, view: null, stands: 'trying' })))
   assert.deepEqual(all.slice(0, 3).map(c => c.key), [only, any, 'breakout'])
   assert.deepEqual([choiceOf(all, only).words.slice(-9), choiceOf(all, any).words.slice(-20)], ['Only SOL.', 'Any pair, SOL first.'])
   // On one pair the sum stands beside its name already.
@@ -123,6 +125,7 @@ test('its words: what the picture is, and what it came to', () => {
   assert.equal(captionOf(c, 'BTC'), 'The thread is its one trade on BTC, −$2.00.')
   assert.equal(captionOf(c, 'ETH'), 'It found no trade like these on ETH.')
   assert.equal(captionOf({ ...c, did: did([]) }, 'SOL'), 'It found no trade like these on BTC, SOL and ETH in the last 30 days.')
+  assert.equal(captionOf({ ...c, did: did([], { markets: ['SOL'], held: 'Without volume it would have found 7.' }) }, 'SOL'), 'It found no trade like these on SOL in the last 30 days. Without volume it would have found 7.')
   assert.equal(factsOf(d), '3 trades of $25 at 3×, 1 won, after fees. Too few to tell from luck.')
   assert.equal(factsOf(d, true), '3 trades of $25 at 3×, 1 won. Too few to tell from luck.')
   assert.equal(factsOf({ ...d, trades: 10 }, true), '10 trades of $25 at 3×, 1 won.')

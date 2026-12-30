@@ -304,6 +304,22 @@ test('one from a chart is tried when somebody looks, once for everyone who does,
   }
 })
 
+test('one from a chart that found nothing names what held it back, as it’s called there', async () => {
+  today()
+  try {
+    // Volume is the same in every candle here, so it's never over its average.
+    const [key, left] = ['ema9x21~rsi14~volume-1h-SOL-only', 'ema9x21~rsi14-1h-SOL-only'] as const
+    const got = await setupNow(key, () => true)
+    assert.ok(got && got !== 'later' && got.run)
+    const s = readySetup(left, await pairsFor(left)).read.strategy
+    const n = past.pastDeps.run({ s, markets: await past.pastMarketsOf(s), to: Date.now(), ...past.pastSize(s) })
+    assert.ok(n.trades > 1)
+    assert.deepEqual([got.run.trades, got.run.held], [0, `Without volume it would have found ${n.trades + n.open}.`])
+  } finally {
+    Date.now = real
+  }
+})
+
 test('one from a chart that can’t be tried says so, and one that needs older prices waits for them without asking twice', async () => {
   today()
   const [candlesOf, error] = [past.pastDeps.candlesOf, console.error]
@@ -383,6 +399,28 @@ test('one from a chart, given: its strategy, its name everywhere, and the same o
   const no = await post('ema9x21-1h-NOPE')
   assert.equal(no.status >= 400, true)
   assert.equal(agentOf(w)!.learned!.taught?.setup, 'ema9x21-1h-SOL')
+  Date.now = real
+})
+
+test('one with other indicators beside it, given: they’re in its strategy on both sides, and with one fewer it’s another strategy', async () => {
+  today()
+  const { w, cookie } = await signedIn()
+  const { POST } = await import('../app/api/agent/teach/route')
+  const post = async (setup: string) => (await POST(new NextRequest('http://localhost/api/agent/teach', { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify({ setup }) }))).status
+  teach.teachDeps.readWords = async () => assert.fail('nothing has to be read')
+  const key = 'rsi14~ema21x50-1h-SOL-only' as const
+  assert.equal(await post(key), 200)
+  const l = agentOf(w)!.learned!
+  assert.deepEqual([l.strategy!.only, l.strategy!.markets.map(m => m.symbol), l.taught?.setup], [true, ['SOL'], key])
+  assert.deepEqual(l.strategy!.own, readySetup(key, await pairsFor(key)).read.strategy.own)
+  for (const [side, crosses, stands, at] of [['long', 'crosses-above', 'above', 40], ['short', 'crosses-below', 'below', 60]] as const)
+    assert.deepEqual(l.strategy!.own![side]!.map(all => all.map(c => [c.a.of, c.is, typeof c.b === 'number' ? c.b : c.b?.n])), [[['rsi', crosses, at], ['ema', stands, 50]]], side)
+  assert.equal(stepsOf(w)[0].text, 'You picked RSI 40/60 + EMA 21/50 for me. I practise it now: practice money, live prices. I tell you when I’m ready on it.')
+  const from = practiceFrom(w)
+  later(60)
+  assert.equal(await post('rsi14-1h-SOL-only'), 200)
+  assert.ok(practiceFrom(w) > from, 'its practice counts from here')
+  assert.deepEqual([agentOf(w)!.learned!.taught?.setup, agentOf(w)!.learned!.strategy!.own!.long![0].length], ['rsi14-1h-SOL-only', 1])
   Date.now = real
 })
 

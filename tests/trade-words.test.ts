@@ -210,6 +210,13 @@ test('beside the ring with nothing going on: what’s new, then what comes next'
   assert.equal(aboutNow({ ...o, reading: true, readiness: learning(9, 'practised') }).why, '6 of 10 practice trades', 'it has its rules already')
   // The same words as on the page it leads to.
   assert.deepEqual([aboutNow({ ...o, stranger: true }).title, aboutNow({ ...o, stranger: true }).why], ['Your agent', 'Pick how it trades'])
+  // Something it could trade is on the chart, and it has nothing yet: that's what it says, and where a tap leads.
+  const offers = '/agent?setup=rsi14~ema21x50-1h-SOL-only'
+  assert.deepEqual(aboutNow({ ...o, stranger: true, offers }), { title: 'Your agent', why: 'It can trade this setup for you', href: offers })
+  assert.deepEqual(aboutNow({ ...o, readiness: learning(0, 'learned'), offers }), { title: 'Learning', why: 'It can trade this setup for you', href: offers })
+  assert.equal(aboutNow({ ...o, offers }).why, '3 more trades and it writes your rules', 'it’s learning from your own already')
+  assert.equal(aboutNow({ ...o, readiness: learning(0, 'practised'), offers }).why, '6 of 10 practice trades', 'you gave it one')
+  assert.equal(aboutNow({ ...o, readiness: null, offers }).why, '5 more trades and it writes your rules', 'what it has isn’t known')
   // Your account and your trades come one after the other. In between nothing is said, so its words come once.
   assert.deepEqual(aboutNow({ ...o, wait: true }), { title: 'Your agent' })
   // Your money is here and your trades aren't yet: it doesn't count what it hasn't read.

@@ -82,11 +82,13 @@ export function aboutElsewhere(p: Asked, now: number, others?: string[]): Line {
 export const askWaits = (p: Asked, now: number) => ({ words: `${wants(p)}, ${leftOf(p.expiresAt, now)}`, ...placeOf(p) })
 
 /** With nothing else going on: what it said to your last answer, what's new since you were here, or what comes next. */
-export function aboutNow(o: { ready: Ready; readiness: Readiness | null; news: News | null; said?: Said | null; stranger: boolean; /** Your account or your trades haven't come, and still may in a moment: it says something once, when both have. */ wait?: boolean; /** Your trades and what it made of them haven't come: they may be none, or hundreds. */ unread?: boolean; /** Your past ones are being read, for the first time: nobody knows how many there are. */ reading?: boolean; /** Its own day has ended, or there's no USDC in your account: then it doesn't trade, whatever it's set to. */ ended?: boolean; empty?: boolean; /** Its practice trade on this very market, and what it makes now. */ practice?: { side: Side; symbol: string; pnl: number } | null; /** What it waits for on this market (lib/agent/nearest.ts). `soon`: that's still being worked out, and until then it says nothing. */ waits?: string | null; soon?: boolean; address: (t: { by: 'you' | 'agent'; id: number }) => string }): Line {
-  const { ready: r, news } = o
+export function aboutNow(o: { ready: Ready; readiness: Readiness | null; news: News | null; said?: Said | null; stranger: boolean; /** Your account or your trades haven't come, and still may in a moment: it says something once, when both have. */ wait?: boolean; /** Your trades and what it made of them haven't come: they may be none, or hundreds. */ unread?: boolean; /** Your past ones are being read, for the first time: nobody knows how many there are. */ reading?: boolean; /** Its own day has ended, or there's no USDC in your account: then it doesn't trade, whatever it's set to. */ ended?: boolean; empty?: boolean; /** Its practice trade on this very market, and what it makes now. */ practice?: { side: Side; symbol: string; pnl: number } | null; /** What it waits for on this market (lib/agent/nearest.ts). `soon`: that's still being worked out, and until then it says nothing. */ waits?: string | null; soon?: boolean; /** Where it would take over what's on your chart, when that's something it can trade. */ offers?: string | null; address: (t: { by: 'you' | 'agent'; id: number }) => string }): Line {
+  const { ready: r, news, offers } = o
+  /** With nothing on, an indicator on the chart is the shortest way to give it something. */
+  const offer = offers ? { why: 'It can trade this setup for you', href: offers } : null
   if (o.said && o.said.id == null) return { title: r.mode, why: o.said.why, more: o.said.more }
   if (o.wait) return { title: 'Your agent' }
-  if (o.stranger && r.state !== 'trading') return { title: 'Your agent', why: 'Pick how it trades' }
+  if (o.stranger && r.state !== 'trading') return { title: 'Your agent', ...(offer ?? { why: 'Pick how it trades' }) }
   if (o.practice) return { title: `It ${o.practice.side === 'long' ? 'bought' : 'shorted'} ${o.practice.symbol}`, made: o.practice.pnl, why: 'in practice money' }
   if (news?.kind === 'closed') return { title: r.mode, why: news.words, href: o.address({ by: news.by, id: news.trade.id }), news: true }
   if (news?.kind === 'practised') return { title: r.mode, why: news.words }
@@ -100,6 +102,7 @@ export function aboutNow(o: { ready: Ready; readiness: Readiness | null; news: N
   if (open === 'holds') return { title: r.mode, why: 'Practising until it beats luck' }
   if (open === 'past') return { title: r.mode, why: 'Trying your rules on past prices' }
   if (o.reading) return { title: r.mode, why: 'Reading your past trades' }
+  if (offer && open === 'learned' && !o.readiness!.yours) return { title: r.mode, ...offer }
   const need = Math.max(1, MIN_TRADES - (o.readiness?.yours ?? 0))
   return { title: r.mode, why: need === 1 ? 'One more trade and it writes your rules' : `${need} more trades and it writes your rules` }
 }

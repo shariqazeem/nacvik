@@ -4,12 +4,13 @@ import { useEffect, useRef, useState } from 'react'
 import { lengthsOf, STUDIES, type StudyKind } from '@/components/stage/chart/kinds'
 import { Btn, cx, Do, Main } from '@/components/ui/kit'
 import { onlyIts, type ChartKey } from '@/lib/agent/chartsetup'
+import { setupBy } from '@/lib/agent/setups'
 import { atFactor, atLength, fits, GROUPS, put, several, spanOf, usualOf, without } from './studies'
 import { setStudies, useStudies } from './useStudies'
 
 /**
  * The column while you choose indicators: a tap puts one on the chart, and what it is stands beside the ring. `kind`: the
- * one you're at. `setup`: what your agent can trade by it, for the second button.
+ * one you're at. `setup`: what your agent can trade by it and the others there, for the second button.
  */
 export function Indicators({ kind, setup, onKind, onDone }: { kind: StudyKind | null; setup: ChartKey | null; onKind: (k: StudyKind | null) => void; onDone: () => void }) {
   const list = useStudies()
@@ -29,6 +30,7 @@ export function Indicators({ kind, setup, onKind, onDone }: { kind: StudyKind | 
     setStudies(l => (l.some(s => s.kind === k) ? l : put(l, k)))
     onKind(k)
   }
+  const plus = setup ? setupBy(setup)!.plus : undefined
   return (
     <Do className="studies">
       <div className="lengths">{kind && on(kind) && <Lengths key={kind} kind={kind} />}</div>
@@ -47,7 +49,7 @@ export function Indicators({ kind, setup, onKind, onDone }: { kind: StudyKind | 
       <Main>
         <Btn onPress={onDone}>Done</Btn>
         {setup && (
-          <Btn soft href={`/agent?setup=${onlyIts(setup, true)}`}>
+          <Btn soft href={`/agent?setup=${onlyIts(setup, true)}`} under={plus && `with ${plus}`}>
             Trade this for me
           </Btn>
         )}

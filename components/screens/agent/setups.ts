@@ -3,7 +3,7 @@ import type { PastRun } from '@/lib/agent/backtest'
 import { PAST_TO_JUDGE, PRACTICE_TO_READY } from '@/lib/agent/readiness'
 import { MIN_TRADES } from '@/lib/agent/least'
 import type { STATES } from '@/lib/agent/ready'
-import { chartBy, onlyIts, type ChartKey } from '@/lib/agent/chartsetup'
+import { aloneOf, chartBy, onlyIts, type ChartKey } from '@/lib/agent/chartsetup'
 import { SETUPS, setupBy, tradesOf, type SetupKey, type SetupTrade, type SetupView } from '@/lib/agent/setups'
 import { andList, usd } from '@/lib/client/format'
 import { monthOf } from '../after/month'
@@ -18,13 +18,15 @@ import { count, fewWords } from '../past/words'
 export type Key = SetupKey | 'words' | 'trades' | 'theirs'
 
 /** What one did there, in the one shape they all have here. */
-export type Did = Pick<PastRun, 'trades' | 'wins' | 'pnl' | 'days' | 'markets' | 'marginUsd' | 'leverage'> & { list: SetupTrade[] }
+export type Did = Pick<PastRun, 'trades' | 'wins' | 'pnl' | 'days' | 'markets' | 'marginUsd' | 'leverage' | 'held'> & { list: SetupTrade[] }
 /** Where its result stands: here, being worked out, not to be had just now, or there's nothing to try yet. */
 export type Stands = 'here' | 'trying' | 'failed' | 'none'
 
 export type Choice = {
   key: Key
   name: string
+  /** On one from a chart, what has to agree with it: "EMA 21/50". */
+  plus?: string
   /** All of it, as it was said. */
   words: string
   /** Shorter, for a phone with little room. */
@@ -54,8 +56,8 @@ export type Yours = {
 export type FromChart = { key: ChartKey; view: SetupView | null; stands: Stands }
 /** The part of a key that says it's one of those. */
 export const chartKeyOf = (key: string | null | undefined): ChartKey | null => (chartBy(key) ? (key as ChartKey) : null)
-/** One from a chart comes twice: on the pair it's from, and on any pair. What you tapped is about the first. */
-export const bothOf = (key: ChartKey | null): ChartKey[] => (key ? [onlyIts(key, true), onlyIts(key, false)] : [])
+/** One from a chart comes on the pair it's from, and on any pair. What you tapped is about the first. When others on the chart have to agree, its signal without them stands between the two. */
+export const waysOf = (key: ChartKey | null): ChartKey[] => (key ? [onlyIts(key, true), ...(chartBy(key)!.with ? [onlyIts(aloneOf(key), true)] : []), onlyIts(key, false)] : [])
 /** Where one from a chart is traded. Null for the others: their words say it. */
 export const whereOf = (key: string): string | null => ((s: ReturnType<typeof chartBy>) => (s ? (s.only ? s.on : 'any pair') : null))(chartBy(key))
 
@@ -72,8 +74,8 @@ const MINE = { trades: 'From your trades', words: 'Your own words' } as const
 export function choicesOf(setups: SetupView[] | undefined, failed: boolean, o: Yours, charts: FromChart[] = []): Choice[] {
   /** The one it goes by was tried with your own rules over it: that's the result that counts for you. */
   const tried = (key: Key, t: Tried): Pick<Choice, 'did' | 'stands' | 'on'> => ({ ...(o.on === key && o.now?.did ? o.now : t), on: o.on === key })
-  const comes = (s: Pick<Choice, 'key' | 'name' | 'words' | 'says'>, v: SetupView | null | undefined, stands: Stands): Choice => ({
-    ...{ key: s.key, name: s.name, words: s.words, says: s.says, note: null },
+  const comes = (s: Pick<Choice, 'key' | 'name' | 'plus' | 'words' | 'says'>, v: SetupView | null | undefined, stands: Stands): Choice => ({
+    ...{ key: s.key, name: s.name, ...(s.plus && { plus: s.plus }), words: s.words, says: s.says, note: null },
     ...tried(s.key, v?.run ? { did: { ...v.run, list: tradesOf(v.run) }, stands: 'here' } : { did: null, stands }),
   })
   const its = SETUPS.map(s => comes(s, setups?.find(x => x.key === s.key), failed ? 'failed' : 'trying'))
@@ -124,7 +126,7 @@ const cents = (x: number) => Math.round(x * 100) / 100
 export function captionOf(c: Pick<Choice, 'did' | 'stands'>, symbol: string): string {
   const { did } = c
   if (!did) return c.stands === 'trying' ? 'Working out the trades it would have made.' : c.stands === 'failed' ? 'Its last 30 days didn’t load. Trying again.' : ''
-  if (!did.trades) return `It found no trade like these on ${andList(did.markets)} in the last ${did.days} days.`
+  if (!did.trades) return `It found no trade like these on ${andList(did.markets)} in the last ${did.days} days.${did.held ? ` ${did.held}` : ''}`
   const here = did.list.filter(t => t.symbol === symbol)
   if (!here.length) return `It found no trade like these on ${symbol}.`
   // On one pair it's what stands beside its name already.

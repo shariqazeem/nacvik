@@ -13,7 +13,7 @@ import { news as inPassing, tell } from '@/components/ui/tell'
 import { agentRead, useStrangersTry } from '@/components/venue/lib'
 import type { Money, Pos } from '@/components/venue/store'
 import { useOwnNow, type Answer, type AnswerResult, type Proposal } from '@/lib/client/agent'
-import { signalBy } from '@/lib/agent/chartsetup'
+import { onlyIts, signalBy } from '@/lib/agent/chartsetup'
 import { touchTol } from '@/lib/agent/held'
 import { edgesOf, readCandles } from '@/lib/agent/market-read'
 import { RANGE_H } from '@/lib/agent/ways'
@@ -70,7 +70,7 @@ import { usePastDays } from './usePastDays'
 import { useRemember } from './useRemember'
 import { useWaiting } from './useWaiting'
 import { Waiting } from './Waiting'
-import { aboutStudy, asIn, heardWords, ringWords, setupFrom, without } from './studies'
+import { aboutStudy, asIn, heardWords, offered, ringWords, setupFrom, without } from './studies'
 import { useNamed } from './useNamed'
 import { setStudies, useStudies } from './useStudies'
 import './trade.css'
@@ -320,10 +320,14 @@ export function Trade({ desk }: { desk?: Partial<Desk> }) {
   }, [free, pickTool, putAway])
   const studies = useStudies()
   const atOne = studies.some(s => s.kind === study.kind)
-  /** The one you're at, as a setup your agent can trade. In an example there's nobody's agent to give it to. */
+  /** The one you're at with the others on the chart, as a setup your agent can trade. In an example there's nobody's agent to give it to. */
   const handed = studying && !h.demo ? setupFrom(studies, study.kind, tf, symbol) : null
+  /** That one alone, which is what you can be told of. */
+  const rings = handed && setupFrom(studies, study.kind, tf, symbol, true)
+  /** What it could trade while you're at none of them. */
+  const offers = useMemo(() => (h.demo ? null : offered(studies, tf, symbol)), [h.demo, studies, tf, symbol])
   /** On its signal you can be told: your phone says so every time, and the trade stays yours. */
-  const awaited = handed && !h.example ? (alerts.all.setups.find(a => a.key === handed) ?? null) : null
+  const awaited = rings && !h.example ? (alerts.all.setups.find(a => a.key === rings) ?? null) : null
   // A notice brought you here: its indicator is on the chart as it was asked for, on its candles, and you're at it.
   const { study: signal, seen: noticed } = named
   const s = useMemo(() => (h.demo ? null : signalBy(signal)), [signal, h.demo])
@@ -409,7 +413,7 @@ export function Trade({ desk }: { desk?: Partial<Desk> }) {
             ? aboutAsk(asked, clock, { said: ask.said, going: ask.going != null, others: elsewhere.map(p => p.symbol), rules: h.rules })
             : elsewhere.length
               ? aboutElsewhere(elsewhere[0], clock, elsewhere.slice(1).map(p => p.symbol))
-              : aboutNow({ ready: h.ready, readiness: h.readiness, news, said: ask.said, stranger: trying || (v.known && !connected && !h.example), wait: !h.example && (!v.known || (between && !tired)), unread, reading: past.first && !h.example, ended: real.today.stopped && !h.example, empty: base.is === 'add' && !h.example, practice: practice && makes != null ? { side: practice.side, symbol, pnl: makes } : null, waits, soon: watching && !read && !unsaid, address: t => `/agent/trades/${t.by === 'you' ? 'y' : 'r'}${t.id}` })
+              : aboutNow({ ready: h.ready, readiness: h.readiness, news, said: ask.said, stranger: trying || (v.known && !connected && !h.example), wait: !h.example && (!v.known || (between && !tired)), unread, reading: past.first && !h.example, ended: real.today.stopped && !h.example, empty: base.is === 'add' && !h.example, practice: practice && makes != null ? { side: practice.side, symbol, pnl: makes } : null, waits, soon: watching && !read && !unsaid, offers: offers && `/agent?setup=${onlyIts(offers, true)}`, address: t => `/agent/trades/${t.by === 'you' ? 'y' : 'r'}${t.id}` })
 
   // ---- what's on the chart ----
   const tick = market?.tick || undefined
@@ -556,7 +560,7 @@ export function Trade({ desk }: { desk?: Partial<Desk> }) {
     on,
     ring,
     tie: month.on ? null : tie,
-    to: { href: '/agent', words: 'Your agent' },
+    to: { href: line.href && !line.news && !line.market ? line.href : '/agent', words: 'Your agent' },
   })
 
   // A hand on the chart: on the dot, the pointer closes. On a phone the words beside the ring stand over the chart, and make
@@ -603,12 +607,12 @@ export function Trade({ desk }: { desk?: Partial<Desk> }) {
   // ---- what there is to press by the ring ----
   /** Being told when price gets to the line you chose, or when an indicator gives its signal. Not in a day that's run again: its prices are over. */
   const bell = (b: { on: boolean; tap: () => Promise<unknown> } | null, words = 'Alert me'): Act[] => (b && !day.on ? [{ id: 'bell', words: asking ? 'One moment' : b.on ? 'Cancel alert' : words, onPress: () => asking || (setAsking(true), void b.tap().finally(() => setAsking(false))) }] : [])
-  const signalled = handed && !h.example ? { on: awaited != null, tap: () => (awaited ? alerts.unhear(handed) : alerts.hear(handed)).catch(e => tell(e instanceof Error && e.message ? e.message : awaited ? 'It’s still on. Try again.' : 'That alert didn’t save. Try again.', 'error')) } : null
+  const signalled = rings && !h.example ? { on: awaited != null, tap: () => (awaited ? alerts.unhear(rings) : alerts.hear(rings)).catch(e => tell(e instanceof Error && e.message ? e.message : awaited ? 'It’s still on. Try again.' : 'That alert didn’t save. Try again.', 'error')) } : null
   const acts = (): Act[] | undefined => {
     if (listing) return undefined
     if (studying) {
       if (!studies.length) return undefined
-      return atOne ? [...bell(signalled, handed ? ringWords(handed) : undefined), { words: 'Remove', onPress: () => (setStudies(l => without(l, study.kind!)), toStudy(true)) }] : [{ words: 'Remove all', onPress: () => (setStudies(() => []), toStudy(true)) }]
+      return atOne ? [...bell(signalled, rings ? ringWords(rings) : undefined), { words: 'Remove', onPress: () => (setStudies(l => without(l, study.kind!)), toStudy(true)) }] : [{ words: 'Remove all', onPress: () => (setStudies(() => []), toStudy(true)) }]
     }
     if (marking.one) {
       const from = fromMark ? [{ words: fromMark.side === 'long' ? 'Long from here' : 'Short from here', onPress: () => begin(fromMark.side, fromMark.lines, fromMark.at) }] : []

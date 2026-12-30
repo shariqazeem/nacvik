@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { ABOUT, aboutStudy, atFactor, atLength, fits, GROUPS, put, read, setupFrom, several, usualOf, without } from '../components/screens/trade/studies'
+import { ABOUT, aboutStudy, atFactor, atLength, fits, GROUPS, offered, put, read, setupFrom, several, usualOf, without } from '../components/screens/trade/studies'
 import { View } from '../components/stage/chart/camera'
 import { lengthsOf, STUDIES, studyName, type Study, type StudyKind } from '../components/stage/chart/kinds'
 import { Studies, valueWords } from '../components/stage/chart/studies'
-import { CHART_KINDS } from '../lib/agent/chartsetup'
+import { CHART_KINDS, chartBy } from '../lib/agent/chartsetup'
 import type { OwnOf } from '../lib/agent/own'
 import { OwnLine } from '../lib/agent/ownline'
 import { ownFrames, ownReader } from '../lib/agent/ownread'
@@ -220,13 +220,34 @@ test('one you’re at is a setup your agent can trade, at the lengths and on the
   // Several averages: the two fastest cross, on the side of the slowest, whatever order you put them on in.
   const emas = (...n: number[]): Study[] => n.map(n => ({ id: `e${n}`, kind: 'ema', n }))
   assert.deepEqual([[21, 9], [200, 9, 21], [50, 200, 100, 9, 21], [21, 21]].map(n => at(emas(...n), 'ema')), ['ema9x21-1h-SOL', 'ema9x21x200-1h-SOL', 'ema9x21x200-1h-SOL', 'ema21-1h-SOL'])
-  // Another average beside them is another kind, and what isn't on the chart is none.
+  // Another average beside them is another kind, and has to agree; what isn’t on the chart is none.
   const both: Study[] = [...emas(9), { id: 's', kind: 'sma', n: 50 }]
-  assert.deepEqual([at(both, 'ema'), at(both, 'sma'), at(both, 'rsi'), at([], 'ema'), setupFrom(both, null, '1h', 'SOL')], ['ema9-1h-SOL', 'sma50-1h-SOL', null, null, null])
+  assert.deepEqual([at(both, 'ema'), at(both, 'sma'), at(both, 'rsi'), at([], 'ema'), setupFrom(both, null, '1h', 'SOL')], ['ema9~sma50-1h-SOL', 'sma50~ema9-1h-SOL', null, null, null])
+  assert.deepEqual((['ema', 'sma'] as const).map(kind => setupFrom(both, kind, '1h', 'SOL', true)), ['ema9-1h-SOL', 'sma50-1h-SOL'])
   // Your lengths and factors, on your chart; the shortest ones count as 15 minutes, and VWAP means nothing on daily candles.
   assert.equal(at([{ id: 'b', kind: 'bollinger', n: 50, k: 2.5 }], 'bollinger', '4h', 'BTC'), 'bollinger50x2.5-4h-BTC')
   assert.deepEqual((['1m', '5m', '15m', '4h', '1d'] as const).map(tf => at(emas(9, 21), 'ema', tf)), ['ema9x21-15m-SOL', 'ema9x21-15m-SOL', 'ema9x21-15m-SOL', 'ema9x21-4h-SOL', 'ema9x21-1d-SOL'])
   assert.deepEqual([at(put([], 'vwap'), 'vwap', '1d'), at(put([], 'vwap'), 'vwap', '1m')], [null, 'vwap-15m-SOL'])
+})
+
+test('the others on the chart have to agree: all that say something about it, in one order, whatever order you put them on in', () => {
+  const on = (list: Study[], kind: StudyKind, tf: Parameters<typeof setupFrom>[2] = '1h') => setupFrom(list, kind, tf, 'SOL')
+  const emas = (...n: number[]): Study[] => n.map(n => ({ id: `e${n}`, kind: 'ema', n }))
+  // The chart somebody came with: two averages, then RSI. Tapped at either, it’s the whole chart.
+  const chart = put(emas(21, 50), 'rsi')
+  assert.deepEqual([on(chart, 'rsi'), on(chart, 'ema'), on([...chart].reverse(), 'rsi')], ['rsi14~ema21x50-1h-SOL', 'ema21x50~rsi14-1h-SOL', 'rsi14~ema21x50-1h-SOL'])
+  // How wide a band is says nothing beside another; how far a market moves and its last high and low aren’t for or against.
+  const rest = (['bollinger', 'atr', 'range', 'yesterday', 'adx', 'volume'] as const).reduce<Study[]>((l, kind) => put(l, kind), chart)
+  assert.equal(on(rest, 'rsi'), 'rsi14~ema21x50~bollinger20~adx14~volume-1h-SOL')
+  assert.equal(on(rest, 'range'), 'range20~ema21x50~rsi14~bollinger20~adx14~volume-1h-SOL')
+  // One that can’t be read at that length, or on those candles, isn’t in the way of the rest, and neither is one too many.
+  assert.equal(on([...emas(2_000), ...put(put([], 'vwap'), 'macd')], 'macd', '1d'), 'macd-1d-SOL')
+  // At none of them, the one you put on last says when. One without a direction never does.
+  assert.deepEqual([[], emas(21, 50), put(emas(21, 50), 'rsi'), put(put(emas(21, 50), 'rsi'), 'volume'), put([], 'volume')].map(l => offered(l, '1h', 'SOL')), [null, 'ema21x50-1h-SOL', 'rsi14~ema21x50-1h-SOL', 'rsi14~ema21x50~volume-1h-SOL', null])
+  // In a dip the fastest of three averages is on the wrong side of the others: only the two slower ones say where the trend goes.
+  assert.deepEqual([on(put(emas(9, 21, 200), 'rsi'), 'rsi'), on(put(emas(9, 21, 200), 'macd'), 'macd')], ['rsi14~ema21x200-1h-SOL', 'macd~ema9x21x200-1h-SOL'])
+  const many = GROUPS.flatMap(g => g.kinds).reduce<Study[]>((l, kind) => put(l, kind), emas(9, 21, 200))
+  for (const kind of CHART_KINDS) assert.ok(chartBy(on(many, kind)), `${kind}: ${on(many, kind)}`)
 })
 
 test('what was kept comes back, and whatever else is in there doesn’t', () => {

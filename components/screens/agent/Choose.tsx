@@ -11,11 +11,11 @@ import { useHere } from '@/lib/client/here'
 import { wholeWords } from '../past/words'
 import { howAt } from '../how/steps'
 import { fillWords } from '../words/useWords'
-import { chartBy } from '@/lib/agent/chartsetup'
-import { setupBy } from '@/lib/agent/setups'
+import { chartBy, type ChartKey } from '@/lib/agent/chartsetup'
+import { setupBy, wholeName } from '@/lib/agent/setups'
 import { NOBODY } from './nobody'
 import { UnderRing } from './UnderRing'
-import { actOf, captionOf, chartKeyOf, choiceOf, doingOf, drawnOn, factsOf, hereOf, marketOf, whenOf, whereOf, type Choice, type Key } from './setups'
+import { actOf, captionOf, chartKeyOf, choiceOf, doingOf, drawnOn, factsOf, hereOf, marketOf, waysOf, whenOf, whereOf, type Choice, type Key } from './setups'
 import { useChoices, type On } from './useChoices'
 import './choose.css'
 
@@ -38,11 +38,12 @@ export function Choose({ on, asked }: { on: On; asked: Key | null }) {
 
   // ---- the one you're looking at ----
   const [picked, setPicked] = useState(asked)
-  /** You came with one from your chart: it stays among them, on its pair and on any, while you look at the others. */
+  /** You came with one from your chart: it stays among them, in each of its ways, while you look at the others. */
   const [chart, setChart] = useState(() => chartKeyOf(asked))
   useEffect(() => {
     setPicked(asked)
-    if (chartKeyOf(asked)) setChart(chartKeyOf(asked))
+    const its = chartKeyOf(asked)
+    if (its) setChart(was => (waysOf(was).includes(its) ? was : its))
   }, [asked])
   const { all, closed, give } = useChoices(on, picked ?? on.key, chart)
   const c = choiceOf(all, picked)
@@ -73,7 +74,7 @@ export function Choose({ on, asked }: { on: On; asked: Key | null }) {
     if (v.preview != null) return tell('A preview: nothing was sent.')
     try {
       await give(c.key)
-      tell(`It practises ${c.key === 'trades' ? 'your own setup' : c.key === 'words' ? 'your own words' : c.name} from now on.`, 'ok')
+      tell(`It practises ${c.key === 'trades' ? 'your own setup' : c.key === 'words' ? 'your own words' : wholeName(c)} from now on.`, 'ok')
       if (here()) router.push(to(AT))
     } catch (e) {
       setNo(wrong(e))
@@ -90,7 +91,10 @@ export function Choose({ on, asked }: { on: On; asked: Key | null }) {
   return (
     <Page className="picking" data-setup={c.key}>
       <div className="head">
-        <h1 className="market">{c.name}</h1>
+        <h1 className="market">
+          {c.name}
+          {c.plus && <span className="plus"> + {c.plus}</span>}
+        </h1>
         {c.did && c.did.trades > 0 && <span className={cx('at num', tone(c.did.pnl))}>{usd(c.did.pnl, { sign: true })}</span>}
         {whenOf(c) && (
           <span className="when num">
@@ -100,18 +104,18 @@ export function Choose({ on, asked }: { on: On; asked: Key | null }) {
                 {whereOf(c.key) && <span className="wide"> of {whereOf(c.key)}</span>}, <span className="wide">the last </span>
               </>
             ) : (
-              whereOf(c.key) && `on ${whereOf(c.key)}, `
+              whereOf(c.key) && <span className="wide">on {whereOf(c.key)}, </span>
             )}
             {whenOf(c)}
             {facts && <span className="wide">, after fees</span>}
           </span>
         )}
+        {caption && (
+          <p className={cx('caption num wide', reads && 'gives-way')} data-over="">
+            {caption}
+          </p>
+        )}
       </div>
-      {caption && (
-        <p className={cx('caption num wide', reads && 'gives-way')} data-over="">
-          {caption}
-        </p>
-      )}
       <UnderRing href={back.href}>{!known ? '\u00a0' : account ? doingOf(its, on.key, on.from) : 'How it works'}</UnderRing>
       {c.did && c.did.markets.length > 1 && (
         <div className="foot">
@@ -122,7 +126,7 @@ export function Choose({ on, asked }: { on: On; asked: Key | null }) {
         <div className="setups">
           <Rows className="picks wide">
             {all.map(x => (
-              <Row key={x.key} words={<Name c={x} />} right={x.did ? x.did.trades ? <Money n={x.did.pnl} /> : 'No trades' : x.note} open={x.key === c.key} onOpen={() => pick(x.key)} data-setup={x.key}>
+              <Row key={x.key} words={<Name c={x} chart={chart} />} right={x.did ? x.did.trades ? <Money n={x.did.pnl} /> : 'No trades' : x.note} open={x.key === c.key} onOpen={() => pick(x.key)} data-setup={x.key}>
                 <p>{wholeWords(x.words)}</p>
                 {(factsOf(x.did) || edit) && (
                   <p className="num">
@@ -132,7 +136,7 @@ export function Choose({ on, asked }: { on: On; asked: Key | null }) {
               </Row>
             ))}
           </Rows>
-          <Strip all={all} on={c.key} onPick={pick} />
+          <Strip all={all} chart={chart} on={c.key} onPick={pick} />
           <div className="now tall">
             <p>
               <span className="full">{wholeWords(c.words)}</span>
@@ -145,7 +149,7 @@ export function Choose({ on, asked }: { on: On; asked: Key | null }) {
             )}
           </div>
           <p className="sr" role="status">
-            {c.name}. {facts ?? caption}
+            {wholeName(c)}. {facts ?? caption}
           </p>
         </div>
         <Do>
@@ -174,21 +178,28 @@ export function Choose({ on, asked }: { on: On; asked: Key | null }) {
   )
 }
 
-/** Its name, with where it's traded when it's from a chart. The one your agent goes by has its ring beside it. */
-const Name = ({ c }: { c: Choice }) =>
+/** Its name. One from a chart says what has to agree with it, or that nothing does while `chart` has something, and where it's traded. The one your agent goes by has its ring beside it. */
+const Name = ({ c, chart }: { c: Choice; chart: ChartKey | null }) =>
   c.on ? (
     <>
       <Its />
-      {called(c)}
+      {called(c, chart)}
       <span className="sr">, the one it goes by</span>
     </>
   ) : (
-    called(c)
+    called(c, chart)
   )
-const called = (c: Choice) => (whereOf(c.key) ? `${c.name}, ${whereOf(c.key)}` : c.name)
+function called(c: Choice, chart: ChartKey | null): string {
+  const where = whereOf(c.key)
+  if (!where) return c.name
+  const alone = chart && chartBy(chart)?.with && waysOf(chart).includes(c.key as ChartKey)
+  // A long one goes on in a second line, and breaks between its parts.
+  const one = (s: string) => s.replace(/ /g, '\u00a0')
+  return `${c.name}${c.plus ? ` +\u00a0${one(c.plus)}` : alone ? ' alone' : ''}, ${one(where)}`
+}
 
 /** All of them on a phone: one line you can push along, with the one you're on in ink and in view. */
-function Strip({ all, on, onPick }: { all: Choice[]; on: Key; onPick: (key: Key) => void }) {
+function Strip({ all, chart, on, onPick }: { all: Choice[]; chart: ChartKey | null; on: Key; onPick: (key: Key) => void }) {
   const line = useRef<HTMLElement>(null)
   const first = useRef(true)
   useEffect(() => {
@@ -201,7 +212,7 @@ function Strip({ all, on, onPick }: { all: Choice[]; on: Key; onPick: (key: Key)
     <nav className="strip tall" ref={line} aria-label="Setups">
       {all.map(c => (
         <button key={c.key} type="button" aria-current={on === c.key} onClick={() => onPick(c.key)}>
-          <Name c={c} />
+          <Name c={c} chart={chart} />
         </button>
       ))}
     </nav>
