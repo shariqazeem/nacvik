@@ -1,20 +1,27 @@
 import { priceWords } from '@/components/stage/chart'
 import { chartBy, chartParts, type ChartKey } from '@/lib/agent/chartsetup'
-import { alertUrl, sameMarket, studyUrl, type PriceAlert } from '@/lib/alertplace'
-import type { Standing } from '@/lib/client/alerts'
+import { alertUrl, sameMarket, studyUrl, typedTf, wordsUrl, type PriceAlert, type TypedKey } from '@/lib/alertplace'
+import { isTyped, type Standing } from '@/lib/client/alerts'
 import { pct } from '@/lib/client/format'
 import { lineAt } from '@/lib/client/marks'
 import { agoWords } from './line'
 
 /** One thing you wait for, as a line in the list of them. `right`: when it last came up, or how far price still has to go. */
-export type Listed = { id: string; symbol: string; words: string; right: string | null; href: string } & ({ setup: ChartKey } | { price: PriceAlert })
+export type Listed = { id: string; symbol: string; words: string; right: string | null; href: string } & ({ setup: ChartKey | TypedKey } | { price: PriceAlert })
 
 const NAME: Record<PriceAlert['kind'], string> = { level: 'Level', zone: 'Zone', trend: 'Line' }
+const SIZE = (tf: string) => (tf === '1d' ? '1D' : tf)
+/** The start of a sentence, whole words of it: enough to know it by, and two lines at most. */
+const start = (s: string, most = 32) => (s.length <= most ? s.replace(/\.$/, '') : `${s.slice(0, most + 1).replace(/[\s,;:.]*\s\S*$/, '')}…`)
 
 /** All of it: the market you're at first, then the others as you came to them; on each the indicators, then the prices from high to low. */
 export function listed({ alerts, setups }: Standing, here: string, priceOf: (symbol: string) => number | null, now: number): Listed[] {
   const rows: (Listed & { at: number })[] = []
   for (const a of setups) {
+    if (isTyped(a)) {
+      rows.push({ id: a.key, symbol: a.pairs.length > 1 ? `${a.pairs.length} pairs` : a.pairs[0], words: a.says ? start(a.says) : `Your words, ${SIZE(typedTf(a.key))}`, right: a.told == null ? null : agoWords(a.told, now), href: wordsUrl(a.key), setup: a.key, at: Infinity })
+      continue
+    }
     const s = chartBy(a.key)
     if (s) rows.push({ id: a.key, symbol: s.on, words: `${chartParts(s).name}, ${s.tf === '1d' ? '1D' : s.tf}`, right: a.told == null ? null : agoWords(a.told, now), href: studyUrl(s.on, a.key), setup: a.key, at: Infinity })
   }

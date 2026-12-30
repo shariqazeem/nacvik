@@ -1,12 +1,14 @@
 'use client'
 
 import { useRouter, useSearchParams } from 'next/navigation'
-import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react'
 import { useHx } from '@/components/app/state'
 import { useRing, useStage } from '@/components/stage'
-import { Btn, cash, cx, Do, Its, Main, Page, Row, Rows, tell, tone, useTo, vars, Wrong, X } from '@/components/ui/kit'
-import { andList, usd } from '@/lib/client/format'
+import { Btn, cash, cx, Do, Its, Main, Page, Row, Rows, tell, TextLink, tone, useTo, vars, Wrong, X } from '@/components/ui/kit'
+import { typedUrl } from '@/lib/alertplace'
+import { agoWords, andList, usd } from '@/lib/client/format'
 import { usePast, type WordsRun } from '@/lib/client/agent'
+import { oftenWords, onPairs } from '@/lib/agent/often'
 import { useEarly } from '@/lib/client/early'
 import { useHere } from '@/lib/client/here'
 import { useMine } from '../agent/mine'
@@ -27,6 +29,9 @@ import './words.css'
  * there something to give it.
  *
  * What it read is a step of its own, so going back from it lands in your words.
+ *
+ * And your phone can tell you each time it comes up, with a wallet or without one: a notice of that leads to the chart, and
+ * from there back here.
  */
 
 const AT = '/agent/words'
@@ -44,8 +49,9 @@ export function Words() {
   // Your agent as it is now, until you give it this: only then does its practice start again.
   const { ring } = useRing()
   useStage({ place: 'corner', ring: stranger ? NOBODY : ring })
-  const back = useSearchParams().get('read') == null
-  const shown = back ? null : read
+  const at = useSearchParams()
+  const back = at.get('read') == null && at.get('again') == null
+  const shown = back || w.opening ? null : read
 
   // ---- from your words to what it read, and back ----
   /** You may have gone to another page before an answer comes: that one's address isn't this page's to change. */
@@ -64,8 +70,8 @@ export function Words() {
   }
   // It opened on a step that's gone: your words are still here.
   useEffect(() => {
-    if (!back && !read && !w.coming) step(false)
-  }, [back, read, w.coming]) // eslint-disable-line react-hooks/exhaustive-deps
+    if (!back && !read && !w.coming && !w.opening) step(false)
+  }, [back, read, w.coming, w.opening]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!shown) return
     const key = (e: globalThis.KeyboardEvent) => e.key === 'Escape' && !e.defaultPrevented && !document.querySelector('.nv[data-menu]') && change()
@@ -94,7 +100,21 @@ export function Words() {
   }
 
   const nothing = run != null && !run.trades && !run.open
-  const main = !shown ? (
+  // ---- your phone, each time it comes up ----
+  const nobody = !v.signedIn || v.guest
+  const { bell } = w
+  /** Without a wallet it's the first thing to press, where this browser can ring at all. Connecting one comes after it. */
+  const first = nobody && !nothing && bell?.can === true && !bell.on
+  /** Said before you turn it on: on many pairs at once a setup can come up all day long. */
+  const times = run?.times ? oftenWords(run.times) : null
+  const often = times && wholeWords(times)
+  /** You changed your words: most likely your alert goes along, and it's the thing to press. */
+  const along = first ? bell.move : null
+  const rings = shown && bell?.can ? <Rings bell={bell} often={often}>{along ? <>Or <TextLink onPress={bell.turn}>set a second one</TextLink>, and keep both.</> : first && <>Or <TextLink onPress={v.connect}>connect a wallet</TextLink>, and your agent practises it.</>}</Rings> : null
+
+  const main = w.opening ? (
+    w.locked ? <Btn onPress={v.connect}>Connect wallet</Btn> : w.reopen && <Btn onPress={w.reopen}>Try again</Btn>
+  ) : !shown ? (
     w.closed ? (
       v.signedIn && !v.guest ? (
         <Btn onPress={() => router.push(AT)} disabled={w.text.trim().length < 6}>
@@ -115,15 +135,28 @@ export function Words() {
     <Btn onPress={change}>Change your words</Btn>
   ) : (
     <>
-      {w.yours ? (
+      {w.yours && shown.on ? (
+        // Given once more, its practice would start again for nothing.
+        <Btn href="/agent" under={mine.its === 'Trading' ? 'It trades by this already' : 'It practises this already'}>
+          Your agent
+        </Btn>
+      ) : w.yours ? (
         <Btn once onPress={give} busy={w.coming} doing="Giving it this" under={ends}>
           Give it this
         </Btn>
       ) : v.signedIn && !v.guest ? (
         // Looking at an example with a wallet connected: it goes to your own agent, on your own page.
         <Btn onPress={() => router.push(AT)}>Give it to your agent</Btn>
+      ) : along ? (
+        <Btn key="along" onPress={along} doing="One moment" under="It’s still on your setup from before">
+          Move my alert here
+        </Btn>
+      ) : first ? (
+        <Btn key="bell" onPress={bell.turn} doing="One moment" under={often ? `${often[0].toUpperCase()}${often.slice(1)}, no wallet needed` : 'Free, no wallet needed'}>
+          Alert me when it comes up
+        </Btn>
       ) : (
-        <Btn onPress={v.connect} under="Then your agent practises this">
+        <Btn key="connect" onPress={v.connect} under="Then your agent practises this">
           Connect wallet
         </Btn>
       )}
@@ -135,7 +168,7 @@ export function Words() {
     <Page flow className="rules tell">
       <UnderRing name={stranger ? 'Your agent' : mine.name}>{!stranger ? mine.its : shown ? 'It would trade by this' : 'Tell it how you trade'}</UnderRing>
 
-      {!shown ? (
+      {w.opening ? null : !shown ? (
         <Say w={w} free={stranger && !w.closed} onSend={send} />
       ) : (
         <>
@@ -172,12 +205,51 @@ export function Words() {
 
       <Do>
         <div className="order" aria-live="polite">
-          {shown && <Result run={run} failed={w.failed} older={w.older} now={its ? its.pnl : null} out={shown.leftOut.map(x => x.what)} />}
+          {w.opening && <p className="lead">{w.locked ? 'This alert is your wallet’s. Connect it, and your setup opens.' : w.reopen ? 'Your setup didn’t open.' : 'Opening your setup.'}</p>}
+          {shown && <Result run={run} failed={w.failed} older={w.older} now={its && !shown.on ? its.pnl : null} out={shown.leftOut.map(x => x.what)} />}
+          {rings}
         </div>
         <Wrong>{w.wrong}</Wrong>
         <Main>{main}</Main>
       </Do>
     </Page>
+  )
+}
+
+/**
+ * The alert on it, in one line: that it's on, and where it last came up; or how to have one, and how often it would ring; or
+ * that yours is still on the setup from before. `children`: what stands there while it's the main thing to press.
+ */
+function Rings({ bell, often, children }: { bell: NonNullable<ReturnType<typeof useWords>['bell']>; often: string | null; children: ReactNode }) {
+  const { on, turn, move } = bell
+  if (!on)
+    return (
+      <p className="sub rings">
+        {children ||
+          (move ? (
+            <>
+              Your alert is still on your setup from before. <TextLink onPress={move}>Move it here</TextLink> or <TextLink onPress={turn}>set a second one</TextLink>.
+            </>
+          ) : (
+            <>
+              <TextLink onPress={turn}>Alert me when it comes up</TextLink>
+              {often && `, ${often}`}
+            </>
+          ))}
+      </p>
+    )
+  const last = on.came.filter(c => c.at === on.told)
+  return (
+    <p className="sub rings">
+      {last.length ? (
+        <>
+          It came up on <TextLink href={typedUrl(last[0].on, on.key)}>{andList(last.map(c => c.on))}</TextLink> {agoWords(last[0].at, Date.now() / 1000)}.
+        </>
+      ) : (
+        wholeWords(`You’ll hear every time it comes up ${onPairs(on.pairs)}${often ? `, ${often}` : ''}.`)
+      )}{' '}
+      <TextLink onPress={turn}>Cancel alert</TextLink>
+    </p>
   )
 }
 
@@ -222,7 +294,7 @@ function Say({ w, free, onSend }: { w: ReturnType<typeof useWords>; free: boolea
             <Its /> {ask}
           </p>
         ) : (
-          <p id="words-how">{left < 80 ? `${count(left, 'character')} left.` : `It reads this back as rules, then tries them on the last 30 days of prices. ${free ? 'Free, no wallet needed.' : 'Nothing changes until you give it this.'}`}</p>
+          <p id="words-how">{left < 80 ? `${count(left, 'character')} left.` : `It reads this back as rules, then tries them on the last 30 days of prices. ${free ? 'Free, no wallet needed.' : 'Your agent stays as it is until you give it this.'}`}</p>
         )}
       </form>
       <div className={cx('starts', (own || reading) && 'gone')} inert={own || reading}>

@@ -2,9 +2,11 @@
 
 import { useMutation, useQuery, type UseMutationResult, type UseQueryResult } from '@tanstack/react-query'
 import type { Tried } from '@/lib/agent/tryout'
+import type { TypedKey } from '@/lib/alertplace'
 import { askAgain, type Given, type Trying } from './agent'
 import { around } from './around'
 import { post } from './hooks'
+import { subscriptionOf } from './leave'
 
 /**
  * Telling it how you trade with no wallet (app/api/try): it reads your words and tries them on the last 30 days, and
@@ -24,6 +26,16 @@ export function useTryRun(id: string | null): UseQueryResult<Trying> {
     refetchInterval: askAgain,
     refetchOnWindowFocus: false,
     retry: false,
+  })
+}
+
+/** An alert on what you typed led back to it: your words again and all that was read in them, as your draft or as what you tried. */
+export function useOpenWords(): UseMutationResult<{ draft: Given } | { tried: Tried & { words: string } }, Error, TypedKey> {
+  return useMutation({
+    mutationFn: async (setup: TypedKey) => {
+      const sub = 'serviceWorker' in navigator ? await subscriptionOf().catch(() => null) : null
+      return post<{ draft: Given } | { tried: Tried & { words: string } }>('/api/alerts', { action: 'open', setup, endpoint: sub?.endpoint })
+    },
   })
 }
 

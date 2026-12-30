@@ -2,17 +2,19 @@ import type { NextRequest } from 'next/server'
 import { clientIp, fail, json, perHour } from '@/lib/api'
 import { aroundOf } from '@/lib/agent/around'
 import { ClaudeBudgetError, claudeOn } from '@/lib/agent/claude'
-import { tryLessons, tryReading, tryRun, tryWords } from '@/lib/agent/tryout'
+import { TooManyError, tryLessons, tryReading, tryRun, tryWords } from '@/lib/agent/tryout'
 import type { PastRun } from '@/lib/agent/backtest'
 import { strangersTry, wordsOpen } from '@/lib/open'
 
 export const dynamic = 'force-dynamic'
 
-/** Each read is a call to Claude: so many an hour from one address. How many in all is counted where it's asked (lib/agent/budget.ts). */
+/** Each read is a call to Claude: so many an hour from one address, and none for words read before that day. How many in all is counted where it's asked (lib/agent/budget.ts). */
 const readsFrom = perHour(8)
+/** With or without one: each try is held for half an hour, and there's room for so many (lib/agent/tryout.ts). */
+const asksFrom = perHour(60)
 const runsFrom = perHour(30)
 
-const short = ({ trades, wins, pnl, days, markets, from, to, worstDay, curve, marginUsd, leverage, open, held, list }: PastRun) => ({ trades, wins, pnl, days, markets, from, to, worstDay, curve, marginUsd, leverage, open, held, list: list.slice(0, 200) })
+const short = ({ trades, wins, pnl, days, markets, from, to, worstDay, curve, marginUsd, leverage, open, held, times, list }: PastRun) => ({ trades, wins, pnl, days, markets, from, to, worstDay, curve, marginUsd, leverage, open, held, times, list: list.slice(0, 200) })
 
 /**
  * Trying it with no wallet (lib/agent/tryout.ts), as far as this server lets strangers (lib/open.ts). Nothing is stored.
@@ -24,11 +26,12 @@ const short = ({ trades, wins, pnl, days, markets, from, to, worstDay, curve, ma
 export async function POST(req: NextRequest) {
   const b = (await req.json().catch(() => null)) as { words?: unknown; chart?: unknown; ahead?: unknown; run?: unknown; answers?: unknown; market?: unknown } | null
   if (!(b?.answers ? strangersTry() : wordsOpen())) return fail('Connect a wallet to try your strategy.', 403)
+  const enough = () => fail('That’s a lot of strategies for one hour. Try again in a while, or connect a wallet.', 429)
   try {
     if (typeof b?.words === 'string') {
       if (!claudeOn()) return fail('It can’t read words just now. Try again later.', 503)
-      if (!readsFrom(clientIp(req))) return fail('That’s a lot of strategies for one hour. Try again in a while, or connect a wallet.', 429)
-      const r = await tryWords(b.words, aroundOf(b))
+      if (!asksFrom(clientIp(req))) return enough()
+      const r = await tryWords(b.words, aroundOf(b), () => readsFrom(clientIp(req)))
       return json('ask' in r ? r : { tried: r })
     }
     if (typeof b?.run === 'string') {
@@ -44,6 +47,7 @@ export async function POST(req: NextRequest) {
     }
     return fail('Say how you trade, in your own words.')
   } catch (e) {
+    if (e instanceof TooManyError) return enough()
     if (e instanceof ClaudeBudgetError) return fail(e.why === 'hour' ? 'A lot of strategies came in this hour. Try again in a while, or connect a wallet.' : 'It has read all it can for visitors today. Connect a wallet, or try again after 00:00 UTC.', 429)
     // Ours are plain sentences; anything from the network or Claude's side is not shown.
     const ours = e instanceof Error && e.constructor === Error && e.message.length < 160

@@ -24,7 +24,7 @@ import type { Strategy } from '@/lib/agent/learn'
 import { closesWords, leaveFrom, onlyFar, onlyStops, shownTarget, type WentWith } from '@/lib/agent/own'
 import { goesWith, overAlready, readMarket } from '@/lib/agent/read'
 import { BusyError, mayCall, refreshIn, waitTurn, withPriority } from '@/lib/markets/pacbudget'
-import { pacMarkets, pacPrices, type PacMarket } from '@/lib/markets/pacifica'
+import { MarketDataError, pacMarkets, pacPrices, type PacMarket } from '@/lib/markets/pacifica'
 import { needsOpened, streamAccount } from '@/lib/markets/pacstream'
 import { followAccount } from './streamfills'
 import { addAtPrice, atPriceById, atPriceByOrder, atPriceView, endAtPrice, endingOf, itHas, nobodySaid, sentAs, waitingFor, waitingOn, waitingRisk, waitsThere, withoutTarget, type Waits } from './atprice'
@@ -1386,6 +1386,14 @@ export class NoKeyError extends Error {}
 export class UnseenCloseError extends Error {}
 /** One of our own sentences, ready for a screen. Anything else belongs in the server's log. */
 export const ourWords = (e: unknown): e is Error => e instanceof Error && (e.constructor === Error || e instanceof NoPositionError || e instanceof NoKeyError || e instanceof UnseenCloseError || e instanceof ExchangeBusyError)
+/** What a screen says when the exchange was the trouble and none of our own sentences came with it. Null when it was something else. */
+export function itsTrouble(e: unknown): { words: string; status: number } | null {
+  if (e instanceof BusyError || turnedAway(e)) return { words: 'The exchange is busy for a moment. Try again in a few seconds.', status: 503 }
+  if (e instanceof PacificaError) return { words: `The exchange had a problem: ${pacReason(e)}. Try again in a moment.`, status: 502 }
+  if (e instanceof MarketDataError) return { words: NOT_THERE, status: 503 }
+  return e instanceof Error && (e.name === 'TimeoutError' || e.name === 'AbortError' || /fetch failed/i.test(e.message)) ? { words: NOT_THERE, status: 504 } : null
+}
+const NOT_THERE = 'The exchange didn’t answer. Try again in a moment.'
 
 /** Every open position, from the exchange itself. A list that leaves one out is no answer, like one that never came. */
 export async function allPositions(wallet: string): Promise<PacPosition[]> {

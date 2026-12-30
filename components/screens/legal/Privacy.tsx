@@ -26,7 +26,7 @@ export function Privacy() {
       lead="No ads, no trackers, no analytics, and we never ask for your name or email. We keep what your trades and your agent need to work. This page lists all of it, and who else sees any of it."
       contents={CONTENTS}
       other={{ href: '/risks', words: 'Risks' }}
-      updated="29 December 2026"
+      updated="30 December 2026"
     >
       <Part id="wallet" title="When you sign in with a wallet">
         <p>
@@ -36,7 +36,7 @@ export function Privacy() {
 
       <Part id="learning" title="What your agent learns from">
         <p>
-          Your trading history on Pacifica, read by your wallet’s public address: its fills and orders, which anyone can read on Pacifica. Then everything you do here: your trades and the reasons you gave, your answers in the first lessons Nacvik had, your limits, your agent’s practice trades and work, its proposals and your answers, your corrections, the strategy Claude wrote from your trades, and one you gave it, with the words you typed.
+          Your trading history on Pacifica, read by your wallet’s public address: its fills, its orders and its balance over time, which anyone can read on Pacifica. Then everything you do here: your trades and the reasons you gave, what you draw on the chart, your answers in the first lessons Nacvik had, your limits, your agent’s practice trades and work, its proposals and your answers, your corrections, the strategy Claude wrote from your trades, the ones you gave it in your own words and the last one you tried, with those words, and what you passed on or took over.
         </p>
       </Part>
 
@@ -48,7 +48,7 @@ export function Privacy() {
 
       <Part id="words" title="Typing a strategy without a wallet">
         <p>
-          <Go className="link" href="/agent/words">Your own words</Go> work without signing in too. Our server sends what you typed to Claude, with the candle size of your chart and how far your clock is from UTC. Claude writes it as rules, and we test those on past prices. None of it is written to our database. It’s held in our server’s memory for a day, so the same words needn’t be read twice, and then it’s gone. A wallet address in it is taken out before Claude reads it. Connect a wallet within half an hour and it becomes your agent’s draft.
+          <Go className="link" href="/agent/words">Your own words</Go> work without signing in too. Our server sends what you typed to Claude, with the candle size of your chart and how far your clock is from UTC. Claude writes it as rules, and we test those on past prices. None of it is written to our database, unless you set an alert on it. It’s held in our server’s memory for a day, so the same words needn’t be read twice, and then it’s gone. A wallet address in it is taken out before Claude reads it. Connect a wallet within half an hour and it becomes your agent’s draft.
         </p>
       </Part>
 
@@ -59,8 +59,9 @@ export function Privacy() {
       </Part>
 
       <Part id="push" title="Notifications">
-        <p>If you turn them on, we keep your browser’s push address, so we can tell you when your agent asks, fills or stops, and when price gets to a line, or an indicator gives a signal, that you asked about. Your browser’s push service delivers them, encrypted for your browser. Turning them off deletes the address, and so does signing out.</p>
+        <p>If you turn them on, we keep your browser’s push address, so we can tell you when your agent asks, fills or stops, and when price gets to a line, an indicator gives a signal, or a strategy you typed comes up, if you set an alert on it. Your browser’s push service delivers them, encrypted for your browser. What one said is deleted from our server within minutes of it going out. Turning them off deletes the address, and so does signing out.</p>
         <p>Alerts work without a wallet too. We then keep them and your browser’s push address under a random name, and delete the address a day after your last alert is over.</p>
+        <p>For an alert on a strategy you typed, we also keep your words and the rules they became. We delete both when nobody has an alert on them any more. With a wallet, the last one you tried also stays as your agent’s draft until you try another.</p>
       </Part>
 
       <Part id="ip" title="Your IP address">
@@ -87,7 +88,7 @@ export function Privacy() {
       </Part>
 
       <Part id="backups" title="Backups">
-        <p>Each night the database is copied on the same server, and each copy is kept for 14 days.</p>
+        <p>Each night, and before an update, the database is copied on the same server. Each copy is kept for 14 days.</p>
       </Part>
     </Doc>
   )

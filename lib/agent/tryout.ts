@@ -8,10 +8,12 @@ import type { WordsDraft } from './claude'
 import { stillReading } from './past'
 import { readInto, teachDeps } from './teach'
 import { saveDraft, type LeftOut, type Taught, type TaughtRule } from './taught'
+import type { TypedKey } from '@/lib/alertplace'
+import { printOf, type Typed } from '@/lib/typedalerts'
 
 /**
  * Trying it with no wallet: you type how you trade, you see every rule an agent would trade by, and what those rules did
- * on the last 30 days of prices. Nothing is stored. What it read is held in this process for half an hour, under an id
+ * on the last 30 days of prices. Nothing is stored unless you set an alert on it. What it read is held in this process for half an hour, under an id
  * only your browser was given; connect a wallet in that time and it becomes your agent's draft, as if you had typed it
  * signed in.
  */
@@ -21,8 +23,8 @@ const held = new Map<string, Held>()
 const KEEP_MS = 30 * 60_000
 const MOST = 300
 
-/** What a visitor sees of it: the rules, never an id of anything stored. */
-export type Tried = { id: string; headline: string; rules: TaughtRule[]; leftOut: LeftOut[] }
+/** What a visitor sees of it: the rules, never an id of anything stored. `alert`: what an alert on it goes by, if one is set (lib/typedalerts.ts). */
+export type Tried = { id: string; headline: string; rules: TaughtRule[]; leftOut: LeftOut[]; alert: TypedKey }
 
 const GONE = 'Read your words again first: this one is gone.'
 const mine = (id: string): Held => {
@@ -37,10 +39,13 @@ const mine = (id: string): Held => {
 /** What was read in a visitor's words, for whoever types the same ones that day over the same chart and by the same clock: each reading is a call to Claude. */
 const known = new Map<string, { at: number; read: Promise<WordsDraft> }>()
 const DAY_MS = 86_400_000
-const onceADay = (words: string, pairs: string[], around: Around = {}): Promise<WordsDraft> => {
+/** This address has had its readings for now. */
+export class TooManyError extends Error {}
+const onceADay = (words: string, pairs: string[], around: Around, may: () => boolean): Promise<WordsDraft> => {
   const [key, t] = [JSON.stringify([words.toLowerCase(), around.chart ?? null, around.ahead ?? null]), Date.now()]
   const hit = known.get(key)
   if (hit && t - hit.at < DAY_MS) return hit.read
+  if (!may()) throw new TooManyError()
   for (const [k, x] of known) if (t - x.at >= DAY_MS || known.size >= MOST) known.delete(k)
   const read = teachDeps.readWords(words, pairs, { ...around, visitor: true })
   known.set(key, { at: t, read })
@@ -50,17 +55,27 @@ const onceADay = (words: string, pairs: string[], around: Around = {}): Promise<
   return read
 }
 
-/** Reads a visitor's words: the strategy they describe, or the one thing to add. */
-export async function tryWords(text: string, around: Around = {}): Promise<Tried | { ask: string }> {
-  const r = await readInto(text, '', onceADay, around)
-  if ('ask' in r) return r
+/** Reads a visitor's words: the strategy they describe, or the one thing to add. `may`: is there a reading left for them? Words known already take none. */
+export async function tryWords(text: string, around: Around = {}, may = () => true): Promise<Tried | { ask: string }> {
+  const r = await readInto(text, '', (words, pairs, by) => onceADay(words, pairs, by ?? {}, may), around)
+  return 'ask' in r ? r : hold(r)
+}
+function hold({ words, read }: Pick<Held, 'words' | 'read'>): Tried {
   const t = Date.now()
   for (const [k, h] of held) if (t - h.at > KEEP_MS || held.size >= MOST) held.delete(k)
   const id = crypto.randomBytes(18).toString('base64url')
-  held.set(id, { ...r, at: t })
+  held.set(id, { words, read, at: t })
   goesAfter(held, id, KEEP_MS)
-  return { id, headline: r.read.strategy.headline ?? '', rules: r.read.rules, leftOut: r.read.leftOut }
+  return { id, headline: read.strategy.headline ?? '', rules: read.rules, leftOut: read.leftOut, alert: printOf({ words, read, strategy: read.strategy }) }
 }
+
+/** What you tried, for an alert on it: from then on it's kept, with your words, until nobody waits for it any more. */
+export const triedOf = (id: string): Typed => {
+  const { words, read } = mine(id)
+  return { words, read, strategy: read.strategy }
+}
+/** An alert brought you back to your own words: they're held again, as if they had just been read. */
+export const tryAgain = (x: Typed): Tried & { words: string } => ({ ...hold(x), words: x.words })
 
 /** Whether it waits for prices from further back first: they're being read, so ask again. */
 export const tryReading = (id: string): boolean => stillReading(mine(id).read.strategy)
@@ -68,7 +83,7 @@ export const tryReading = (id: string): boolean => stillReading(mine(id).read.st
 /** What it would have done on the last 30 days, after fees: worked out once however often it's asked. Null when it couldn't be. */
 export function tryRun(id: string): Promise<PastRun | null> {
   const h = mine(id)
-  h.run ??= teachDeps.test('', h.read.strategy).catch(() => null)
+  h.run ??= teachDeps.test('', h.read.strategy, { times: true }).catch(() => null)
   // One that couldn't run is asked again the next time.
   void h.run.then(r => (r ? undefined : (h.run = undefined)))
   return h.run

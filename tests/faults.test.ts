@@ -1298,7 +1298,8 @@ async function run(seed: number): Promise<string[]> {
       if (e instanceof TypeError || e instanceof ReferenceError || /sqlite/i.test(why)) say(`moving a line broke: ${why}`)
       if (/your agent’s trade/.test(why) && yoursFor(p) > 5 * 60_000) say(`what’s left of ${p.symbol} is yours for ${Math.round(yoursFor(p) / 60_000)} minutes, and its ${part} couldn’t move: ${why}`)
       // Not when another move of yours set one meanwhile: closer than nothing isn't closer than that.
-      if (closer && nearest(p, lines()) === was && /limit|day stop/.test(why)) say(`your ${p.symbol} ${part} couldn’t move closer: ${why}`)
+      // And the exchange’s own “rate limit” isn’t one of yours.
+      if (closer && nearest(p, lines()) === was && !why.startsWith('Pacifica: ') && /limit|day stop/.test(why)) say(`your ${p.symbol} ${part} couldn’t move closer: ${why}`)
     }
     if (chance(0.3) && world.positions.size) await youMove()
   }

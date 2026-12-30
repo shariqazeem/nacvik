@@ -7,9 +7,9 @@
 self.addEventListener('install', () => self.skipWaiting())
 self.addEventListener('activate', event => event.waitUntil(self.clients.claim()))
 
-/** A price alert that comes late, to a phone that was off or after a pause of ours, says so. */
+/** An alert that comes late, to a phone that was off or after a pause of ours, says so. That yours are about to end is still to come. */
 const late = n => {
-  const min = n.kind === 'alert' && typeof n.at === 'number' ? (Date.now() / 1000 - n.at) / 60 : 0
+  const min = n.kind === 'alert' && n.tag !== 'alerts-end' && typeof n.at === 'number' ? (Date.now() / 1000 - n.at) / 60 : 0
   return min <= 10 ? '' : `That was ${min < 90 ? `${Math.round(min)} minutes` : `${Math.round(min / 60)} hours`} ago. `
 }
 

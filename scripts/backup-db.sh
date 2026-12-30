@@ -3,8 +3,9 @@
 # deposits, withdrawals, encrypted agent keys). Safe while the web app and the engine are writing: it takes
 # SQLite's online backup (better-sqlite3's db.backup(), one consistent snapshot) and never copies the file,
 # which can miss what is still in the WAL or catch it half-written. The copy is checked (integrity_check),
-# gzipped and made readable by its owner only (600). 14 days of copies are kept. One line per run: the
-# copy's name and size, or why it failed.
+# gzipped and made readable by its owner only (600). 14 days of copies are kept, also of the ones made by
+# hand before an update, which stand beside the database (<DB_FILE>.bak-…): the privacy page says so. One
+# line per run: the copy's name and size, or why it failed.
 #
 #   scripts/backup-db.sh
 #
@@ -110,6 +111,8 @@ rm -f "$TMP"
 # Keep KEEP_DAYS days of copies: older than that, less an hour for cron's timing, they go.
 NOTE=""
 find "$BACKUP_DIR" -maxdepth 1 -type f -name 'parallaxpay-*.db.gz' -mmin +$((KEEP_DAYS * 1440 - 60)) -delete 2>/dev/null ||
+  NOTE=" (old copies couldn't be removed)"
+find "$(dirname "$DB_FILE")" -maxdepth 1 -type f -name "$(basename "$DB_FILE").bak-*" -mmin +$((KEEP_DAYS * 1440 - 60)) -delete 2>/dev/null ||
   NOTE=" (old copies couldn't be removed)"
 
 BYTES=$(wc -c <"$BACKUP_DIR/$NAME" | tr -d ' ')

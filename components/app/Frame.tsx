@@ -7,6 +7,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { HxProvider, useHx } from './state'
 import { cx, tell } from '@/components/ui/kit'
 import { justUpdated } from '@/lib/client/late'
+import { ADDRESS } from '@/lib/client/leave'
 import { useMatched } from '@/lib/client/matched'
 import { useAccount } from './account'
 import { useBack } from './back'
@@ -24,6 +25,7 @@ const NIGHT = '#0B0B0C'
 
 const Kept = dynamic(() => import('./Kept'), { ssr: false })
 const Along = dynamic(() => import('./Along'), { ssr: false })
+const Here = dynamic(() => import('./Here'), { ssr: false })
 /** Someone showed it how they trade in this browser, before they had an account (lib/client/start.ts). */
 const began = () => {
   try {
@@ -36,6 +38,15 @@ const began = () => {
 const drew = () => {
   try {
     return (localStorage.getItem('nacvik:marks') ?? '[]') !== '[]'
+  } catch {
+    return false
+  }
+}
+
+/** This browser gets notifications (lib/client/push.ts), so something may be waited for here without a wallet. */
+const hears = () => {
+  try {
+    return localStorage.getItem(ADDRESS) != null
   } catch {
     return false
   }
@@ -161,6 +172,7 @@ export function Framed({ children, stage }: { children: ReactNode; stage?: React
       <Leaving path={path} root={root} onTurn={turned} />
       {account && matched && began() && <Kept />}
       {account && matched && drew() && <Along />}
+      {matched && (account || hears()) && <Here />}
     </Column.Provider>
   )
 }

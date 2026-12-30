@@ -18,6 +18,7 @@ export const sentences = (s: string): string[] => s.replace(/([.!?])\s+/g, '$1\u
 
 /** Names in a sentence: SOL · SOL and BTC · SOL, BTC and ETH. */
 export const andList = (xs: string[]): string => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`)
+export const orList = (xs: string[]): string => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} or ${xs[xs.length - 1]}`)
 
 /** Account money, to the cent. */
 export function usd(n: number | null | undefined, opts: { sign?: boolean } = {}): string {
@@ -59,6 +60,12 @@ export function ago(sec: number, now: number): string {
   if (d < 3600) return `${Math.floor(d / 60)}m ago`
   if (d < 86_400) return `${Math.floor(d / 3600)}h ago`
   return `${Math.floor(d / 86_400)}d ago`
+}
+
+/** The same in words, for a sentence: "42 min ago". */
+export function agoWords(at: number, now: number): string {
+  const min = Math.max(0, Math.floor((now - at) / 60))
+  return min < 1 ? 'just now' : min < 60 ? `${min} min ago` : min < 48 * 60 ? `${Math.floor(min / 60)} h ago` : `${Math.floor(min / 1440)} days ago`
 }
 
 export function held(sec: number): string {

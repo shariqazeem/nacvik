@@ -1,10 +1,11 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { chartBy } from '../lib/agent/chartsetup'
+import { aboutCame } from '../components/screens/trade/line'
 import { listed } from '../components/screens/trade/listed'
 import { aboutStudy, asIn, heardWords, setupFrom } from '../components/screens/trade/studies'
 import type { PriceAlert } from '../lib/alertplace'
-import type { SetupOn } from '../lib/client/alerts'
+import { onWords, type SetupOn, type TypedOn } from '../lib/client/alerts'
 
 /** What the Trade page says of your alerts: beside an indicator, and in the list of all of them. */
 
@@ -33,6 +34,48 @@ test('the list: the market you’re at first, indicators before prices, and pric
   // Marks are kept as KBONK, the exchange writes kBONK: it's the market you're at.
   assert.equal(listed(all, 'KBONK', () => null, NOW)[0].symbol, 'kBONK')
   assert.deepEqual(listed({ setups: [signal('nonsense-1h-SOL')], alerts: [] }, 'SOL', () => 60, NOW), [])
+})
+
+const words = (says: string, pairs: string[], o: Partial<TypedOn> = {}): TypedOn => ({ key: 'typed.1h.0123456789abcdef', told: null, side: null, says, pairs, came: [], ...o })
+test('the list: a strategy you typed goes by its own words, and leads to them', () => {
+  const row = (a: TypedOn, here = 'SOL') => {
+    const [r] = listed({ setups: [signal('rsi14-4h-BTC'), a], alerts: [] }, here, () => 60, NOW).filter(x => x.id === a.key)
+    return [r.symbol, plain(r.words), plain(r.right), r.href]
+  }
+  const long = 'Buy when the 9 EMA crosses above the 21 EMA on the 1-hour chart while RSI is over 50.'
+  assert.deepEqual(row(words(long, ['SOL'])), ['SOL', 'Buy when the 9 EMA crosses above…', null, '/agent/words?again=typed.1h.0123456789abcdef'])
+  assert.deepEqual(row(words('Buy new highs.', ['SOL', 'BTC', 'ETH'], { told: NOW - 200, side: 'long', came: [{ on: 'BTC', at: NOW - 200, side: 'long' }] })), ['3 pairs', 'Buy new highs', '3 min ago', '/agent/words?again=typed.1h.0123456789abcdef'])
+  assert.equal(row(words('Buy when it goes over the line, with volume over its average.', ['SOL']))[1], 'Buy when it goes over the line…', 'and no comma at its end')
+  assert.equal(row(words('', ['SOL'], { key: 'typed.1d.0123456789abcdef' }))[1], 'Your words, 1D')
+  // On the market you're at it comes first, like everything there; one on several stands behind them.
+  const order = (here: string) => listed({ setups: [words('One.', ['SOL', 'BTC']), signal('rsi14-4h-BTC'), words('Two.', ['SOL'], { key: 'typed.1h.fedcba9876543210' })], alerts: [] }, here, () => 60, NOW).map(r => r.symbol)
+  assert.deepEqual([order('SOL'), order('BTC')], [['SOL', '2 pairs', 'BTC'], ['BTC', '2 pairs', 'SOL']])
+})
+
+test('beside the ring: what a notice of one brought you to the chart for', () => {
+  // BTC came up since: SOL's own time and side still stand on SOL's chart.
+  const a = words('Buy new highs.', ['SOL', 'BTC', 'kBONK'], {
+    told: NOW - 20,
+    side: 'short',
+    came: [
+      { on: 'BTC', at: NOW - 20, side: 'short' },
+      { on: 'SOL', at: NOW - 190, side: 'long' },
+      { on: 'kBONK', at: NOW - 7_300, side: 'long' },
+    ],
+  })
+  assert.deepEqual(aboutCame(a, 'SOL', NOW), { title: 'Your setup came up', why: 'Going long by your rules, 3 min ago', href: '/agent/words?again=typed.1h.0123456789abcdef' })
+  assert.equal(aboutCame(a, 'BTC', NOW)!.why, 'Going short by your rules, just now')
+  assert.equal(aboutCame(a, 'KBONK', NOW)!.why, 'Going long by your rules, 2 h ago')
+  // Nothing to say about a market it hasn't come up on, or once the alert is over.
+  assert.deepEqual([aboutCame(a, 'ETH', NOW), aboutCame(null, 'SOL', NOW)], [null, null])
+})
+
+test('the page finds the alert on your words, however they were read since, and nobody else’s', () => {
+  const [mine, other] = [words('Buy new highs.', ['SOL']), words('Sell new lows.', ['BTC'], { key: 'typed.1h.76543210abcdef01' })]
+  const all = { setups: [{ key: 'rsi14-1h-SOL' as const, told: null, side: null }, other, mine] }
+  assert.equal(onWords(all, 'typed.1h.0123456789abcdef'), mine)
+  assert.equal(onWords(all, 'typed.1h.01234567ffffffff'), mine)
+  for (const key of ['typed.15m.0123456789abcdef', 'typed.1h.0123456689abcdef', null, undefined] as const) assert.equal(onWords(all, key), null, String(key))
 })
 
 test('the list: a line of yours stands where it is by now', () => {

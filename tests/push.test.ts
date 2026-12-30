@@ -395,6 +395,67 @@ test('stopped in the middle of a send, the engine sends it as soon as it’s bac
   assert.deepEqual([deliveries.map(d => d.payload.kind), outbox(w).at(-1)!.status], [['alert'], 'stale'])
 })
 
+test('what a notice said, and which browser it was for, is gone ten minutes after it went out; that there was one stays', async () => {
+  quiet()
+  const w = 'SaidWallet1111111111111111111111111111111111'
+  const [one, two] = [browser(301), browser(302)]
+  push.subscribe(w, one)
+  push.subscribe(w, two)
+  push.notify(w, alertAt(301, 58))
+  push.notify(w, { ...alertAt(302, 59), until: nowSec() + 7_200 })
+  const old = (id: number) => db().prepare('UPDATE push_outbox SET at = at - 601 WHERE id = ?').run(id)
+  const [first, second, sent, waits] = outbox(w)
+  assert.deepEqual([first, second].map(r => [r.kind, r.endpoint]), [['hello', one.endpoint], ['hello', two.endpoint]])
+  for (const r of [first, sent]) {
+    old(r.id)
+    db().prepare("UPDATE push_outbox SET status = 'sent', sent_at = ? WHERE id = ?").run(nowSec(), r.id)
+  }
+  old(waits.id)
+  db().prepare("UPDATE push_outbox SET status = 'sent', sent_at = ? WHERE id = ?").run(nowSec(), second.id)
+  push.forgetSaid()
+  const now = outbox(w)
+  for (const [i, r] of [first, sent].entries()) {
+    const is = now.find(x => x.id === r.id)!
+    assert.deepEqual([is.title, is.body, is.url, is.endpoint], ['', '', '', null], `${i}`)
+    assert.deepEqual([is.key, is.kind, is.status], [r.key, r.kind, 'sent'], 'and it’s still known that there was one')
+  }
+  assert.equal(now.find(x => x.id === second.id)!.body, second.body, 'one that has only just gone out keeps them for a moment')
+  assert.equal(now.find(x => x.id === waits.id)!.body, waits.body, 'and one that still has to go out as long as it takes')
+  push.notify(w, alertAt(301, 58))
+  assert.equal(outbox(w).length, 4, 'the same thing isn’t said again')
+  // The engine sees to it by itself, once a minute.
+  db().prepare('UPDATE push_outbox SET at = at - 601 WHERE id = ?').run(second.id)
+  const t = Date.now
+  Date.now = () => t() + 120_000
+  try {
+    await drainPush()
+  } finally {
+    Date.now = t
+  }
+  assert.equal(outbox(w).find(x => x.id === second.id)!.title, '')
+})
+
+test('a browser that says no more leaves no address behind, not in what it was told either', async () => {
+  quiet()
+  const w = 'GoneWallet1111111111111111111111111111111111'
+  const [one, two] = [browser(311), browser(312)]
+  push.subscribe(w, one)
+  push.subscribe(w, two)
+  db().prepare("UPDATE push_outbox SET status = 'sent', sent_at = ? WHERE wallet = ? AND endpoint = ?").run(nowSec(), w, one.endpoint)
+  push.notify(w, { ...alertAt(311, 58), key: 'only~x', endpoint: one.endpoint })
+  push.notify(w, { ...alertAt(312, 58), key: 'flying~x', endpoint: one.endpoint })
+  db().prepare("UPDATE push_outbox SET status = 'sending' WHERE wallet = ? AND key = 'flying~x'").run(w)
+  push.unsubscribe(one.endpoint)
+  const rows = outbox(w).map(r => [r.key.split(':')[0], r.status, r.endpoint])
+  // One on its way right now keeps it until it's known what became of it: without, a second try would go to your other browsers.
+  assert.deepEqual(rows, [['hello', 'sent', null], ['hello', 'pending', two.endpoint], ['only~x', 'none', null], ['flying~x', 'sending', one.endpoint]])
+  assert.deepEqual(subsOf(w), [two.endpoint])
+  deliveries.length = 0
+  await drainPush()
+  assert.ok(!deliveries.some(d => d.payload.title.includes('58')), 'what was for that browser alone goes to no other')
+  assert.equal(outbox(w).at(-1)!.status, 'none')
+})
+
 test('what one of your browsers still has to get, and its first notice, come before a crowd of your own alerts', async () => {
   quiet()
   const w = 'OrderWallet11111111111111111111111111111111'

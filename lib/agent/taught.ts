@@ -329,7 +329,7 @@ export function placeFrom(d: Pick<WordsDraft, 'lines'>, what: 'stop' | 'take pro
 }
 
 /** The one chart its conditions stand on, when it is one. A number is on none, what's of the day is the day's, and a move or a high names its own time. */
-function oneChart(own: Own | undefined): OwnTf | null {
+export function oneChart(own: Own | undefined): OwnTf | null {
   const all = [own?.long, own?.short, own?.leave?.long, own?.leave?.short].flatMap(s => s ?? []).flat()
   const on = new Set([...all.flatMap(c => [c.a, ...(c.b ? [c.b] : [])]), own?.stop?.long, own?.stop?.short, own?.target?.long, own?.target?.short].filter(v => v != null).filter(v => !['number', 'change', 'highest', 'lowest', 'middle'].includes(v.of) && !OF_DAY.includes(v.of)).map(v => v.tf))
   return on.size === 1 ? [...on][0] : null

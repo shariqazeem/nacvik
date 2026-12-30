@@ -464,13 +464,15 @@ test('a phone that was off still gets it, and hears how long ago that was', asyn
   const shown: { title: string; body: string; timestamp: number }[] = []
   const self = { addEventListener: (what: string, f: (e: unknown) => void) => (on[what] = f), registration: { showNotification: async (title: string, o: { body: string; timestamp: number }) => void shown.push({ title, body: o.body, timestamp: o.timestamp }) } }
   vm.runInNewContext(fs.readFileSync('public/sw.js', 'utf8'), { self, Date, URL, atob })
-  const comes = (kind: string, ago: number) => on.push({ data: { json: () => ({ title: 'x', body: 'It was at $60.13.', url: '/', kind, at: Date.now() / 1000 - ago }) }, waitUntil: () => null })
+  const comes = (kind: string, ago: number, tag?: string) => on.push({ data: { json: () => ({ title: 'x', body: 'It was at $60.13.', url: '/', kind, tag, at: Date.now() / 1000 - ago }) }, waitUntil: () => null })
   comes('alert', 4)
   comes('alert', 9 * 60)
   comes('alert', 25 * 60)
   comes('alert', 4 * 3_600)
   comes('close', 4 * 3_600)
-  assert.deepEqual(shown.map(n => n.body), ['It was at $60.13.', 'It was at $60.13.', 'That was 25 minutes ago. It was at $60.13.', 'That was 4 hours ago. It was at $60.13.', 'It was at $60.13.'])
+  // Not for one about what's still to come.
+  comes('alert', 4 * 3_600, k.endingNotice({ n: 1, until: T, at: T }).tag)
+  assert.deepEqual(shown.map(n => n.body), ['It was at $60.13.', 'It was at $60.13.', 'That was 25 minutes ago. It was at $60.13.', 'That was 4 hours ago. It was at $60.13.', 'It was at $60.13.', 'It was at $60.13.'])
   assert.ok(Math.abs(shown[3].timestamp - (Date.now() - 4 * 3_600_000)) < 5_000)
 })
 
@@ -530,7 +532,7 @@ test('on the page an alert is found by where its mark stands', async () => {
 const call = async (k: Kit, api: { POST: Kit['route']['POST'] }, body: unknown, who: string | null = null, ip = '9.9.9.9') => {
   const headers = { 'content-type': 'application/json', 'x-forwarded-for': ip, ...(who ? { cookie: `${k.session.COOKIE}=${k.session.sessionTokenFor(who)}` } : {}) }
   const r = await api.POST(new k.NextRequest('http://localhost/api/x', { method: 'POST', headers, body: JSON.stringify(body) }))
-  return { status: r.status, ...((await r.json()) as { error?: string; said?: string; alerts?: { price: number; symbol: string; side: string }[]; mark?: { id: number; price: number }; marks?: { id: number }[] }) }
+  return { status: r.status, ...((await r.json()) as { error?: string; said?: string; alerts?: { price: number; symbol: string; side: string }[]; setups?: unknown[]; mark?: { id: number; price: number }; marks?: { id: number }[] }) }
 }
 const ask = async (k: Kit, body: unknown, who: string | null = null, ip?: string) => call(k, k.route, body, who, ip)
 const draw = async (k: Kit, body: unknown, who: string) => call(k, k.marks, body, who)
@@ -1052,6 +1054,97 @@ test('an alert goes out at once: before the others, past what they may send in a
   k.notify(other, { kind: 'close', key: 'c2', title: 'A close', body: 'x', url: '/', until: t + 600 })
   await k.send.drainPush()
   assert.deepEqual(sent, ['A close'])
+})
+
+test('alerts stay on for thirty days from each visit, and a day before they end your phone says so, once', async () => {
+  const k = await all()
+  const DAY = 86_400
+  const me = wallet()
+  const b = browser()
+  await call(k, k.push, { action: 'subscribe', subscription: b }, me)
+  const here = browser()
+  const t = Math.floor(Date.now() / 1000)
+  await ask(k, { action: 'set', symbol: 'SOL', mark: level(50), subscription: here })
+  const { askSetup } = await import('../lib/setupalerts')
+  const { chartBy } = await import('../lib/agent/chartsetup')
+  await draw(k, { symbol: 'SOL', price: 50 }, me)
+  k.setAlert(me, 'SOL', level(50), 60, t)
+  askSetup(me, chartBy('rsi14-1h-SOL')!, t)
+  const visitor = k.walletOfEndpoint(here.endpoint)!
+  const until = (o: string) => k.alertsOf(o).map(a => a.until)
+  assert.deepEqual([until(me), until(visitor)].map(u => Math.round((u[0] - t) / DAY)), [30, 30])
+  // Three weeks later you open Trade: everything goes on from there, whichever way you wait for it.
+  k.db.prepare('UPDATE price_alerts SET until = until - ? WHERE owner IN (?, ?)').run(21 * DAY, me, visitor)
+  k.db.prepare('UPDATE setup_alerts SET until = until - ? WHERE owner = ?').run(21 * DAY, me)
+  assert.equal((await ask(k, { action: 'list', endpoint: here.endpoint })).alerts?.length, 1)
+  const { NextRequest } = k
+  const get = await k.route.GET(new NextRequest('http://localhost/api/alerts', { headers: { cookie: `${k.session.COOKIE}=${k.session.sessionTokenFor(me)}` } }))
+  assert.equal(get.status, 200)
+  const setups = () => (k.db.prepare('SELECT until FROM setup_alerts WHERE owner = ? AND done IS NULL').all(me) as { until: number }[]).map(r => r.until)
+  assert.deepEqual([until(me), until(visitor), setups()].map(u => Math.round((u[0] - t) / DAY)), [30, 30, 30])
+  // Nobody came for 29 days. Then once, to each, with how many there are.
+  const ends = until(me)[0]
+  const said = (o: string) => (k.db.prepare("SELECT title, body, url, until FROM push_outbox WHERE wallet = ? AND key LIKE 'ends:%' ORDER BY id").all(o) as { title: string; body: string; url: string; until: number }[])
+  mark = new Map([['SOL', 60]])
+  await k.watchAlerts(ends - DAY - 700)
+  assert.deepEqual([said(me), said(visitor)], [[], []])
+  await k.watchAlerts(ends - DAY + 5)
+  await k.watchAlerts(ends - DAY + 400)
+  await k.watchAlerts(ends - DAY + 800)
+  assert.deepEqual(said(me), [{ title: 'Your alerts end within a day', body: 'You haven’t been here for a while. Open Nacvik, and they stay on for another 30 days.', url: '/trade', until: Math.min(ends, setups()[0]) }])
+  assert.deepEqual(said(visitor).map(n => [n.title, n.body]), [['Your alert ends within a day', 'You haven’t been here for a while. Open Nacvik, and it stays on for another 30 days.']])
+  // The one who comes has thirty more days; the other's are over.
+  k.keepAlerts(me, ends - 3_600)
+  await k.watchAlerts(ends + 700)
+  assert.deepEqual([until(me).length, setups().length, k.alertsOf(visitor).length], [1, 1, 0])
+  assert.deepEqual([until(me)[0], said(me).length], [ends - 3_600 + 30 * DAY, 1])
+  // Away for as long once more: said once more.
+  await k.watchAlerts(until(me)[0] - DAY + 100)
+  assert.equal(said(me).length, 2)
+  // What has run out isn't brought back by a visit, tidied up yet or not.
+  k.keepAlerts(me, until(me)[0] + 5)
+  assert.deepEqual([until(me)[0], setups()[0]], [ends - 3_600 + 30 * DAY, ends - 3_600 + 30 * DAY])
+})
+
+test('what you set over an evening ends over an evening: you’re told once, also when one of them rings before that', async () => {
+  const k = await all()
+  const DAY = 86_400
+  const me = wallet()
+  k.subscribe(me, browser())
+  const t = Math.floor(Date.now() / 1000)
+  for (const [i, p] of [50, 51, 52, 70].entries()) {
+    await draw(k, { symbol: 'SOL', price: p }, me)
+    k.setAlert(me, 'SOL', level(p), 60, t + i * 1_200)
+  }
+  const said = () => k.db.prepare("SELECT title FROM push_outbox WHERE wallet = ? AND key LIKE 'ends:%' ORDER BY id").pluck().all(me)
+  mark = new Map([['SOL', 60]])
+  const end = t + 30 * DAY
+  for (let s = end - DAY - 900; s < end - 600; s += 1_200) {
+    // The one that would have been the last to end rings hours before that.
+    if (s > end - DAY / 2) mark = new Map([['SOL', 71]])
+    await k.watchAlerts(s)
+  }
+  assert.deepEqual([said(), k.alertsOf(me).length], [['Your alerts end within a day'], 3])
+  for (let s = end - 300; s < end + 5_000; s += 400) await k.watchAlerts(s)
+  assert.equal(said().length, 1)
+  assert.equal((k.db.prepare('SELECT COUNT(*) AS n FROM price_alerts WHERE owner = ? AND done IS NULL').get(me) as { n: number }).n, 0)
+})
+
+test('your sign-in has run out: opening Nacvik where your notices come keeps all of it on, and shows none of it', async () => {
+  const k = await all()
+  const DAY = 86_400
+  const me = wallet()
+  const b = browser()
+  k.subscribe(me, b)
+  await draw(k, { symbol: 'SOL', price: 50 }, me)
+  k.setAlert(me, 'SOL', level(50), 60)
+  k.db.prepare('UPDATE price_alerts SET until = until - ? WHERE owner = ?').run(29 * DAY, me)
+  const left = () => Math.round((k.alertsOf(me)[0].until - Date.now() / 1000) / DAY)
+  // Somebody else's browser changes nothing about it.
+  await ask(k, { action: 'list', endpoint: browser().endpoint })
+  assert.equal(left(), 1)
+  const r = await ask(k, { action: 'list', endpoint: b.endpoint })
+  assert.deepEqual([r.alerts, r.setups, left()], [[], [], 30])
 })
 
 test('without a wallet, the browser’s address goes a day after its last alert', async () => {

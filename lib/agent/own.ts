@@ -1,4 +1,4 @@
-import { andList } from '@/lib/client/format'
+import { andList, orList } from '@/lib/client/format'
 import { AGENT_LIMITS } from './limits'
 
 /**
@@ -417,7 +417,6 @@ function daysWords(days: number[]): string {
   if (d.length === 2 && d[0] === 6 && d[1] === 0) return 'at weekends'
   return d.length > 2 && run ? `${DAYS[d[0]]} to ${DAYS[d[d.length - 1]]}` : `on ${andList(d.map(x => `${DAYS[x]}s`))}`
 }
-const orList = (xs: string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} or ${xs[xs.length - 1]}`)
 /** When it goes in at all: "between 08:00 and 16:00 UTC, Monday to Friday". Null at any time. */
 export function timeWords(own: Pick<Own, 'hours' | 'days'>): string | null {
   const hours = own.hours?.length && own.hours.every(([from, to]) => from !== to) ? `between ${orList(own.hours.map(([from, to]) => `${clock(from)} and ${clock(to)}`))} UTC` : null

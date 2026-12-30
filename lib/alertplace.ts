@@ -27,6 +27,17 @@ export const alertUrl = (symbol: string, price: number) => `${chartOf(symbol)}&l
 /** One on an indicator's signal: that market at its candle size, with the indicator on and chosen. */
 export const studyUrl = (symbol: string, key: string) => `${chartOf(symbol)}&study=${encodeURIComponent(key)}`
 
+/** An alert on a strategy you typed goes by the candles it's read on, a print of your words, and one of what was read in them (lib/typedalerts.ts). */
+export type TypedKey = `typed.${'15m' | '1h' | '4h' | '1d'}.${string}`
+export const typedKey = (v: unknown): TypedKey | null => (typeof v === 'string' && /^typed\.(15m|1h|4h|1d)\.[\w-]{16}$/.test(v) ? (v as TypedKey) : null)
+export const typedTf = (key: TypedKey) => key.split('.')[1] as '15m' | '1h' | '4h' | '1d'
+/** The same words on the same candles, however they were read: with no pair named they mean other pairs on another day, and your own rules can change. You never have two alerts on them. */
+export const sameWords = (a: TypedKey, b: TypedKey) => a.slice(0, -8) === b.slice(0, -8)
+/** When it came up: that market, at its candles. */
+export const typedUrl = (symbol: string, key: TypedKey) => `${chartOf(symbol)}&typed=${key}`
+/** The strategy itself: your words as they were read, and their last 30 days. */
+export const wordsUrl = (key: TypedKey) => `/agent/words?again=${key}`
+
 /** By any spelling: marks are kept as KBONK, and the exchange writes kBONK, which is how an alert keeps it. */
 export const sameMarket = (a: string, b: string) => a.trim().toUpperCase() === b.trim().toUpperCase()
 

@@ -4,11 +4,9 @@ import { justLooking, LOOKING } from '@/lib/open'
 import { isGuest } from '@/lib/session'
 import type { Side } from '@/lib/practice/math'
 import type { AgentMode } from '@/lib/live/limits'
-import { PacificaError } from '@/lib/live/pacifica'
 import { cancelAtPrice, closeYours, endKey } from '@/lib/live/atpricewatch'
-import { MarketDataError } from '@/lib/markets/pacifica'
-import { BusyError, withPriority } from '@/lib/markets/pacbudget'
-import { answerProposal, completeBind, completeBuilder, moveLine, ourWords, placeAtPrice, placeOrder, prepareBind, prepareBuilder, prepareWithdraw, realView, recordDeposit, setAgentMode, setMyLimits, startTest, stopTest, testPlan, withdraw } from '@/lib/live/real'
+import { withPriority } from '@/lib/markets/pacbudget'
+import { answerProposal, completeBind, completeBuilder, itsTrouble, moveLine, ourWords, placeAtPrice, placeOrder, prepareBind, prepareBuilder, prepareWithdraw, realView, recordDeposit, setAgentMode, setMyLimits, startTest, stopTest, testPlan, withdraw } from '@/lib/live/real'
 
 export const dynamic = 'force-dynamic'
 
@@ -117,10 +115,8 @@ async function act(req: NextRequest) {
   } catch (e) {
     // Our own errors are sentences for the screen; anything else stays in the server log.
     if (ourWords(e)) return fail(e.message)
-    if (e instanceof PacificaError) return fail(`The exchange had a problem: ${e.reason.replace(/[.\s]+$/, '')}. Try again in a moment.`, 502)
-    if (e instanceof MarketDataError) return fail('The exchange didn’t answer. Try again in a moment.', 503)
-    if (e instanceof BusyError) return fail('The exchange is busy for a moment. Try again in a few seconds.', 503)
-    if (e instanceof Error && (e.name === 'TimeoutError' || e.name === 'AbortError' || /fetch failed/i.test(e.message))) return fail('The exchange didn’t answer. Try again in a moment.', 504)
+    const its = itsTrouble(e)
+    if (its) return fail(its.words, its.status)
     console.error('real action failed:', b.action, e instanceof Error ? e.message : e)
     return fail('Something went wrong on our side. Try again.', 500)
   }

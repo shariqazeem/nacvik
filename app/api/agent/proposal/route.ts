@@ -3,11 +3,9 @@ import { fail, json, signedIn } from '@/lib/api'
 import { answer } from '@/lib/agent/inbox'
 import { relearn } from '@/lib/agent/trader'
 import type { Account, Answer } from '@/lib/client/agent'
-import { PacificaError } from '@/lib/live/pacifica'
-import { ourWords } from '@/lib/live/real'
+import { itsTrouble, ourWords } from '@/lib/live/real'
 import { justLooking, LOOKING } from '@/lib/open'
-import { BusyError, withPriority } from '@/lib/markets/pacbudget'
-import { MarketDataError } from '@/lib/markets/pacifica'
+import { withPriority } from '@/lib/markets/pacbudget'
 import { TradeError } from '@/lib/practice/book'
 
 export const dynamic = 'force-dynamic'
@@ -25,10 +23,9 @@ export async function POST(req: NextRequest) {
     if (b.answer !== 'place') relearn(wallet)
     return json(out)
   } catch (e) {
-    if (e instanceof PacificaError) return fail(`The exchange had a problem: ${e.reason}`, 502)
-    if (e instanceof MarketDataError) return fail('The exchange didn’t answer. Try again in a moment.', 503)
-    if (e instanceof BusyError) return fail('The exchange is busy for a moment. Try again in a few seconds.', 503)
     if (e instanceof TradeError || ourWords(e)) return fail(e.message)
+    const its = itsTrouble(e)
+    if (its) return fail(its.words, its.status)
     console.error('proposal answer', e instanceof Error ? e.message : e)
     return fail('Something went wrong on our side.', 500)
   }

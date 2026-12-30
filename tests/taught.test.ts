@@ -214,6 +214,73 @@ test('given with no trades of yours: it practises your words at once, and its re
   assert.ok(stepsOf(w).some(s => /^You gave me a strategy in your own words/.test(s.text)))
 })
 
+test('given once more while it’s on, its practice goes on; read otherwise, or after an edit of yours, it starts anew', async () => {
+  const w = 'TaughtTwice1111111111111111111111111111111'
+  ensureUser(w)
+  const words = 'follow the trend, long only, stop 1%'
+  const how = { numbers: [{ field: 'stopPct' as const, value: 1 }] }
+  const first = await give(w, words, how)
+  db().prepare('UPDATE agent_taught SET made_at = made_at - 5000, since = since - 5000 WHERE wallet = ?').run(w)
+  const since = () => givenOf(w)!.since
+  const began = since()
+  const again = async (text = words, d: Partial<Draft> = how) => {
+    next = D(d)
+    const r = await teach.readStrategy(w, text)
+    assert.ok('draft' in r)
+    return teach.shownTaught(w, draftOf(w, r.draft.id)!)
+  }
+  // Typed again a day later, when other pairs are the busiest: the same rules, told in another sentence.
+  const busy = teach.teachDeps.busy
+  teach.teachDeps.busy = async () => [...(await busy())].slice(1)
+  try {
+    const same = await again(words, { ...how, headline: 'Long with the trend.' })
+    assert.equal(same.on, true, 'the page says it’s on already')
+    assert.equal(teach.giveStrategy(w, same.id).id, first.id)
+    assert.equal(since(), began, 'its record goes on')
+  } finally {
+    teach.teachDeps.busy = busy
+  }
+  // Other words, or the same ones read otherwise.
+  assert.equal((await again(`${words}, please`)).on, false)
+  assert.equal((await again(words, { numbers: [{ field: 'stopPct', value: 2 }] })).on, false)
+  // You edited what it trades: your words alone are something else again.
+  editNow(w, EDIT)
+  const back = await again()
+  assert.equal(back.on, false)
+  assert.notEqual(teach.giveStrategy(w, back.id).id, first.id)
+  assert.ok(since()! > began!)
+})
+
+test('a rule of yours over what it trades makes the same words something new to give it', async () => {
+  const w = 'TaughtRuled1111111111111111111111111111111'
+  ensureUser(w)
+  const words = 'buy breakouts of the day’s high, stop 1%'
+  const how = { entry: 'breakout' as const, numbers: [{ field: 'stopPct' as const, value: 1 }] }
+  const first = await give(w, words, how)
+  const again = async () => {
+    next = D(how)
+    const r = await teach.readStrategy(w, words)
+    assert.ok('draft' in r)
+    return teach.shownTaught(w, draftOf(w, r.draft.id)!)
+  }
+  const trend = () => coached(w, givenOf(w)!.strategy, 'practice').strategy.withTrendOnly
+  // Given a day ago. An hour ago you said: only with the trend.
+  db().prepare("UPDATE agent_taught SET made_at = made_at - 86400, since = since - 86400, strategy = json_set(strategy, '$.at', json_extract(strategy, '$.at') - 86400) WHERE wallet = ?").run(w)
+  setRule(w, 'trend', true)
+  saidAt(w, 'trend', nowSec() - 3_600)
+  assert.equal(trend(), true)
+  // Typed again now, your words are the newest and that rule steps aside for them: it isn't what your agent goes by.
+  const anew = await again()
+  assert.deepEqual([anew.on, anew.rules.find(r => r.key === 'trend')!.text], [false, 'With or against the 1-hour trend.'])
+  assert.notEqual(teach.giveStrategy(w, anew.id).id, first.id)
+  assert.equal(trend(), false)
+  assert.equal((await again()).on, true, 'from then on it is')
+  // A rule that always stands goes over both of them.
+  correct(w, 'leverage', 2, 'real')
+  const both = await again()
+  assert.deepEqual([both.on, both.rules.find(r => r.key === 'leverage')!.text], [true, '2× leverage.'])
+})
+
 test('kept to pairs you named, it never looks elsewhere, and keeps to your own trades a day', async () => {
   const w = 'TaughtOnly111111111111111111111111111111111'
   ensureUser(w)
@@ -674,7 +741,7 @@ test('the page a visitor tries it on: a few reads an hour from one address, and 
     const r = await ask({ words: 'follow the trend' })
     process.env.STRANGERS_TRY = '1'
     assert.equal(r.status, 200)
-    assert.deepEqual(Object.keys(r.body.tried).sort(), ['headline', 'id', 'leftOut', 'rules'])
+    assert.deepEqual(Object.keys(r.body.tried).sort(), ['alert', 'headline', 'id', 'leftOut', 'rules'])
     const t = await ask({ run: r.body.tried.id })
     assert.deepEqual([t.body.run.pnl, 'secret' in t.body.run], [-0.5, false], 'a loss is shown like a win, and only what the page needs')
     // Conditions that look far back need older prices first: it says so at once, and the page asks again.
@@ -691,9 +758,15 @@ test('the page a visitor tries it on: a few reads an hour from one address, and 
     historyDeps.older = real
     teachDeps.readWords = (async () => D()) as typeof read
     assert.deepEqual(await ask({ words: 'hi' }), { status: 400, body: { error: 'Say when to go in, in a sentence or two.' } })
-    for (let i = 0; i < 6; i++) await ask({ words: 'follow the trend' })
-    assert.equal((await ask({ words: 'follow the trend' })).status, 429)
-    assert.equal((await ask({ words: 'follow the trend' }, '203.0.113.8')).status, 200, 'someone else still can')
+    for (let i = 0; i < 7; i++) assert.equal((await ask({ words: `follow the trend, stop ${i + 1}%` })).status, 200)
+    assert.deepEqual(await ask({ words: 'follow the trend, stop 8%' }), { status: 429, body: { error: 'That’s a lot of strategies for one hour. Try again in a while, or connect a wallet.' } })
+    assert.equal((await ask({ words: 'follow the trend, stop 8%' }, '203.0.113.8')).status, 200, 'someone else still can')
+    // The page opened again: what was read that day takes none of them.
+    for (let i = 0; i < 9; i++) assert.equal((await ask({ words: 'Follow the trend' })).status, 200)
+    // Nor can one address fill the room there is for everybody's.
+    let more = 0
+    while (more < 100 && (await ask({ words: 'Follow the trend' })).status === 200) more++
+    assert.ok(more > 20 && more < 60, `${more} more`)
     // Anything that isn't ours to say stays out of the answer.
     teachDeps.readWords = (async () => {
       throw new TypeError('fetch failed: internal host')

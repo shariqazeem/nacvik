@@ -9,7 +9,7 @@ import { REAL_LIMITS } from '@/lib/live/limits'
 import { TAKER_FEE } from '@/lib/practice/math'
 import { andList } from '@/lib/client/format'
 import { adaptOf, changeWords, CHECK_DAYS, type Adapted, type Change } from './adapt'
-import { pastRun, PAST_DAYS, type PastMarket, type PastRun } from './backtest'
+import { pastRun, PAST_DAYS, timesUp, type PastMarket, type PastRun } from './backtest'
 import { dropChange, editWallets, restampTaken, takeChange, takenOf, withTaken } from './change'
 import { driftOf, editOf, foundOfEdit, sameEdit, type Drift, type Since } from './edit'
 import { lessonsOf } from '../live/realtrades'
@@ -327,8 +327,8 @@ export async function tryEdits(wallet: string, cs: Change[]): Promise<(PastRun |
   return out
 }
 
-/** A strategy it hasn't been given yet, with your standing rules laid over it, on the same 30 days. Nothing is kept. */
-export async function tryStrategy(wallet: string, given: Strategy): Promise<PastRun | null> {
+/** A strategy it hasn't been given yet, with your standing rules laid over it, on the same 30 days. Nothing is kept. `times`: with how often it came up. */
+export async function tryStrategy(wallet: string, given: Strategy, { times = false } = {}): Promise<PastRun | null> {
   const s = coached(wallet, given, 'practice', { taken: false }).strategy
   const marks = allMarks(wallet)
   const markets = await withPriority('view', () => pastMarketsOf(s))
@@ -336,7 +336,8 @@ export async function tryStrategy(wallet: string, given: Strategy): Promise<Past
   const input = { s, markets, to: Date.now(), ...pastSize(s), yours: marksAt(marks), zoneHalf: zoneHalfOf(styleOf(marks)) }
   const run = pastRun(input)
   const held = run.trades || run.open ? null : await heldBack(input)
-  return drawn({ ...run, ...(held ? { held } : {}) }, markets)
+  const often = times ? await timesUp(input) : null
+  return drawn({ ...run, ...(held ? { held } : {}), ...(often ? { times: often } : {}) }, markets)
 }
 
 /** What a change of yours did to its practice count, as a sentence of its work. */

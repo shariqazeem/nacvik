@@ -5,7 +5,9 @@ import type { MarketRead } from '@/lib/agent/market-read'
 import type { Ready } from '@/lib/agent/ready'
 import { MIN_TRADES, PRACTICE_TO_READY, type Readiness } from '@/lib/agent/readiness'
 import type { Answer, AnswerResult, CoachRule, Proposal } from '@/lib/client/agent'
-import { sentences } from '@/lib/client/format'
+import { agoWords, sentences } from '@/lib/client/format'
+import type { TypedOn } from '@/lib/client/alerts'
+import { sameMarket, wordsUrl } from '@/lib/alertplace'
 import type { News } from '@/lib/client/newsof'
 import type { Check } from '@/lib/course/check'
 import { ruleWords } from '@/lib/course/rules'
@@ -57,11 +59,7 @@ const restOf = (s: string) => {
   const rest = plain(sentences(s).slice(1).join(' '))
   return /\b(I|I’\w+|my|me)\b/i.test(rest) ? '' : rest
 }
-/** How long something has been so: "42 min ago". */
-export function agoWords(at: number, now: number): string {
-  const min = Math.max(0, Math.floor((now - at) / 60))
-  return min < 1 ? 'just now' : min < 60 ? `${min} min ago` : min < 48 * 60 ? `${Math.floor(min / 60)} h ago` : `${Math.floor(min / 1440)} days ago`
-}
+export { agoWords }
 
 type Asked = Pick<Proposal, 'side' | 'symbol' | 'marketId' | 'expiresAt'>
 const wants = (p: Pick<Proposal, 'side' | 'symbol'>) => `It wants to ${p.side === 'long' ? 'buy' : 'short'} ${p.symbol}`
@@ -80,6 +78,12 @@ export function aboutElsewhere(p: Asked, now: number, others?: string[]): Line {
 }
 /** The same in one line, while you look at a trade that's over. It comes before anything that can wait. */
 export const askWaits = (p: Asked, now: number) => ({ words: `${wants(p)}, ${leftOf(p.expiresAt, now)}`, ...placeOf(p) })
+
+/** A notice brought you here: a strategy you typed came up on this market. It leads to your words, and to what they did on the last 30 days. Null when it hasn't come up here. */
+export function aboutCame(a: TypedOn | null, symbol: string, now: number): Line | null {
+  const its = a?.came.find(c => sameMarket(c.on, symbol))
+  return its ? { title: 'Your setup came up', why: `Going ${its.side} by your rules, ${agoWords(its.at, now)}`, href: wordsUrl(a!.key) } : null
+}
 
 /** With nothing else going on: what it said to your last answer, what's new since you were here, or what comes next. */
 export function aboutNow(o: { ready: Ready; readiness: Readiness | null; news: News | null; said?: Said | null; stranger: boolean; /** Your account or your trades haven't come, and still may in a moment: it says something once, when both have. */ wait?: boolean; /** Your trades and what it made of them haven't come: they may be none, or hundreds. */ unread?: boolean; /** Your past ones are being read, for the first time: nobody knows how many there are. */ reading?: boolean; /** Its own day has ended, or there's no USDC in your account: then it doesn't trade, whatever it's set to. */ ended?: boolean; empty?: boolean; /** Its practice trade on this very market, and what it makes now. */ practice?: { side: Side; symbol: string; pnl: number } | null; /** What it waits for on this market (lib/agent/nearest.ts). `soon`: that's still being worked out, and until then it says nothing. */ waits?: string | null; soon?: boolean; /** Where it would take over what's on your chart, when that's something it can trade. */ offers?: string | null; address: (t: { by: 'you' | 'agent'; id: number }) => string }): Line {

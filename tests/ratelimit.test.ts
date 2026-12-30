@@ -120,6 +120,20 @@ test('real money: a read waits out a 429; a screen’s read skips when the windo
   assert.equal((await withPriority('user', () => pacAccount(account)))?.balance, '25', 'the checks before your trade go')
 })
 
+test('what you read when the exchange was the trouble: busy is busy, whoever says so', async () => {
+  const [{ itsTrouble }, { PacificaError }, { BusyError }, { MarketDataError }] = await Promise.all([import('../lib/live/real'), import('../lib/live/pacifica'), import('../lib/markets/pacbudget'), import('../lib/markets/pacifica')])
+  const busy = { words: 'The exchange is busy for a moment. Try again in a few seconds.', status: 503 }
+  const quiet = 'The exchange didn’t answer. Try again in a moment.'
+  assert.deepEqual(itsTrouble(new PacificaError('Rate limit exceeded', 429)), busy)
+  assert.deepEqual(itsTrouble(new BusyError()), busy)
+  assert.deepEqual(itsTrouble(new PacificaError('Insufficient margin. ', 422)), { words: 'The exchange had a problem: Insufficient margin. Try again in a moment.', status: 502 })
+  assert.deepEqual(itsTrouble(new PacificaError(' ', 500)), { words: 'The exchange had a problem: error 500. Try again in a moment.', status: 502 })
+  assert.deepEqual(itsTrouble(new MarketDataError('candles')), { words: quiet, status: 503 })
+  assert.deepEqual(itsTrouble(new DOMException('late', 'TimeoutError')), { words: quiet, status: 504 })
+  assert.deepEqual(itsTrouble(new TypeError('fetch failed')), { words: quiet, status: 504 })
+  assert.equal(itsTrouble(new TypeError('x is not a function')), null)
+})
+
 test('a chart’s candles need room for all they cost: with 20 credits left a screen still reads a price, and no candles', async () => {
   fresh()
   noteRate(new Headers({ ratelimit: '"credits";r=200;t=30' }), 200)

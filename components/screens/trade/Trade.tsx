@@ -20,7 +20,8 @@ import { RANGE_H } from '@/lib/agent/ways'
 import { waitHere } from '@/lib/agent/nearest'
 import { zoneHalfOf } from '@/lib/agent/style'
 import { useCandles } from '@/lib/client/candles'
-import { useAlerts } from '@/lib/client/alerts'
+import { onWords, useAlerts, type SetupOn } from '@/lib/client/alerts'
+import { typedKey, typedTf, type TypedKey } from '@/lib/alertplace'
 import { useLive } from '@/lib/client/live'
 import { px, usd } from '@/lib/client/format'
 import { useNews } from '@/lib/client/news'
@@ -48,7 +49,7 @@ import { gateOf, thenOf, type Gate } from './gate'
 import { useHolding } from './hand'
 import { Head } from './Head'
 import { Its, type Act } from './Its'
-import { aboutAsk, aboutElsewhere, aboutIts, aboutNow, aboutOpen, aboutOrder, agoWords, askWaits, type Line } from './line'
+import { aboutAsk, aboutCame, aboutElsewhere, aboutIts, aboutNow, aboutOpen, aboutOrder, agoWords, askWaits, type Line } from './line'
 import { Kept, Markets } from './Markets'
 import { markPrices, yoursNow, type Drawn } from './marks'
 import { atStop, makesAt } from './open'
@@ -327,7 +328,7 @@ export function Trade({ desk }: { desk?: Partial<Desk> }) {
   /** What it could trade while you're at none of them. */
   const offers = useMemo(() => (h.demo ? null : offered(studies, tf, symbol)), [h.demo, studies, tf, symbol])
   /** On its signal you can be told: your phone says so every time, and the trade stays yours. */
-  const awaited = rings && !h.example ? (alerts.all.setups.find(a => a.key === rings) ?? null) : null
+  const awaited = rings && !h.example ? (alerts.all.setups.find((a): a is SetupOn => a.key === rings) ?? null) : null
   // A notice brought you here: its indicator is on the chart as it was asked for, on its candles, and you're at it.
   const { study: signal, seen: noticed } = named
   const s = useMemo(() => (h.demo ? null : signalBy(signal)), [signal, h.demo])
@@ -338,6 +339,17 @@ export function Trade({ desk }: { desk?: Partial<Desk> }) {
     toStudy(true, s.kind)
     noticed()
   }, [s, free, symbol, setTf, toStudy, noticed])
+
+  // The same for a strategy you typed: the market it came up on, at its candles, and what came up beside the ring.
+  const [rung, setRung] = useState<TypedKey | null>(null)
+  const typedHere = typedKey(named.typed)
+  useEffect(() => {
+    if (!typedHere || !free) return
+    setTf(typedTf(typedHere))
+    setRung(typedHere)
+    noticed()
+  }, [typedHere, free, setTf, noticed])
+  const cameUp = rung && !h.example ? onWords(alerts.all, rung) : null
 
   // ---- the last thirty days, drawn into your trade ----
   /** While you set an order up, and while your hand is on a line of the trade you have. */
@@ -413,7 +425,8 @@ export function Trade({ desk }: { desk?: Partial<Desk> }) {
             ? aboutAsk(asked, clock, { said: ask.said, going: ask.going != null, others: elsewhere.map(p => p.symbol), rules: h.rules })
             : elsewhere.length
               ? aboutElsewhere(elsewhere[0], clock, elsewhere.slice(1).map(p => p.symbol))
-              : aboutNow({ ready: h.ready, readiness: h.readiness, news, said: ask.said, stranger: trying || (v.known && !connected && !h.example), wait: !h.example && (!v.known || (between && !tired)), unread, reading: past.first && !h.example, ended: real.today.stopped && !h.example, empty: base.is === 'add' && !h.example, practice: practice && makes != null ? { side: practice.side, symbol, pnl: makes } : null, waits, soon: watching && !read && !unsaid, offers: offers && `/agent?setup=${onlyIts(offers, true)}`, address: t => `/agent/trades/${t.by === 'you' ? 'y' : 'r'}${t.id}` })
+              : aboutCame(cameUp, symbol, clock) ??
+                aboutNow({ ready: h.ready, readiness: h.readiness, news, said: ask.said, stranger: trying || (v.known && !connected && !h.example), wait: !h.example && (!v.known || (between && !tired)), unread, reading: past.first && !h.example, ended: real.today.stopped && !h.example, empty: base.is === 'add' && !h.example, practice: practice && makes != null ? { side: practice.side, symbol, pnl: makes } : null, waits, soon: watching && !read && !unsaid, offers: offers && `/agent?setup=${onlyIts(offers, true)}`, address: t => `/agent/trades/${t.by === 'you' ? 'y' : 'r'}${t.id}` })
 
   // ---- what's on the chart ----
   const tick = market?.tick || undefined
@@ -622,7 +635,7 @@ export function Trade({ desk }: { desk?: Partial<Desk> }) {
     if (line.wait) return [{ words: 'Wait', onPress: () => (h.waited(line.wait!, { kind: remember.check?.kind, market: symbol }), drop()) }]
     return take ? [{ words: 'Take it too', onPress: take }] : undefined
   }
-  const beside: Line = listing ? { title: 'Your alerts', why: 'Tap one to see it on its chart', still: true, room: true } : studying ? aboutStudy(studies, study.kind, awaited ? heardWords(awaited, tf, minute) : undefined) : marking.line && !(asked && drawing && !marking.one) ? marking.line : line
+  const beside: Line = listing ? { title: 'Your alerts', why: 'Tap one to open it', still: true, room: true } : studying ? aboutStudy(studies, study.kind, awaited ? heardWords(awaited, tf, minute) : undefined) : marking.line && !(asked && drawing && !marking.one) ? marking.line : line
 
   const leave = () => (ex ? setShut(true) : day.on ? day.forget() : setClosed(null))
   const coming = real.activity.find(a => a.kind === 'deposit' && a.status === 'pending')?.amount ?? null

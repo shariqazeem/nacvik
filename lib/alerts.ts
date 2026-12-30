@@ -2,10 +2,10 @@ import { lineAt, marksReader } from '@/lib/agent/marks'
 import { db, keeps, now } from '@/lib/db'
 import { pacCandlesBetween, pacPrices } from '@/lib/markets/pacifica'
 import { followCandles, onStreamMinute } from '@/lib/markets/pacstream'
-import { alertNotice, ensurePush, notify, pushCount } from '@/lib/push/notify'
+import { alertNotice, endingNotice, ensurePush, notify, pushCount } from '@/lib/push/notify'
 import { placeOf, sameMarket as same, samePlace, standsOn, type AlertPlace, type PriceAlert, type Spot } from './alertplace'
 import { HERE, isHere } from './here'
-import { setupTable, takeSetups } from './setupalerts'
+import { keepSetups, setupTable, takeSetups } from './setupalerts'
 
 /**
  * Price alerts: a level, a zone or a line you drew, and a notice on your devices when price gets there. Free, and no wallet
@@ -19,6 +19,8 @@ import { setupTable, takeSetups } from './setupalerts'
  * One rings once, and then it's over. It rings for what the chart shows from the moment you asked: the mark price every few
  * seconds, and how far each minute has gone as Pacifica streams it, so a spike between two looks isn't missed. After a pause
  * of the engine the minutes in between are read once. The web app sets them, the engine (engine/main.ts) watches them.
+ *
+ * Everything you wait for is on until thirty days after you were last here (`keepAlerts`). A day before that your devices say so.
  */
 
 export type { AlertPlace, PriceAlert, Spot } from './alertplace'
@@ -112,6 +114,28 @@ export async function priceNow(symbol: string, ms = 8_000): Promise<{ symbol: st
   const all = await Promise.race([alertDeps.prices().catch(() => null), new Promise<null>(done => (timer = setTimeout(done, ms, null)))]).finally(() => clearTimeout(timer))
   const [found] = [...(all ?? [])].filter(([s]) => same(s, symbol))
   return found && priced(found[1].price) ? { symbol: found[0], price: found[1].price } : null
+}
+
+/** You opened a page that shows them: all that you wait for goes on for another thirty days from here. Written down once a day at most. */
+export function keepAlerts(owner: string, t = now()) {
+  table()
+  const until = t + ALERT_DAYS * 86_400
+  db().prepare('UPDATE price_alerts SET until = ? WHERE owner = ? AND done IS NULL AND until > ? AND until < ?').run(until, owner, t, until - 86_400)
+  keepSetups(owner, t)
+}
+/**
+ * Whoever hasn't been here since hears a day before what they wait for ends: opening Nacvik is enough to keep it on. Said once
+ * for all of it: what you set in one visit ends minutes or hours apart, and one of them may ring before that.
+ */
+function sayEnding(t: number) {
+  setupTable()
+  ensurePush()
+  const said = db().prepare("SELECT 1 FROM push_outbox WHERE wallet = ? AND substr(key, 1, 5) = 'ends:' AND at > ?")
+  const standing = (of: string) => `SELECT owner, until FROM ${of} WHERE done IS NULL AND until > ?`
+  const soon = db()
+    .prepare(`SELECT owner, MIN(until) AS until, COUNT(*) AS n FROM (${standing('price_alerts')} UNION ALL ${standing('setup_alerts')}) GROUP BY owner HAVING MIN(until) <= ?`)
+    .all(t, t, t + 86_400) as { owner: string; until: number; n: number }[]
+  for (const { owner, until, n } of soon) if (!said.get(owner, t - 2 * 86_400)) notify(owner, endingNotice({ until, n, at: t }))
 }
 
 /** Which way price has to go, or why there's nothing to wait for. */
@@ -379,6 +403,7 @@ export async function watchAlerts(t = now()): Promise<number> {
       ensurePush()
       d.prepare("UPDATE price_alerts SET done = ?, how = 'off' WHERE done IS NULL AND substr(owner, 1, 5) = ? AND NOT EXISTS (SELECT 1 FROM push_subs s WHERE s.wallet = price_alerts.owner)").run(t, HERE)
       endOrphans(t)
+      sayEnding(t)
       for (const [id, m] of begun) if (t - m.ts / 1000 > 120) begun.delete(id)
     }
     if (t - swept > 3_600) {

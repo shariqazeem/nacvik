@@ -37,6 +37,9 @@ function iosTab(): boolean {
   return ios && !standalone
 }
 
+/** Whether this browser could show a notice, going by what it is: an app's own browser often can't. On an iPhone it can once Nacvik is on the Home Screen ('iphone'). */
+export const canShow = (): boolean | 'iphone' => (supported() ? Notification.permission !== 'denied' : iosTab() && 'iphone')
+
 let keyOnce: Promise<string | null> | null = null
 /** This server's public push key, once per page; null when it can't send. */
 function serverKey(): Promise<string | null> {

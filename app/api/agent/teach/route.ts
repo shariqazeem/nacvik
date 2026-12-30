@@ -4,9 +4,9 @@ import { aroundOf } from '@/lib/agent/around'
 import { ClaudeBudgetError, claudeOn } from '@/lib/agent/claude'
 import type { PastRun } from '@/lib/agent/backtest'
 import { setupBy } from '@/lib/agent/setups'
-import { draftReading, giveSetup, giveStrategy, keepStrategy, readStrategy, shownRules, testDraft, testOther } from '@/lib/agent/teach'
+import { draftReading, giveSetup, giveStrategy, keepStrategy, readStrategy, shownTaught as shown, testDraft, testOther } from '@/lib/agent/teach'
 import { claimTry } from '@/lib/agent/tryout'
-import { taughtOf, type Taught } from '@/lib/agent/taught'
+import { taughtOf } from '@/lib/agent/taught'
 import { isGuest } from '@/lib/session'
 
 export const dynamic = 'force-dynamic'
@@ -18,10 +18,7 @@ const readsFrom = perHour(40)
 const tests = perHour(60)
 
 /** What a test sends: its totals, its curve, and its newest trades. */
-const short = ({ trades, wins, pnl, days, markets, from, to, worstDay, curve, marginUsd, leverage, open, held, list }: PastRun) => ({ trades, wins, pnl, days, markets, from, to, worstDay, curve, marginUsd, leverage, open, held, list: list.slice(0, 200) })
-
-/** What the screen shows of one: your words, and every rule it trades by, with the rules you already made laid over them. */
-const shown = (wallet: string, t: Taught) => ({ id: t.id, words: t.words, headline: t.strategy.headline ?? '', rules: shownRules(wallet, t), leftOut: t.leftOut, at: t.at, keep: t.keep })
+const short = ({ trades, wins, pnl, days, markets, from, to, worstDay, curve, marginUsd, leverage, open, held, times, list }: PastRun) => ({ trades, wins, pnl, days, markets, from, to, worstDay, curve, marginUsd, leverage, open, held, times, list: list.slice(0, 200) })
 
 /** The strategy you last gave your agent in words, or null. */
 export async function GET(req: NextRequest) {

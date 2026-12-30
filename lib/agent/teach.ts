@@ -1,9 +1,10 @@
+import { isDeepStrictEqual } from 'node:util'
 import { db, event, now } from '@/lib/db'
 import { lockAgent } from '@/lib/live/livetestof'
 import { lessonsOf } from '@/lib/live/realtrades'
 import { isGuest } from '@/lib/session'
 import type { PastRun } from './backtest'
-import { dropChange } from './change'
+import { dropChange, takenOf } from './change'
 import type { Around } from './around'
 import { readWords } from './claude'
 import { coached } from './coach'
@@ -19,6 +20,7 @@ import { step } from './steps'
 import { draftOf, giveDraft, givenOf, saveDraft, setTaughtKeep, strategyOf, taughtOf, WORDS_MAX, type Taught, type TaughtRule } from './taught'
 import { agentOf, fromTrades, relearn } from './trader'
 import { forgetVerdicts } from './verdict'
+import { byYourRules, printOf, type Typed } from '@/lib/typedalerts'
 
 /**
  * Giving your agent a strategy in your own words (lib/agent/taught.ts turns the words into one): it reads them, shows
@@ -81,11 +83,35 @@ export function shownRules(wallet: string, t: Pick<Taught, 'strategy' | 'rules'>
   })
 }
 
+/** What you typed, for an alert on it: with your own rules over it, as its 30 days were tried. */
+const typedIn = (wallet: string, t: Taught): Typed => byYourRules(wallet, t.words, { strategy: t.strategy, rules: t.rules, leftOut: t.leftOut })
+export function draftTyped(wallet: string, id: number): Typed {
+  const d = draftOf(wallet, id)
+  if (!d) throw new Error('Read your words again first: this one is gone.')
+  return typedIn(wallet, d)
+}
+
+/** What it would do by one, whenever it was read and however it's told. With no pair named it trades any: which were the busiest that day makes no other one of it. */
+const trades = ({ at: _at, by: _by, v: _v, headline: _headline, lines: _lines, rules: _rules, markets, ...s }: Strategy) => ({ ...s, on: s.only ? markets.map(m => m.id).sort() : null }) // eslint-disable-line @typescript-eslint/no-unused-vars
+/**
+ * It trades by these very words already, just as they stand here: with no edit of yours over them, and with the same rules of
+ * your own. One you made since you gave it goes over what it has, and steps aside for words you've typed anew.
+ */
+function inForce(wallet: string, t: Taught): boolean {
+  const on = givenOf(wallet)
+  return on != null && on.words === t.words && !takenOf(wallet) && isDeepStrictEqual(trades(typedIn(wallet, on).strategy), trades(typedIn(wallet, t).strategy))
+}
+
+/** What the screen shows of one: your words, and every rule it trades by, with the rules you already made laid over them. `alert`: what an alert on it goes by, if one is set. `on`: your agent trades by it already. */
+export const shownTaught = (wallet: string, t: Taught) => ({ id: t.id, words: t.words, headline: t.strategy.headline ?? '', rules: shownRules(wallet, t), leftOut: t.leftOut, at: t.at, keep: t.keep, alert: printOf(typedIn(wallet, t)), on: inForce(wallet, t) })
+/** An alert brought you back to your own words: they're your draft again. */
+export const draftAgain = (wallet: string, x: Typed): Taught => saveDraft(wallet, x.words, x.read)
+
 /** What a strategy it hasn't been given yet did on the last 30 days: the same test its own rules take. Null when it couldn't. */
 export async function testDraft(wallet: string, id: number): Promise<PastRun | null> {
   const d = draftOf(wallet, id)
   if (!d) throw new Error('Read your words again first: this one is gone.')
-  return teachDeps.test(wallet, d.strategy).catch(() => null)
+  return teachDeps.test(wallet, d.strategy, { times: true }).catch(() => null)
 }
 
 /** Whether that test waits for prices from further back: they're being read, so the screen says so and asks again. */
@@ -118,7 +144,10 @@ export async function giveSetup(wallet: string, key: SetupKey): Promise<Taught> 
 /** You give it: it trades by your words from now, starting with its practice. */
 export function giveStrategy(wallet: string, id: number): Taught {
   if (isGuest(wallet)) throw new Error('Connect your Solana wallet to give your agent a strategy.')
-  if (!draftOf(wallet, id)) throw new Error('Read your words again first: this one is gone.')
+  const d = draftOf(wallet, id)
+  if (!d) throw new Error('Read your words again first: this one is gone.')
+  // It's on already: its practice goes on from where it stands.
+  if (inForce(wallet, d)) return givenOf(wallet)!
   const t = now()
   const { given, locked } = db()
     .transaction(() => {

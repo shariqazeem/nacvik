@@ -363,7 +363,7 @@ test('ten at once, one of each, for thirty days from when you were last here', a
   const me = ready(k)
   const keys = [5, 6, 7, 8, 9, 10, 11, 12, 13, 14].map(n => `rsi${n}-1h-SOL`)
   for (const key of keys) k.askSetup(me, by(k, key))
-  assert.throws(() => k.askSetup(me, by(k, 'rsi15-1h-SOL')), /That’s 10 indicators you wait for\. Cancel one to add another\./)
+  assert.throws(() => k.askSetup(me, by(k, 'rsi15-1h-SOL')), /That’s 10 setups you wait for\. Cancel one to add another\./)
   k.askSetup(me, by(k, keys[0]))
   assert.deepEqual(k.setupsOf(me).map(a => a.key), keys, 'asked for twice it’s still one')
   assert.equal(k.dropSetup(me, keys[0]), true)

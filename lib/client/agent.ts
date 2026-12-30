@@ -14,6 +14,7 @@ import type { Watching } from '@/lib/agent/watching'
 import type { Inherited } from '@/lib/agent/inherit'
 import type { LeftOut, TaughtRule } from '@/lib/agent/taught'
 import type { Count } from '@/lib/agent/since'
+import type { TypedKey } from '@/lib/alertplace'
 
 /**
  * Your agent, for the screens: what it did (the step log), what it asks (proposals, practice and real, one
@@ -374,7 +375,7 @@ export function useKeepEdit(): UseMutationResult<{ ok: true; said: string; count
 // ---- a strategy you give it in your own words (lib/agent/teach.ts) ----
 
 /** One it has read: your words, every rule it would trade by and where each came from, and what it can't do. */
-export type Given = { id: number; words: string; headline: string; rules: TaughtRule[]; leftOut: LeftOut[]; at: number | null; keep: 'given' | 'trades' }
+export type Given = { id: number; words: string; headline: string; rules: TaughtRule[]; leftOut: LeftOut[]; at: number | null; keep: 'given' | 'trades'; /** What an alert on it goes by, if one is set. */ alert: TypedKey; /** Your agent trades by it already. */ on: boolean }
 
 /** The strategy you last gave it in words, or null. */
 export function useTaught(): UseQueryResult<Given | null> {
@@ -393,7 +394,7 @@ export function useReadWords(): UseMutationResult<{ draft: Given } | { ask: stri
 }
 
 /** What the one it just read did on the last 30 days, after fees. Null when there are no prices to test on. */
-export type WordsRun = EditRun & Pick<PastRun, 'marginUsd' | 'leverage' | 'open' | 'held'>
+export type WordsRun = EditRun & Pick<PastRun, 'marginUsd' | 'leverage' | 'open' | 'held' | 'times'>
 /** `reading`: conditions that look far back need older prices first. They're being read, so it asks again. */
 export type Trying = { run: WordsRun | null; reading?: true }
 export const askAgain = (q: { state: { data?: Trying } }) => (q.state.data?.reading ? 5_000 : false)

@@ -1,7 +1,9 @@
-import { behind, closedCandles, formingAt, KEEP_DAYS, liveCandles, olderNow } from '@/lib/markets/history'
+import { behind, closedCandles, formingAt, hoursOf, KEEP_DAYS, liveCandles, olderNow } from '@/lib/markets/history'
 import { priorityNow } from '@/lib/markets/pacbudget'
 import { candlesFor } from '@/lib/markets/universe'
 import type { Candle } from '@/lib/markets/types'
+import { goesInAt, placesOf, walkTo } from './backtest'
+import type { Strategy } from './learn'
 import type { YourLevel } from './marks'
 import { NO_MOMENT, readCandles, type MarketRead } from './market-read'
 import { dueAt, leftWords, type Own, type OwnLeft, type WentWith } from './own'
@@ -62,6 +64,37 @@ export async function cameUp(symbol: string, own: Own, after: number, now = Date
   const came: CameUp[] = []
   for (let at = after + M15; at <= upto; at += M15)
     for (const side of ['long', 'short'] as const) if (read.now(own, side, at).began) came.push({ at, side, price: closed.findLast(c => c.ts < at)!.c })
+  return { upto, came }
+}
+
+/** A whole strategy that came up: with the lines it goes in with, and what it saw. */
+export type WentUp = CameUp & { stop: number; target: number; why: string }
+/**
+ * The same for a strategy, by the look a test on past prices takes (./backtest.ts): one it would pass on, its stop too far or
+ * its take profit too near, didn't come up. It did when it goes in as a candle closes, and wouldn't have that way as the one
+ * before did.
+ */
+export async function strategyUp(symbol: string, s: Strategy, after: number, now = Date.now()): Promise<{ upto: number; came: WentUp[] } | null> {
+  const closed = await closedCandles(symbol, { now, kind: priorityNow() })
+  const upto = formingAt(now)
+  if (!closed.length || behind(closed, now)) return null
+  const own = s.own ? ownReads(symbol, closed, s.own, now) : null
+  if (own === undefined) return { upto: after, came: [] }
+  const m = { symbol, m15: closed, h1: hoursOf(closed), at: placesOf(closed), hours: 0, own }
+  const goes = (T: number) => {
+    walkTo(m, T)
+    // The newest candle has only just opened: it isn't among the closed ones yet.
+    const i = m.at.get(T) ?? (closed[closed.length - 1].ts + M15 === T ? closed.length : 0)
+    const its = i ? goesInAt(s, m, i, T, closed[i - 1].c) : null
+    return its && { at: T, price: closed[i - 1].c, ...its }
+  }
+  const came: WentUp[] = []
+  let was = goes(after)
+  for (let at = after + M15; at <= upto; at += M15) {
+    const is = goes(at)
+    if (is && is.side !== was?.side) came.push(is)
+    was = is
+  }
   return { upto, came }
 }
 

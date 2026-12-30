@@ -2,7 +2,7 @@ import crypto from 'node:crypto'
 import { sendNotification, type PushSubscription, type RequestOptions } from 'web-push'
 import { db, now } from '@/lib/db'
 import { deadline } from '@/lib/deadline'
-import { ensurePush } from './notify'
+import { ensurePush, forgetSaid } from './notify'
 
 /**
  * The engine's half of web push: it sends what's in the outbox (lib/push/notify.ts), paced per wallet so a
@@ -62,6 +62,7 @@ const flying = new Map<string, number>()
 const laneOf = (n: Pick<OutRow, 'free' | 'wallet' | 'endpoint'>) => (n.free ? `1 ${n.wallet} ${n.endpoint ?? ''}` : `0 ${n.wallet}`)
 const busy: [number, number] = [0, 0]
 let pruned = 0
+let cleared = 0
 /** Which notices wait for their next try, and until when. Forgotten with a restart, and then tried at once. */
 const later = new Map<number, number>()
 
@@ -202,6 +203,10 @@ export async function drainPush(): Promise<{ sent: number; dropped: number }> {
     pruned = t
     d.prepare("DELETE FROM push_outbox WHERE at < ? AND status NOT IN ('pending', 'sending')").run(t - 30 * 86_400)
     for (const [id, until] of later) if (until < t - 3_600) later.delete(id)
+  }
+  if (t - cleared > 60) {
+    cleared = t
+    forgetSaid(t)
   }
   // A send cut short (the engine restarted mid-send) gets its next try, if it's still worth sending.
   d.prepare("UPDATE push_outbox SET status = 'pending' WHERE status = 'sending' AND id NOT IN (SELECT value FROM json_each(?))").run(JSON.stringify([...flying.values()]))

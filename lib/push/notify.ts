@@ -1,7 +1,7 @@
 import crypto from 'node:crypto'
-import { alertUrl, studyUrl } from '@/lib/alertplace'
+import { alertUrl, studyUrl, typedUrl, type TypedKey } from '@/lib/alertplace'
 import { db, keeps, now } from '@/lib/db'
-import { px, usd } from '@/lib/client/format'
+import { andList, px, usd } from '@/lib/client/format'
 import { chartBy, type ChartKey } from '@/lib/agent/chartsetup'
 import { CHART, type OwnTf } from '@/lib/agent/own'
 import { money, signed } from '@/lib/agent/steps'
@@ -37,7 +37,7 @@ export type Notice = {
   endpoint?: string
 }
 
-const SCHEMA = 2
+const SCHEMA = 3
 const g = globalThis as unknown as { __pushSchema?: number }
 
 export function ensurePush() {
@@ -72,6 +72,8 @@ export function ensurePush() {
     );
     CREATE INDEX IF NOT EXISTS push_outbox_by_status ON push_outbox (status, at);
     CREATE INDEX IF NOT EXISTS push_outbox_sent ON push_outbox (wallet, sent_at);
+    CREATE INDEX IF NOT EXISTS push_outbox_says ON push_outbox (at) WHERE title != '';
+    CREATE INDEX IF NOT EXISTS push_outbox_only ON push_outbox (endpoint) WHERE endpoint IS NOT NULL;
     CREATE TABLE IF NOT EXISTS push_practice (wallet TEXT PRIMARY KEY, at INTEGER NOT NULL);
   `)
   if (keeps()) g.__pushSchema = SCHEMA
@@ -159,10 +161,15 @@ export function subscribe(wallet: string, sub: PushSubscriptionInput, replaces?:
   return { added }
 }
 
-/** This browser says no more. */
+/** This browser says no more. Its address goes, also from the notices that were for it alone; one that's on its way right now loses it a few minutes later (forgetSaid). */
 export function unsubscribe(endpoint: string) {
   ensurePush()
-  if (typeof endpoint === 'string' && endpoint) db().prepare('DELETE FROM push_subs WHERE endpoint = ?').run(endpoint)
+  if (typeof endpoint !== 'string' || !endpoint) return
+  const d = db()
+  d.transaction(() => {
+    d.prepare('DELETE FROM push_subs WHERE endpoint = ?').run(endpoint)
+    d.prepare("UPDATE push_outbox SET endpoint = NULL, status = CASE status WHEN 'pending' THEN 'none' ELSE status END WHERE endpoint = ? AND status != 'sending'").run(endpoint)
+  }).immediate()
 }
 
 /** Whose browser this is (for a service worker swapping its subscription, which has no session). */
@@ -213,6 +220,17 @@ export function notify(wallet: string, n: Notice) {
   } catch (e) {
     console.error('notify', e instanceof Error ? e.message : e)
   }
+}
+
+/** So long after what it's about, a notice that's done with loses its words (seconds). */
+const SAID_SEC = 600
+/**
+ * A notice that has gone out, or never will, keeps neither what it said nor which browser it was for. That there was one stays,
+ * so nothing is said twice and the count of the day holds.
+ */
+export function forgetSaid(t = now()) {
+  ensurePush()
+  db().prepare("UPDATE push_outbox SET title = '', body = '', url = '', endpoint = NULL WHERE title != '' AND at < ? AND status NOT IN ('pending', 'sending')").run(t - SAID_SEC)
 }
 
 /** All notices of one alert on an indicator begin so, also one that a single browser of yours still has to get (./send.ts). */
@@ -355,6 +373,44 @@ export function studyNotice(o: { id: number; key: ChartKey; title: string; tf: O
     until: o.until,
     // The newest one takes the place of the one before.
     tag: `study-${o.id}`,
+  }
+}
+
+/**
+ * A strategy you typed came up, on one of its pairs or on several at once. What it says is what your own rules say: where
+ * they go in, and the lines they go in with.
+ */
+export function typedNotice(o: { id: number; key: TypedKey; at: number; until: number; came: { on: string; side: 'long' | 'short'; price: number; stop: number; target: number | null; why: string }[] }): Notice {
+  const [c, ...more] = o.came
+  const pairs = o.came.map(x => x.on)
+  return {
+    kind: 'alert',
+    key: `${ofStudy(o.id)}${o.at}:${pairs.join(',')}`,
+    title: `Your setup came up on ${andList(pairs)}`,
+    body: more.length
+      ? `By your rules: ${andList(o.came.map(x => `${x.on} ${x.side} at ${px(x.price)}`))}.`
+      : `By your rules: ${c.side} at ${px(c.price)}, stop ${px(c.stop)}${c.target != null ? `, take profit ${px(c.target)}` : ''}. ${c.why}`,
+    url: typedUrl(c.on, o.key),
+    at: o.at,
+    until: o.until,
+    // It takes the place of the one before on the same pairs, never of another pair's.
+    tag: `study-${o.id}-${pairs.join('-')}`,
+  }
+}
+
+/** You haven't been here for as long as your alerts last without you: a day before they end, so none goes quiet unnoticed. */
+export function endingNotice(o: { n: number; until: number; at: number }): Notice {
+  const many = o.n > 1
+  return {
+    kind: 'alert',
+    key: `ends:${o.until}`,
+    // Not "tomorrow": a phone that was off gets it later, until the first of them ends.
+    title: many ? 'Your alerts end within a day' : 'Your alert ends within a day',
+    body: `You haven’t been here for a while. Open Nacvik, and ${many ? 'they stay' : 'it stays'} on for another 30 days.`,
+    url: '/trade',
+    at: o.at,
+    until: o.until,
+    tag: 'alerts-end',
   }
 }
 
