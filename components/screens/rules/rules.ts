@@ -3,7 +3,9 @@ import type { Taken } from '@/lib/agent/change'
 import type { Finding, Learned, Rule, Strategy } from '@/lib/agent/learn'
 import { AGENT_LIMITS } from '@/lib/agent/limits'
 import { about, isChase, LINE_OF, stillTrue, type Key } from '@/lib/agent/lines'
-import { endsOn, goesIn, onlyStops, openWords, ownSides, whenWords, type Own } from '@/lib/agent/own'
+import { percentStop, percentTarget, withEnds } from '@/lib/agent/chartstop'
+import { sameStop, sameTarget } from '@/lib/agent/edit'
+import { endsOn, goesIn, mostWords, onlyStops, openWords, ownSides, stopWords, timesWords, whenWords, type Own } from '@/lib/agent/own'
 import { asSentence } from '@/lib/agent/plain'
 import { RANGE_H, RSI_LOW, WAY_CHIP, WAYS, type WayOf } from '@/lib/agent/ways'
 import type { CoachRule } from '@/lib/client/agent'
@@ -68,8 +70,8 @@ const SAYS: Record<Key, (s: Numbers) => Said> = {
   sides: s => (s.sides.length > 1 ? ['It goes ', 'long and short', '.'] : ['It only goes ', s.sides[0], '.']),
   entry: entrySaid,
   trend: s => (s.withTrendOnly ? ['It goes ', 'only with', ' the 1-hour trend.'] : ['It goes ', 'with or against', ' the 1-hour trend.']),
-  stop: s => ['Its stop is ', share(s.stopPct), ' away.'],
-  target: s => ['Its target is ', share(s.targetPct), ' away.'],
+  stop: s => (s.own?.stop ? ['Its stop is ', stopWords(s.own.stop, s.sides), `. ${mostWords(s.own.stop, s.stopPct)}.`] : ['Its stop is ', share(s.stopPct), ' away.']),
+  target: s => (s.own?.stop?.r ? ['Its target is ', timesWords(s.own.stop.r), '.'] : ['Its target is ', share(s.targetPct), ' away.']),
   leverage: s => (s.leverage <= 1 ? ['It uses ', '1×', ', never more.'] : ['It uses ', `${s.leverage}×`, ' at most.']),
   wait: s => [`After a ${onlyStops(s) ? 'stop' : 'loss'} it waits `, waits(s.cooldownMin), '.'],
   where: s => [`${pairsOf(s)}, `, count(s.maxPerDay, 'trade'), ' a day at most.'],
@@ -252,6 +254,7 @@ export type Field = 'sides' | 'entry' | 'trend' | 'stop' | 'target'
 export const isField = (k: string): k is Field => k === 'sides' || k === 'entry' || k === 'trend' || k === 'stop' || k === 'target'
 export type Value = { name: string; change: Change }
 
+const begin = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 const STOPS = [0.005, 0.01, 0.015, 0.02, 0.03]
 const TARGETS = [0.01, 0.02, 0.03, 0.04, 0.06]
 const r4 = (x: number) => Math.round(x * 10_000) / 10_000
@@ -266,7 +269,7 @@ function around(usual: number[], had: number[]) {
  * conditions you gave it, which go in on the sides they're for. A side with nothing but its stop to end it isn't one of them.
  */
 export function valuesOf(field: Field, at: Change, had: Change[], own?: Own): Value[] {
-  return valuesFor(field, at, had, own).filter(v => v.change.sides.every(x => endsOn(own, x, v.change.targetPct)) || same[field](v.change, at))
+  return valuesFor(field, at, had, own).filter(v => v.change.sides.every(x => endsOn(v.change.times ? own : own && { ...own, stop: undefined }, x, v.change.targetPct)) || same[field](v.change, at))
 }
 function valuesFor(field: Field, at: Change, had: Change[], own?: Own): Value[] {
   const all = [at, ...had]
@@ -279,16 +282,23 @@ function valuesFor(field: Field, at: Change, had: Change[], own?: Own): Value[] 
     return [...(goesIn(own) ? [{ name: WAY_CHIP.own, change: { ...at, entry: 'own' as const, sides: its.length ? its : onOwn, withTrendOnly: waits } }] : []), ...WAYS.map(entry => ({ name: WAY_CHIP[entry], change: { ...at, entry, withTrendOnly: entry === 'trend' || waits } }))]
   }
   if (field === 'trend') return [true, false].map(withTrendOnly => ({ name: withTrendOnly ? 'Only with it' : 'Either way', change: { ...at, withTrendOnly } }))
-  if (field === 'stop') return around(STOPS, all.map(c => c.stopPct)).map(stopPct => ({ name: share(stopPct), change: { ...at, stopPct } }))
-  return around(TARGETS, all.map(c => c.targetPct)).map(targetPct => ({ name: share(targetPct), change: { ...at, targetPct } }))
+  // Where the chart says stands first, with the take profit that went by it.
+  const its = own?.stop ? all.find(c => c.atChart) : undefined
+  if (field === 'stop')
+    return [
+      ...(its ? [{ name: 'By the chart', change: at.atChart ? at : { ...at, stopPct: its.stopPct, atChart: true as const, ...(its.times ? { times: its.times, targetPct: its.targetPct } : {}) } }] : []),
+      ...around(STOPS, all.filter(c => !c.atChart).map(c => c.stopPct)).map(stopPct => ({ name: share(stopPct), change: percentStop(at, stopPct) })),
+    ]
+  const by = at.atChart ? all.find(c => c.times) : undefined
+  return [...(by ? [{ name: begin(timesWords(by.times!)), change: { ...at, times: by.times, targetPct: by.targetPct } }] : []), ...around(TARGETS, all.filter(c => !c.times).map(c => c.targetPct)).map(targetPct => ({ name: share(targetPct), change: percentTarget(at, targetPct) }))]
 }
 
 const same: Record<Field, (a: Change, b: Change) => boolean> = {
   sides: (a, b) => a.sides.length === b.sides.length && a.sides.every(x => b.sides.includes(x)),
   entry: (a, b) => a.entry === b.entry,
   trend: (a, b) => a.withTrendOnly === b.withTrendOnly,
-  stop: (a, b) => r4(a.stopPct) === r4(b.stopPct),
-  target: (a, b) => r4(a.targetPct) === r4(b.targetPct),
+  stop: sameStop,
+  target: sameTarget,
 }
 export const FIELDS: Field[] = ['sides', 'entry', 'trend', 'stop', 'target']
 /** Which rules differ. The trend only counts where it changes anything: going in with it always waits for it. */
@@ -298,16 +308,23 @@ export const sameIn = (f: Field, a: Change, b: Change) => same[f](a, b)
 /** One rule of a change in a few words: "1.5%", "short only". */
 export function nameOf(field: Field, c: Change): string {
   if (field === 'entry' && c.entry === 'own') return 'on its signal'
+  if (field === 'stop' && c.atChart) return 'by the chart'
+  if (field === 'target' && c.times) return timesWords(c.times)
   const n = valuesOf(field, c, []).find(v => same[field](v.change, c))!.name
   return /^\d/.test(n) ? n : n[0].toLowerCase() + n.slice(1).replace('rsi', 'RSI')
 }
 
 /** It only makes it more careful, so your money goes by it at once (lib/agent/proven.ts, diffRules). */
 export function safer(from: Change, to: Change): boolean {
-  return changedIn(from, to).every(f => (f === 'sides' ? to.sides.every(x => from.sides.includes(x)) : f === 'trend' ? to.withTrendOnly : f === 'stop' ? to.stopPct < from.stopPct : false))
+  return changedIn(from, to).every(f => (f === 'sides' ? to.sides.every(x => from.sides.includes(x)) : f === 'trend' ? to.withTrendOnly : f === 'stop' ? !from.atChart && !to.atChart && to.stopPct < from.stopPct : false))
 }
 
 // ---- as it trades now ----
+
+/** A change laid over a strategy. Its stop goes from the chart to a percent, or back, with what that takes along. */
+export const laidOver = (s: Strategy, c: Change): Strategy => ({ ...s, sides: c.sides, entry: c.entry, withTrendOnly: c.withTrendOnly, ...withEnds(s, c) })
+/** Its take profit is a percent now only because its stop became one: it's as many times as far as before. */
+export const followed = (now: Change, to: Change): boolean => now.times != null && to.times == null && !to.atChart && r4(to.targetPct) === r4(percentStop(now, to.stopPct).targetPct)
 
 const mineOf = (rules: CoachRule[], key: string) => rules.find(r => r.key === key && r.source !== 'trades')
 /** The strategy's own rule, switched off. */
@@ -325,8 +342,7 @@ export function asTraded(s: Strategy, now: Change | null | undefined, rules: Coa
   }
   const [lev, wait, chase] = [own('leverage'), own('wait-after-loss'), own('chase')]
   const at: Strategy = {
-    ...s,
-    ...now,
+    ...(now ? laidOver(s, now) : s),
     leverage: Math.max(1, Math.min(AGENT_LIMITS.maxLeverage, lev != null ? Math.min(s.leverage, lev) : offIn(rules, 'leverage') ? AGENT_LIMITS.maxLeverage : s.leverage)),
     cooldownMin: wait != null ? Math.max(s.cooldownMin, wait) : offIn(rules, 'wait-after-loss') ? AGENT_LIMITS.cooldownMin[0] : s.cooldownMin,
     // Your own rule is about any loss.
@@ -344,8 +360,8 @@ const WAS: Record<Field, (c: Change) => string> = {
   sides: c => (c.sides.length > 1 ? 'It went both ways.' : `It only went ${c.sides[0]}.`),
   entry: c => `It went in ${({ level: 'at a level', trend: 'with the trend', breakout: 'on a breakout', reversal: 'when RSI turned', own: 'on its signal' } as const)[c.entry]}.`,
   trend: c => (c.withTrendOnly ? 'It only went with the trend.' : 'It went with or against the trend.'),
-  stop: c => `It was ${share(c.stopPct)}.`,
-  target: c => `It was ${share(c.targetPct)}.`,
+  stop: c => (c.atChart ? 'The chart set it.' : `It was ${share(c.stopPct)}.`),
+  target: c => `It was ${c.times ? timesWords(c.times) : share(c.targetPct)}.`,
 }
 
 /** Who changed a rule since it was written, in a few words and in full. */

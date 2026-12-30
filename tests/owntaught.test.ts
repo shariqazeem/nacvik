@@ -128,6 +128,97 @@ test('a take profit as a multiple of the stop, whichever stop that is', () => {
   assert.deepEqual([far.strategy.targetPct, why(far, 'target')], [0.3, 'You said 10 times your stop. Its take profits are 0.75% to 30%.'])
 })
 
+type Stop = NonNullable<WordsDraft['stops']>[number]
+const stop = (at: Cond['a'], o: Partial<Stop> = {}): Stop => ({ side: 'long', said: 'stop under the last low', at, times: 1, beyond: 0, beyondIs: 'not said', ...o })
+const LOW = stop(val('lowest', '1h'))
+const BACK_UP = { ...cond(val('ema', '1h', 9), 'crosses-below', val('ema', '1h', 21)), side: 'short' as const }
+const NEVER = 'Never nearer than 0.5%. A trade that needs more than 8% is skipped.'
+
+test('a stop on the chart: where it stands, how far it goes, and what it filled in', () => {
+  const r = give({ conditions: [CROSS], stops: [LOW] })
+  assert.deepEqual(r.strategy.own!.stop, { long: { of: 'lowest', tf: '1h', n: 10 }, pad: 0.1, r: 2 })
+  assert.deepEqual([r.strategy.stopPct, r.strategy.targetPct], [0.08, 0.16], 'the furthest either goes')
+  const [s, t] = [r.rules.find(x => x.key === 'stop')!, r.rules.find(x => x.key === 'target')!]
+  assert.deepEqual([s.text, s.from, s.note], ['Stop 0.1% under the 10-hour low, 8% away at most.', 'you', `You didn’t say how many candles, or how far past it: 10 and 0.1% are its usual. ${NEVER}`])
+  assert.deepEqual([t.text, t.from, t.note], ['Take profit twice as far away as the stop.', 'basics', undefined])
+  assert.deepEqual(r.leftOut, [])
+  // As you said it: thirty candles, half a percent under, 3% at most and three times that.
+  const all = give({ conditions: [CROSS], stops: [stop(val('lowest', '1h', 30), { beyond: 0.5, beyondIs: 'percent' })], numbers: [{ field: 'stopPct', value: 3 }, { field: 'takeProfitR', value: 3 }] })
+  assert.deepEqual(all.strategy.own!.stop, { long: { of: 'lowest', tf: '1h', n: 30 }, pad: 0.5, r: 3 })
+  assert.deepEqual([all.strategy.stopPct, all.strategy.targetPct], [0.03, 0.09])
+  assert.equal(why(all, 'stop'), 'Never nearer than 0.5%. A trade that needs more than 3% is skipped.')
+  assert.deepEqual([text(all, 'stop'), text(all, 'target'), all.rules.find(x => x.key === 'target')!.from], ['Stop 0.5% under the 30-hour low, 3% away at most.', 'Take profit 3 times as far away as the stop.', 'you'])
+  // Further than any stop of its goes is said, and so is a take profit it doesn't use.
+  const far = give({ conditions: [CROSS], stops: [LOW], numbers: [{ field: 'stopPct', value: 12 }, { field: 'takeProfitPct', value: 5 }, { field: 'takeProfitR', value: 3 }] })
+  assert.deepEqual([far.rules.find(x => x.key === 'stop')!.from, /You said 12%\. Its stops are 0\.5% to 8%\./.test(why(far, 'stop')!)], ['limit', true])
+  assert.deepEqual([far.strategy.own!.stop!.r, far.strategy.targetPct, text(far, 'target')], [undefined, 0.05, 'Take profit 5% away.'])
+  assert.deepEqual(far.leftOut, [{ what: 'A take profit of 3 times the stop', why: 'It holds one take profit, so it uses your 5%.' }])
+})
+
+test('at a line, by ATR, at a price or under the level it bought: each in its own words', () => {
+  const its = (s: Stop, o: Partial<WordsDraft> = {}) => give({ conditions: [CROSS], stops: [s], ...o })
+  const line = its(stop(val('ema', '1h', 21)))
+  assert.deepEqual([line.strategy.own!.stop, text(line, 'stop'), why(line, 'stop')], [{ long: { of: 'ema', tf: '1h', n: 21 }, r: 2 }, 'Stop at the 21 EMA, on the 1-hour chart, 8% away at most.', NEVER])
+  const atr = its(stop(val('atr', '1h'), { times: 1.5 }))
+  assert.deepEqual([atr.strategy.own!.stop, text(atr, 'stop'), why(atr, 'stop')], [{ long: { of: 'atr', tf: '1h', times: 1.5 }, r: 2 }, 'Stop 1.5 ATR away, on the 1-hour chart, 8% at most.', NEVER])
+  const past = its(stop(val('low', '1h'), { beyond: 0.5, beyondIs: 'atr' }))
+  assert.deepEqual([past.strategy.own!.stop, text(past, 'stop')], [{ long: { of: 'low', tf: '1h' }, atr: 0.5, r: 2 }, 'Stop 0.5 ATR under the last candle’s low, on the 1-hour chart, 8% away at most.'])
+  const level = its(stop(val('nothing', '1h')), { entry: 'level', conditions: [] })
+  assert.deepEqual([level.strategy.own, text(level, 'stop'), why(level, 'stop')], [{ stop: { level: true, pad: 0.25, r: 2 } }, 'Stop 0.25% under the nearest support, 8% away at most.', `You didn’t say how far past it: 0.25% is its usual. ${NEVER}`])
+  const price = its(stop(val('number', '1h', 180), { said: 'stop at $180' }), { pairs: ['SOL'] })
+  assert.deepEqual([price.strategy.own!.stop, text(price, 'stop')], [{ long: { of: 'number', tf: '1h', n: 180 }, r: 2 }, 'Stop at $180, 8% away at most.'])
+  // A dollar price on any pair, or for one side of two, is none: it says so, and has the basics' own.
+  for (const [r, why] of [[its(stop(val('number', '1h', 180), { said: 'stop at $180' })), /one pair/], [its(stop(val('number', '1h', 180), { said: 'stop at $180' }), { pairs: ['SOL'], sides: ['long', 'short'], conditions: [CROSS, BACK_UP] }), /both ways/], [its(stop(val('rsi', '1h'), { said: 'stop at RSI 20' })), /isn’t a price/], [its(stop(val('atr', '1h'), { said: 'stop 30 ATR away', times: 30 })), /how many ATR/], [its(stop(val('low', '1h'), { said: 'stop 40% under the low', beyond: 40, beyondIs: 'percent' })), /how far past/]] as const) {
+    assert.match(r.leftOut[0].why, why)
+    assert.match(r.leftOut[0].what, /^Stop /)
+    assert.deepEqual([r.strategy.own!.stop, r.strategy.stopPct, r.rules.find(x => x.key === 'stop')!.from], [undefined, 0.015, 'basics'])
+  }
+})
+
+test('said for one side it is turned over for the other, and a high it broke is the one from before', () => {
+  const both = give({ sides: ['long', 'short'], conditions: [CROSS, BACK_UP], stops: [LOW] })
+  assert.deepEqual(both.strategy.own!.stop, { long: { of: 'lowest', tf: '1h', n: 10 }, short: { of: 'highest', tf: '1h', n: 10 }, pad: 0.1, r: 2 })
+  assert.equal(text(both, 'stop'), 'Stop 0.1% under the 10-hour low for a long, 0.1% over the 10-hour high for a short, 8% away at most.')
+  const short = give({ sides: ['short'], conditions: [BACK_UP], stops: [LOW] })
+  assert.deepEqual(short.strategy.own!.stop, { short: { of: 'highest', tf: '1h', n: 10 }, pad: 0.1, r: 2 }, 'given for the wrong side, it is that place turned over')
+  const each = give({ sides: ['long', 'short'], conditions: [CROSS, BACK_UP], stops: [LOW, stop(val('ema', '1h', 50), { side: 'short' })] })
+  assert.deepEqual([each.strategy.own!.stop!.long!.of, each.strategy.own!.stop!.short!.of], ['lowest', 'ema'])
+  const broke = give({ conditions: [cond(val('close', '1h'), 'crosses-above', val('highest', '1h', 20))], stops: [stop(val('highest', '1h', 20), { said: 'stop under the high it broke' })] })
+  assert.deepEqual(broke.strategy.own!.stop!.long, { of: 'highest', tf: '1h', ago: 1 })
+  assert.equal(text(broke, 'stop'), 'Stop 0.1% under the 20-hour high a candle ago, on the 1-hour chart, 8% away at most.')
+})
+
+test('under a low that came first, it reaches back as far as that one may lie', () => {
+  const swept = (back: number, o: Partial<Cond> = {}) => cond(val('low', '15m'), 'crosses-below', val('yesterday-low'), { said: 'sweep of yesterday’s low', when: 'first', back, event: 1, ...o })
+  const up = cond(val('close', '15m'), 'crosses-above', val('ema', '15m', 9), { said: 'closes above the 9 EMA' })
+  const its = (...c: Cond[]) => give({ conditions: c, stops: [stop(val('lowest', '15m'), { said: 'stop below the sweep' })] })
+  const r = its(swept(0), up)
+  assert.equal(r.strategy.own!.stop!.long!.n, 24, '20 candles back, and the one it goes in on')
+  assert.equal(why(r, 'stop'), `It’s the low of 24 candles, so the low that came first is in it. You didn’t say how far past it: 0.1% is its usual. ${NEVER}`)
+  assert.equal(text(r, 'stop'), 'Stop 0.1% under the 6-hour low, 8% away at most.')
+  assert.equal(its(swept(5), up).strategy.own!.stop!.long!.n, 10, 'the last ten have it in them')
+  assert.equal(its(swept(20, { when: 'lately' }), up).strategy.own!.stop!.long!.n, 24)
+  // Two things after another: the sweep lies further back than either.
+  assert.equal(its(swept(20), cond(val('close', '15m'), 'crosses-above', val('ema', '15m', 21), { when: 'first', event: 2 }), up).strategy.own!.stop!.long!.n, 48)
+  // What went up through something, or lies on another chart, is no low of its own.
+  assert.equal(its(cond(val('close', '15m'), 'crosses-above', val('ema', '15m', 50), { when: 'first', event: 1 }), up).strategy.own!.stop!.long!.n, 10)
+  assert.equal(its(cond(val('low', '1h'), 'crosses-below', val('yesterday-low'), { when: 'first', event: 1 }), up).strategy.own!.stop!.long!.n, 10)
+})
+
+test('a stop says nothing of when to go in, and which chart it took is said once', () => {
+  const none = give({ stops: [LOW] })
+  assert.equal(none.strategy.own, undefined, 'with no way in there’s no strategy, so it asks')
+  const on = (o: Partial<WordsDraft>) => strategyOf(D({ chart: 'not named', ...o }), ALL, ALL, '', { chart: '1h' })
+  const both = on({ conditions: [CROSS], stops: [stop(val('ema', '1h', 21))] })
+  assert.equal(why(both, 'entry'), 'You named no chart, so it’s the 1-hour chart you have open.')
+  assert.equal(why(both, 'stop'), NEVER)
+  const beside = on({ entry: 'level', stops: [stop(val('ema', '1h', 21))] })
+  assert.deepEqual([why(beside, 'entry'), why(beside, 'stop')], [undefined, `You named no chart, so it’s the 1-hour chart you have open. ${NEVER}`])
+  // One that's by the way out alone has no take profit to go by its stop.
+  const out = give({ conditions: [CROSS, cond(val('rsi', '1h'), 'above', val('number', '1h', 70), { for: 'leaving' })], stops: [LOW] })
+  assert.deepEqual([out.strategy.own!.stop!.r, out.strategy.targetPct], [undefined, 0.3])
+})
+
 test('a way in it knows, with something of yours beside it', () => {
   const r = give({ entry: 'breakout', conditions: [cond(val('volume', '1h'), 'above', val('volume-average', '1h', 20), { times: 2, said: 'double volume' })], numbers: [{ field: 'hours', value: 24 }], leftOut: [] })
   assert.deepEqual([r.strategy.entry, r.strategy.own?.also, r.strategy.rangeH], ['breakout', true, 24])

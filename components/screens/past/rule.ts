@@ -1,5 +1,6 @@
 import type { Change } from '@/lib/agent/adapt'
-import { countAfter, EDIT, sameEdit } from '@/lib/agent/edit'
+import { percentStop, percentTarget } from '@/lib/agent/chartstop'
+import { countAfter, EDIT, sameEdit, sameStop, sameTarget } from '@/lib/agent/edit'
 import type { CountsFor } from '@/lib/agent/since'
 import type { CoachRule } from '@/lib/client/agent'
 import { ruleText, type RuleKey } from '@/lib/course/rules'
@@ -38,28 +39,29 @@ export function ruleOf(t: Ran, c: Changed, o: { yours: boolean; now: Change | nu
   }
   const from = c.entry ?? t.entry
   const away = (p: number) => Math.abs(p - from) / from
-  const next = o.now ? { ...o.now } : null
+  let made = o.now ? { ...o.now } : null
   const list: Made['list'] = []
   const words: string[] = []
   const on = c.entry != null && o.levels.some(l => Math.abs(l.price / c.entry! - 1) < 0.0004)
   if (c.entry != null) {
     if (!on) return 'off'
     words.push('In at a level')
-    if (next) next.entry = 'level'
+    if (made) made.entry = 'level'
     else list.push({ key: 'level', value: null })
   }
   const stop = c.stop == null ? null : inside(away(c.stop), EDIT.stop)
   const target = c.target == null ? null : inside(away(c.target), EDIT.target)
   if (stop != null) {
     words.push(target != null ? `Stop ${share(stop)}` : `Stop ${share(stop)} away`)
-    if (next) next.stopPct = stop
+    if (made) made = percentStop(made, stop)
     else list.push({ key: 'stop-max', value: stop })
   }
   if (target != null) {
     words.push(`Target ${share(target)} away`)
-    if (next) next.targetPct = target
+    if (made) made = percentTarget(made, target)
     else list.push({ key: 'target', value: null })
   }
+  const next = made
   const edited = next != null && words.length > 0
   // A rule only ever makes a trade more careful, and how much it uses itself is a limit you set.
   const lev = c.lev == null ? null : c.lev > t.lev ? 'more' : !o.yours ? 'limit' : null
@@ -71,7 +73,7 @@ export function ruleOf(t: Ran, c: Changed, o: { yours: boolean; now: Change | nu
   // Its own trades say nothing about how you trade: without rules of yours to change, there's nothing to keep.
   if (!edited && !o.yours) return 'none'
   if (edited && !list.length && sameEdit(o.now!, next)) return 'same'
-  const safer = !edited || (next.entry === o.now!.entry && next.targetPct === o.now!.targetPct && next.stopPct <= o.now!.stopPct)
+  const safer = !edited || (next.entry === o.now!.entry && sameTarget(next, o.now!) && (sameStop(next, o.now!) || (!o.now!.atChart && next.stopPct < o.now!.stopPct)))
   return { edit: edited && !sameEdit(o.now!, next) ? next : null, list, words: words.map((w, i) => (i ? w[0].toLowerCase() + w.slice(1) : w)).join(', '), safer, over: edited && countAfter(o.counts, o.now!, next) === 'again' }
 }
 

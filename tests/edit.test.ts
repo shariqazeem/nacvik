@@ -48,6 +48,27 @@ test('with a way out of your own, a change says that ends its trades, not a take
   assert.equal(changeWords(c, ['ETH'], { own: { short } }), 'Short ETH on a bounce in a downtrend, stop 1.2%, take profit 30%', 'without one, its take profit is what ends it')
 })
 
+test('a rule of yours over a stop by the chart: how far it may be, and how near its take profit', async () => {
+  const { db, now } = await import('../lib/db')
+  const { ensureUser } = await import('../lib/practice/book')
+  const { coached, rulesFor } = await import('../lib/agent/coach')
+  const W = 'EditChart11111111111111111111111111111111111'
+  ensureUser(W)
+  const at = (of: string) => ({ of, tf: '1h', n: 10 }) as never
+  const given = { markets: [{ id: 'pac-SOL', symbol: 'SOL', maxLeverage: 20 }], only: true, by: 'you', sides: ['long', 'short'], withTrendOnly: false, entry: 'trend', own: { stop: { long: at('lowest'), short: at('highest'), pad: 0.1, r: 1 } }, maxMove1h: 1, leverage: 3, marginPct: 0.1, stopPct: 0.08, targetPct: 0.08, cooldownMin: 60, maxPerDay: 3, rules: [], lines: [{ key: 'said-stop', text: 'Stop 0.1% under the 10-hour low for a long, 0.1% over the 10-hour high for a short, 8% away at most.', why: null }] } as unknown as Strategy
+  const s = () => coached(W, given, 'practice').strategy
+  assert.deepEqual([s().stopPct, s().own], [0.08, given.own])
+  const rule = (key: string, value: number) => db().prepare("INSERT INTO coach_rules (wallet, key, source, value, text, active, account, at) VALUES (?, ?, 'correction', ?, ?, 1, NULL, ?)").run(W, key, value, `${key} ${value}`, now())
+  rule('stop-max', 0.02)
+  assert.deepEqual([s().stopPct, s().own!.stop], [0.02, given.own!.stop], 'the same place, and the far ones aren’t taken')
+  assert.equal(s().lines!.find(l => l.key === 'said-stop')!.text, 'Stop 0.1% under the 10-hour low for a long, 0.1% over the 10-hour high for a short, 2% away at most.')
+  rule('fees', 20)
+  // Twenty times the fees both ways: 1.6%.
+  assert.deepEqual([s().own!.stop!.least, s().own!.stop!.r], [0.016, 1])
+  assert.ok(!rulesFor(W, given, now()).some(r => /came later/.test(r.why ?? '')), 'both hold')
+  assert.equal(rulesFor(W, given, now()).find(r => r.key === 'stop')!.text, 'Stop 0.1% under the 10-hour low for a long, 0.1% over the 10-hour high for a short, 2% away at most.')
+})
+
 test('its practice says nothing about another way in, a side it didn’t trade, or a stop or target far from its own', () => {
   const from = { sides: ['long' as const], entry: 'level' as const, withTrendOnly: true, stopPct: 0.02, targetPct: 0.04 }
   const over = (c: Partial<ReturnType<typeof editOf>>) => startsOver(from, from, { ...from, ...c })

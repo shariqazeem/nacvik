@@ -1,6 +1,6 @@
 import { atr, ema } from '@/lib/ta/indicators'
 import type { YourLevel } from './marks'
-import type { OwnNow, WentWith } from './own'
+import type { OwnNow, StopNow, WentWith } from './own'
 import { RANGES } from './ways'
 import { levels } from '@/lib/ta/structure'
 import { levelWas, type LevelWas } from '@/lib/levels'
@@ -54,7 +54,7 @@ export type MarketRead = {
   /** The highest and lowest price of the 4, 12 and 24 hours before that candle (a breakout). */
   range?: { h: number; hi: number; lo: number }[]
   /** Your strategy's own conditions at that candle's close (`at`, in ms), a side each (./ownread.ts). */
-  own?: { at: number; long?: OwnNow; short?: OwnNow }
+  own?: { at: number; long?: OwnNow; short?: OwnNow; /** Where its stop goes for each, when that's a place on the chart. */ stop?: { long: StopNow | null; short: StopNow | null } }
 }
 
 /** A read whose candles are behind keeps its trend and levels, and has no moment to act on. */

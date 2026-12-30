@@ -18,6 +18,7 @@ import { budgetLeft } from '@/lib/agent/budget'
 import { verdictFor } from '@/lib/agent/verdict'
 import { askNotice, fillNotice, notify, stopNotice } from '@/lib/push/notify'
 import type { Meter, Proposal } from '@/lib/client/agent'
+import { linesFor, nearestStop } from '@/lib/agent/chartstop'
 import { decide } from '@/lib/agent/decide'
 import type { Strategy } from '@/lib/agent/learn'
 import { closesWords, leaveFrom, onlyFar, onlyStops, shownTarget, type WentWith } from '@/lib/agent/own'
@@ -463,14 +464,17 @@ export async function testPlan(wallet: string): Promise<TestPlan> {
   const equity = Number(account.account_equity)
   const mine = myLimitsOf(wallet, r).now
   const fee = feeWith(Number(account.taker_fee) > 0 ? Number(account.taker_fee) : TAKER_FEE, builderOf(wallet, r))
-  const sizing = { equity, available: Number(account.available_to_spend), marginPct: s.marginPct, leverage: s.leverage, market: spec, mark, mine, stopPct: s.stopPct, fee, smallest: true }
+  const sizing = { equity, available: Number(account.available_to_spend), marginPct: s.marginPct, leverage: s.leverage, market: spec, mark, mine, stopPct: nearestStop(s), fee, smallest: true }
   const size = agentSize(sizing)
   if (!size) throw new Error(agentSizeWhy(sizing) ?? 'The smallest order doesn’t fit your account right now.')
-  const { worstUsd } = buildOrder(spec, mark, { side: s.sides[0] ?? 'long', ...size, stopPct: s.stopPct, targetPct: s.targetPct }, fee, agentCap(equity, mine))
+  const cap = agentCap(equity, mine)
+  const { worstUsd, notional } = buildOrder(spec, mark, { side: s.sides[0] ?? 'long', ...size, stopPct: nearestStop(s), targetPct: s.targetPct }, fee, cap)
   const { agent: stopUsd } = dayStops(equity, mine)
   const end = pastDayStop({ pnl: 0, open: { usd: 0, noStop: [] }, worstUsd, stopUsd })
   if (end != null) throw new Error(`One trade could lose ${usd(worstUsd)} at its stop, more than your day stop of −${usd(stopUsd)}. With more USDC, or a wider day stop, I can take trades like this.`)
-  return { symbol, only: s.only === true, marginUsd: size.marginUsd, leverage: size.leverage, worstUsd, dayStopUsd: stopUsd }
+  // Set by the chart, a stop is as far as it needs to be: this is the most one may lose, by how far it goes and by your limits.
+  const most = s.own?.stop ? Math.max(worstUsd, Math.min(lossAtStop(notional, s.stopPct, fee), cap.riskUsd ?? Infinity, stopUsd)) : worstUsd
+  return { symbol, only: s.only === true, marginUsd: size.marginUsd, leverage: size.leverage, worstUsd: most, dayStopUsd: stopUsd, ...(s.own?.stop ? { upTo: true as const } : {}) }
 }
 
 /** A live test makes one trade at a time, so the next one waits for a trade of its last one to close. */
@@ -795,6 +799,9 @@ async function lookingFor<T>(wallet: string, symbol: string, work: () => Promise
     else lookingAt.delete(key)
   }
 }
+
+/** How far the price may go, as a share of itself, between sizing an order and building it. */
+const A_MOMENT = 0.001
 
 async function marketAndMark(symbol: string): Promise<{ spec: PacMarket; mark: number }> {
   const [markets, prices] = await Promise.all([pacMarkets(), pacPrices(2_000)]).catch(() => {
@@ -2436,7 +2443,7 @@ async function noRoom(
       continue
     }
     try {
-      const { worstUsd } = buildOrder(info, mark, { side: o.strategy.sides[0] ?? 'long', ...size, stopPct: o.strategy.stopPct, targetPct: o.strategy.targetPct }, o.fee, o.cap)
+      const { worstUsd } = buildOrder(info, mark, { side: o.strategy.sides[0] ?? 'long', ...size, stopPct: nearestStop(o.strategy), targetPct: o.strategy.targetPct }, o.fee, o.cap)
       const open = await o.risk()
       const past = (pnl: number) => pastDayStop({ pnl, open, worstUsd, stopUsd: o.stopUsd }) != null
       if (!past(o.pnl)) return null
@@ -2585,7 +2592,7 @@ export async function liveTick(): Promise<{ placed: number; proposed: number }> 
         const lev = Math.max(1, Math.min(s.leverage, REAL_LIMITS.maxLeverage, today.mine.maxLeverage, info.maxLeverage))
         const thin = own.some(x => x.symbol === info.symbol) ? Infinity : beyondMargin(prices.get(info.symbol)?.volume24h, lev)
         const most = Math.min(maxMarginUsd ?? Infinity, thin)
-        return { equity, available, marginPct: s.marginPct, leverage: s.leverage, market: info, mark, maxMarginUsd: Number.isFinite(most) ? most : null, mine: today.mine, stopPct: s.stopPct, fee, perTradeUsd: today.size.perTradeUsd, smallest: Boolean(test) }
+        return { equity, available, marginPct: s.marginPct, leverage: s.leverage, market: info, mark, maxMarginUsd: Number.isFinite(most) ? most : null, mine: today.mine, stopPct: nearestStop(s), fee, perTradeUsd: today.size.perTradeUsd, smallest: Boolean(test) }
       }
       if (test && room > 0) {
         // Nothing it could place on this look: it says so on its panel, reads no charts and asks Claude nothing.
@@ -2617,7 +2624,14 @@ export async function liveTick(): Promise<{ placed: number; proposed: number }> 
           step(r.wallet, 'real', 'propose', `I passed on ${symbol}: CoinGecko has no price for it, and I check every real order against one. I only practise there.`, { skipped: true, key: `nocoin:${symbol}:${Math.floor(t / 86_400)}`, ref: { symbol } })
           continue
         }
-        const sizing = sizingOn(info, mark)
+        // Where its stop goes. A place on the chart it can't stand at is no trade, said once per setup each half hour.
+        const noStop = (no: string) => step(r.wallet, 'real', 'propose', `I passed on ${symbol}: ${no}`, { skipped: true, key: `nostop:${symbol}:${call.side}:${halfHour}`, ref: { symbol } })
+        const planned = linesFor(s, read, call.side, mark)
+        if ('no' in planned) {
+          noStop(planned.no)
+          continue
+        }
+        const sizing = { ...sizingOn(info, mark), stopPct: planned.stopPct }
         const size = agentSize(sizing)
         if (!size) {
           // A setup it can't size inside the limits says why, once per setup each half hour, and asks Claude nothing.
@@ -2625,7 +2639,7 @@ export async function liveTick(): Promise<{ placed: number; proposed: number }> 
           if (why) step(r.wallet, 'real', 'propose', `I passed on ${symbol}: ${why}`, { skipped: true, private: true, key: `nosize:${symbol}:${call.side}:${Math.floor(now() / 1800)}`, ref: { symbol } })
           continue
         }
-        const ask: OrderAsk = { side: call.side, marginUsd: size.marginUsd, leverage: size.leverage, stopPct: s.stopPct, targetPct: s.targetPct }
+        const ask: OrderAsk = { side: call.side, marginUsd: size.marginUsd, leverage: size.leverage, stopPct: planned.stopPct, targetPct: planned.targetPct }
         let o: BuiltOrder
         try {
           o = buildOrder(info, mark, ask, fee, cap)
@@ -2662,6 +2676,7 @@ export async function liveTick(): Promise<{ placed: number; proposed: number }> 
           found: call.why,
           strategy: s,
           rules,
+          lines: planned,
           read,
           mark,
           recentTrades: (db().prepare("SELECT symbol, side, notional, leverage, why, error, at FROM live_orders WHERE wallet = ? AND who = 'agent' AND reduce_only = 0 ORDER BY id DESC LIMIT 5").all(r.wallet) as unknown[]),
@@ -2684,11 +2699,25 @@ export async function liveTick(): Promise<{ placed: number; proposed: number }> 
           step(r.wallet, 'real', 'propose', passedOver(symbol, over), { skipped: true, key: `over:${symbol}:${call.side}:${leave!.from}`, ref: { symbol } })
           continue
         }
+        let goes = ask
+        if (mode === 'auto' && planned.fixed) {
+          // A stop at a price of the chart stays there while the price goes on: what it puts in goes by the way to it now, and
+          // a little more, for the order is built at the price of a moment later.
+          const here = (await pacPrices(1_000).catch(() => prices)).get(symbol)?.mark ?? mark
+          const lines = linesFor(s, read, call.side, here)
+          const its = 'no' in lines ? null : { ...sizing, mark: here, stopPct: lines.stopPct + A_MOMENT }
+          const fits = its && agentSize(its)
+          if ('no' in lines || !fits) {
+            noStop('no' in lines ? lines.no : (agentSizeWhy({ ...its!, stopPct: lines.stopPct }) ?? 'the price moved, and the smallest order would lose too much at its stop.'))
+            continue
+          }
+          goes = { side: call.side, marginUsd: fits.marginUsd, leverage: fits.leverage, ...(lines.fixed ? { stopPrice: lines.stop, targetPrice: lines.target } : { stopPct: lines.stopPct, targetPct: lines.targetPct }) }
+        }
         if (mode === 'auto') {
           try {
             // A trade of its own can close at a loss while Claude is thinking: its wait is read again as this one is recorded.
             const hold = () => (now() < waitUntil(lastRealLoss(r.wallet, ruled)) ? 'My last trade has just closed at a loss, so I wait as my rules say. Nothing was sent.' : null)
-            await placeOrder(r.wallet, 'agent', { ...ask, symbol, why: verdict.why, by: verdict.by, leave, ...(test ? { testId: test.id } : {}) }, { waitFill: true, hold })
+            await placeOrder(r.wallet, 'agent', { ...goes, symbol, why: verdict.why, by: verdict.by, leave, ...(test ? { testId: test.id } : {}) }, { waitFill: true, hold })
             placed++
             room--
             waits(null)

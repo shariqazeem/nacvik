@@ -44,6 +44,8 @@ export type TestPlan = {
   leverage: number
   /** The most that order loses at its stop, slippage and fees in. */
   worstUsd: number
+  /** The chart sets its stop, so how much differs from trade to trade: `worstUsd` is the furthest one's. */
+  upTo?: true
   /** Its day ends here, inside your own day stop. */
   dayStopUsd: number
 }

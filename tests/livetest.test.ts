@@ -123,7 +123,7 @@ verdictDeps.callTrade = async setup => {
   return { take: true, why: (setup as { setup: { found: string } }).setup.found }
 }
 
-type Over = Partial<{ markets: Sym[]; only: boolean; stopPct: number; maxPerDay: number; leverage: number; cooldownMin: number }>
+type Over = Partial<{ markets: Sym[]; only: boolean; stopPct: number; maxPerDay: number; leverage: number; cooldownMin: number; own: object }>
 const strategyOf = (o: Over = {}) => ({
   markets: (o.markets ?? ['SOL']).map(s => ({ id: `pac-${s}`, symbol: s, maxLeverage: PAIRS[s].max })),
   ...(o.only ? { only: true } : {}),
@@ -137,6 +137,7 @@ const strategyOf = (o: Over = {}) => ({
   targetPct: 0.03,
   cooldownMin: o.cooldownMin ?? 15,
   maxPerDay: o.maxPerDay ?? 6,
+  ...(o.own ? { own: o.own } : {}),
   rules: [],
 })
 
@@ -289,6 +290,31 @@ test('it trades the smallest order there is, one at a time, on any pair, and unl
   assert.ok(seen.size >= 2, `more than one pair, was ${[...seen]}`)
   assert.ok(!seen.has('XAU'))
   assert.equal(runningTest(wallet)?.trades, 4)
+  real.stopTest(wallet)
+})
+
+test('with a stop by the chart its plan says the most one trade may lose, and its order has the chart’s', async () => {
+  const swing = { stop: { long: { of: 'lowest', tf: '1h', n: 10 }, pad: 0.1, r: 2 } }
+  // The furthest it goes would lose more than your limit lets a trade lose: then the limit is the most.
+  const wallet = await trader({ stopPct: 0.08, own: swing, cooldownMin: 0 })
+  const far = await real.testPlan(wallet)
+  assert.deepEqual([far.upTo, far.worstUsd], [true, 0.5])
+  const near = await real.testPlan(await trader({ stopPct: 0.02, own: swing }))
+  assert.ok(near.worstUsd > 0.25 && near.worstUsd < 0.32, `${near.worstUsd}`)
+  const plain = await real.testPlan(await trader({ stopPct: 0.02 }))
+  assert.deepEqual([plain.upTo, plain.worstUsd], [undefined, near.worstUsd], 'in percent it is that one')
+  await trader({ stopPct: 0.08, own: swing, cooldownMin: 0 })
+  positions = []
+  await real.startTest(wallet)
+  const n = orders().length
+  assert.equal((await real.liveTick()).placed, 1)
+  const o = orders().slice(n)[0].body as { symbol: Sym; stop_loss: { stop_price: string } }
+  const H1 = 3_600_000
+  const rows = candles[o.symbol]
+  const hour = Math.floor(rows.at(-1)!.t / H1) * H1
+  const its = Math.min(...rows.filter(c => c.t >= hour - 10 * H1 && c.t < hour).map(c => c.l)) * 0.999
+  assert.ok(Math.abs(Number(o.stop_loss.stop_price) - its) <= Number(PAIRS[o.symbol].tick) + 1e-9, `${o.stop_loss.stop_price} is not ${its}`)
+  closes(wallet, 0.1)
   real.stopTest(wallet)
 })
 

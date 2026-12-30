@@ -1,6 +1,6 @@
 import { andList } from '@/lib/client/format'
 import type { Rule, Strategy } from './learn'
-import { besideWords, hoursWords, leaveWords, onlyStops } from './own'
+import { besideWords, hoursWords, leaveWords, onlyStops, stopSays, targetSays } from './own'
 import { wayWords } from './ways'
 
 /**
@@ -31,8 +31,8 @@ export const SAYS = {
   hours: (s: Pick<Strategy, 'own'>) => hoursWords(s.own ?? {}) ?? '',
   leave: (s: Pick<Strategy, 'sides' | 'own'>) => leaveWords(s.own ?? {}, s.sides) ?? '',
   trend: (s: Pick<Strategy, 'withTrendOnly'>) => (s.withTrendOnly ? 'Only with the 1-hour trend.' : 'With or against the 1-hour trend.'),
-  stop: (s: Pick<Strategy, 'stopPct'>) => `Stop ${pc(s.stopPct)} away, on every trade.`,
-  target: (s: Pick<Strategy, 'targetPct'>) => `Take profit ${pc(s.targetPct)} away.`,
+  stop: (s: Pick<Strategy, 'stopPct'> & Partial<Pick<Strategy, 'sides' | 'own'>>) => (s.own?.stop ? stopSays(s.own.stop, s.sides ?? [], s.stopPct) : `Stop ${pc(s.stopPct)} away, on every trade.`),
+  target: (s: Pick<Strategy, 'targetPct'> & Partial<Pick<Strategy, 'stopPct' | 'own'>>) => (s.own?.stop?.r ? targetSays(s.own.stop, s.stopPct ?? 0) : `Take profit ${pc(s.targetPct)} away.`),
   leverage: (s: Pick<Strategy, 'leverage'>) => `${s.leverage}× leverage.`,
   wait: (s: Pick<Strategy, 'cooldownMin' | 'own' | 'anyLoss'>) => `After a ${onlyStops(s) ? 'stop' : 'loss'}, wait ${plural(s.cooldownMin, 'minute')}.`,
   chase: (s: Pick<Strategy, 'maxMove1h'>) => `Skip a pair that already moved ${pc(s.maxMove1h)} that way in the last hour.`,
@@ -109,8 +109,10 @@ export function movedIn(a: Strategy, b: Strategy): (keyof typeof BEARS)[] {
   if (a.sides.length !== b.sides.length || a.sides.some(x => !b.sides.includes(x))) out.push('sides')
   if (a.entry !== b.entry) out.push('entry')
   if (trend(a) !== trend(b)) out.push('trend')
-  if (!near(a.stopPct, b.stopPct)) out.push('stop')
-  if (!near(a.targetPct, b.targetPct)) out.push('target')
+  const [x, y] = [a.own?.stop, b.own?.stop]
+  // A stop the chart sets is another stop, however far either goes; so is a take profit that goes by it.
+  if (!near(a.stopPct, b.stopPct) || Boolean(x) !== Boolean(y)) out.push('stop')
+  if (!near(a.targetPct, b.targetPct) || x?.r !== y?.r || x?.least !== y?.least) out.push('target')
   if (a.leverage !== b.leverage) out.push('leverage')
   if (a.cooldownMin !== b.cooldownMin || onlyStops(a) !== onlyStops(b)) out.push('wait')
   if (!near(a.maxMove1h, b.maxMove1h)) out.push('chase')

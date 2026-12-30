@@ -2,7 +2,8 @@ import type { Side } from '@/lib/practice/math'
 import { pastRun, type PastIn, type PastRun } from './backtest'
 import type { Strategy } from './learn'
 import { AGENT_LIMITS } from './limits'
-import { endsOn, onlyFar, ownSides } from './own'
+import { endsOf, withEnds, type Ends } from './chartstop'
+import { endsOn, onlyFar, ownSides, stopWords, timesWords } from './own'
 import { PAST_TO_JUDGE } from './readiness'
 import { wayWords, type WayOf } from './ways'
 
@@ -14,7 +15,7 @@ import { wayWords, type WayOf } from './ways'
  * makes it ready: past prices, not a promise. Pure, and it yields between tries so the engine's marking never waits.
  */
 
-export type Change = { sides: Side[]; entry: Strategy['entry']; withTrendOnly: boolean; stopPct: number; targetPct: number }
+export type Change = { sides: Side[]; entry: Strategy['entry']; withTrendOnly: boolean } & Ends
 export type Part = { trades: number; wins: number; pnl: number }
 export type Found = {
   change: Change
@@ -48,29 +49,29 @@ const clamp = (x: number, [lo, hi]: readonly [number, number]) => Math.min(hi, M
 /** The changes it tries: every side, entry and trend choice, with its own stop and take profit and five common pairs. */
 export function changesOf(s: Strategy): Change[] {
   const sides: Side[][] = [['long'], ['short'], ['long', 'short']]
-  const pairs: [number, number][] = [[s.stopPct, s.targetPct], ...PAIRS]
+  const pairs: Ends[] = [endsOf(s), ...PAIRS.map(([stopPct, targetPct]) => ({ stopPct, targetPct }))]
   const out = new Map<string, Change>()
   for (const sd of sides)
     for (const entry of new Set<Strategy['entry']>(['level', 'trend', s.entry]))
       for (const withTrendOnly of [true, false])
-        for (const [st, tg] of pairs) {
-          const c: Change = { sides: sd, entry, withTrendOnly, stopPct: clamp(st, AGENT_LIMITS.stopPct), targetPct: clamp(tg, AGENT_LIMITS.targetPct) }
+        for (const p of pairs) {
+          const c: Change = { sides: sd, entry, withTrendOnly, ...p, stopPct: clamp(p.stopPct, AGENT_LIMITS.stopPct), targetPct: clamp(p.targetPct, AGENT_LIMITS.targetPct) }
           // Going in with the trend already follows it: the trend switch changes nothing there.
           if (entry === 'trend' && !withTrendOnly) continue
           // Your own conditions only go in on the sides they're for.
           if (entry === 'own' && !sd.every(x => ownSides(s.own ?? {}).includes(x))) continue
           // Nor does it add a side your way out says nothing about, with no take profit to end it either.
-          if (!sd.every(x => endsOn(s.own, x, c.targetPct))) continue
+          if (!sd.every(x => endsOn(withEnds(s, c).own, x, c.targetPct))) continue
           out.set(JSON.stringify(c), c)
         }
   return [...out.values()].filter(c => !same(c, s))
 }
 
 const same = (c: Change, s: Strategy) =>
-  c.entry === s.entry && c.withTrendOnly === s.withTrendOnly && c.stopPct === s.stopPct && c.targetPct === s.targetPct && c.sides.length === s.sides.length && c.sides.every(x => s.sides.includes(x))
+  c.entry === s.entry && c.withTrendOnly === s.withTrendOnly && c.stopPct === s.stopPct && c.targetPct === s.targetPct && Boolean(c.atChart) === Boolean(s.own?.stop) && c.times === s.own?.stop?.r && c.sides.length === s.sides.length && c.sides.every(x => s.sides.includes(x))
 
 /** A strategy with a change laid over it. */
-export const withChange = (s: Strategy, c: Change): Strategy => ({ ...s, ...c })
+export const withChange = (s: Strategy, { sides, entry, withTrendOnly, ...ends }: Change): Strategy => ({ ...s, sides, entry, withTrendOnly, ...withEnds(s, ends) })
 
 /** One run's trades split at a moment (seconds): those that went in before, and those after. */
 function split(run: PastRun, at: number): { before: Part; after: Part } {
@@ -92,7 +93,7 @@ export function changeWords(c: Change, symbols: string[], s: Pick<WayOf, 'rsi' |
   const ways = c.sides.map(side => wayWords({ ...s, entry: c.entry }, side, m)).join(', and ')
   const trend = c.entry !== 'trend' && c.withTrendOnly ? ', only with the 1-hour trend' : ''
   const leave = s.own?.leave
-  const ends = [`stop ${pctWords(c.stopPct)}`, ...(onlyFar(leave, c.targetPct) ? [] : [`take profit ${pctWords(c.targetPct)}`]), ...(leave ? ['closing by your rule'] : [])].join(', ')
+  const ends = [`stop ${c.atChart && s.own?.stop ? stopWords(s.own.stop, c.sides) : pctWords(c.stopPct)}`, ...(c.times ? [`take profit ${timesWords(c.times)}`] : onlyFar(leave, c.targetPct) ? [] : [`take profit ${pctWords(c.targetPct)}`]), ...(leave ? ['closing by your rule'] : [])].join(', ')
   const text = `${ways}${trend}, ${ends}`
   return text.charAt(0).toUpperCase() + text.slice(1)
 }

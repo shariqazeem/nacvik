@@ -1,5 +1,5 @@
 import type { Candle } from '@/lib/markets/types'
-import { byWhen, dueAt, factorOf, frameOf, lengthOf, OWN_MS, type Own, type OwnCond, type OwnEvent, type OwnLeave, type OwnLeft, type OwnNow, type OwnOf, type OwnRow, type OwnTf, type OwnValue } from './own'
+import { byWhen, dueAt, factorOf, frameOf, lengthOf, OWN_MS, type Own, type OwnCond, type OwnEvent, type OwnLeave, type OwnLeft, type OwnNow, SPEC, type OwnOf, type OwnRow, type OwnStop, type OwnTf, type OwnValue, type StopNow } from './own'
 
 /**
  * Whether your own conditions (./own.ts) hold, worked out from closed candles: one reader for past prices, practice and
@@ -704,12 +704,27 @@ export function ownReader(f: OwnFrames) {
     return T >= due ? { at: due, rows: [] } : null
   }
 
-  return { value, row, now, leaves }
+  /** Where its stop goes for a trade that goes in at `T`. Null while nobody could know. */
+  function stopNow(stop: OwnStop, side: 'long' | 'short', T: number): StopNow | null {
+    const v = stop[side]
+    const x = v ? value(v, T) : null
+    if (!v || x == null) return null
+    if (SPEC[v.of].unit === 'percent') return { away: x / 100 }
+    const by = stop.atr ? value({ of: 'atr', tf: v.tf }, T) : (stop.pad ?? 0)
+    return by == null ? null : { price: x * (1 + ((side === 'long' ? -1 : 1) * by * (stop.atr ?? 1)) / 100) }
+  }
+
+  return { value, row, now, leaves, stopNow }
 }
 export type OwnReader = ReturnType<typeof ownReader>
 
 /** Both sides at a moment, as a market read carries them. */
-export const ownAt = (r: OwnReader, own: Own, T: number) => ({ at: T, long: r.now(own, 'long', T), short: r.now(own, 'short', T) })
+export const ownAt = (r: OwnReader, own: Own, T: number) => ({
+  at: T,
+  long: r.now(own, 'long', T),
+  short: r.now(own, 'short', T),
+  ...(own.stop && !own.stop.level ? { stop: { long: r.stopNow(own.stop, 'long', T), short: r.stopNow(own.stop, 'short', T) } } : {}),
+})
 
 /** One reader for a pair's candles, as long as they are the newest: every look, and every run of a test over them, shares what's worked out. */
 const readers = new WeakMap<Candle[], { of: string; read: OwnReader }>()
@@ -725,7 +740,8 @@ export function readerOf(m15: Candle[], deep: Partial<OwnFrames> = {}): OwnReade
 /** The candles a value reads before the one it's worked out on, in milliseconds: how far back its history has to go. */
 export function readsBack(own: Own): Record<OwnTf, number> {
   const out: Record<OwnTf, number> = { '15m': 0, '1h': 0, '4h': 0, '1d': 0 }
-  for (const list of [...(own.long ?? []), ...(own.short ?? []), ...(own.leave?.long ?? []), ...(own.leave?.short ?? [])]) {
+  const its = [own.stop?.long, own.stop?.short].flatMap(v => (v ? [v, ...(own.stop!.atr ? [{ of: 'atr', tf: v.tf } as OwnValue] : [])] : []))
+  for (const list of [...(own.long ?? []), ...(own.short ?? []), ...(own.leave?.long ?? []), ...(own.leave?.short ?? []), its.map((a): OwnCond => ({ a, is: 'rising' }))]) {
     // What came first may lie as far back as all of them together, one after the other.
     const chain = byWhen(list).first.reduce((s, e) => s + (e.last + 1) * Math.max(...e.conds.map(stepOf)), 0)
     for (const c of list)

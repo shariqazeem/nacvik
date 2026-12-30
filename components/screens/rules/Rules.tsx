@@ -18,7 +18,7 @@ import { Strand } from '../past/Strand'
 import { useTrades, type Trade } from '../past/trades'
 import { address, count, dayOf, moneyOf, sideWords, within } from '../past/words'
 import { Month } from './Line'
-import { inOrder, isField, nameOf, safer, sameIn, sayOf, valuesOf, type Extra, type Field, type Said } from './rules'
+import { followed, inOrder, isField, laidOver, nameOf, safer, sameIn, sayOf, valuesOf, type Extra, type Field, type Said } from './rules'
 import { scaleOf, type Run } from './run'
 import { Tested } from './Tested'
 import { useRules, useRuns, type RulesView } from './useRules'
@@ -136,7 +136,7 @@ export function Rules() {
     setPick(null)
   }
 
-  const s = at ? { ...r.s, ...at } : r.s
+  const s = at ? laidOver(r.s, at) : r.s
   const here = r.state === 'here'
   const none = r.whose === 'basics'
   const changed = (key: Field) => at && r.now && !sameIn(key, at, r.now)
@@ -144,7 +144,7 @@ export function Rules() {
   const rule = (x: RulesView['settings'][number]) => {
     const f = turns(x.key) ? x.key : null
     const flip = r.flips[x.key]
-    const now = f && r.now && changed(f) ? `Not ${nameOf(f, r.now)}` : null
+    const now = f && at && r.now && changed(f) ? `${f === 'target' && followed(r.now, at) ? 'Still' : 'Not'} ${nameOf(f, r.now)}` : null
     const why = x.since?.why ?? x.why
     const more = x.since?.more ?? x.more
     const trades = x.since ? [] : x.trades

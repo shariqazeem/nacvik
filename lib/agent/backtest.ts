@@ -1,5 +1,6 @@
 import type { Candle } from '@/lib/markets/types'
 import { fillPrice, grossPnl, liquidationPrice, PERP_SLIPPAGE, stopProblem, TAKER_FEE, type Side } from '@/lib/practice/math'
+import { linesFor } from './chartstop'
 import { decide } from './decide'
 import type { Strategy } from './learn'
 import { readCandles } from './market-read'
@@ -160,11 +161,13 @@ export function pastRun(o: PastIn): PastRun {
       const price = m.m15[i].o
       const m15 = [...m.m15.slice(Math.max(0, i - 119), i), { ts: T, o: price, h: price, l: price, c: price, v: 0 }]
       const read = readCandles(m15, hourly(m, T, price), price, 15, o.yours?.(m.symbol, price, Math.floor(T / 1000)) ?? [], o.zoneHalf ?? null)
-      const call = decide(s, m.own && s.own ? { ...read, own: ownAt(m.own, s.own, T) } : read)
+      const seen = m.own && s.own ? { ...read, own: ownAt(m.own, s.own, T) } : read
+      const call = decide(s, seen)
       if (!call) continue
       const side = call.side
-      const stop = side === 'long' ? price * (1 - s.stopPct) : price * (1 + s.stopPct)
-      const target = side === 'long' ? price * (1 + s.targetPct) : price * (1 - s.targetPct)
+      const lines = linesFor(s, seen, side, price)
+      if ('no' in lines) continue
+      const { stop, target } = lines
       const fill = fillPrice(price, side, slip, true)
       if (stopProblem(side, fill, liquidationPrice(fill, side, o.leverage, m.maxLeverage), stop, target)) continue
       const t: PastTrade = { symbol: m.symbol, side, at: Math.floor(T / 1000), entry: fill, stop, target, exitAt: null, exit: null, how: null, pnl: null, why: call.why }

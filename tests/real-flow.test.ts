@@ -82,6 +82,8 @@ let cgSlow: Promise<void> | null = null
 
 // SOL in a 1-hour uptrend, its last closed 15-minute candle dipping to the average and holding: the trend entry fires.
 const MARK = 70.84
+/** The price the exchange gives now. */
+let mark = String(MARK)
 // In a 1-hour uptrend, its last closed 15-minute candle dipping to the average and holding: the trend entry fires.
 const candles = uptrend(MARK, now)
 
@@ -167,7 +169,7 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
     if (cg.down) throw new TypeError('fetch failed')
     return new Response(JSON.stringify(url.includes('ids=solana') ? { solana: { usd: cg.usd } } : {}), { headers: { 'content-type': 'application/json' } })
   }
-  if (url.includes('/info/prices')) return reply([{ symbol: 'SOL', mark: '70.84', mid: '70.84', oracle: '70.84', funding: '0.0000125', open_interest: '1', volume_24h: '1', yesterday_price: '70', timestamp: now }])
+  if (url.includes('/info/prices')) return reply([{ symbol: 'SOL', mark, mid: mark, oracle: mark, funding: '0.0000125', open_interest: '1', volume_24h: '1', yesterday_price: '70', timestamp: now }])
   if (/\/info(\?|$)/.test(url)) return reply([{ symbol: 'SOL', instrument_type: 'perpetual', max_leverage: 20, min_order_size: '10', tick_size: '0.01', lot_size: '0.01', funding_rate: '0' }])
   if (url.includes('/account/settings')) return reply({ margin_settings: [{ symbol: 'SOL', isolated: false, leverage: 3 }] })
   if (url.includes('/account/balance/history')) {
@@ -221,6 +223,7 @@ const { fillsOf } = await import('../lib/live/history')
 const { utcDay } = await import('../lib/live/limits')
 const { closedCandles } = await import('../lib/markets/history')
 const { resetBudget } = await import('../lib/markets/pacbudget')
+const { pacPrices } = await import('../lib/markets/pacifica')
 
 const owner = nacl.sign.keyPair()
 const wallet = bs58.encode(owner.publicKey)
@@ -1187,6 +1190,152 @@ test('a strategy of your own conditions: it goes in when they come true, once fo
     db().prepare('DELETE FROM live_orders WHERE id > ?').run(first)
     hourBack(3600)
     db().prepare('UPDATE agents SET learned = ? WHERE wallet = ?').run(learned, wallet)
+  }
+})
+
+/** Your agent on SOL with its stop under the last `n` hours, and what a test of it needs. `end` puts everything back. */
+function byTheChart(n: number) {
+  const first = (db().prepare('SELECT COALESCE(MAX(id), 0) AS n FROM live_orders').get() as { n: number }).n
+  const H1 = 3_600_000
+  const hour = Math.floor(candles.at(-1)!.t / H1) * H1
+  /** Under the lowest of those that have closed, on the tick below it. */
+  const its = Math.floor(Math.min(...candles.filter(c => c.t >= hour - n * H1 && c.t < hour).map(c => c.l)) * 0.999 * 100) / 100
+  const strategy = { by: 'you', markets: [{ id: 'pac-SOL', symbol: 'SOL', maxLeverage: 20 }], only: true, sides: ['long'], withTrendOnly: false, entry: 'trend', own: { stop: { long: { of: 'lowest', tf: '1h', n }, pad: 0.1, r: 2 } }, maxMove1h: 0.03, leverage: 3, marginPct: 0.2, stopPct: 0.08, targetPct: 0.16, cooldownMin: 30, maxPerDay: 6, rules: [] }
+  const { learned } = db().prepare('SELECT learned FROM agents WHERE wallet = ?').get(wallet) as { learned: string }
+  const callTrade = verdictDeps.callTrade
+  process.env.ANTHROPIC_API_KEY = 'test-only-not-a-key'
+  db().prepare('DELETE FROM live_proposals WHERE wallet = ?').run(wallet)
+  const x = {
+    its,
+    /** While Claude thinks, the price goes here. */
+    to: MARK,
+    asked: 0,
+    give: (over: object = {}) => db().prepare('UPDATE agents SET learned = ? WHERE wallet = ?').run(JSON.stringify({ strategy: { ...strategy, ...over } }), wallet),
+    afresh: () => (db().prepare('DELETE FROM agent_verdicts WHERE wallet = ?').run(wallet), aMinuteLater()),
+    // Read afresh, whatever the clocks of earlier tests said.
+    goes: async (p: number) => ((mark = String(p)), await pacPrices(-Infinity)),
+    orders: () => sent.filter(o => o.url.endsWith('/orders/create_market') && !o.body.reduce_only).map(o => o.body as { amount: string; stop_loss: { stop_price: string }; take_profit: { stop_price: string } }),
+    saidNo: () => (db().prepare("SELECT text FROM agent_steps WHERE wallet = ? AND account = 'real' AND skipped = 1 ORDER BY id DESC LIMIT 1").get(wallet) as { text: string } | undefined)?.text,
+    /** Its trade closed, an hour ago. */
+    itsOver: async () => {
+      await real.closePosition(wallet, 'SOL')
+      db().prepare("UPDATE live_orders SET closed_at = at + 60, exit = 0, pnl = 0, close_reason = 'closed', at = at - 3600 WHERE wallet = ? AND id > ? AND reduce_only = 0 AND closed_at IS NULL").run(wallet, first)
+      db().prepare('UPDATE live_orders SET closed_at = closed_at - 3600 WHERE wallet = ? AND id > ? AND closed_at > at + 3000').run(wallet, first)
+    },
+    end: async () => {
+      mark = String(MARK)
+      delete process.env.ANTHROPIC_API_KEY
+      verdictDeps.callTrade = callTrade
+      real.setAgentMode(wallet, 'off')
+      db().prepare('DELETE FROM agent_verdicts WHERE wallet = ?').run(wallet)
+      db().prepare('DELETE FROM live_proposals WHERE wallet = ?').run(wallet)
+      db().prepare('DELETE FROM live_orders WHERE id > ?').run(first)
+      db().prepare('UPDATE agents SET learned = ? WHERE wallet = ?').run(learned, wallet)
+      await pacPrices(-Infinity)
+    },
+  }
+  verdictDeps.callTrade = async () => (x.asked++, x.to === Number(mark) ? null : await x.goes(x.to), { take: true, why: 'The trend is up.' })
+  x.give()
+  return x
+}
+
+test('a stop the chart sets goes in at that price, whatever the price does while Claude thinks; what it puts in goes by the way to it', async () => {
+  const x = byTheChart(10)
+  const { its, orders } = x
+  try {
+    // Asked first: the question holds that stop, and a take profit twice as far.
+    unlock('ask')
+    x.afresh()
+    assert.deepEqual(await real.liveTick(), { placed: 0, proposed: 1 })
+    const [p] = (await real.realView(wallet)).proposals
+    assert.equal(p.stop, its)
+    assert.ok(Math.abs(p.target! / MARK - 1 - 2 * (1 - its / MARK)) < 0.0004, `${p.target}`)
+    // Your yes comes later, and the price is somewhere else by then: the stop you were shown is the one that goes in.
+    await x.goes(70.4)
+    await real.answerProposal(wallet, p.id, 'place')
+    assert.equal(orders().at(-1)!.stop_loss.stop_price, its.toFixed(2))
+    await x.itsOver()
+    await x.goes(MARK)
+
+    // On its own, and the price rises meanwhile: the stop stays, and the take profit goes by the way to it now.
+    unlock('auto')
+    x.afresh()
+    x.to = 71.05
+    assert.deepEqual(await real.liveTick(), { placed: 1, proposed: 0 })
+    const o = orders().at(-1)!
+    assert.equal(o.stop_loss.stop_price, its.toFixed(2))
+    assert.ok(Math.abs(Number(o.take_profit.stop_price) / 71.05 - 1 - 2 * (1 - its / 71.05)) < 0.0004, o.take_profit.stop_price)
+    assert.equal(Number((db().prepare('SELECT stop FROM live_orders WHERE wallet = ? AND reduce_only = 0 ORDER BY id DESC LIMIT 1').get(wallet) as { stop: string }).stop), its)
+    await x.itsOver()
+
+    // Through it meanwhile: nothing is sent, and it says why.
+    await x.goes(MARK)
+    x.afresh()
+    const n = orders().length
+    x.to = Number((its - 0.05).toFixed(2))
+    assert.deepEqual(await real.liveTick(), { placed: 0, proposed: 0 })
+    assert.equal(orders().length, n)
+    assert.equal(x.saidNo(), 'I passed on SOL: price is under where its stop would be.')
+
+    // Further than it goes: no question to Claude either.
+    await x.goes(MARK)
+    x.to = MARK
+    x.afresh()
+    x.give({ stopPct: 0.01 })
+    x.asked = 0
+    assert.deepEqual(await real.liveTick(), { placed: 0, proposed: 0 })
+    assert.deepEqual([x.asked, orders().length], [0, n])
+    assert.match(x.saidNo()!, /^I passed on SOL: its stop would be 1\.\d+% away, and it goes up to 1%\.$/)
+  } finally {
+    await x.end()
+  }
+})
+
+test('your limit a trade sizes it by the way to its own stop, and a price that ticks on before the order is built still fits', async () => {
+  const x = byTheChart(30)
+  const was = account
+  const { mine } = db().prepare('SELECT mine FROM live_accounts WHERE wallet = ?').get(wallet) as { mine: string | null }
+  // 2% of $100 is the most one trade may lose, and a stop some 3.5% away uses it up.
+  account = { ...account!, balance: '100', account_equity: '100', available_to_spend: '100', available_to_withdraw: '100' }
+  db().prepare('UPDATE live_accounts SET mine = NULL WHERE wallet = ?').run(wallet)
+  const { lossAtStop } = await import('../lib/live/limits')
+  try {
+    unlock('ask')
+    x.afresh()
+    assert.deepEqual(await real.liveTick(), { placed: 0, proposed: 1 })
+    const [p] = (await real.realView(wallet)).proposals
+    assert.equal(p.stop, x.its)
+    assert.ok(p.worstUsd > 1.9 && p.worstUsd <= 2.005, `${p.worstUsd}`)
+    await real.answerProposal(wallet, p.id, 'skip')
+    db().prepare('DELETE FROM live_proposals WHERE wallet = ?').run(wallet)
+
+    unlock('auto')
+    const says = verdictDeps.callTrade
+    verdictDeps.callTrade = async (...a) => {
+      const yes = await says(...a)
+      // It reads the price once more after this, and the order is built at the one after that: a hair further on.
+      const prices = await pacPrices(60_000)
+      const get = prices.get.bind(prices)
+      let reads = 0
+      prices.get = k => ((q => q && (reads++ ? { ...q, mark: q.mark * 1.0008 } : q))(get(k)))
+      return yes
+    }
+    for (const to of [71.05, 71.12, 71.2, 71.3]) {
+      await x.goes(MARK)
+      x.afresh()
+      x.to = to
+      assert.deepEqual(await real.liveTick(), { placed: 1, proposed: 0 }, `${to}: ${x.saidNo()}`)
+      const o = x.orders().at(-1)!
+      const at = to * 1.0008
+      assert.equal(o.stop_loss.stop_price, x.its.toFixed(2))
+      const lose = lossAtStop(Number(o.amount) * at, 1 - x.its / at, 0.0004)
+      assert.ok(lose > 1.85 && lose <= 2.005, `${to}: ${lose}`)
+      await x.itsOver()
+    }
+  } finally {
+    account = was
+    db().prepare('UPDATE live_accounts SET mine = ? WHERE wallet = ?').run(mine, wallet)
+    await x.end()
   }
 })
 

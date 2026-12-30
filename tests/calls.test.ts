@@ -51,7 +51,7 @@ const { verdictDeps } = await import('../lib/agent/verdict')
 const trader = await import('../lib/agent/trader')
 const { stepsOf } = await import('../lib/agent/steps')
 const { leastMargin } = await import('../lib/live/limits')
-const { pacMarkets } = await import('../lib/markets/pacifica')
+const { pacMarkets, pacPrices } = await import('../lib/markets/pacifica')
 
 // Its strategy, from your trades: 10% of the account, 5×, a 2% stop.
 const strategy = { markets: [{ id: 'pac-SOL', symbol: 'SOL', maxLeverage: 20 }], sides: ['long'], withTrendOnly: false, entry: 'trend', maxMove1h: 0.03, leverage: 5, marginPct: 0.1, stopPct: 0.02, targetPct: 0.04, cooldownMin: 30, maxPerDay: 3, rules: [], by: 'claude' }
@@ -180,6 +180,62 @@ test('a practice trade on a pair the exchange has dropped ends at its last price
   trader.afterClose(closed)
   assert.ok(stepsOf(w).some(s => /^Pacifica doesn’t list GONE any more, so my GONE long practice trade ended at its last price: \+\$2\.9\d\.$/.test(s.text)), stepsOf(w).map(s => s.text).join(' | '))
   assert.equal(await endIfDelisted(closed), null)
+})
+
+test('a stop the chart sets: a call has it there, is sized by the way to it, and passes when that’s too far or the price went through it', async () => {
+  const given = (w: string, stop: object, stopPct = 0.08) => db().prepare('UPDATE agents SET learned = ? WHERE wallet = ?').run(JSON.stringify({ trades: 5, wins: 3, pnl: 4, best: [], mistakes: [], strategy: { ...strategy, stopPct, targetPct: 0.16, own: { stop } }, needed: 0 }), w)
+  const H1 = 3_600_000
+  const hour = Math.floor(candles.at(-1)!.t / H1) * H1
+  /** Under the lowest of the last ten hours that have closed. */
+  const its = Math.min(...candles.filter(c => c.t >= hour - 10 * H1 && c.t < hour).map(c => c.l)) * 0.999
+  const swing = { long: { of: 'lowest', tf: '1h', n: 10 }, pad: 0.1, r: 2 }
+  const w = 'CallsChart1111111111111111111111111111111111'
+  // At the furthest it goes, $30 couldn't have the smallest order. At its own stop it can.
+  agent(w, 30)
+  given(w, swing)
+  let told: { targetPct?: number; stopPct?: number } = {}
+  const says = verdictDeps.callTrade
+  verdictDeps.callTrade = async (...a) => ((told = (a[0] as { strategy: typeof told }).strategy), says(...a))
+  try {
+    assert.equal(await trader.agentTick(w), 1)
+  } finally {
+    verdictDeps.callTrade = says
+  }
+  const [p] = positionsOf(w, 'agent', 'open')
+  const away = 1 - its / MARK
+  assert.ok(away > 0.01 && away < 0.02, `${away}`)
+  assert.ok(Math.abs(p.stop! / its - 1) < 1e-9, `${p.stop} is not ${its}`)
+  assert.ok(Math.abs(p.target! / (MARK * (1 + 2 * away)) - 1) < 1e-9)
+  assert.deepEqual([told.stopPct, told.targetPct], [Number(away.toFixed(4)), Number((2 * away).toFixed(4))], 'Claude hears this trade’s own')
+
+  // A hundred hours back is further than it goes.
+  const far = 'CallsFar111111111111111111111111111111111111'
+  agent(far, 1000)
+  given(far, { ...swing, long: { of: 'lowest', tf: '1h', n: 100 } }, 0.02)
+  const before = asked
+  assert.deepEqual([await trader.agentTick(far), await trader.agentTick(far)], [0, 0])
+  assert.equal(asked, before, 'no Claude for a trade that has nowhere to put its stop')
+  assert.equal(passes(far).length, 1, 'once per setup each half hour')
+  assert.match(passes(far)[0].text, /^I passed on SOL: its stop would be \d+(\.\d+)?% away, and it goes up to 2%\.$/)
+
+  // The price goes through it while Claude is thinking.
+  const late = 'CallsThrough11111111111111111111111111111111'
+  agent(late, 1000)
+  given(late, swing)
+  verdictDeps.callTrade = async (...a) => {
+    price = its * 0.999
+    await pacPrices(-Infinity)
+    return says(...a)
+  }
+  try {
+    assert.equal(await trader.agentTick(late), 0)
+  } finally {
+    verdictDeps.callTrade = says
+    price = MARK
+    await pacPrices(-Infinity)
+  }
+  assert.equal(positionsOf(late, 'agent', 'open').length, 0)
+  assert.ok(passes(late).some(x => x.text === 'I passed on SOL: price is under where its stop would be.'), passes(late).map(x => x.text).join(' | '))
 })
 
 test('on $30 a call is Pacifica’s smallest SOL order, as its real trade would be', async () => {

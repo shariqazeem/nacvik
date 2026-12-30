@@ -1,6 +1,7 @@
 import { db, keeps, now } from '@/lib/db'
 import type { Strategy } from './learn'
 import type { Change, Found } from './adapt'
+import { withEnds } from './chartstop'
 import { AGENT_LIMITS } from './limits'
 
 /**
@@ -61,5 +62,5 @@ export function withTaken(s: Strategy, t: Pick<Taken, 'change'> | null): Strateg
   if (!t) return s
   const c = t.change
   const clamp = (x: number, [lo, hi]: readonly [number, number]) => Math.min(hi, Math.max(lo, x))
-  return { ...s, sides: c.sides.length ? c.sides : s.sides, entry: c.entry, withTrendOnly: c.withTrendOnly, stopPct: clamp(c.stopPct, AGENT_LIMITS.stopPct), targetPct: clamp(c.targetPct, AGENT_LIMITS.targetPct) }
+  return { ...s, sides: c.sides.length ? c.sides : s.sides, entry: c.entry, withTrendOnly: c.withTrendOnly, ...withEnds(s, { ...c, stopPct: clamp(c.stopPct, AGENT_LIMITS.stopPct), targetPct: clamp(c.targetPct, AGENT_LIMITS.targetPct) }) }
 }

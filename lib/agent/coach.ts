@@ -13,7 +13,7 @@ import { takenOf, withTaken } from './change'
 import type { Change } from './adapt'
 import { countAfter, editOf, sameEdit } from './edit'
 import { inheritedOf, tradesBy } from './inherit'
-import { CHANGED_BY, inWords, restated, rewritten, type Step } from './lines'
+import { CHANGED_BY, inWords, restated, rewritten, SAYS, type Step } from './lines'
 import { practiceFrom } from './pairs'
 import { diffRules } from './proven'
 import { countChange, countsFor, type Count, type CountsFor } from './since'
@@ -288,7 +288,7 @@ export function rulesFor(wallet: string, s: Strategy | null, strategyAt: number)
     if (!has.has('trend') && (s.withTrendOnly || now.withTrendOnly || switched.has('trend'))) theirs.push(trades('trend', 'Trade with the 1-hour trend.', 'trend', { active: now.withTrendOnly, ...(now.withTrendOnly && !s.withTrendOnly && !switched.get('trend') ? setBy(false, true) : {}) }))
     if (!has.has('leverage')) theirs.push(trades('leverage', `${s.leverage}× or less.`, 'leverage', { value: s.leverage }))
     if (!has.has('wait-after-loss')) theirs.push(trades('wait-after-loss', waitText(s.cooldownMin), 'wait', { value: s.cooldownMin }))
-    if (!has.has('stop')) theirs.push(trades('stop', `A stop loss on every trade, about ${pct(now.stopPct, { dp: 1 })} away.`, 'stop', { active: true, locked: true, ...setBy(now.stopPct === s.stopPct, edit != null && now.stopPct === withTaken(s, edit).stopPct) }))
+    if (!has.has('stop')) theirs.push(trades('stop', now.own?.stop ? SAYS.stop(now) : `A stop loss on every trade, about ${pct(now.stopPct, { dp: 1 })} away.`, 'stop', { active: true, locked: true, ...setBy(now.stopPct === s.stopPct, edit != null && now.stopPct === withTaken(s, edit).stopPct) }))
     // The rules that remove the costliest habits first.
     theirs.sort((a, b) => (a.impact ?? 0) - (b.impact ?? 0))
     out.push(...theirs)
@@ -403,7 +403,11 @@ export function coached(wallet: string, s: Strategy, account: Account, o: { take
     const stopMax = said(on.get('stop-max'))
     if (stopMax?.value != null) n.stopPct = Math.max(AGENT_LIMITS.stopPct[0], Math.min(n.stopPct, stopMax.value))
     const fees = said(on.get('fees'))
-    if (fees?.value != null) n.targetPct = Math.max(n.targetPct, feesTarget(fees.value))
+    if (fees?.value != null) {
+      n.targetPct = Math.max(n.targetPct, feesTarget(fees.value))
+      // One that goes by its stop is never nearer than that either.
+      if (n.own?.stop?.r) n.own = { ...n.own, stop: { ...n.own.stop, least: Math.max(n.own.stop.least ?? 0, feesTarget(fees.value)) } }
+    }
     return n
   }
   let out = lay(s)

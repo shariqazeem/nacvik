@@ -15,7 +15,7 @@ const MOST = 8
 const crosses = (c: OwnCond) => c.is === 'crosses-above' || c.is === 'crosses-below'
 
 /** `signal`: what it goes in on. That's looked at only when nothing beside it is to blame. `c`: the one condition it is, when it's one. */
-export type Part = { words: string; s: Strategy; signal: boolean; c?: OwnCond }
+export type Part = { words: string; s: Strategy; signal: boolean; c?: OwnCond; more?: string }
 
 /** The same list with one condition less. A list left empty goes: nothing would be left to go in on, or to hold beside another way in. */
 const less = (lists: OwnSide, i: number, j: number): OwnSide | undefined => {
@@ -49,6 +49,7 @@ export function partsOf(s: Strategy): Part[] {
       if (days) out.push({ words: `“only ${days}”`, s: { ...s, own: { ...own, days: undefined } }, signal: false })
     }
   }
+  if (own?.stop) out.push({ words: `“${SAYS.stop(s).replace(/^S/, 's').replace(/[.]$/, '')}”`, s: { ...s, own: { ...own, stop: undefined } }, signal: false, more: 'It was further away each time, or the price had passed it.' })
   if (s.withTrendOnly && s.entry !== 'trend') out.push({ words: `“${SAYS.trend({ withTrendOnly: true }).replace(/^O/, 'o').replace(/[.]$/, '')}”`, s: { ...s, withTrendOnly: false }, signal: false })
   return out
 }
@@ -98,7 +99,7 @@ export async function heldBack(o: PastIn, all: Part[] = partsOf(o.s)): Promise<s
       const trades = run.trades + run.open
       if (trades && trades > (best?.trades ?? 0)) best = { part, trades }
     }
-    if (best) return [`Without ${best.part.words} it would have found ${best.trades === 1 ? 'one' : best.trades}.`, best.part.c && nearest(best.part.c, o)].filter(Boolean).join(' ')
+    if (best) return [`Without ${best.part.words} it would have found ${best.trades === 1 ? 'one' : best.trades}.`, best.part.more ?? (best.part.c && nearest(best.part.c, o))].filter(Boolean).join(' ')
   }
   return null
 }

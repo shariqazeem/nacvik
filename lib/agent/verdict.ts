@@ -80,6 +80,8 @@ export type VerdictAsk = {
   /** Your rules in force, in words. */
   rules: string[]
   read: MarketRead
+  /** How far this trade's own stop and take profit are, as shares of the price: the strategy's, but for a stop the chart sets. */
+  lines?: { stopPct: number; targetPct: number }
   mark: number
   recentTrades: unknown
   money: unknown
@@ -91,6 +93,7 @@ export type VerdictAsk = {
  * is remembered, so the next look asks again. A spent budget stops a remembered yes too, and says so once
  * a day in the log.
  */
+const r4 = (x: number) => Number(x.toFixed(4))
 export async function verdictFor(o: VerdictAsk): Promise<Verdict | null> {
   if (!claudeOn()) return null
   const left = leftAlone(o.wallet, o.symbol, o.side)
@@ -119,7 +122,7 @@ export async function verdictFor(o: VerdictAsk): Promise<Verdict | null> {
   const given = s.by === 'you' ? givenOf(o.wallet) : null
   if (purse === 'practice') countPractice(o.wallet)
   const v = await verdictDeps.callTrade({
-    strategy: { ...(given ? { inMyWords: given.words, cantCheck: given.leftOut.map(l => l.what) } : {}), headline: s.headline, rules: s.lines?.map(l => l.text) ?? s.rules, sides: s.sides, entry: s.entry, withTrendOnly: s.withTrendOnly, leverage: s.leverage, stopPct: s.stopPct, targetPct: s.targetPct },
+    strategy: { ...(given ? { inMyWords: given.words, cantCheck: given.leftOut.map(l => l.what) } : {}), headline: s.headline, rules: s.lines?.map(l => l.text) ?? s.rules, sides: s.sides, entry: s.entry, withTrendOnly: s.withTrendOnly, leverage: s.leverage, stopPct: r4(o.lines?.stopPct ?? s.stopPct), targetPct: r4(o.lines?.targetPct ?? s.targetPct) },
     yourCorrections: o.rules,
     setup: { market: o.symbol, side: o.side, found: o.found, account: o.account === 'real' ? 'real USDC' : 'a call: no money, live prices' },
     read: { ...o.read, own: undefined },

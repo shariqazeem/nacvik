@@ -3,7 +3,7 @@ import { andList } from '@/lib/client/format'
 import { PROVE_TRADES } from './readiness'
 import { step } from './steps'
 import type { Strategy } from './learn'
-import { onlyStops, ownSig } from './own'
+import { onlyStops, ownSig, stopWords, timesWords } from './own'
 import { wayIn, wayOwn } from './ways'
 
 /**
@@ -44,6 +44,13 @@ const money = (x: number) => `${x < 0 ? '−' : '+'}$${Math.abs(x).toFixed(2)}`
 const apart = (a: number, b: number) => Math.abs(a - b) > Math.max(1e-9, 0.25 * Math.max(Math.abs(a), Math.abs(b)))
 const symbols = (s: Strategy) => new Set(s.markets.map(m => m.symbol))
 
+/** Its conditions without its stop, which is a rule of its own. */
+const conds = (s: Strategy) => ownSig(s.own && { ...s.own, stop: undefined })
+const NONE = ownSig({})
+const placeSig = (s: Strategy) => ownSig({ stop: s.own?.stop && { ...s.own.stop, r: undefined, least: undefined } })
+const stopSaid = (s: Strategy) => `stop ${s.own?.stop ? stopWords(s.own.stop, s.sides) : pc(s.stopPct)}`
+const targetSaid = (s: Strategy) => `take profit ${s.own?.stop?.r ? timesWords(s.own.stop.r) : pc(s.targetPct)}`
+
 export type Diff = { key: string; safer: boolean; words: string }
 
 /** What changed from the kept rules `a` to the rules now `b`, each marked safer or not, in the editor's words. */
@@ -54,10 +61,12 @@ export function diffRules(a: Strategy, b: Strategy): Diff[] {
   if (sa.size !== sb.size || [...sb].some(x => !sa.has(x))) out.push({ key: 'sides', safer: [...sb].every(x => sa.has(x)), words: way(b.sides) })
   if (a.entry !== b.entry) out.push({ key: 'entry', safer: false, words: wayIn(b.entry) })
   else if (wayOwn(a) !== wayOwn(b)) out.push({ key: 'entry-own', safer: false, words: wayOwn(b) })
-  if (ownSig(a.own) !== ownSig(b.own)) out.push({ key: 'own', safer: false, words: b.own ? 'other conditions' : 'none of its conditions' })
+  if (conds(a) !== conds(b)) out.push({ key: 'own', safer: false, words: b.own && conds(b) !== NONE ? 'other conditions' : 'none of its conditions' })
   if (a.withTrendOnly !== b.withTrendOnly) out.push({ key: 'trend', safer: b.withTrendOnly, words: b.withTrendOnly ? 'only with the 1-hour trend' : 'with or against the 1-hour trend' })
-  if (apart(a.stopPct, b.stopPct)) out.push({ key: 'stop', safer: b.stopPct < a.stopPct, words: `stop ${pc(b.stopPct)}` })
-  if (apart(a.targetPct, b.targetPct)) out.push({ key: 'target', safer: false, words: `take profit ${pc(b.targetPct)}` })
+  // Set by the chart it stands somewhere else, however far either of them goes.
+  const placed = placeSig(a) !== placeSig(b)
+  if (placed || apart(a.stopPct, b.stopPct)) out.push({ key: 'stop', safer: !placed && b.stopPct < a.stopPct, words: stopSaid(b) })
+  if (a.own?.stop?.r !== b.own?.stop?.r || (!b.own?.stop?.r && apart(a.targetPct, b.targetPct))) out.push({ key: 'target', safer: false, words: targetSaid(b) })
   if (a.leverage !== b.leverage) out.push({ key: 'leverage', safer: b.leverage < a.leverage, words: `${b.leverage}×` })
   if (apart(a.marginPct, b.marginPct)) out.push({ key: 'size', safer: b.marginPct < a.marginPct, words: `${pc(b.marginPct)} of the account a trade` })
   if (a.maxPerDay !== b.maxPerDay) out.push({ key: 'perDay', safer: b.maxPerDay < a.maxPerDay, words: `${b.maxPerDay} trade${b.maxPerDay === 1 ? '' : 's'} a day` })
@@ -99,10 +108,10 @@ const KEPT: Record<string, (k: Strategy) => string> = {
   sides: k => way(k.sides),
   entry: k => wayIn(k.entry),
   'entry-own': k => wayOwn(k),
-  own: k => (k.own ? 'the conditions it had' : 'none of its conditions'),
+  own: k => (k.own && conds(k) !== NONE ? 'the conditions it had' : 'none of its conditions'),
   trend: k => (k.withTrendOnly ? 'only with the 1-hour trend' : 'with or against the 1-hour trend'),
-  stop: k => `stop ${pc(k.stopPct)}`,
-  target: k => `take profit ${pc(k.targetPct)}`,
+  stop: stopSaid,
+  target: targetSaid,
   leverage: k => `${k.leverage}×`,
   size: k => `${pc(k.marginPct)} of the account a trade`,
   perDay: k => `${k.maxPerDay} trade${k.maxPerDay === 1 ? '' : 's'} a day`,

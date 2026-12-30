@@ -1,4 +1,5 @@
 import type { Side } from '@/lib/practice/math'
+import { linesFor } from './chartstop'
 import { bare, decide, waitsFor } from './decide'
 import type { Strategy } from './learn'
 import type { MarketRead } from './market-read'
@@ -24,7 +25,9 @@ export function waitOf(s: Strategy, r: MarketRead, side: Side, symbol: string): 
   const long = side === 'long'
   const over = long ? 'over' : 'under'
   const wait = (here: string, on: string, by: number): Wait => ({ side, here, on, by })
-  if (decide({ ...s, sides: [side] }, r)) return wait('It fits its rules right now', `${symbol} fits its rules right now.`, -1)
+  const its = decide({ ...s, sides: [side] }, r) && linesFor(s, r, side, r.price)
+  if (its && 'no' in its) return wait(begin(its.no.replace(/\.$/, '')), `On ${symbol} ${its.no}`, FAR)
+  if (its) return wait('It fits its rules right now', `${symbol} fits its rules right now.`, -1)
 
   // What stands in front, in the order it decides.
   if (s.withTrendOnly && r.trend !== (long ? 'up' : 'down')) {

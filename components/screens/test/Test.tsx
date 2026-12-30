@@ -91,7 +91,7 @@ export function Test() {
 
       <section className="places" aria-label="Its trades, and where it stops">
         <div ref={places}>
-          <Places ten={ten} lose={lose} words={lose == null ? null : open ? `At its stop, ${usd(lose, { sign: true })}` : `One trade loses ${usd(-lose)} at its stop`} />
+          <Places ten={ten} lose={lose} words={lose == null ? null : open ? `At its stop, ${usd(lose, { sign: true })}` : `One trade loses ${p?.upTo ? 'up to ' : ''}${usd(-lose)} at its stop`} />
         </div>
       </section>
 

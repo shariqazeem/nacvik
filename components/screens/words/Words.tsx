@@ -239,7 +239,7 @@ function Say({ w, free, onSend }: { w: ReturnType<typeof useWords>; free: boolea
 const PLACE = 'Say how you trade.'
 
 /** The long ones stand in full beside their note already, in large. */
-const SHORT: Record<string, string> = { entry: 'When it goes in', beside: 'When it goes in', leave: 'When it closes' }
+const SHORT: Record<string, string> = { entry: 'When it goes in', beside: 'When it goes in', leave: 'When it closes', stop: 'Its stop' }
 /** Where it couldn't do just what you said, and what it left out. */
 function Notes({ read }: { read: Read }) {
   const noted = read.rules.filter(r => r.note)
@@ -248,7 +248,7 @@ function Notes({ read }: { read: Read }) {
     <ul className="notes whose">
       {noted.map(r => (
         <li key={r.key}>
-          <b>{SHORT[r.key] ?? r.text.replace(/[.]$/, '')}</b> <span>{r.note}</span>
+          <b>{(r.text.length > 36 && SHORT[r.key]) || r.text.replace(/[.]$/, '')}</b> <span>{r.note}</span>
         </li>
       ))}
       {read.leftOut.map(x => (

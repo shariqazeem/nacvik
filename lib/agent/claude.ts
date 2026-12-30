@@ -126,7 +126,7 @@ export const WordsDraft = z.object({
   ok: z.boolean().describe('true when my words say when to go in. false when they don\'t describe a way to trade.'),
   ask: z.string().describe('When ok is false: one short sentence telling me what to add, under 110 characters. Empty when ok is true.'),
   headline: z.string().describe('My strategy in one plain sentence, under 100 characters, as I said it. No numbers I didn\'t give, and nothing that is in leftOut.'),
-  chart: z.enum(['named', 'not named']).describe('not named: `conditions` stand on the chart I have open, because my words name none for any of them. named: they do for at least one, or there are no conditions.'),
+  chart: z.enum(['named', 'not named']).describe('not named: `conditions` and `stops` stand on the chart I have open, because my words name none for any of them. named: they do for at least one, or there are none of either.'),
   entry: z.enum([...WAYS, 'own']).describe(`What finds the setups. ${WAYS_TOLD} Pick one of these four, all on 15-minute candles, only when my words mean just that. own: my words name anything else, so \`conditions\` is the way in.`),
   entryIs: z.enum(['what I said', 'the closest']).describe('the closest: my words name a way in that neither the four nor `conditions` can say (a pattern that takes an eye, the order book), so entry is only the nearest to it. Say what it does instead in leftOut.'),
   conditions: z
@@ -148,6 +148,18 @@ export const WordsDraft = z.object({
       }),
     )
     .describe('Everything my words say must be true to go in, one by one, all of them together, and what they say closes the trade again. With own the ones for going in are the way in: it goes in once, on the candle where the last of them becomes true. With one of the four, only what must be true beside it. Empty when there is nothing.'),
+  stops: z
+    .array(
+      z.object({
+        side: z.enum(['long', 'short']).describe('The side of the trade it is the stop of.'),
+        said: z.string().describe('The words of mine it comes from, 2 to 8 of them.'),
+        at: Reads.describe('The place on the chart, or atr for so many ATR away. nothing for the support or resistance it goes in at.'),
+        times: z.number().describe('For atr, how many: 1.5 for "1.5 ATR". 1 for everything else.'),
+        beyond: z.number().describe('How far past that place, when I say it: 0.5 for "half a percent under the low" and for "half an ATR under it". 0 when I don\'t.'),
+        beyondIs: z.enum(['percent', 'atr', 'not said']),
+      }),
+    )
+    .describe('My stop when my words put it on the chart ("under the last low", "at the 21 EMA", "1.5 ATR"), one for each side they give it for. Empty when it\'s only a percent, or I gave none.'),
   hours: z.array(z.number()).describe('The hours it may go in, from and to, in UTC: [8, 16], or [13.5, 20] from 13:30. Over midnight is fine. Two stretches, one after the other: [8, 11, 13, 16]. For one moment of the day ("buy at 13:30"), that quarter of an hour: [13.5, 13.75]. Empty when I named none.'),
   days: z.array(z.number()).describe('The days it may go in, 0 for Sunday to 6 for Saturday. Empty when I named none.'),
   sides: z.array(z.enum(['long', 'short'])).describe('The sides my words give: buy is long, sell short or fade a rally is short. Both when I gave both, or neither.'),
@@ -156,7 +168,7 @@ export const WordsDraft = z.object({
   numbers: z
     .array(z.object({ field: z.enum(SAID), value: z.number() }))
     .describe(
-      'Only the numbers my words give, each once. stopPct and takeProfitPct: percent from the entry, 1.5 for 1.5%. takeProfitR: the take profit as a multiple of the stop, 3 for 3R, for 1:3 and for three times the stop. leverage: 3 for 3×. marginPct: percent of the balance a trade. waitMinutes: the wait after a losing trade. tradesADay: the most trades a day. rsi: with reversal, the RSI it turns from. hours: with breakout, how far back it looks, 24 for a day. fastMovePct: skip a pair that moved more than this percent in the last hour. closeAfterMinutes: the longest it holds a trade, 240 for 4 hours, 1440 for a day. closeAtHour: the time of day it closes what is open, in UTC, 20 for 20:00 and 13.5 for 13:30; 24 for the end of the day.',
+      'Only the numbers my words give, each once. stopPct and takeProfitPct: percent from the entry, 1.5 for 1.5%. With a stop in `stops`, stopPct is only the furthest I let it be ("under the low, 3% at most"). takeProfitR: the take profit as a multiple of the stop, 3 for 3R, for 1:3 and for three times the stop. leverage: 3 for 3×. marginPct: percent of the balance a trade. waitMinutes: the wait after a losing trade. tradesADay: the most trades a day. rsi: with reversal, the RSI it turns from. hours: with breakout, how far back it looks, 24 for a day. fastMovePct: skip a pair that moved more than this percent in the last hour. closeAfterMinutes: the longest it holds a trade, 240 for 4 hours, 1440 for a day. closeAtHour: the time of day it closes what is open, in UTC, 20 for 20:00 and 13.5 for 13:30; 24 for the end of the day.',
     ),
   leftOut: z
     .array(
@@ -169,8 +181,8 @@ export const WordsDraft = z.object({
 })
 type Drafted = z.infer<typeof WordsDraft>
 type Late = 'when' | 'back' | 'event'
-/** One read before it was asked which chart they were on has no `chart`, and one from before it could look back says nothing of when. */
-export type WordsDraft = Omit<Drafted, 'chart' | 'conditions'> & { chart?: 'named' | 'not named'; conditions: (Omit<Drafted['conditions'][number], Late> & Partial<Pick<Drafted['conditions'][number], Late>>)[] }
+/** One read before it was asked which chart they were on has no `chart`, one from before it could look back says nothing of when, and one from before the chart could set a stop has no `stops`. */
+export type WordsDraft = Omit<Drafted, 'chart' | 'conditions' | 'stops'> & { chart?: 'named' | 'not named'; stops?: Drafted['stops']; conditions: (Omit<Drafted['conditions'][number], Late> & Partial<Pick<Drafted['conditions'][number], Late>>)[] }
 
 /** What a condition can read, and how my words become one: as ./ownread.ts works each of them out. */
 const READS_TOLD = `What you can read when you trade it: every pair on the list below, and the closed candles of its own 15-minute, 1-hour, 4-hour and daily charts.
@@ -185,7 +197,7 @@ const READS_TOLD = `What you can read when you trade it: every pair on the list 
 - atr (14): a usual candle's range, in percent of the price. volume: a candle's own. volume-average: of so many candles before it (20). Volume is only held against its average.
 - number.
 What you can't: other pairs, charts of other lengths (5 minutes, weekly), the order book, trades one by one, funding, open interest, news, how a coin is talked about, or a pattern that takes an eye (a flag, a head and shoulders, a trend line). A pattern that open, high, low and close say exactly is conditions: a candle that closed up is close above open; an engulfing candle is that, and the candle before closed down, and close above the open of the candle before.
-A trade has one entry, one stop and one take profit, each a percent of the price. What closes it before those is conditions for leaving, and the two times in numbers. Never read a way out as a way in: "sell when RSI is over 70" after a buy closes the long, and is no short. When I say it as a trade of its own ("and short when it crosses back down"), it is one. A level I name as the target, like the middle band or yesterday's high, is a way out as well: for a long, price goes above it. What you can't do goes in leftOut: moving a stop, trailing it, closing part of a trade, adding to one, and a stop set by a candle or by atr.
+A trade has one entry, one stop and one take profit. The stop is a percent of the price or a place on the chart; the take profit is a percent, or so many times the stop. What closes it before those is conditions for leaving, and the two times in numbers. Never read a way out as a way in: "sell when RSI is over 70" after a buy closes the long, and is no short. When I say it as a trade of its own ("and short when it crosses back down"), it is one. A level I name as the target, like the middle band or yesterday's high, is a way out as well: for a long, price goes above it. What you can't do goes in leftOut: moving a stop, trailing it, closing part of a trade, and adding to one.
 
 How words become conditions:
 - The chart I name holds for all of them, price too, until I name another. When I name none, they're on the chart I have open. For "on the 1-hour chart, price above the 200 EMA", both the close and the ema are on 1h.
@@ -194,6 +206,7 @@ How words become conditions:
 - What came before the candle it goes in on says so in \`when\`. "RSI was oversold in the last 5 candles" is lately, 5 back. "A golden cross, then a pullback to the 50", "after a sweep of the low", "once it has broken out, buy the retest": what happened first is first, what comes last is now. A wick under a low and a close back above it on the same candle are one event. When nothing says that one came before the other, both are now.
 - "And the other way round for shorts" is every condition turned over: above and below, 30 and 70, high and low. When I name one side only, there are conditions for that side only.
 - For leaving it is the same: it closes on the candle where the last of them becomes true. "When RSI goes over 70" is a crossing, "while" and "once it is" are above or below. Whatever undoes the way in ("until it crosses back") is the opposite crossing, for leaving.
+- A stop on the chart goes in \`stops\`, never in conditions. "Under the last low", "the swing low", "the recent low", "the sweep" is lowest, of as many candles as I say. "Under the candle", "under its wick" is low: the candle it goes in on, or the one before with ago 1. "The other side of the range" is lowest or highest of as many candles as the range has. An average, a band, Supertrend, the cloud, VWAP, yesterday's low or a price in dollars is that value. "Under support", "below the level I buy at" is nothing. For a short it's all turned over: the high, the band above, the resistance. The middle of a range, or a place that takes an eye, goes in leftOut. "Out when it closes under the 21 EMA" waits for a close: that's a condition for leaving.
 - Give only what I said, and each condition once for every side and every \`either\` it holds for: a filter I don't tie to one side is there for long and for short, and one that holds whichever signal comes is in each of them.`
 
 /** Whose clock a time of day is on. A part of the day has hours only on a clock somebody knows. */

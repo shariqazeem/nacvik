@@ -228,13 +228,15 @@ let wrong: string[] = []
 let worth: { at: number; made: number }[] = []
 /** When a stop last moved. */
 let movedAt = 0
-const seen = { left: 0, even: 0, pieces: 0, halves: 0, slow: 0, shared: 0, guessed: 0, crossed: 0, sold: 0, turning: 0, two: 0, placed: 0, unanswered: 0, neverFilled: 0, partial: 0, yours: 0, added: 0, between: 0, race: 0, nostop: 0, quiet: 0, blind: 0, tests: 0, stops: 0, reopened: 0, late: 0, waiting: 0, midnight: 0, limits: 0, stopped: 0, again: 0, yes: 0, unclosed: 0, moved: 0, dayStops: 0, evening: 0, lines: 0, further: 0, stayed: 0, ruled: 0, wentOn: 0, waysChanged: 0, rested: 0, restParts: 0, restCrossed: 0, restBack: 0, restLines: 0, restTarget: 0, restLost: 0, restGhost: 0, restHeld: 0, restOver: 0, restKey: 0, restKeyed: 0 }
+const seen = { left: 0, even: 0, pieces: 0, halves: 0, slow: 0, shared: 0, guessed: 0, crossed: 0, sold: 0, turning: 0, two: 0, placed: 0, unanswered: 0, neverFilled: 0, partial: 0, yours: 0, added: 0, between: 0, race: 0, nostop: 0, quiet: 0, blind: 0, tests: 0, stops: 0, reopened: 0, late: 0, waiting: 0, midnight: 0, limits: 0, stopped: 0, again: 0, yes: 0, unclosed: 0, moved: 0, dayStops: 0, evening: 0, lines: 0, further: 0, stayed: 0, ruled: 0, wentOn: 0, waysChanged: 0, byChart: 0, rested: 0, restParts: 0, restCrossed: 0, restBack: 0, restLines: 0, restTarget: 0, restLost: 0, restGhost: 0, restHeld: 0, restOver: 0, restKey: 0, restKeyed: 0 }
 /** How long positions from your orders at a price stood without a stop (ms): with nothing in the way of one, and else. */
 const bare = { clear: [] as number[], rough: [] as number[] }
 let nextId = 1_000
 
 const say = (what: string) => wrong.push(`${what} (seed ${current.seed}, minute ${current.minute})`)
 const current = { seed: 0, minute: 0 }
+/** Three of every six agents have their stop under the last low, and their take profit by the way to it. */
+const onChart = (seed: number) => Math.floor(seed / 3) % 2 === 1
 let trace: string[] = []
 const happened = (what: string) => trace.push(current.minute + "' " + new Date(clock).toISOString().slice(11, 23) + ' ' + what)
 const closing = (side: Side): 'bid' | 'ask' => (side === 'long' ? 'ask' : 'bid')
@@ -993,6 +995,12 @@ async function write(url: string, body: Record<string, unknown>, left: number): 
     if (row?.who === 'agent') {
       seen.placed++
       if (!stopLoss) say(`a ${symbol} order went out with no stop`)
+      if (onChart(current.seed) && !row.proposal_id) {
+        // Where its candles say, half a percent away or more and three at most, give or take what price did on the way here.
+        const away = 1 - Number(stopLoss) / PAIRS[symbol].mark
+        if (away < 0.0025 || away > 0.0345) say(`a ${symbol} order went out with its stop ${(away * 100).toFixed(2)}% away`)
+        if (Math.abs(away - 0.03) > 0.002) seen.byChart++
+      }
       const { from, ...way } = (row.leave_by ? JSON.parse(row.leave_by) : {}) as WentWith
       if (world.ways.length ? !world.ways.includes(JSON.stringify(way)) : row.leave_by != null) say(`a ${symbol} order went out with ${row.leave_by ?? 'no way out'}, and its rules had ${world.ways.join(' or ') || 'none'}`)
       if (row.leave_by) {
@@ -1202,7 +1210,8 @@ async function run(seed: number): Promise<string[]> {
   const given = (way: OwnLeave | null) => {
     if (way) world.ways.push(JSON.stringify(way))
     world.wait = { min: cooldownMin, any: anyLoss }
-    const strategy = { markets: SYMS.map(s => ({ id: `pac-${s}`, symbol: s, maxLeverage: PAIRS[s].max })), only: true, sides: ['long'], withTrendOnly: true, entry: 'trend', maxMove1h: 0.03, leverage: 3, marginPct: 0.1, stopPct: 0.015, targetPct: 0.03, cooldownMin, maxPerDay: 60, rules: [], ...(way ? { own: { leave: way }, ...(anyLoss ? { anyLoss } : {}) } : {}) }
+    const at = onChart(seed) ? { stopPct: 0.03, targetPct: 0.06, own: { stop: { long: { of: 'lowest', tf: '15m', n: 10 }, pad: 0.1, r: 2 }, ...(way ? { leave: way } : {}) } } : { stopPct: 0.015, targetPct: 0.03, ...(way ? { own: { leave: way } } : {}) }
+    const strategy = { markets: SYMS.map(s => ({ id: `pac-${s}`, symbol: s, maxLeverage: PAIRS[s].max })), only: true, sides: ['long'], withTrendOnly: true, entry: 'trend', maxMove1h: 0.03, leverage: 3, marginPct: 0.1, cooldownMin, maxPerDay: 60, rules: [], ...at, ...(way && anyLoss ? { anyLoss } : {}) }
     db().prepare("INSERT INTO agents (wallet, status, learned, trained_on, version, updated_at) VALUES (?, 'trading', ?, 5, 1, ?) ON CONFLICT(wallet) DO UPDATE SET status = 'trading', learned = excluded.learned").run(wallet, JSON.stringify({ trades: 6, needed: 0, strategy }), now())
   }
   given(hasWay ? aWay() : null)

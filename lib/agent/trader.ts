@@ -7,6 +7,7 @@ import { skillsFrom } from './skills'
 import { callSize } from '@/lib/live/callsize'
 import type { Side } from '@/lib/practice/math'
 import { learn, LEARN_V, noteFor, type Learned, type Strategy } from './learn'
+import { linesFor } from './chartstop'
 import { decide } from './decide'
 import { goesWith, overAlready, readMarket, tradeContext } from './read'
 import { movedBy, olderMinds, overlay, refreshMind } from './mind'
@@ -240,7 +241,14 @@ export async function agentTick(wallet: string, look = Math.floor(now() / LOOK_S
     // Claude is asked. A setup it couldn't take for real says why, once per setup each half hour, and asks Claude
     // nothing; the key is the one its real trades use, so the same reason is one step.
     const symbol = m.id.slice(4)
-    const size = await callSize(wallet, { symbol, marginPct: s.marginPct, leverage: s.leverage, stopPct: s.stopPct, maxMarginUsd })
+    /** Its stop can't stand where the chart says: no trade, and why, once per setup each half hour. */
+    const noStop = (no: string) => step(wallet, 'practice', 'propose', `I passed on ${m.symbol}: ${no}`, { skipped: true, key: `nostop:${symbol}:${call.side}:${Math.floor(now() / 1800)}`, ref: { symbol: m.symbol } })
+    const planned = linesFor(s, read, call.side, market.price)
+    if ('no' in planned) {
+      noStop(planned.no)
+      continue
+    }
+    const size = await callSize(wallet, { symbol, marginPct: s.marginPct, leverage: s.leverage, stopPct: planned.stopPct, maxMarginUsd })
     if (!size) continue
     if ('why' in size) {
       step(wallet, 'practice', 'propose', `I passed on ${m.symbol}: ${size.why}`, { skipped: true, private: true, key: `nosize:${symbol}:${call.side}:${Math.floor(now() / 1800)}`, ref: { symbol: m.symbol } })
@@ -260,6 +268,7 @@ export async function agentTick(wallet: string, look = Math.floor(now() / LOOK_S
           found: call.why,
           strategy: s,
           rules,
+          lines: planned,
           read,
           mark: market.price,
           recentTrades: positionsOf(wallet, 'agent', 'closed', 5).map(p => ({ symbol: p.symbol, side: p.side, pnl: p.pnl, how: p.reason })),
@@ -278,15 +287,20 @@ export async function agentTick(wallet: string, look = Math.floor(now() / LOOK_S
       continue
     }
     const { marginUsd: margin, leverage } = size
-    coverPractice(wallet, takesToOpen(margin, leverage))
     // Claude may have thought about it for half a minute: it goes in at the price there is now, as its real trade would.
     const prices = await pricesFor([...open.map(p => p.market_id), m.id], 1_000)
     const mark = prices.get(m.id)?.price
     if (!mark) continue
+    const lines = linesFor(s, read, call.side, mark)
+    if ('no' in lines) {
+      noStop(lines.no)
+      continue
+    }
+    const { stop, target } = lines
+    coverPractice(wallet, takesToOpen(margin, leverage))
+    // What it can still open with, once that's covered.
     const { equity } = equityOf(wallet, 'agent', prices)
     const balance = balanceOf(wallet, 'agent')
-    const stop = call.side === 'long' ? mark * (1 - s.stopPct) : mark * (1 + s.stopPct)
-    const target = call.side === 'long' ? mark * (1 + s.targetPct) : mark * (1 - s.targetPct)
     // Anything opened or proposed for this market since the look began (the web app's first look, say) wins.
     const changed = () => (rulesNow(wallet) === began ? null : 'Your agent’s rules have just changed. It looks again in a minute.')
     const taken = () => (db().prepare("SELECT 1 FROM positions WHERE wallet = ? AND who = 'agent' AND market_id = ? AND status = 'open' LIMIT 1").get(wallet, m.id) ? `Your agent’s ${m.symbol} trade is already open.` : null)

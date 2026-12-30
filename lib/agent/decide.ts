@@ -1,6 +1,7 @@
 import type { Side } from '@/lib/practice/math'
 import { levelBefore } from '@/lib/levels'
 import type { Strategy } from './learn'
+import { linesFor } from './chartstop'
 import { barredWords, lets, missingWords, saysWhen, whyWords } from './own'
 import type { MarketRead } from './read'
 import { RANGE_H, RSI_LOW } from './ways'
@@ -65,7 +66,10 @@ export function decide(s: Strategy, r: MarketRead): { side: Side; why: string } 
  * up. A yes here is only its rules': your limits, its waits and Claude come after.
  */
 export function waitsFor(s: Strategy, r: MarketRead, side: Side, symbol: string): string | null {
-  if (decide({ ...s, sides: s.sides.filter(x => x === side) }, r)) return null
+  if (decide({ ...s, sides: s.sides.filter(x => x === side) }, r)) {
+    const lines = linesFor(s, r, side, r.price)
+    return 'no' in lines ? lines.no.replace(/\.$/, '') : null
+  }
   const long = side === 'long'
   if (!s.sides.includes(side)) return `your rules only go ${long ? 'short' : 'long'}`
   if (s.only && !s.markets.some(m => m.symbol === symbol)) return `your rules only trade ${s.markets.map(m => m.symbol).join(' and ')}`

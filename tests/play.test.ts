@@ -333,6 +333,18 @@ test('a stop or a target becomes its own rule, measured from where it went in', 
   assert.deepEqual([both.words, both.safer], ['Stop 1%, target 5% away', false])
 })
 
+test('over a stop by the chart, a stop you pulled is a percent of its own, and its take profit goes with it', () => {
+  const now: Change = { ...RULES, stopPct: 0.08, targetPct: 0.16, atChart: true, times: 2 }
+  const r = rule({ stop: 99 }, { now })
+  assert.ok(typeof r === 'object')
+  assert.deepEqual([r.edit, r.safer], [{ ...RULES, stopPct: 0.01, targetPct: 0.02 }, false], 'another stop, not the same one nearer')
+  const far = rule({ target: 105 }, { now })
+  assert.ok(typeof far === 'object')
+  assert.deepEqual([far.edit, far.safer], [{ ...RULES, stopPct: 0.08, targetPct: 0.05, atChart: true }, false])
+  const own = rule({ stop: 99 }, { now: { ...RULES, stopPct: 0.08, atChart: true } })
+  assert.ok(typeof own === 'object' && !own.safer && own.edit?.targetPct === 0.03)
+})
+
 test('some changes are never a rule, and each says why', () => {
   assert.equal(rule({ lev: 8 }), 'more')
   assert.equal(rule({ lev: 2 }), 'limit')
