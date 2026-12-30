@@ -67,6 +67,10 @@ test('a rule of yours over a stop by the chart: how far it may be, and how near 
   assert.deepEqual([s().own!.stop!.least, s().own!.stop!.r], [0.016, 1])
   assert.ok(!rulesFor(W, given, now()).some(r => /came later/.test(r.why ?? '')), 'both hold')
   assert.equal(rulesFor(W, given, now()).find(r => r.key === 'stop')!.text, 'Stop 0.1% under the 10-hour low for a long, 0.1% over the 10-hour high for a short, 2% away at most.')
+  // A take profit on the chart has to be that far too, or there's no trade.
+  const placed = { ...given, targetPct: 0.3, own: { target: { long: at('highest'), short: at('lowest') } } }
+  const by = coached(W, placed, 'practice').strategy
+  assert.deepEqual([by.own!.target, by.targetPct, by.stopPct], [{ ...placed.own.target, least: 0.016 }, 0.3, 0.02])
 })
 
 test('its practice says nothing about another way in, a side it didn’t trade, or a stop or target far from its own', () => {

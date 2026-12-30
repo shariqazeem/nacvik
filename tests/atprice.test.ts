@@ -6,7 +6,7 @@ import path from 'node:path'
 import bs58 from 'bs58'
 import { NextRequest } from 'next/server'
 import nacl from 'tweetnacl'
-import { at, Exchange, nextDay, opened, ownClock, pass, settle, type Goes, type Limit } from './exchange'
+import { at, Exchange, nextDay, opened, ownClock, pass, settle, sleep, type Goes, type Limit } from './exchange'
 
 /**
  * Orders of yours that wait at a price (lib/live/atprice.ts, atpricewatch.ts), against a made-up exchange (./exchange.ts):
@@ -798,6 +798,207 @@ test('no stop was taken for it, you closed it and opened another there: that one
   assert.deepEqual([ex.posts('/positions/tpsl').length, lines(ex).stop, ex.position('SOL')!.amount], [n, [], 0.56])
   assert.equal(row(id).how, 'part')
   over(ex)
+})
+
+test('what filled closes within the second and you open one there two seconds later: neither its stop nor its take profit goes onto that', async () => {
+  // Part of it filled and has no stop yet, and you open another size, or the same; or all of it did, and the exchange hadn't taken its take profit.
+  for (const [part, usd, size] of [[true, 40, 0.56], [true, 0.3 * 70.84, 0.3], [false, 40, 0.56]] as const) {
+    const ex = await account()
+    if (!part) ex.goes('/orders/create', { status: 400, reason: 'Invalid take profit price' })
+    await place(ex)
+    await pass(20_000)
+    // Its answers take a while, so its tries go on for some seconds.
+    ex.goes('/positions/tpsl', { status: 500, reason: 'Internal error', ms: part ? 500 : 2_500 })
+    ex.fillIt(its(ex), part ? 0.3 : undefined)
+    await pass(200)
+    ex.byHand('SOL', 'short', its(ex).filled * ex.marks.SOL)
+    assert.deepEqual(ex.held, [])
+    await pass(2_000)
+    ex.byHand('SOL', 'long', usd, part ? null : 66)
+    await pass(90_000)
+    assert.deepEqual([ex.position('SOL')?.amount, lines(ex)], [size, { stop: part ? [] : [66], target: [] }], part ? `a part, then ${size}` : 'all of it')
+    assert.equal(waits(ex).length, 0)
+  }
+})
+
+test('what filled had closed when that was last known, and then no list answers: one you open there gets nothing of it', async () => {
+  const ex = await account({ stream: false })
+  await place(ex)
+  await pass(20_000)
+  // It closes as its stop is on the way there. The positions say so, and from then on nothing answers for a while.
+  ex.as('/positions/tpsl', () => {
+    ex.byHand('SOL', 'short', its(ex).filled * ex.marks.SOL)
+    ex.as('/orders', () => {
+      ex.byHand('SOL', 'long', 40, null)
+      for (const path of ['/orders', '/positions']) ex.down.add(path)
+    })
+  })
+  ex.fillIt(its(ex), 0.3)
+  await pass(60_000)
+  assert.deepEqual([ex.position('SOL')?.amount, lines(ex), ex.posts('/positions/tpsl').length], [0.56, { stop: [], target: [] }, 1])
+  ex.down.clear()
+  await pass(90_000)
+  assert.deepEqual([ex.position('SOL')?.amount, lines(ex), ex.posts('/positions/tpsl').length], [0.56, { stop: [], target: [] }, 1])
+})
+
+test('its stop has been seen standing, and no list answers as the rest goes: it isn’t sent again, since what’s open there by then can be another one', async () => {
+  const ex = await account({ stream: false })
+  const { id } = await place(ex)
+  await pass(20_000)
+  ex.fillIt(its(ex), 0.3)
+  await pass(30_000)
+  assert.deepEqual([lines(ex).stop, row(id).safe_at != null], [[68.6], true])
+  const n = ex.posts('/positions/tpsl').length
+  // What became of the order is known, and right after that nothing answers for a while.
+  ex.as('/orders/history_by_id', () => void (ex.down.add('/orders'), ex.down.add('/positions')))
+  await cancel(ex, id)
+  assert.notEqual(row(id).done_at, null)
+  await pass(80_000)
+  assert.deepEqual([ex.posts('/positions/tpsl').length, row(id).safe_at], [n, null])
+  // Then it's looked at again, and stands.
+  ex.down.clear()
+  await pass(10_000)
+  assert.deepEqual([ex.posts('/positions/tpsl').length, lines(ex).stop, row(id).safe_at != null], [n, [68.6], true])
+})
+
+test('its stop was seen, you close what filled and open another some seconds later: that one keeps to itself', async () => {
+  const ex = await account()
+  const { id } = await place(ex)
+  await pass(20_000)
+  ex.fillIt(its(ex), 0.3)
+  await pass(3_000)
+  assert.deepEqual(lines(ex).stop, [68.6])
+  ex.byHand('SOL', 'short', 0.3 * ex.marks.SOL)
+  await pass(500)
+  ex.byHand('SOL', 'long', 40)
+  await cancel(ex, id)
+  await pass(30_000)
+  assert.deepEqual([ex.position('SOL')?.amount, lines(ex)], [0.56, { stop: [], target: [] }])
+})
+
+test('it filled onto a trade of yours that has its own stop, and no list answers as the rest goes: nothing of the order goes onto that', async () => {
+  const ex = await account({ stream: false })
+  const { id } = await place(ex)
+  await pass(20_000)
+  ex.byHand('SOL', 'long', 40, 66)
+  ex.fillIt(its(ex), 0.3)
+  await pass(30_000)
+  assert.deepEqual([ex.position('SOL')?.amount, lines(ex).stop, row(id).safe_at != null, ex.posts('/positions/tpsl').length], [0.86, [66], true, 0])
+  ex.as('/orders/history_by_id', () => void (ex.down.add('/orders'), ex.down.add('/positions')))
+  await cancel(ex, id)
+  await pass(80_000)
+  assert.deepEqual([lines(ex).stop, ex.posts('/positions/tpsl').length], [[66], 0])
+})
+
+test('you close what filled, and no list answers when more of it fills: that has its stop within the second', async () => {
+  const ex = await account()
+  await place(ex)
+  await pass(20_000)
+  ex.fillIt(its(ex), 0.3)
+  await pass(3_000)
+  for (const path of ['/orders', '/positions', '/account']) ex.down.add(path)
+  ex.byHand('SOL', 'short', 0.3 * ex.marks.SOL)
+  ex.fillIt(its(ex), 0.2)
+  await pass(1_000)
+  assert.deepEqual([ex.position('SOL')?.amount, lines(ex).stop], [0.2, [68.6]])
+})
+
+test('you close what filled, more of it fills, and nobody can say whether that has a stop: you hear of it', async () => {
+  const ex = await account()
+  await place(ex)
+  await pass(20_000)
+  ex.fillIt(its(ex), 0.3)
+  await pass(3_000)
+  ex.goes('/orders/cancel', ...Array<Goes>(400).fill('lost'))
+  ex.byHand('SOL', 'short', 0.3 * ex.marks.SOL)
+  await pass(10_000)
+  assert.deepEqual(told(ex).filter(n => /no stop/.test(n.title)), [])
+  for (const path of ['/orders', '/positions', '/account']) ex.down.add(path)
+  ex.goes('/positions/tpsl', ...Array<Goes>(400).fill('lost'))
+  ex.fillIt(its(ex), 0.2)
+  await pass(60_000)
+  assert.equal(told(ex).filter(n => /may have no stop yet/.test(n.title)).length, 1)
+})
+
+test('what filled is known to have closed, and then nothing answers: you aren’t told that it may have no stop', async () => {
+  const ex = await account()
+  await place(ex)
+  await pass(20_000)
+  ex.fillIt(its(ex), 0.3)
+  await pass(100)
+  ex.byHand('SOL', 'short', 0.3 * ex.marks.SOL)
+  await pass(1_000)
+  for (const path of ['/orders', '/positions', '/account']) ex.down.add(path)
+  await pass(90_000)
+  assert.deepEqual(told(ex).filter(n => /no stop/.test(n.title)), [])
+})
+
+test('the exchange dates its position some seconds after the fill that opened it: it has its stop all the same', async () => {
+  const ex = await account()
+  await place(ex)
+  await pass(20_000)
+  ex.goes('/positions/tpsl', { status: 500, reason: 'Internal error' })
+  ex.fillIt(its(ex), 0.3)
+  ex.held[0].at += 4_000
+  ex.earns(0)
+  await pass(3_000)
+  assert.deepEqual([ex.position('SOL')?.amount, lines(ex).stop], [0.3, [68.6]])
+})
+
+test('its fill is told late, when that has closed and you have opened another there: nothing of it goes onto that', async () => {
+  const ex = await account()
+  await place(ex)
+  await pass(20_000)
+  ex.together = []
+  ex.fillIt(its(ex), 0.3)
+  ex.byHand('SOL', 'short', 0.3 * ex.marks.SOL)
+  await pass(2_000)
+  ex.byHand('SOL', 'long', 40)
+  ex.tellsAll()
+  await pass(30_000)
+  assert.deepEqual([its(ex).filled, ex.position('SOL')?.amount, lines(ex)], [0.3, 0.56, { stop: [], target: [] }])
+})
+
+test('only the list tells of its fill, every answer is slow, and you have traded on by then: what’s open there is known for yours', async () => {
+  const ex = await account({ stream: false })
+  await place(ex)
+  await pass(20_000)
+  ex.takes = 700
+  ex.as('/orders', () => {
+    ex.fillIt(its(ex), 0.3)
+    ex.as('/positions', () => ex.byHand('SOL', 'short', 0.3 * ex.marks.SOL))
+    ex.as('/orders/history_by_id', () => ex.byHand('SOL', 'long', 40))
+  })
+  await pass(60_000)
+  assert.deepEqual([its(ex).filled, ex.position('SOL')?.amount, lines(ex)], [0.3, 0.56, { stop: [], target: [] }])
+})
+
+test('what filled has closed, and the order ends in the moment that’s seen: one you open there right after is left alone', async () => {
+  const ex = await account()
+  const { id } = await place(ex)
+  await pass(20_000)
+  // Its answers take a while, so its first tries go on for some seconds.
+  ex.goes('/positions/tpsl', ...Array<Goes>(400).fill({ status: 500, reason: 'Internal error', ms: 500 }))
+  ex.fillIt(its(ex), 0.3)
+  const filled = at()
+  // As the exchange says that nothing is there, more than five seconds on, the rest of the order is gone too, and you open one.
+  let n = -1
+  const once = () => {
+    if (at() - filled < 5_000) return void ex.as('/positions', once)
+    its(ex).on = false
+    table.endAtPrice(id, 'part', 'It’s over.')
+    n = ex.posts('/positions/tpsl').length
+    ex['plan'].clear()
+    void sleep(100).then(() => ex.byHand('SOL', 'long', 40))
+  }
+  ex.as('/positions', once)
+  await pass(500)
+  ex.byHand('SOL', 'short', 0.3 * ex.marks.SOL)
+  assert.deepEqual(ex.held, [])
+  await pass(8_000)
+  assert.ok(n >= 1 && ex.position('SOL')?.amount === 0.56, `${n}`)
+  await pass(60_000)
+  assert.deepEqual([ex.posts('/positions/tpsl').length, lines(ex).stop], [n, []])
 })
 
 test('no price can be read: the stop of a part doesn’t wait for one, and its take profit goes with it', async () => {
@@ -1617,6 +1818,95 @@ test('money you take out leaves the balance before the exchange’s history says
   }
 })
 
+test('it was over for something else a minute before, and that’s gone: money that leaves meanwhile is only noted', async () => {
+  const ex = await account()
+  await place(ex)
+  await place(ex, BTC)
+  await pass(120_000)
+  // A trade of yours without a stop could take the day past it. You close it before the next look, and take some money out.
+  ex.byHand('HYPE', 'long', 40)
+  // For a minute its stop could still be on its way. The first look after that notes it.
+  await pass(61_000)
+  const { days } = (globalThis as unknown as { __atPrice: { days: Map<string, { at: number }> } }).__atPrice
+  const looked = days.get(ex.wallet)!.at
+  for (let i = 0; i < 90 && days.get(ex.wallet)!.at === looked; i++) await pass(1_000)
+  assert.notEqual(days.get(ex.wallet)!.at, looked)
+  await pass(50_000)
+  ex.byHand('HYPE', 'short', ex.position('HYPE')!.amount * ex.marks.HYPE)
+  assert.equal(ex.position('HYPE'), undefined)
+  ex.earns(-3)
+  await pass(30_000)
+  ex.flows.push({ amount: '-3', balance: '97', event_type: 'withdraw', created_at: at() - 30_000 })
+  await pass(240_000)
+  assert.deepEqual([waits(ex).length, told(ex)], [2, []])
+  // Lost, and not on its way anywhere: that counts a minute later all the same.
+  ex.earns(-3)
+  await pass(200_000)
+  assert.deepEqual([waits(ex).length, told(ex).length], [1, 1])
+})
+
+/** Until its day has been looked at once more: that's each minute. */
+async function dayLooked(ex: Exchange) {
+  const { days } = (globalThis as unknown as { __atPrice: { days: Map<string, { at: number }> } }).__atPrice
+  const looked = days.get(ex.wallet)?.at
+  for (let i = 0; i < 90 && days.get(ex.wallet)?.at === looked; i++) await pass(1_000)
+  assert.notEqual(days.get(ex.wallet)?.at, looked)
+  await pass(4_000)
+}
+
+test('what the day fell by between two looks counts at the one after', async () => {
+  const ex = await account()
+  await place(ex)
+  await place(ex, BTC)
+  await pass(120_000)
+  // Past it for a trade of yours without a stop. You close that before the next look, and it cost you $3.
+  ex.byHand('HYPE', 'long', 40)
+  await pass(61_000)
+  await dayLooked(ex)
+  ex.byHand('HYPE', 'short', ex.position('HYPE')!.amount * ex.marks.HYPE)
+  ex.earns(-3)
+  await dayLooked(ex)
+  assert.deepEqual([waits(ex).length, told(ex)], [2, []], 'new, and only noted')
+  await dayLooked(ex)
+  assert.deepEqual([waits(ex).length, told(ex).length], [1, 1], 'still there a minute later')
+})
+
+test('past it for money on its way out, and by the next look for a trade of yours without a stop: that’s new, and only noted', async () => {
+  const ex = await account()
+  await place(ex)
+  await place(ex, BTC)
+  await pass(120_000)
+  ex.earns(-3)
+  await dayLooked(ex)
+  ex.flows.push({ amount: '-3', balance: '97', event_type: 'withdraw', created_at: at() - 4_000 })
+  ex.byHand('HYPE', 'long', 40)
+  // For a minute its stop could still be on its way: that look says nothing.
+  await dayLooked(ex)
+  await dayLooked(ex)
+  assert.deepEqual([waits(ex).length, told(ex)], [2, []])
+  await dayLooked(ex)
+  assert.equal(told(ex).length > 0, true, 'still there a minute later')
+})
+
+test('a day that everything fits again is forgotten: the next time it’s past it is a first one', async () => {
+  const ex = await account()
+  await place(ex)
+  await place(ex, BTC)
+  await pass(120_000)
+  const past = async () => {
+    ex.byHand('HYPE', 'long', 40)
+    await pass(61_000)
+    await dayLooked(ex)
+  }
+  await past()
+  ex.byHand('HYPE', 'short', ex.position('HYPE')!.amount * ex.marks.HYPE)
+  await dayLooked(ex)
+  await past()
+  assert.deepEqual([waits(ex).length, told(ex)], [2, []])
+  await dayLooked(ex)
+  assert.equal(told(ex).length > 0, true, 'and the look after that counts')
+})
+
 test('a few cents of fees take nothing back, and neither does a good day', async () => {
   const ex = await account()
   await place(ex, { stopPrice: 68.1 })
@@ -1787,6 +2077,20 @@ test('you close one that has nothing waiting: nothing but the close', async () =
   await place(ex)
   assert.equal(await no(watch.closeYours(ex.wallet, 'SOL')), 'There’s no open SOL position any more.')
   assert.equal(waits(ex).length, 1)
+})
+
+test('you close a trade while the price doesn’t answer: the close goes at once, since that’s only written down', async () => {
+  const ex = await account({ stream: false, engine: false })
+  await settle(market(ex))
+  await pass(30_000)
+  ex.hangs.add('/info/prices')
+  const from = at()
+  const closing = real.closePosition(ex.wallet, 'SOL', 'you')
+  await pass(1_000)
+  const close = ex.posts('/orders/create_market').at(-1)!
+  assert.ok(close.body.reduce_only === true && close.at - from < 500, `after ${close.at - from} ms`)
+  await settle(closing)
+  assert.deepEqual([ex.held, orders(ex).at(-1)!.state], [[], 'sent'])
 })
 
 test('its stop is yours to move once the order is over, and nothing puts the old one back', async () => {

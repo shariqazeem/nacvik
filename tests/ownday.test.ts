@@ -125,6 +125,62 @@ test('beside a longer candle’s close VWAP is the one it closed on: going on by
   assert.ok(readsBack({ long: [[up(v('close', '4h'), vwap)]] })['15m'] >= 32 * M15)
 })
 
+/** The high or low of 00:00 to 08:00 UTC, or of another stretch: `n` minutes from the hour `k`. */
+const high = (n = 480, k = 0): OwnValue => v('stretch-high', '15m', { n, ...(k ? { k } : {}) })
+const low = (n = 480, k = 0): OwnValue => v('stretch-low', '15m', { n, ...(k ? { k } : {}) })
+
+test('a stretch of the day has a high and a low once it’s over, until the next one begins', () => {
+  // Two days between 98 and 103 up to 08:00, and wilder after it.
+  const c = made([...day(100, { 5: 103, 20: 98, 40: 120, 60: 80 }), ...day(100, { 9: 101, 22: 99, 50: 130, 88: 70, 95: 60 }), ...day(100, { 3: 105 })])
+  const r = readerOf(c)
+  assert.deepEqual([r.value(high(), at(0, 7, 45)), r.value(high(), at(0, 8)), r.value(low(), at(0, 8)), r.value(high(), at(0, 23)), r.value(high(), at(1)), r.value(high(), at(1, 0, 15))], [null, 103, 98, 103, 103, null])
+  assert.deepEqual([r.value(high(), at(1, 7, 45)), r.value(high(), at(1, 8)), r.value(low(), at(1, 8))], [null, 101, 99])
+  // Over midnight, by the quarter of an hour, and by whatever chart it was said on.
+  assert.deepEqual([r.value(low(240, 22), at(1, 23)), r.value(low(240, 22), at(2, 1, 45)), r.value(low(240, 22), at(2, 2)), r.value(high(240, 22), at(2, 2))], [null, null, 60, 105])
+  assert.deepEqual([r.value(high(30, 12.5), at(1, 12, 45)), r.value(high(30, 12.5), at(1, 13)), r.value({ ...high(30, 12.5), tf: '4h' }, at(1, 13))], [null, 130, 130])
+  // A history that begins in the middle of it has none before the next one is over.
+  const late = readerOf(c.slice(10))
+  assert.deepEqual([late.value(high(), at(0, 9)), late.value(high(), at(1, 7)), late.value(high(), at(1, 9))], [null, null, 101])
+  assert.equal(late.value(high(60, 6), at(0, 9)), 100, 'one that’s all there is read')
+  assert.ok(readsBack({ long: [[up(v('close'), high())]] })['15m'] >= 2 * DAY)
+})
+
+test('price goes past it by a close after it’s over, and where price was before it counts for nothing', () => {
+  // Yesterday was dear; today makes its range at 100, sweeps under it, and breaks out at 10:30.
+  const c = made([...day(110, { 3: 111 }), ...day(100, { 4: 101, 20: 99, 34: 98.5, 35: 100, 41: 102, 42: 102, 60: 100.5, 70: 103 }), ...day(103)], { 96: { o: 100, h: 100 } })
+  const r = readerOf(c)
+  const out = up(v('close'), high())
+  assert.deepEqual(goes(r, { long: [[out]] }, at(1), at(2)), ['02T10:30', '02T17:45'])
+  assert.deepEqual(goes(r, { long: [[over(v('close'), high())]] }, at(1), at(2)), ['02T10:30', '02T17:45'], 'the same as something that is so')
+  assert.deepEqual(goes(r, { long: [[down(v('low'), low())]] }, at(1), at(2)), ['02T08:45'])
+  // While it's being made it isn't past anything, and nothing is missing either.
+  assert.deepEqual([out, over(v('close'), high()), under(v('close'), high())].map(x => says(r, x, at(1, 3))), [false, false, false])
+  assert.equal(says(readerOf(c.slice(0, 20)), over(v('close'), high(60, 20)), at(0, 5)), null, 'with too few candles nobody can say')
+  // Swept, and back over it: the sweep came first.
+  const swept: OwnCond = { ...down(v('low'), low()), last: 20, event: 1, first: true }
+  assert.deepEqual(goes(r, { long: [[swept, up(v('close'), low())]] }, at(1), at(2)), ['02T09:00'])
+  // Known to be swept within its first candles: the ones that made the range don't leave it unsaid.
+  assert.deepEqual(goes(r, { long: [[{ ...down(v('low'), low()), last: 10 }]] }, at(1), at(2)), ['02T08:45'])
+  assert.equal(r.row({ ...down(v('low'), low()), last: 10 }, at(1, 8, 30)).holds, false)
+})
+
+test('a longer candle over an opening range is held against today’s, not against yesterday’s', () => {
+  // Its first quarter of an hour ends at 100 to 100.4. Yesterday's was at 110, and the day before that at 90.
+  const c = made([...day(110), ...day(100, { 0: 100.4, 3: 101, 4: 101, 5: 101, 6: 101, 7: 101 }), ...day(90, { 0: 90.4, 7: 91 }), ...day(120)], { 96: { o: 100, h: 100.4, l: 100 }, 192: { o: 90, h: 90.4, l: 90 } })
+  const flat = readerOf(c)
+  const or = high(15)
+  assert.deepEqual([flat.value(or, at(1)), flat.value(or, at(1, 0, 15)), flat.value(or, at(2, 0, 15))], [110, 100.4, 90.4])
+  // The first hour closes over it. An hour before, price was at yesterday's 110: over today's, and that says nothing.
+  assert.deepEqual(goes(flat, { long: [[up(v('close', '1h'), or)]] }, at(1), at(1, 23)), ['02T01:00'])
+  assert.deepEqual(goes(flat, { long: [[over(v('close', '1h'), or)]] }, at(1), at(1, 23)), ['02T01:00'])
+  assert.deepEqual(goes(flat, { long: [[up(v('close', '1h'), or)]] }, at(2), at(2, 23)), ['03T02:00'], 'and a later one the hour it does')
+  // The hour from before it says nothing of it, over or under, and is no break of it.
+  assert.deepEqual([up, over, under].map(is => says(flat, is(v('close', '1h'), or), at(1, 0, 30))), [false, false, false])
+  assert.equal(says(flat, under(v('close', '1h'), or), at(1, 3)), true)
+  // Going under it is what an hour does that was over it.
+  assert.deepEqual(goes(flat, { short: [[down(v('close', '1h'), or)]] }, at(1), at(1, 23), 'short'), ['02T03:00'])
+})
+
 test('today’s high is the one before the candle: none for the day’s first, and the second can go past it', () => {
   const c = made([...day(100), ...day(100, { 0: 101, 1: 102, 2: 101.5, 3: 102.5, 4: 102.5 })])
   const r = readerOf(c)
@@ -138,6 +194,13 @@ test('today’s high is the one before the candle: none for the day’s first, a
   assert.deepEqual(goes(r, { long: [[over(v('close'), v('today-high'))]] }, T(0), T(6)), ['02T00:30', '02T01:00'])
   // Beside an average it's the day's high so far, like any other value.
   assert.equal(r.row(under(v('sma', '15m', { n: 2 }), v('today-high')), T(2)).b, 102)
+})
+
+test('the middle of a range is the one before the candle held against it, not one that candle stretched', () => {
+  // The eight candles before it went from 96 to 100. It goes up to 112 itself, and closes at 104.
+  const r = readerOf(made(day(100, { 90: 96, 95: 104 }), { 95: { h: 112 } }))
+  const middle = v('middle', '15m', { n: 8 })
+  assert.deepEqual([r.value(middle, at(1)), r.row(over(v('close'), middle), at(1)).b, says(r, over(v('close'), middle), at(1))], [104, 98, true])
 })
 
 test('a longer candle’s close is held against the high before that candle opened, not one it made itself', () => {

@@ -3,7 +3,7 @@ import { pastRun, type PastIn, type PastRun } from './backtest'
 import type { Strategy } from './learn'
 import { AGENT_LIMITS } from './limits'
 import { endsOf, withEnds, type Ends } from './chartstop'
-import { endsOn, onlyFar, ownSides, stopWords, timesWords } from './own'
+import { endsOn, onlyFar, ownSides, placeWords, timesWords } from './own'
 import { PAST_TO_JUDGE } from './readiness'
 import { wayWords, type WayOf } from './ways'
 
@@ -68,7 +68,7 @@ export function changesOf(s: Strategy): Change[] {
 }
 
 const same = (c: Change, s: Strategy) =>
-  c.entry === s.entry && c.withTrendOnly === s.withTrendOnly && c.stopPct === s.stopPct && c.targetPct === s.targetPct && Boolean(c.atChart) === Boolean(s.own?.stop) && c.times === s.own?.stop?.r && c.sides.length === s.sides.length && c.sides.every(x => s.sides.includes(x))
+  c.entry === s.entry && c.withTrendOnly === s.withTrendOnly && c.stopPct === s.stopPct && c.targetPct === s.targetPct && Boolean(c.atChart) === Boolean(s.own?.stop) && c.times === endsOf(s).times && Boolean(c.toChart) === Boolean(s.own?.target) && c.sides.length === s.sides.length && c.sides.every(x => s.sides.includes(x))
 
 /** A strategy with a change laid over it. */
 export const withChange = (s: Strategy, { sides, entry, withTrendOnly, ...ends }: Change): Strategy => ({ ...s, sides, entry, withTrendOnly, ...withEnds(s, ends) })
@@ -93,7 +93,7 @@ export function changeWords(c: Change, symbols: string[], s: Pick<WayOf, 'rsi' |
   const ways = c.sides.map(side => wayWords({ ...s, entry: c.entry }, side, m)).join(', and ')
   const trend = c.entry !== 'trend' && c.withTrendOnly ? ', only with the 1-hour trend' : ''
   const leave = s.own?.leave
-  const ends = [`stop ${c.atChart && s.own?.stop ? stopWords(s.own.stop, c.sides) : pctWords(c.stopPct)}`, ...(c.times ? [`take profit ${timesWords(c.times)}`] : onlyFar(leave, c.targetPct) ? [] : [`take profit ${pctWords(c.targetPct)}`]), ...(leave ? ['closing by your rule'] : [])].join(', ')
+  const ends = [`stop ${c.atChart && s.own?.stop ? placeWords(s.own.stop, c.sides) : pctWords(c.stopPct)}`, ...(c.toChart && s.own?.target ? [`take profit ${placeWords(s.own.target, c.sides, 'target')}`] : c.times ? [`take profit ${timesWords(c.times)}`] : onlyFar(leave, c.targetPct) ? [] : [`take profit ${pctWords(c.targetPct)}`]), ...(leave ? ['closing by your rule'] : [])].join(', ')
   const text = `${ways}${trend}, ${ends}`
   return text.charAt(0).toUpperCase() + text.slice(1)
 }

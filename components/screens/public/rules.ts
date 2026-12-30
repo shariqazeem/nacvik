@@ -20,7 +20,7 @@ function set(key: Key, r: CoachRule, s: PublicStrategy): boolean {
   if (key === 'entry') return s.entry === 'level'
   if (key === 'trend') return s.withTrendOnly
   if (r.value == null) return false
-  if (key === 'target') return same(s.own?.stop?.r ? leastTarget(s.own.stop) : s.targetPct, Math.min(AGENT_LIMITS.targetPct[1], r.value * 2 * TAKER_FEE))
+  if (key === 'target') return same(s.own?.target ? leastTarget(s.own.target) : s.own?.stop?.r ? leastTarget(s.own.stop) : s.targetPct, Math.min(AGENT_LIMITS.targetPct[1], r.value * 2 * TAKER_FEE))
   return same(r.value, key === 'stop' ? s.stopPct : key === 'leverage' ? s.leverage : key === 'wait' ? s.cooldownMin : s.maxMove1h)
 }
 

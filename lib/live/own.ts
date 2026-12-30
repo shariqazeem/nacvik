@@ -35,6 +35,16 @@ export function openedBy(o: { symbol: string; side: 'long' | 'short'; at: number
   return after >= -BEFORE_SEC && after <= AFTER_SEC
 }
 
+/** An order fills within seconds: a position that opened later than this after it went out may be one you opened. */
+const SURE_SEC = 20
+/**
+ * Whether the position it may have opened (openedBy) is its own for certain, with no look at the fills: known as that
+ * already, or opened within seconds of its order, at the size that was for. Any other can be yours, opened there once its
+ * own had closed, also within the same two minutes.
+ */
+export const surelyIts = (o: Pick<OrderRow, 'at' | 'amount' | 'pos_ms'>, p: Pick<PacPosition, 'amount' | 'created_at'>) =>
+  o.pos_ms != null || (p.created_at / 1000 - o.at <= SURE_SEC && Number(p.amount) === Number(o.amount))
+
 /** One price, as two of the exchange's lists give it: the same to the digit on its public accounts (25 Dec), and numbers here. */
 const samePrice = (a: number, b: number) => Math.abs(a - b) <= Math.abs(b) * 2e-7
 
@@ -118,6 +128,16 @@ export const stillOpen = (o: Sent, fills: PacTrade[]) => fillsOf(o, fills).left
 function openAt(o: Sent, fills: PacTrade[], opened: number, at = Infinity): number {
   const since = fills.filter(f => f.at >= opened && f.at <= at)
   return sum(since.map(f => (f.side === `open_${o.side}` ? f.amount : f.side === `close_${o.side}` ? -f.amount : 0)))
+}
+
+/**
+ * Whether the fills show that another order than this one opened the position: its own opened an earlier one, or isn't
+ * there at all while the others account for all that's open. That one is yours, opened moments after its own was taken and
+ * never filled, and it can have the same size. (To an order without a number, whatever opened there since is its own.)
+ */
+export function openedByAnother(o: Sent, fills: PacTrade[], p: Pick<PacPosition, 'created_at' | 'amount'>): boolean {
+  if (fillsOf(o, fills).opens.length) return !openedWith(o, fills, p)
+  return Math.abs(openAt(o, fills, p.created_at - 1_000) - Number(p.amount)) <= Number(p.amount) * 1e-6
 }
 
 /**

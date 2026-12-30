@@ -39,6 +39,8 @@ test('highs, lows, the day and how far price has come', () => {
   assert.equal(long({ a: v('change', '1h', { n: 24 }), is: 'below', b: num(-5) }), 'price is down more than 5% over the last 24 hours')
   assert.equal(long({ a: v('change', '1h', { n: 1 }), is: 'above', b: num(2.5) }), 'price is up more than 2.5% over the last hour')
   assert.equal(long({ a: v('change', '1d', { n: 7 }), is: 'above', b: num(0) }), 'price is up over the last 7 full UTC days')
+  assert.equal(long({ a: v('change', '1h', { n: 1 }), is: 'crosses-below', b: num(-5) }), 'price’s move over the last hour crosses below −5%')
+  assert.equal(long({ a: v('macd', '1h'), is: 'below', b: num(-0.5) }), 'MACD is under −0.5 on the 1-hour chart')
   assert.equal(long({ a: v('close'), is: 'below', b: v('vwap', '15m', { times: 0.97 }) }), 'price is more than 3% below the day’s VWAP')
   assert.equal(long({ a: v('close', '1h'), is: 'near', b: v('ema', '1h', { n: 50 }), pct: 0.5 }), 'price is within 0.5% of the 50 EMA on the 1-hour chart')
   assert.equal(long({ a: v('close'), is: 'crosses-below', b: num(58.5) }), 'price crosses below $58.5')
@@ -111,6 +113,29 @@ test('what has just come true, and what it still waits for', () => {
   assert.equal(wait({ cond: rsi, holds: null, a: null, b: 40 }), 'there are too few candles yet')
   assert.equal(wait({ cond: rsi, holds: true, a: 30, b: 40 }), 'all of it was true already, and it goes in when it becomes true')
   assert.equal(missingWords({ ...own, hours: [[8, 16]] }, now([{ cond: rsi, holds: true, a: 30, b: 40 }], { inTime: false })), 'it only goes in between 08:00 and 16:00 UTC')
+})
+
+test('the middle of a range, and a stretch of the day', () => {
+  const asian = (over: Partial<OwnValue> = {}) => v('stretch-high', '15m', { n: 480, k: 0, ...over })
+  assert.equal(long({ a: v('close', '1h'), is: 'above', b: v('middle', '1h', { n: 24 }) }), 'price is above the middle of the 24-hour range on the 1-hour chart')
+  assert.equal(long({ a: v('close'), is: 'near', b: v('middle'), pct: 0.5 }), 'price is within 0.5% of the middle of the 5-hour range')
+  assert.equal(long({ a: v('close'), is: 'near', b: v('middle', '15m', { n: 10 }), pct: 0.5 }), 'price is within 0.5% of the middle of the 10-candle range on the 15-minute chart')
+  assert.equal(long({ a: v('close', '4h'), is: 'crosses-above', b: v('middle', '4h', { n: 7 }) }), 'price crosses above the middle of the 28-hour range on the 4-hour chart')
+  // A stretch says its hours, and no chart of its own: the same high stands on all of them.
+  assert.equal(long({ a: v('close'), is: 'crosses-above', b: asian() }), 'price crosses above the high of 00:00 to 08:00 UTC')
+  assert.equal(long({ a: v('close', '1h'), is: 'crosses-below', b: v('stretch-low', '15m', { n: 480, k: 0 }) }), 'price crosses below the low of 00:00 to 08:00 UTC on the 1-hour chart')
+  assert.equal(long({ a: v('close'), is: 'crosses-above', b: v('stretch-high', '15m', { n: 30, k: 14.5 }) }, { a: v('rsi', '1h'), is: 'below', b: num(70) }), 'price crosses above the high of 14:30 to 15:00 UTC and RSI is under 70 on the 1-hour chart')
+  assert.equal(long({ a: v('close'), is: 'crosses-above', b: v('stretch-high', '15m', { n: 240, k: 22 }) }), 'price crosses above the high of 22:00 to 02:00 UTC')
+  assert.equal(long({ a: v('close'), is: 'above', b: asian({ times: 1.01 }) }), 'price is more than 1% above the high of 00:00 to 08:00 UTC')
+
+  // While it's under way it has no high, and that's what it waits for: not for more candles.
+  const over: OwnCond = { a: v('close'), is: 'crosses-above', b: asian() }
+  const wait = (cond: OwnCond, a: number | null, b: number | null) => missingWords({ long: [[cond]] }, { met: false, began: false, inTime: true, rows: [{ cond, holds: false, a, b }] })
+  assert.equal(wait(over, 98, null), 'the high of 00:00 to 08:00 UTC isn’t known before 08:00 UTC')
+  assert.equal(wait({ a: v('stretch-low', '15m', { n: 240, k: 22 }), is: 'above', b: v('close') }, null, 98), 'the low of 22:00 to 02:00 UTC isn’t known before 02:00 UTC')
+  assert.equal(wait(over, 98, 100), 'price hasn’t just crossed above the high of 00:00 to 08:00 UTC')
+  assert.equal(wait({ ...over, last: 5 }, 98, null), 'price hasn’t crossed above the high of 00:00 to 08:00 UTC in the last 5 candles')
+  assert.equal(wait({ a: v('close', '1h'), is: 'above', b: v('middle', '1h', { n: 24 }) }, 98, 100), 'price is 2% below the middle of the 24-hour range on the 1-hour chart')
 })
 
 test('beside another way in: for both sides, for each its own, and for one only', () => {

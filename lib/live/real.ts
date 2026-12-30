@@ -38,7 +38,7 @@ import { sizeOut, sizeWords, type Earned } from './earned'
 import { earnedFor } from './earnedof'
 import { TEST_DAYS, TEST_LOSS_USD, TEST_TRADES, testMayOpen, testOver, testPastLoss, type LiveTest, type TestNote, type TestPlan } from './livetest'
 import { endTest, lastTest, mayTest, noteTest, openAgentTrades, openTest, runningTest } from './livetestof'
-import { GIVE_UP_SEC, leftToClose, NO_FILL, openedBy } from './own'
+import { GIVE_UP_SEC, leftToClose, NO_FILL, openedBy, surelyIts } from './own'
 import { approveData, approvalKey, BUILDER, builderRefused, feeWith, feeWords } from './builder'
 import { builderOf, forgetBuilder } from './builderof'
 import {
@@ -105,7 +105,7 @@ import {
   type OrderAsk,
 } from './limits'
 import { firstToFill, isCloser, isWhole, lineAhead, lineOnTick, lineProblem, linesOf, losesAt, partWord, type OpenTrade, type Part } from './move'
-import { accountRow, ensure, isBound, unread, type AccountRow, type ActivityRow, type OrderRow, type ProposalRow } from './store'
+import { accountRow, ensure, isBound, lastMove, unread, type AccountRow, type ActivityRow, type OrderRow, type ProposalRow } from './store'
 
 /**
  * Real money on Pacifica, server side. Your USDC sits in your own Pacifica account; Nacvik holds one
@@ -745,24 +745,24 @@ async function todayOf(wallet: string, r: AccountRow | undefined, last: number |
 
 /**
  * How far past your day stop everything together could take the day of an account with orders that wait at a price: each
- * open trade and each of those orders at its stop (./atpricewatch.ts). 0 when it all fits or there's no stop, null when it
- * can't be told now. `fresh`: from the exchange itself, like right before an order; otherwise what moved in and out is from
+ * open trade and each of those orders at its stop (./atpricewatch.ts), and the day's result that goes by. 0 when it all fits
+ * or there's no stop, null when it can't be told now. `fresh`: from the exchange itself, like right before an order; otherwise what moved in and out is from
  * up to fifteen minutes ago. It reads the day as every look does (todayOf), so a day that has reached its stop is stopped here too.
  */
-export async function pastToday(wallet: string, orders: PacOrder[] | null, fresh = false): Promise<number | null> {
+export async function pastToday(wallet: string, orders: PacOrder[] | null, fresh = false): Promise<{ past: number; pnl: number } | null> {
   const r = accountRow(wallet)
   const [account, positions, list, marks] = await Promise.all([pacAccount(wallet, { fresh }), pacPositions(wallet, fresh ? { strict: true } : {}), orders ?? pacOpenOrders(wallet), pacPrices(3_000)])
   if (!account || (fresh && leavesOut(account, positions))) return null
   const today = await todayOf(wallet, r, Number(account.account_equity), { fresh, ages: fresh ? AN_ORDER : { points: 15 * 60_000, flows: 15 * 60_000 } })
   const stopUsd = today.stops.you
-  if (stopUsd == null || today.mineStopped) return 0
+  if (stopUsd == null || today.mineStopped) return { past: 0, pnl: today.pnl ?? 0 }
   if (today.pnl == null) return null
   const fee = feeWith(Number(account.taker_fee) > 0 ? Number(account.taker_fee) : TAKER_FEE, builderOf(wallet, r))
   const open = openRisk(positions, list, x => marks.get(x)?.mark, fee)
   // One that opened just now can have a stop the list doesn't show yet: it would count all the way to its liquidation.
   if (positions.some(p => open.noStop.includes(p.symbol) && Date.now() - p.created_at < JUST_OPENED_SEC * 1000)) return null
   const end = pastDayStop({ pnl: today.pnl, open: withWaits(wallet, positions, open), worstUsd: 0, stopUsd })
-  return end == null ? 0 : -end - stopUsd
+  return { past: end == null ? 0 : -end - stopUsd, pnl: today.pnl }
 }
 
 // ---- orders: yours, your agent's, and closing ----
@@ -1013,7 +1013,13 @@ async function checkedOrder(wallet: string, who: 'you' | 'agent', ask: RealAsk, 
   // miss a position already open here, and take its stop for one left behind. What came in or went out is read beside them.
   void flowsOf(wallet, AN_ORDER.flows).catch(() => {})
   const since = now()
-  const reads = Promise.all([marketAndMark(symbol), pacAccount(wallet, { fresh: true }), pacPositions(wallet, { strict: true }), pacBook(wallet)])
+  const reads = Promise.all([marketAndMark(symbol), pacAccount(wallet, { fresh: true }), pacPositions(wallet, { strict: true }), pacBook(wallet)]).then(async ([market, money, held, book]) => {
+    // The account counts its orders too. A list with fewer is asked for once more: a stop of a position that's gone, left
+    // out of it, would stay there and close what opens now.
+    const counted = Number(money?.orders_count ?? 0) + Number(money?.stop_orders_count ?? 0)
+    const again = counted > book.listed ? await pacBook(wallet) : book
+    return [market, money, held, again.listed < book.listed ? book : again] as const
+  })
   const [{ spec, mark }, account, positions, { orders, idle }] = await (alone
     ? reads.catch((e: unknown) => {
         if (e instanceof BusyError || turnedAway(e)) throw new ExchangeBusyError(NO_ROOM)
@@ -1432,8 +1438,10 @@ export async function closePosition(wallet: string, symbolIn: string, by: 'you' 
   const wait = inFlight(wallet, symbol, false)
   if (wait) throw new Error(wait)
   if (by === 'agent' && !its) throw new Error('Your agent closes only a trade it opened.')
-  // Nothing it can do without is read first: a close mustn't wait for it, or spend the room it needs itself.
-  const [positions, prices] = await Promise.all([pacPositions(wallet, by === 'agent' ? { strict: true } : { fresh: true }), pacPrices(3_000).catch(() => new Map())])
+  // Nothing it can do without is read first: a close mustn't wait for it, or spend the room it needs itself. The price is only
+  // written down with it. Waited for, it could be ten seconds, and the position another one by the time the close goes.
+  const prices = pacPrices(3_000).catch(() => null)
+  const positions = await pacPositions(wallet, by === 'agent' ? { strict: true } : { fresh: true })
   const p = positions.find(x => (its ? openedBy(its, x) : x.symbol === symbol))
   if (!p) {
     if (by === 'you') {
@@ -1447,7 +1455,7 @@ export async function closePosition(wallet: string, symbolIn: string, by: 'you' 
   const amount = its ? leftToClose(its.amount, p.amount, itsLastClose(wallet, symbol, its.at, by), its.explained) : p.amount
   if (amount == null) throw new NotItsError(`My part of the ${symbol} position has closed.`)
   const side = p.side === 'bid' ? 'long' : 'short'
-  const mark = (prices.get(symbol) as { mark?: number } | undefined)?.mark ?? Number(p.entry_price)
+  const mark = (await Promise.race([prices, null]))?.get(symbol)?.mark ?? Number(p.entry_price)
   const leverage = openerOf(p, rowsOn(wallet, p))?.leverage ?? 0
   // Kept before it goes, as an order's is: a close nobody confirmed is found by it (./closes.ts, reconcileOrders).
   const clientId = crypto.randomUUID()
@@ -1514,13 +1522,9 @@ const JUST_MOVED_MS = 8_000
 /** The stop or the take profit a position was given from here in the last seconds, a minute's worth by default, or null: its price as it was sent, and when. */
 function justSent(wallet: string, p: PacPosition, part: Part, sec = JUST_OPENED_SEC): { price: string; at: number } | null {
   const opener = openerOf(p, rowsOn(wallet, p))
-  const moved = db().prepare("SELECT price, done_at AS at FROM live_moves WHERE wallet = ? AND symbol = ? AND part = ? AND state = 'sent' AND at >= ? ORDER BY id DESC LIMIT 1").get(wallet, p.symbol, part, Math.floor(p.created_at / 1000) - 5) as { price: string; at: number } | undefined
+  const moved = lastMove(wallet, p.symbol, part, Math.floor(p.created_at / 1000) - 5)
   const last = moved ?? (opener?.[part] ? { price: opener[part], at: opener.at } : null)
   return last && now() - last.at < sec ? last : null
-}
-const justAt = (wallet: string, p: PacPosition, part: Part): number | null => {
-  const last = justSent(wallet, p, part)
-  return last ? Number(last.price) : null
 }
 
 /**
@@ -1594,13 +1598,18 @@ export async function moveLine(wallet: string, symbolIn: string, part: Part, to:
   if (![...lines, ...others].every(x => isWhole(x, p)) || others.some(x => x.order_type.endsWith('limit'))) {
     throw new Error('This trade has a stop or take profit from the exchange’s own app that covers only part of it, or is a limit order. Change it there.')
   }
-  const was = firstToFill(side, part, lines) ?? justAt(wallet, p, part)
-  const beside = firstToFill(side, other, others)
-  const [stop, target] = part === 'stop' ? [at, beside ?? justAt(wallet, p, other)] : [beside ?? justAt(wallet, p, other), at]
+  /** Where one stands now, as it's written there: by the list, or as it was put from here a moment ago when no list shows it yet. */
+  const standing = (x: Part, listed: PacOrder[]) => {
+    const first = firstToFill(side, x, listed)
+    return first == null ? (justSent(wallet, p, x)?.price ?? null) : listed.find(o => Number(o.stop_price) === first)!.stop_price!
+  }
+  const [had, beside] = [standing(part, lines), standing(other, others)]
+  const [was, rest] = [had, beside].map(x => (x == null ? null : Number(x)))
+  const [stop, target] = part === 'stop' ? [at, rest] : [rest, at]
   if (lines.length && lines.every(x => Number(x.stop_price) === at)) return { stop, target }
   /** Each line as it has to stand afterwards. */
   const wants = [{ part, to: line, at }]
-  if (beside != null) wants.push({ part: other, to: others.find(x => Number(x.stop_price) === beside)!.stop_price!, at: beside })
+  if (beside != null && rest != null) wants.push({ part: other, to: beside, at: rest })
 
   const builder = builderOf(wallet, r)
   const fee = feeWith(account && Number(account.taker_fee) > 0 ? Number(account.taker_fee) : TAKER_FEE, builder)
@@ -1620,7 +1629,7 @@ export async function moveLine(wallet: string, symbolIn: string, part: Part, to:
       const no = waits() ?? its() ?? off()
       if (no) throw new Error(no)
       further?.fits()
-      return Number(db().prepare("INSERT INTO live_moves (wallet, symbol, part, was, price, extra, state, at) VALUES (?, ?, ?, ?, ?, ?, 'sending', ?)").run(wallet, symbol, part, was, line, further?.extra ?? 0, now()).lastInsertRowid)
+      return Number(db().prepare("INSERT INTO live_moves (wallet, symbol, part, was, price, beside, extra, state, at) VALUES (?, ?, ?, ?, ?, ?, ?, 'sending', ?)").run(wallet, symbol, part, was, line, beside, further?.extra ?? 0, now()).lastInsertRowid)
     })
     .immediate()
   // What the last move left showing says nothing about this one.
@@ -1630,12 +1639,13 @@ export async function moveLine(wallet: string, symbolIn: string, part: Part, to:
     db().prepare('UPDATE live_moves SET state = ?, error = ?, done_at = ? WHERE id = ?').run(state, error?.slice(0, 300) ?? null, now(), row)
     forgetReads(wallet)
   }
-  /** Gone for sure: a list that has every other position hasn't got it. */
-  const closed = async () => {
+  /** Whether it's still open: false for sure when a list that has every other position hasn't got it, null when nobody says. */
+  const isThere = async () => {
     const all = await allPositions(wallet).catch(() => null)
-    const there = all?.some(x => x.symbol === symbol && x.side === p.side && Math.abs(x.created_at - p.created_at) <= 10_000)
-    return there === false ? new NoPositionError(`Your ${symbol} ${side} has closed, so there’s no ${word} to move.`) : null
+    return all && all.some(x => x.symbol === symbol && x.side === p.side && Math.abs(x.created_at - p.created_at) <= 10_000)
   }
+  const itClosed = () => new NoPositionError(`Your ${symbol} ${side} has closed, so there’s no ${word} to move.`)
+  const closed = async () => ((await isThere()) === false ? itClosed() : null)
 
   let answered = true
   try {
@@ -1659,8 +1669,10 @@ export async function moveLine(wallet: string, symbolIn: string, part: Part, to:
             continue
           }
           if (!/position/i.test(e.reason)) throw e
-          const over = await closed()
-          if (over) throw over
+          const open = (await isThere()) ?? (await sleep(700).then(isThere))
+          if (open === false) throw itClosed()
+          // Without a list that has it nothing more goes: the other way below is also the one of a trade the other way round.
+          if (open == null) throw new Error(`Your ${word} didn’t move. The exchange can’t say right now whether your ${symbol} ${side} is still open. Try again in a moment.`)
           // It's there, and the exchange looks for one on the other side: its example names the side that closes a
           // position, its docs the position's own. Nothing happened, so it goes once more that way.
           if (closing === p.side) throw e
@@ -1715,7 +1727,7 @@ export async function moveLine(wallet: string, symbolIn: string, part: Part, to:
   if (over) throw over
   if (left) throw new Error(`Your new ${partWord(left.order_type.startsWith('take_profit') ? 'target' : 'stop')} is set, but the old one at $${left.stop_price} is still there too, and the nearer one fills first. Try again in a moment.`)
   if (justMoved.size > 1_000) for (const [k, v] of justMoved) if (Date.now() - v.at > JUST_MOVED_MS) justMoved.delete(k)
-  justMoved.set(key, { at: Date.now(), openedAt: Math.floor(p.created_at / 1000), price: at })
+  for (const w of wants) justMoved.set(`${wallet}:${symbol}:${side}:${w.part}`, { at: Date.now(), openedAt: Math.floor(p.created_at / 1000), price: w.at })
   return { stop, target }
 }
 
@@ -2069,7 +2081,7 @@ function withStops(wallet: string, list: PacOrder[] | null, positions: { out: Re
 /** The stop and take profit of a position as they last went out from here: with the order that opened it, or moved since. */
 function ourLines(row: OrderRow | undefined): [number | null, number | null] {
   if (!row) return [null, null]
-  const last = (part: Part) => (db().prepare("SELECT price FROM live_moves WHERE wallet = ? AND symbol = ? AND part = ? AND state = 'sent' AND at >= ? ORDER BY id DESC LIMIT 1").get(row.wallet, row.symbol, part, row.at) as { price: string } | undefined)?.price ?? row[part]
+  const last = (part: Part) => lastMove(row.wallet, row.symbol, part, row.at)?.price ?? row[part]
   const price = (s: string | null) => (s ? Number(s) : null)
   return [price(last('stop')), price(last('target'))]
 }
@@ -2267,21 +2279,23 @@ const NO_FILL_SEC = GIVE_UP_SEC + 90
 /**
  * One of its real trades has closed, or may have, and how it went isn't written down yet (./closes.ts reads it): its
  * position is gone, or hasn't shown yet: a stop can fill within a second; or its own close went out, with what you had added
- * to it still open. 'changed': its position is there, and something changed in it that the history doesn't explain.
+ * to it still open. 'changed': its position is there, and something changed in it that the history doesn't explain; or one
+ * is there that may be yours, opened after its own had closed, and the fills haven't said yet whose it is.
  * 'unsure': all there is of that is an order nobody has confirmed, or one with no fill in a history that can still be late:
  * it may have opened and hit its stop within minutes. `row`: the order asking.
  */
 function closingNow(wallet: string, open: PacPosition[], t: number, row = 0): 'closed' | 'changed' | 'unsure' | null {
   const rows = db()
     .prepare(
-      `SELECT id, symbol, side, at, pos_ms, state,
+      `SELECT id, symbol, side, amount, at, pos_ms, state,
          EXISTS (SELECT 1 FROM live_orders c WHERE c.wallet = o.wallet AND c.symbol = o.symbol AND c.who = 'agent' AND c.reduce_only = 1 AND c.state != 'failed' AND c.held IS NOT NULL AND c.at >= o.at) AS closing
        FROM live_orders o WHERE wallet = ? AND id != ? AND who = 'agent' AND reduce_only = 0 AND closed_at IS NULL AND COALESCE(open_seen, at) > ?
          AND (state != 'failed' OR (order_id IS NULL AND error = ? AND at > ?))`,
     )
-    .all(wallet, row, t - HOLD_SEC, NO_FILL, t - NO_FILL_SEC) as (Pick<OrderRow, 'id' | 'symbol' | 'side' | 'at' | 'pos_ms' | 'state'> & { closing: number })[]
-  const gone = (o: (typeof rows)[number]) => o.closing !== 0 || !open.some(p => openedBy(o, p))
-  const not = rows.filter(o => gone(o) || unread.has(o.id))
+    .all(wallet, row, t - HOLD_SEC, NO_FILL, t - NO_FILL_SEC) as (Pick<OrderRow, 'id' | 'symbol' | 'side' | 'amount' | 'at' | 'pos_ms' | 'state'> & { closing: number })[]
+  const there = (o: (typeof rows)[number]) => open.find(p => openedBy(o, p))
+  const gone = (o: (typeof rows)[number]) => o.closing !== 0 || !there(o)
+  const not = rows.filter(o => gone(o) || unread.has(o.id) || !surelyIts(o, there(o)!))
   if (!not.length) return null
   const taken = not.filter(o => o.state === 'sent')
   return !taken.length ? 'unsure' : taken.some(gone) ? 'closed' : 'changed'
@@ -2624,11 +2638,11 @@ export async function liveTick(): Promise<{ placed: number; proposed: number }> 
           step(r.wallet, 'real', 'propose', `I passed on ${symbol}: CoinGecko has no price for it, and I check every real order against one. I only practise there.`, { skipped: true, key: `nocoin:${symbol}:${Math.floor(t / 86_400)}`, ref: { symbol } })
           continue
         }
-        // Where its stop goes. A place on the chart it can't stand at is no trade, said once per setup each half hour.
-        const noStop = (no: string) => step(r.wallet, 'real', 'propose', `I passed on ${symbol}: ${no}`, { skipped: true, key: `nostop:${symbol}:${call.side}:${halfHour}`, ref: { symbol } })
+        // Where its stop and its take profit go. A place on the chart one can't stand at is no trade, said once per setup each half hour.
+        const noPlace = (no: string) => step(r.wallet, 'real', 'propose', `I passed on ${symbol}: ${no}`, { skipped: true, key: `nostop:${symbol}:${call.side}:${halfHour}`, ref: { symbol } })
         const planned = linesFor(s, read, call.side, mark)
         if ('no' in planned) {
-          noStop(planned.no)
+          noPlace(planned.no)
           continue
         }
         const sizing = { ...sizingOn(info, mark), stopPct: planned.stopPct }
@@ -2701,14 +2715,14 @@ export async function liveTick(): Promise<{ placed: number; proposed: number }> 
         }
         let goes = ask
         if (mode === 'auto' && planned.fixed) {
-          // A stop at a price of the chart stays there while the price goes on: what it puts in goes by the way to it now, and
+          // A line at a price of the chart stays there while the price goes on: what it puts in goes by the way to its stop now, and
           // a little more, for the order is built at the price of a moment later.
           const here = (await pacPrices(1_000).catch(() => prices)).get(symbol)?.mark ?? mark
           const lines = linesFor(s, read, call.side, here)
           const its = 'no' in lines ? null : { ...sizing, mark: here, stopPct: lines.stopPct + A_MOMENT }
           const fits = its && agentSize(its)
           if ('no' in lines || !fits) {
-            noStop('no' in lines ? lines.no : (agentSizeWhy({ ...its!, stopPct: lines.stopPct }) ?? 'the price moved, and the smallest order would lose too much at its stop.'))
+            noPlace('no' in lines ? lines.no : (agentSizeWhy({ ...its!, stopPct: lines.stopPct }) ?? 'the price moved, and the smallest order would lose too much at its stop.'))
             continue
           }
           goes = { side: call.side, marginUsd: fits.marginUsd, leverage: fits.leverage, ...(lines.fixed ? { stopPrice: lines.stop, targetPrice: lines.target } : { stopPct: lines.stopPct, targetPct: lines.targetPct }) }

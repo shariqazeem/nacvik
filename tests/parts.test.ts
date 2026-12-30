@@ -579,6 +579,38 @@ test('its order never filled and you open one there a minute later: on your scre
   assert.deepEqual(await shown(), [[null, 0.1]])
 })
 
+test('its order never filled, and a second later you open as much there: the history says whose that is, and none of yours goes', async () => {
+  // Yours has no stop; or it has one, and what closes your agent's trades by their rule comes true.
+  for (const after of [undefined, 10]) {
+    db().prepare('DELETE FROM live_orders WHERE wallet = ?').run(wallet)
+    Object.assign(x, { pos: null, fills: [], sent: [], late: 0 })
+    at(0)
+    its(424242, '0.10', { after })
+    if (!after) x.stop = null
+    at(1 / 60)
+    opens([[0.1]])
+    // For as long as the history runs behind, the two can't be told apart.
+    x.late = 3
+    await looks(1, 1)
+    x.late = 0
+    await looks(2, 20)
+    assert.deepEqual([x.sent, x.pos?.amount, ended().close_reason], [[], 0.1, 'unfilled'])
+    assert.deepEqual(await shown(), [[null, 0.1]])
+    assert.deepEqual(said(), ['The exchange took my SOL long and never filled it, so there was no trade.'])
+    db().prepare('DELETE FROM agent_steps WHERE wallet = ?').run(wallet)
+  }
+  // Its own is there, and you added as much a second later: that's still its trade, and only its part closes.
+  db().prepare('DELETE FROM live_orders WHERE wallet = ?').run(wallet)
+  Object.assign(x, { pos: null, fills: [], sent: [] })
+  at(30)
+  its(434343, '0.10', { after: 10 })
+  opens([[0.1]], MARK, 434343)
+  at(30 + 1 / 60)
+  opens([[0.1]])
+  await looks(31, 45)
+  assert.deepEqual([x.sent, x.pos?.amount, ended().close_reason], [['0.10'], 0.1, 'rule'])
+})
+
 test('the exchange never answered its order, it filled, and the history runs far behind: it stays its own, and closes by its rule as soon as that shows', async () => {
   // Its order as the app keeps one that got no answer: no number, no fill.
   const unanswered = (after?: number) => {

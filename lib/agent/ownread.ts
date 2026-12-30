@@ -1,5 +1,5 @@
 import type { Candle } from '@/lib/markets/types'
-import { byWhen, dueAt, factorOf, frameOf, lengthOf, OWN_MS, type Own, type OwnCond, type OwnEvent, type OwnLeave, type OwnLeft, type OwnNow, SPEC, type OwnOf, type OwnRow, type OwnStop, type OwnTf, type OwnValue, type StopNow } from './own'
+import { byWhen, dueAt, factorOf, frameOf, lengthOf, OWN_MS, STRETCHES, type Own, type OwnCond, type OwnEvent, type OwnLeave, type OwnLeft, type OwnNow, SPEC, type OwnOf, type OwnRow, type OwnPlace, type OwnTf, type OwnValue, type PlaceNow } from './own'
 
 /**
  * Whether your own conditions (./own.ts) hold, worked out from closed candles: one reader for past prices, practice and
@@ -246,6 +246,23 @@ const bottom = (c: Candle[], from: number, to: number) => {
   return x
 }
 
+/** When the last stretch of the UTC day that's over by `T` began, `n` minutes from the hour `k`. */
+const begun = (T: number, n: number, k: number) => Math.floor((T - k * 3_600_000 - n * 60_000) / DAY) * DAY + k * 3_600_000
+/**
+ * The high or low of a stretch of the day: the last one that's over. It holds from its end until the next one begins, which
+ * has no high yet. Null when its candles aren't all here.
+ */
+const inStretch = (f: (c: Candle[], from: number, to: number) => number) => (c: Candle[], i: number, n: number, k: number) => {
+  const T = c[i].ts + M15
+  const start = begun(T, n, k)
+  if (T > start + DAY || c[0].ts > start) return null
+  let to = i + 1
+  while (to > 0 && c[to - 1].ts >= start + n * 60_000) to--
+  let a = to
+  while (a > 0 && c[a - 1].ts >= start) a--
+  return a < to ? f(c, a, to) : null
+}
+
 /** Every value at the i-th candle of its chart, `n` its length and `k` its factor. The chart draws its lines with the same sums (./ownline.ts). */
 export const AT: Record<OwnOf, (c: Candle[], i: number, n: number, k: number, same: Same) => number | null> = {
   close: (c, i) => c[i].c,
@@ -264,6 +281,7 @@ export const AT: Record<OwnOf, (c: Candle[], i: number, n: number, k: number, sa
   'base-line': (c, i) => middleOf(c, i, 26),
   highest: (c, i, n) => (i + 1 < n ? null : top(c, i + 1 - n, i + 1)),
   lowest: (c, i, n) => (i + 1 < n ? null : bottom(c, i + 1 - n, i + 1)),
+  middle: (c, i, n) => middleOf(c, i, n),
   vwap: inDay(0, (c, from, to) => {
     let [v, pv] = [0, 0]
     for (let j = from; j < to; j++) {
@@ -278,6 +296,8 @@ export const AT: Record<OwnOf, (c: Candle[], i: number, n: number, k: number, sa
   'yesterday-high': inDay(1, top),
   'yesterday-low': inDay(1, bottom),
   'yesterday-close': inDay(1, (c, _, to) => c[to - 1].c),
+  'stretch-high': inStretch(top),
+  'stretch-low': inStretch(bottom),
   rsi: rsiAt,
   stochastic: stochAt,
   'stochastic-signal': signalOf('stochastic'),
@@ -310,6 +330,7 @@ const READS: Partial<Record<OwnOf, (n: number, k: number) => number>> = {
   'base-line': () => 26,
   highest: n => n + 1,
   lowest: n => n + 1,
+  middle: n => n + 1,
   vwap: () => 96,
   'today-open': () => 96,
   'today-high': () => 96,
@@ -317,6 +338,8 @@ const READS: Partial<Record<OwnOf, (n: number, k: number) => number>> = {
   'yesterday-high': () => 192,
   'yesterday-low': () => 192,
   'yesterday-close': () => 192,
+  'stretch-high': () => 192,
+  'stretch-low': () => 192,
   rsi: n => WILDER * n + 1,
   stochastic: n => n + 2,
   'stochastic-signal': n => n + 4,
@@ -333,7 +356,7 @@ const READS: Partial<Record<OwnOf, (n: number, k: number) => number>> = {
 }
 
 /** Measured over the candles before the one they're held against: "above its 20-day high" is the high it had. */
-const BEFORE_IT: readonly OwnOf[] = ['highest', 'lowest', 'volume-average']
+const BEFORE_IT: readonly OwnOf[] = ['highest', 'lowest', 'middle', 'volume-average']
 /** The same, held against a candle's own price: today's high so far, before that candle. */
 const SO_FAR: readonly OwnOf[] = ['today-high', 'today-low']
 const CANDLE: readonly OwnOf[] = ['close', 'open', 'high', 'low']
@@ -462,9 +485,21 @@ export function ownReader(f: OwnFrames) {
   const dayBegins = (c: OwnCond, T: number) =>
     ([[c.a, c.b], [c.b, c.a]] as const).some(([x, y]) => x != null && SO_FAR.includes(x.of) && before(x, y) && ((k: Candle | undefined) => k != null && k.ts % DAY === 0)(candle(y, T)))
 
+  /** When the stretch of the day began that's read at `T`. */
+  const beganAt = (x: OwnValue, T: number) => begun(T - (x.ago ?? 0) * M15, lengthOf(x), factorOf(x))
+  /** The candle whose price is read at `t` had closed by the time the stretch it's held against, read at `T`, began. */
+  const older = (x: OwnValue, y: OwnValue | undefined, T: number, t = T): boolean => {
+    const its = y && CANDLE.includes(y.of) ? candle(y, t) : undefined
+    return its != null && its.ts + OWN_MS[frameOf(y!)] <= beganAt(x, T)
+  }
+  /** Nothing is past a stretch of the day while it's under way, for it has no high or low yet, nor by a candle from before it. */
+  const soon = (x: OwnValue, y: OwnValue | undefined, T: number) => STRETCHES.includes(x.of) && (T - (x.ago ?? 0) * M15 > beganAt(x, T) + DAY || older(x, y, T))
+  const tooSoon = (c: OwnCond, T: number) => soon(c.a, c.b, T) || (c.b != null && soon(c.b, c.a, T))
+
   /**
    * The same two a step earlier, `now` being what they are at `T`: what changed since is what price did. Midnight moves a
-   * day's levels and no price, so yesterday's stand as they do now. What begins again with the day (VWAP, today's open,
+   * day's levels and no price, so yesterday's stand as they do now, and so does a stretch of the day once it's over: price
+   * was inside that until then, wherever it came from. What begins again with the day (VWAP, today's open,
    * high and low) has nothing before it: undefined while it has only begun, or beside a candle of the day before. A daily
    * candle has its own day's, and so has the one before it.
    */
@@ -472,7 +507,9 @@ export function ownReader(f: OwnFrames) {
     const was = pair(c, T - step)
     for (const [k, x, y] of [[0, c.a, c.b], [1, c.b, c.a]] as const) {
       if (!x) continue
-      if (YESTERDAYS.includes(x.of)) was[k] = now[k]
+      if (YESTERDAYS.includes(x.of) || STRETCHES.includes(x.of)) was[k] = now[k]
+      const level = now[k]
+      if (STRETCHES.includes(x.of) && level != null && older(x, y, T, T - step)) was[1 - k] = level * (x.of === 'stretch-high' ? 1 - 1e-9 : 1 + 1e-9)
       if (!RESTARTS.includes(x.of)) continue
       if (before(x, y)) {
         // The day's second candle: price can go past today's high there too, and the candle before it is where that was made.
@@ -507,7 +544,7 @@ export function ownReader(f: OwnFrames) {
       }
       return say(true)
     }
-    if ((a == null || b == null) && (crosses(c) || breaksOut(c)) && dayBegins(c, T)) return say(false)
+    if (tooSoon(c, T) || ((a == null || b == null) && (crosses(c) || breaksOut(c)) && dayBegins(c, T))) return say(false)
     if (a == null || b == null) return say(null)
     if (!crosses(c)) return say(stands(c, a, b))
     // "Opens above yesterday's high" is told by the day's first candle, once.
@@ -704,17 +741,17 @@ export function ownReader(f: OwnFrames) {
     return T >= due ? { at: due, rows: [] } : null
   }
 
-  /** Where its stop goes for a trade that goes in at `T`. Null while nobody could know. */
-  function stopNow(stop: OwnStop, side: 'long' | 'short', T: number): StopNow | null {
-    const v = stop[side]
+  /** Where its stop or its take profit goes for a trade that goes in at `T`. Null while nobody could know. */
+  function placeNow(place: OwnPlace, side: 'long' | 'short', T: number): PlaceNow | null {
+    const v = place[side]
     const x = v ? value(v, T) : null
     if (!v || x == null) return null
     if (SPEC[v.of].unit === 'percent') return { away: x / 100 }
-    const by = stop.atr ? value({ of: 'atr', tf: v.tf }, T) : (stop.pad ?? 0)
-    return by == null ? null : { price: x * (1 + ((side === 'long' ? -1 : 1) * by * (stop.atr ?? 1)) / 100) }
+    const by = place.atr ? value({ of: 'atr', tf: v.tf }, T) : (place.pad ?? 0)
+    return by == null ? null : { price: x * (1 + ((side === 'long' ? -1 : 1) * by * (place.atr ?? 1)) / 100) }
   }
 
-  return { value, row, now, leaves, stopNow }
+  return { value, row, now, leaves, placeNow }
 }
 export type OwnReader = ReturnType<typeof ownReader>
 
@@ -723,7 +760,8 @@ export const ownAt = (r: OwnReader, own: Own, T: number) => ({
   at: T,
   long: r.now(own, 'long', T),
   short: r.now(own, 'short', T),
-  ...(own.stop && !own.stop.level ? { stop: { long: r.stopNow(own.stop, 'long', T), short: r.stopNow(own.stop, 'short', T) } } : {}),
+  ...(own.stop && !own.stop.level ? { stop: { long: r.placeNow(own.stop, 'long', T), short: r.placeNow(own.stop, 'short', T) } } : {}),
+  ...(own.target && !own.target.level ? { target: { long: r.placeNow(own.target, 'long', T), short: r.placeNow(own.target, 'short', T) } } : {}),
 })
 
 /** One reader for a pair's candles, as long as they are the newest: every look, and every run of a test over them, shares what's worked out. */
@@ -740,7 +778,7 @@ export function readerOf(m15: Candle[], deep: Partial<OwnFrames> = {}): OwnReade
 /** The candles a value reads before the one it's worked out on, in milliseconds: how far back its history has to go. */
 export function readsBack(own: Own): Record<OwnTf, number> {
   const out: Record<OwnTf, number> = { '15m': 0, '1h': 0, '4h': 0, '1d': 0 }
-  const its = [own.stop?.long, own.stop?.short].flatMap(v => (v ? [v, ...(own.stop!.atr ? [{ of: 'atr', tf: v.tf } as OwnValue] : [])] : []))
+  const its = [own.stop, own.target].flatMap(p => [p?.long, p?.short].flatMap(v => (v ? [v, ...(p!.atr ? [{ of: 'atr', tf: v.tf } as OwnValue] : [])] : [])))
   for (const list of [...(own.long ?? []), ...(own.short ?? []), ...(own.leave?.long ?? []), ...(own.leave?.short ?? []), its.map((a): OwnCond => ({ a, is: 'rising' }))]) {
     // What came first may lie as far back as all of them together, one after the other.
     const chain = byWhen(list).first.reduce((s, e) => s + (e.last + 1) * Math.max(...e.conds.map(stepOf)), 0)

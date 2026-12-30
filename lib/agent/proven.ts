@@ -3,7 +3,7 @@ import { andList } from '@/lib/client/format'
 import { PROVE_TRADES } from './readiness'
 import { step } from './steps'
 import type { Strategy } from './learn'
-import { onlyStops, ownSig, stopWords, timesWords } from './own'
+import { onlyStops, ownSig, placeWords, timesWords } from './own'
 import { wayIn, wayOwn } from './ways'
 
 /**
@@ -44,12 +44,13 @@ const money = (x: number) => `${x < 0 ? '−' : '+'}$${Math.abs(x).toFixed(2)}`
 const apart = (a: number, b: number) => Math.abs(a - b) > Math.max(1e-9, 0.25 * Math.max(Math.abs(a), Math.abs(b)))
 const symbols = (s: Strategy) => new Set(s.markets.map(m => m.symbol))
 
-/** Its conditions without its stop, which is a rule of its own. */
-const conds = (s: Strategy) => ownSig(s.own && { ...s.own, stop: undefined })
+/** Its conditions without its stop and its take profit, which are rules of their own. */
+const conds = (s: Strategy) => ownSig(s.own && { ...s.own, stop: undefined, target: undefined })
 const NONE = ownSig({})
 const placeSig = (s: Strategy) => ownSig({ stop: s.own?.stop && { ...s.own.stop, r: undefined, least: undefined } })
-const stopSaid = (s: Strategy) => `stop ${s.own?.stop ? stopWords(s.own.stop, s.sides) : pc(s.stopPct)}`
-const targetSaid = (s: Strategy) => `take profit ${s.own?.stop?.r ? timesWords(s.own.stop.r) : pc(s.targetPct)}`
+const goalSig = (s: Strategy) => ownSig({ target: s.own?.target && { ...s.own.target, least: undefined } })
+const stopSaid = (s: Strategy) => `stop ${s.own?.stop ? placeWords(s.own.stop, s.sides) : pc(s.stopPct)}`
+const targetSaid = (s: Strategy) => `take profit ${s.own?.target ? placeWords(s.own.target, s.sides, 'target') : s.own?.stop?.r ? timesWords(s.own.stop.r) : pc(s.targetPct)}`
 
 export type Diff = { key: string; safer: boolean; words: string }
 
@@ -66,7 +67,7 @@ export function diffRules(a: Strategy, b: Strategy): Diff[] {
   // Set by the chart it stands somewhere else, however far either of them goes.
   const placed = placeSig(a) !== placeSig(b)
   if (placed || apart(a.stopPct, b.stopPct)) out.push({ key: 'stop', safer: !placed && b.stopPct < a.stopPct, words: stopSaid(b) })
-  if (a.own?.stop?.r !== b.own?.stop?.r || (!b.own?.stop?.r && apart(a.targetPct, b.targetPct))) out.push({ key: 'target', safer: false, words: targetSaid(b) })
+  if (goalSig(a) !== goalSig(b) || a.own?.stop?.r !== b.own?.stop?.r || (!b.own?.stop?.r && apart(a.targetPct, b.targetPct))) out.push({ key: 'target', safer: false, words: targetSaid(b) })
   if (a.leverage !== b.leverage) out.push({ key: 'leverage', safer: b.leverage < a.leverage, words: `${b.leverage}×` })
   if (apart(a.marginPct, b.marginPct)) out.push({ key: 'size', safer: b.marginPct < a.marginPct, words: `${pc(b.marginPct)} of the account a trade` })
   if (a.maxPerDay !== b.maxPerDay) out.push({ key: 'perDay', safer: b.maxPerDay < a.maxPerDay, words: `${b.maxPerDay} trade${b.maxPerDay === 1 ? '' : 's'} a day` })

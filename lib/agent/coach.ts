@@ -406,7 +406,9 @@ export function coached(wallet: string, s: Strategy, account: Account, o: { take
     if (fees?.value != null) {
       n.targetPct = Math.max(n.targetPct, feesTarget(fees.value))
       // One that goes by its stop is never nearer than that either.
-      if (n.own?.stop?.r) n.own = { ...n.own, stop: { ...n.own.stop, least: Math.max(n.own.stop.least ?? 0, feesTarget(fees.value)) } }
+      const least = (was: number | undefined) => Math.max(was ?? 0, feesTarget(fees.value!))
+      if (n.own?.stop?.r) n.own = { ...n.own, stop: { ...n.own.stop, least: least(n.own.stop.least) } }
+      if (n.own?.target) n.own = { ...n.own, target: { ...n.own.target, least: least(n.own.target.least) } }
     }
     return n
   }

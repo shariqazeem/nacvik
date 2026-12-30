@@ -239,7 +239,7 @@ function Say({ w, free, onSend }: { w: ReturnType<typeof useWords>; free: boolea
 const PLACE = 'Say how you trade.'
 
 /** The long ones stand in full beside their note already, in large. */
-const SHORT: Record<string, string> = { entry: 'When it goes in', beside: 'When it goes in', leave: 'When it closes', stop: 'Its stop' }
+const SHORT: Record<string, string> = { entry: 'When it goes in', beside: 'When it goes in', leave: 'When it closes', stop: 'Its stop', target: 'Its take profit' }
 /** Where it couldn't do just what you said, and what it left out. */
 function Notes({ read }: { read: Read }) {
   const noted = read.rules.filter(r => r.note)
@@ -281,7 +281,7 @@ function Result({ run, failed, older, now, out }: { run: WordsRun | null | undef
         ) : run.open ? (
           `Its only trade on ${andList(run.markets)} is still open.`
         ) : (
-          `It found no trade like these on ${andList(run.markets)}.${run.held ? ` ${run.held}` : ''}`
+          wholeWords(`It found no trade like these on ${andList(run.markets)}.${run.held ? ` ${run.held}` : ''}`)
         )}
         {now != null && <span className="now"> Its rules now made {usd(now, { sign: true })} there.</span>}
       </p>

@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { atMost, endedWhole, firstFill, leftToClose, neverFilled, openedBy, openedWith, settle, stillOpen } from '../lib/live/own'
+import { atMost, endedWhole, firstFill, leftToClose, neverFilled, openedBy, openedByAnother, openedWith, settle, stillOpen } from '../lib/live/own'
 import type { PacTrade } from '../lib/live/pacifica'
 
 /**
@@ -27,6 +27,18 @@ test('the position its order opened: that market, that side, about that moment; 
   // Seen open: one you opened half a minute later isn't it, and it stays the one however long its order took.
   const seen = { ...o, pos_ms: (T + 1) * 1000 }
   assert.deepEqual([openedBy(seen, p(1.2)), openedBy(seen, p(31)), openedBy({ ...o, pos_ms: (T + 400) * 1000 }, p(400))], [true, false, true])
+})
+
+test('another order opened it: its own opened an earlier one, or isn’t there while others account for all that’s open', () => {
+  const p = (sec: number, amount = '0.5') => ({ created_at: (T + sec) * 1000, amount })
+  const by = (...fills: PacTrade[]) => openedByAnother(long, fills, p(20))
+  assert.equal(by(fill(2, 'open_long', 0.5, 100, 20)), true, 'its own never filled, and that one is all of it')
+  assert.equal(by(fill(2, 'open_long', 0.2, 100, 20)), false, 'the rest can be its own, not in the history yet')
+  assert.equal(by(), false, 'nothing says anything')
+  assert.equal(by(fill(1, 'open_long', 0.5, 100, 20)), false, 'its own')
+  assert.equal(by(fill(1, 'open_long', 0.5, 100, 0), fill(3, 'close_long', 0.5, 101, 9), fill(2, 'open_long', 0.5, 100, 20)), true, 'its own had closed')
+  // Without a number of its own, whatever opened there since counts as its own.
+  assert.equal(openedByAnother({ ...long, orderId: null }, [fill(2, 'open_long', 0.5, 100, 20)], p(20)), false)
 })
 
 test('what it may close is written in the lots of its order, also in whole ones, and counts what has gone since its last close', () => {

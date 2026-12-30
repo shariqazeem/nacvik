@@ -111,6 +111,9 @@ export type PacAccount = {
   pending_balance?: string
   taker_fee: string
   positions_count: number
+  /** Its open orders, and apart from them its stops and take profits. (Counted the same as the list on public accounts, 30 Dec.) */
+  orders_count?: number
+  stop_orders_count?: number
 }
 
 /** The account's balance and equity, or null if the address has never deposited. */
@@ -185,8 +188,9 @@ export const pacOpenOrders = async (account: string): Promise<PacOrder[]> => (aw
  * The same, and apart from them what an order at a price of yours (./atprice.ts) left behind: cancelled with only part of it
  * filled, its stop and its take profit never come to work, and an exchange that goes on listing them still has them name it.
  * Taken for a working stop, one would hide that a later trade there has none, or stand in the way of moving the one it has.
+ * `listed`: how many the exchange's list holds in all.
  */
-export async function pacBook(account: string): Promise<{ orders: PacOrder[]; idle: PacOrder[] }> {
+export async function pacBook(account: string): Promise<{ orders: PacOrder[]; idle: PacOrder[]; listed: number }> {
   const rows = await list<PacOrder>(`/orders?account=${encodeURIComponent(account)}`)
   const open = new Set(rows.map(o => o.order_id))
   const orders: PacOrder[] = []
@@ -196,7 +200,7 @@ export async function pacBook(account: string): Promise<{ orders: PacOrder[]; id
     const its = o.stop_parent_order_id == null ? undefined : atPriceByOrder(account, o.stop_parent_order_id)
     ;(its && !isAll(its) ? idle : orders).push(o)
   }
-  return { orders, idle }
+  return { orders, idle, listed: rows.length }
 }
 
 /** Per-market leverage and margin mode, for markets whose settings were ever changed. */

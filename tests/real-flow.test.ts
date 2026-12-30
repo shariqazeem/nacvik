@@ -61,6 +61,8 @@ let onLimited: (() => void) | null = null
 let onPositions: (() => void) | null = null
 /** The account itself not answering. */
 let accountDown = false
+/** How often the list of open orders was read, and how many of its next answers leave everything out. */
+let lists = { reads: 0, empty: 0 }
 /** Pacifica never answering the next market order (it may still fill). */
 let orderSilent = false
 /** Pacifica leaving a closed position's stop and take profit open; refusing to cancel one; skipping the next stop. */
@@ -189,7 +191,10 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
     if (positionsTake) await new Promise(r => setTimeout(r, positionsTake))
     return shown
   }
-  if (url.includes('/orders?')) return reply(openOrders)
+  if (url.includes('/orders?')) {
+    lists.reads++
+    return reply(lists.empty-- > 0 ? [] : openOrders)
+  }
   if (url.includes('/portfolio?')) return pointsDown ? reply('Internal error', 500) : reply(points)
   if (url.includes('/trades/history?')) return reply(fills)
   if (/\/kline(\/mark)?\?/.test(url)) return reply(klineReply(candles, url))
@@ -537,6 +542,43 @@ test('a stop or take profit left on a market by a position that’s gone is canc
     keepStopsOnClose = false
     cancelRefused = false
     openOrders = []
+    aMinuteLater()
+  }
+})
+
+test('a list that leaves out an old stop the account counts is read once more before anything opens there', async () => {
+  const order = { symbol: 'SOL', side: 'long' as const, marginUsd: 6, leverage: 3, stopPct: 0.02 }
+  const kept = account
+  const old = (id: number) => ({ order_id: id, symbol: 'SOL', side: 'ask', price: '0', initial_amount: '0', stop_price: '70.28', order_type: 'stop_loss_market', reduce_only: true, created_at: Date.now() - 180_000 })
+  try {
+    for (const [counted, empty, reads, cancelled] of [
+      // As many as the account counts: read once.
+      [1, 0, 1, [61]],
+      // The first list leaves it out.
+      [1, 1, 2, [61]],
+      // The second one too: it can be the count that's late, so the order goes.
+      [1, 2, 2, []],
+      // None left, and none counted.
+      [0, 0, 1, []],
+    ] as [number, number, number, number[]][]) {
+      aMinuteLater()
+      openOrders = counted ? [old(61)] : []
+      account = { ...kept!, orders_count: 0, stop_orders_count: counted }
+      lists = { reads: 0, empty }
+      const n = sent.length
+      await real.placeOrder(wallet, 'you', order)
+      const went = sent.slice(n).filter(x => !x.url.endsWith('/account/leverage'))
+      assert.deepEqual([went.map(x => x.url.split('/').at(-1)), went.slice(0, -1).map(x => x.body.order_id)], [[...cancelled.map(() => 'cancel'), 'create_market'], cancelled], `${counted} counted, ${empty} empty`)
+      assert.ok(lists.reads >= reads, `${lists.reads} reads`)
+      assert.equal(empty === 0 && lists.reads > 1, false, 'asked again with nothing missing')
+      account = kept
+      await real.closePosition(wallet, 'SOL')
+    }
+  } finally {
+    account = kept
+    lists = { reads: 0, empty: 0 }
+    openOrders = []
+    positions = []
     aMinuteLater()
   }
 })
@@ -1291,6 +1333,68 @@ test('a stop the chart sets goes in at that price, whatever the price does while
   }
 })
 
+test('a take profit the chart sets goes in at that price, and its stop, in percent, goes along with the price', async () => {
+  const x = byTheChart(10)
+  const at = (n: number) => ({ own: { target: { long: { of: 'number', tf: '15m', n } } }, stopPct: 0.02, targetPct: 0.3 })
+  const near = (stop: string | number, price: number) => assert.ok(Math.abs(Number(stop) / price - 0.98) < 0.0003, `${stop} of ${price}`)
+  try {
+    // Asked first: the one you were shown goes in with your yes, wherever the price is by then.
+    x.give(at(73.21))
+    unlock('ask')
+    x.afresh()
+    assert.deepEqual(await real.liveTick(), { placed: 0, proposed: 1 })
+    const [p] = (await real.realView(wallet)).proposals
+    assert.equal(p.target, 73.21)
+    near(p.stop, MARK)
+    await x.goes(70.4)
+    await real.answerProposal(wallet, p.id, 'place')
+    assert.equal(x.orders().at(-1)!.take_profit.stop_price, '73.21')
+    await x.itsOver()
+    await x.goes(MARK)
+
+    // On its own, and the price rises meanwhile.
+    unlock('auto')
+    x.afresh()
+    x.to = 71.3
+    assert.deepEqual(await real.liveTick(), { placed: 1, proposed: 0 })
+    assert.equal(x.orders().at(-1)!.take_profit.stop_price, '73.21')
+    near(x.orders().at(-1)!.stop_loss.stop_price, 71.3)
+    await x.itsOver()
+
+    // Another take profit is another rule: your money goes by the one its practice has proved until that one has.
+    await x.goes(MARK)
+    x.to = MARK
+    x.give(at(71.4))
+    x.afresh()
+    assert.deepEqual(await real.liveTick(), { placed: 1, proposed: 0 })
+    assert.equal(x.orders().at(-1)!.take_profit.stop_price, '73.21')
+    await x.itsOver()
+
+    // Past it by then, or too near it: nothing is sent, and it says why.
+    const n = x.orders().length
+    unlock('auto')
+    for (const [to, why] of [[71.45, 'price is over where its take profit would be.'], [71.2, 'its take profit would be 0.28% away, and it takes 0.75% or more.']] as const) {
+      await x.goes(MARK)
+      x.afresh()
+      x.to = to
+      assert.deepEqual(await real.liveTick(), { placed: 0, proposed: 0 })
+      assert.deepEqual([x.orders().length, x.saidNo()], [n, `I passed on SOL: ${why}`])
+    }
+
+    // Too near from the start: no question to Claude either.
+    await x.goes(MARK)
+    x.to = MARK
+    x.afresh()
+    x.give(at(71.1))
+    unlock('auto')
+    x.asked = 0
+    assert.deepEqual(await real.liveTick(), { placed: 0, proposed: 0 })
+    assert.deepEqual([x.asked, x.orders().length, x.saidNo()], [0, n, 'I passed on SOL: its take profit would be 0.37% away, and it takes 0.75% or more.'])
+  } finally {
+    await x.end()
+  }
+})
+
 test('your limit a trade sizes it by the way to its own stop, and a price that ticks on before the order is built still fits', async () => {
   const x = byTheChart(30)
   const was = account
@@ -1946,7 +2050,7 @@ test('with real money it waits after a loss as its rules say, waits for a close 
     assert.deepEqual(await real.liveTick(), { placed: 0, proposed: 1 })
 
     // A trade of its own whose position is gone, its close not read yet: it waits for the close before the next one.
-    db().prepare("INSERT INTO live_orders (wallet, who, symbol, side, amount, notional, leverage, stop, state, order_id, at) VALUES (?, 'agent', 'ETH', 'long', '0.01', 30, 3, '2900', 'sent', 777002, ?)").run(wallet, t - 300)
+    db().prepare("INSERT INTO live_orders (wallet, who, symbol, side, amount, notional, leverage, stop, state, order_id, at, pos_ms) VALUES (?, 'agent', 'ETH', 'long', '0.01', 30, 3, '2900', 'sent', 777002, ?, ?)").run(wallet, t - 300, (t - 300) * 1000)
     fresh()
     assert.deepEqual(await real.liveTick(), { placed: 0, proposed: 0 })
     // The same while what you added to it is still open: once it has sent its own close, whatever became of that, and while
@@ -1965,6 +2069,16 @@ test('with real money it waits after a loss as its rules say, waits for a close 
     }
     unread.delete(eth)
     db().prepare("DELETE FROM live_orders WHERE client_id = '777003'").run()
+    // It can stop out within seconds, and you open one there: until the fills have said whose that is, the next one waits.
+    const added = positions
+    for (const [after, amount, proposed] of [[0, '0.01', 1], [20, '0.01', 1], [110, '0.01', 0], [5, '0.03', 0]] as const) {
+      db().prepare('UPDATE live_orders SET pos_ms = NULL WHERE id = ?').run(eth)
+      positions = [{ ...added[0], amount, created_at: (t - 300 + after) * 1000 }]
+      fresh()
+      assert.deepEqual(await real.liveTick(), { placed: 0, proposed }, `${amount}, ${after} s after its order`)
+    }
+    db().prepare('UPDATE live_orders SET pos_ms = ? WHERE id = ?').run((t - 300) * 1000, eth)
+    positions = added
     // Nobody knows what became of an order of its own: it can have filled and stopped out already, so the next one waits.
     const lost = Number(db().prepare("INSERT INTO live_orders (wallet, who, symbol, side, amount, notional, leverage, stop, state, client_id, at) VALUES (?, 'agent', 'BTC', 'long', '0.001', 98, 3, '96000', 'unknown', '777004', ?)").run(wallet, t - 5).lastInsertRowid)
     for (const [state, proposed] of [['unknown', 0], ['sending', 0], ['sent', 0], ['failed', 1]] as const) {

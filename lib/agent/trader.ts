@@ -241,11 +241,11 @@ export async function agentTick(wallet: string, look = Math.floor(now() / LOOK_S
     // Claude is asked. A setup it couldn't take for real says why, once per setup each half hour, and asks Claude
     // nothing; the key is the one its real trades use, so the same reason is one step.
     const symbol = m.id.slice(4)
-    /** Its stop can't stand where the chart says: no trade, and why, once per setup each half hour. */
-    const noStop = (no: string) => step(wallet, 'practice', 'propose', `I passed on ${m.symbol}: ${no}`, { skipped: true, key: `nostop:${symbol}:${call.side}:${Math.floor(now() / 1800)}`, ref: { symbol: m.symbol } })
+    /** Its stop or its take profit can't stand where the chart says: no trade, and why, once per setup each half hour. */
+    const noPlace = (no: string) => step(wallet, 'practice', 'propose', `I passed on ${m.symbol}: ${no}`, { skipped: true, key: `nostop:${symbol}:${call.side}:${Math.floor(now() / 1800)}`, ref: { symbol: m.symbol } })
     const planned = linesFor(s, read, call.side, market.price)
     if ('no' in planned) {
-      noStop(planned.no)
+      noPlace(planned.no)
       continue
     }
     const size = await callSize(wallet, { symbol, marginPct: s.marginPct, leverage: s.leverage, stopPct: planned.stopPct, maxMarginUsd })
@@ -293,7 +293,7 @@ export async function agentTick(wallet: string, look = Math.floor(now() / LOOK_S
     if (!mark) continue
     const lines = linesFor(s, read, call.side, mark)
     if ('no' in lines) {
-      noStop(lines.no)
+      noPlace(lines.no)
       continue
     }
     const { stop, target } = lines

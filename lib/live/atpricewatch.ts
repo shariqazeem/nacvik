@@ -11,7 +11,7 @@ import { leftWords, myLimitsNow, priceWords, riskCapUsd, utcDay } from './limits
 import { isWhole, lineAhead, linesOf } from './move'
 import { cancelOrder, pacAccount, pacOpenOrders, pacOrderEvents, pacOrdersPage, pacPositions, PacificaError, setPositionLines, type PacOrder, type PacPosition } from './pacifica'
 import { allPositions, closePosition, forgetReads, moving, NoPositionError, NotItsError, pastToday, quietAgent, takeKeyBack, timedOut, turnedAway, withSigner } from './real'
-import { accountRow, isBound, type AccountRow } from './store'
+import { accountRow, isBound, lastMove, type AccountRow } from './store'
 import { followAccount } from './streamfills'
 
 /**
@@ -44,8 +44,6 @@ const STOP_MS = 2_500
 const AT_ONCE = 5
 /** A position without a stop for this long: you hear of it. */
 const WARN_MS = 30_000
-/** The exchange said it took its stop: for this long its list, when that doesn't answer, isn't a reason to send it again. You may have moved it there since. */
-const GIVEN_MS = 60_000
 /** One that's off the list of open orders, and whose own events say nothing, is looked for among the ones that are over after this long. */
 const LOST_MS = 120_000
 /** A close nobody answered can still arrive for this long (seconds). */
@@ -83,8 +81,10 @@ type Mem = {
   plain: boolean
   /** Nothing of what filled is open any more. */
   flat: boolean
-  /** A stop that works has been seen on it: it's for the whole position, so it covers what fills after it too. */
-  kept: boolean
+  /** When its position was first known to have closed again (ms): one that opened since is another trade of yours. */
+  none: number
+  /** When a stop that works was last seen on it (ms): it's for the whole position, so it covers what fills after it too. */
+  kept: number
   /** Looks that didn't find one nobody has confirmed. */
   missed: number
   /** The looks one that seemed never to have got there had while a position stood that it can have opened, and whether it had got there after all: you were told it hadn't. */
@@ -94,8 +94,9 @@ type Mem = {
   held: number
   placed: number
 }
-/** The day of an account that has one waiting: when it was last looked at, how the account was when everything fitted and nothing on it was open, since when it doesn't fit any more (ms), and the exchange's last list of markets, with the ones of its orders that weren't on it. */
-type Day = { at: number; run: Promise<void> | null; fits: string; over: number; markets: unknown; missing: string[] }
+/** The day of an account that has one waiting: when it was last looked at, how the account was when everything fitted and nothing on it was open, the day's result when that was last seen not to fit any more, and the exchange's last list of markets, with the ones of its orders that weren't on it. */
+/** `over`: what the last look found past the day stop: the day's result, and by how much what's at risk is more than the stop, without that result. */
+type Day = { at: number; run: Promise<void> | null; fits: string; over: { pnl: number; risk: number } | null; markets: unknown; missing: string[] }
 type State = { mems: Map<number, Mem>; days: Map<string, Day>; accounts: number; near: number; listening: boolean; marks: Map<string, { mark: number }> | null }
 /** `accounts`: how many have one waiting, and `near`: how many have one whose market is at its price. */
 const st = ((globalThis as unknown as { __atPrice?: State }).__atPrice ??= { mems: new Map(), days: new Map(), accounts: 0, near: 0, listening: false, marks: null })
@@ -103,7 +104,7 @@ const lists = new Map<string, { at: number; p: Promise<PacOrder[]> }>()
 
 const memOf = (id: number): Mem => {
   let m = st.mems.get(id)
-  if (!m) st.mems.set(id, (m = { run: null, again: false, guard: null, asked: 0, looked: 0, due: 0, wait: 0, back: false, seek: 0, told: 0, lost: 0, fills: new Map(), grew: 0, bare: 0, tries: 0, next: 0, given: 0, plain: false, flat: false, kept: false, missed: 0, ghosts: 0, after: false, held: 0, placed: 0 }))
+  if (!m) st.mems.set(id, (m = { run: null, again: false, guard: null, asked: 0, looked: 0, due: 0, wait: 0, back: false, seek: 0, told: 0, lost: 0, fills: new Map(), grew: 0, bare: 0, tries: 0, next: 0, given: 0, plain: false, flat: false, none: 0, kept: 0, missed: 0, ghosts: 0, after: false, held: 0, placed: 0 }))
   return m
 }
 /** As after a restart, for the tests. */
@@ -179,13 +180,46 @@ function heard(o: AtPriceRow, fills: StreamFill[]) {
 }
 
 /** It has filled further, `at` then: what was known of its position and its stop is from before that. */
-const grew = (m: Mem, at: number) => Object.assign(m, { grew: at, flat: false, next: 0 })
-const itsPosition = (o: AtPriceRow, positions: PacPosition[]) => positions.find(p => p.symbol === o.symbol && p.side === openSide(o))
+const grew = (m: Mem, at: number) => Object.assign(m, { grew: at, flat: false, none: 0, next: 0 })
+/** What's open on its side of its market, whoever opened it. */
+const openThere = (o: AtPriceRow, positions: PacPosition[]) => positions.find(p => p.symbol === o.symbol && p.side === openSide(o))
+/**
+ * Its position: the one its fills opened, or were added to. One that opened after the last of it filled, or since nothing
+ * of it was there any more, is another trade of yours, and nothing of this order's goes onto that. The exchange gives a fill
+ * and the position it opens the same moment; one of exactly what has filled can be some seconds later all the same. After a
+ * restart nobody knows when the last of it filled, only the second it was over.
+ */
+function itsPosition(o: AtPriceRow, m: Mem, positions: PacPosition[]): PacPosition | undefined {
+  const p = openThere(o, positions)
+  const last = m.grew || (o.done_at ? o.done_at * 1000 + 1_000 : Infinity)
+  const its = p && p.created_at <= Math.min(last + (Number(p.amount) === o.filled ? 10_000 : 1_000), m.none || Infinity)
+  return its ? p : undefined
+}
+/**
+ * What a list without its position means: what has filled has closed again. Another one opened there since says so for
+ * certain, since an account has one position on a market. With nothing there, the list can be from before it filled, for
+ * some seconds after that.
+ */
+const isGone = (o: AtPriceRow, m: Mem, positions: PacPosition[]) => openThere(o, positions) != null || Date.now() - (m.grew || o.first_ms || 0) > 5_000
+/**
+ * The exchange's own list, asked for its position. `gone`: it has closed again for certain, and from then on nothing of
+ * this order's goes onto what opens there. `refused`: the exchange has just said itself that nothing is there. `other`: one
+ * the other way round is open. Null when it doesn't answer.
+ */
+async function ownPosition(o: AtPriceRow, m: Mem, refused = false): Promise<{ p?: PacPosition; gone: boolean; other: boolean } | null> {
+  const asked = Date.now()
+  const open = await soon(allPositions(o.wallet), STOP_MS)
+  if (!open) return null
+  const p = itsPosition(o, m, open)
+  const gone = !p && (refused || isGone(o, m, open))
+  if (gone) m.none ||= asked
+  return { p, gone, other: open.some(x => x.symbol === o.symbol && x.side !== openSide(o)) }
+}
 
 /** It has filled further, by the exchange's list or by its events, which say when. False while nobody says when it first did: its trade is known by that. */
 async function grow(o: AtPriceRow, filled: number, positions: PacPosition[], when: Pick<Became, 'firstMs' | 'lastMs'> | null = null): Promise<boolean> {
   const mine = (ps: PacPosition[] | null) => {
-    const p = itsPosition(o, ps ?? [])
+    const p = openThere(o, ps ?? [])
     return p && p.created_at >= o.at * 1000 - 10_000 ? p : null
   }
   let its = mine(positions)
@@ -198,7 +232,8 @@ async function grow(o: AtPriceRow, filled: number, positions: PacPosition[], whe
   if (from == null) return false
   // The position's average is this order's when all of the position is.
   const price = its && Math.abs(Number(its.amount) - filled) <= filled * 1e-6 ? Number(its.entry_price) : (o.fill ?? Number(o.price))
-  if (takeOver(o.id, { filled, price, firstMs: from })) grew(memOf(o.id), when?.lastMs ?? Date.now())
+  // When nobody says when the last of it filled, it had by the time the list that shows it was there.
+  if (takeOver(o.id, { filled, price, firstMs: from })) grew(memOf(o.id), when?.lastMs ?? (memOf(o.id).looked || Date.now()))
   return true
 }
 
@@ -206,8 +241,7 @@ async function grow(o: AtPriceRow, filled: number, positions: PacPosition[], whe
 
 /** Its stop and its take profit, as they went out from here last: once an order is over, its trade's are yours to move. */
 function linesNow(o: AtPriceRow): { stop: string; target: string | null } {
-  const last = (part: 'stop' | 'target') =>
-    (db().prepare("SELECT price FROM live_moves WHERE wallet = ? AND symbol = ? AND part = ? AND state = 'sent' AND at >= ? ORDER BY id DESC LIMIT 1").get(o.wallet, o.symbol, part, Math.floor((o.first_ms ?? 0) / 1000)) as { price: string } | undefined)?.price
+  const last = (part: 'stop' | 'target') => lastMove(o.wallet, o.symbol, part, Math.floor((o.first_ms ?? 0) / 1000))?.price
   return { stop: last('stop') ?? o.stop, target: last('target') ?? o.target }
 }
 
@@ -227,22 +261,17 @@ async function standing(o: AtPriceRow, m: Mem, held: boolean): Promise<Standing>
   const works = (part: 'stop' | 'target') => work(part).length > 0
   const [first] = work('stop').sort((a, b) => (Number(b.stop_price) - Number(a.stop_price)) * (o.side === 'long' ? 1 : -1))
   if (first) return { stop: 'yes', at: first.stop_price ?? undefined, target: works('target') }
-  const open = held ? await soon(allPositions(o.wallet), STOP_MS) : null
-  if (!open) return { stop: null, target: false }
-  // One that opened after the last of it filled is another trade of yours. After a restart nobody knows when that was, only when it was over.
-  const last = m.grew || (o.done_at ?? 0) * 1000
-  const p = itsPosition(o, last ? open.filter(x => x.created_at <= last + 10_000) : open)
-  if (p) return { stop: 'none', target: works('target'), p }
-  return { stop: isGone(o, m) ? 'flat' : null, target: false, other: open.some(x => x.symbol === o.symbol && x.side !== openSide(o)) }
+  const own = held ? await ownPosition(o, m) : null
+  if (!own) return { stop: null, target: false }
+  if (own.p) return { stop: 'none', target: works('target'), p: own.p }
+  return { stop: own.gone ? 'flat' : null, target: false, other: own.other }
 }
-/** Without a position there, what has filled has closed again; but right after a fill a list of positions can be from before it. */
-const isGone = (o: AtPriceRow, m: Mem) => Date.now() - (m.grew || o.first_ms || 0) > 5_000
 
 /** Waits for the answer to something signed for as long as it's good. */
 const answered = (p: Promise<unknown>) => soon(p, SIGNED_MS)
 
 /** Its stop and its take profit, on the position itself: whether the exchange took them ('plain': the stop alone, it wouldn't have the other), didn't, or didn't say. */
-async function giveLines(o: AtPriceRow, r: AccountRow, lines: { stop: string; target: string | null }): Promise<'taken' | 'plain' | 'refused' | 'silent'> {
+async function giveLines(o: AtPriceRow, m: Mem, r: AccountRow, lines: { stop: string; target: string | null }): Promise<'taken' | 'plain' | 'refused' | 'silent'> {
   const builder = builderOf(o.wallet, r)
   let given = false
   const sent = withSigner<'taken' | 'plain' | 'refused' | 'silent'>(o.wallet, r.agent_wallet, async s => {
@@ -261,9 +290,9 @@ async function giveLines(o: AtPriceRow, r: AccountRow, lines: { stop: string; ta
         const no = e as PacificaError
         if (code && builderRefused(no.status, no.reason)) code = null
         // Which side it names a position by isn't said the same way everywhere (./real.ts, moveLine). The other name is the
-        // one of a position the other way round, too: it's only used when this order's own is there.
+        // one of a position the other way round, too: it's only used when this order's own is there. If it isn't, it has closed.
         else if (/position/i.test(no.reason) && closing !== openSide(o)) {
-          if (!itsPosition(o, (await soon(allPositions(o.wallet), STOP_MS)) ?? [])) break
+          if (!(await ownPosition(o, m, true))?.p) break
           closing = openSide(o)
         }
         // The stop doesn't wait for a take profit the exchange won't have.
@@ -325,8 +354,8 @@ async function guard(id: number, m: Mem): Promise<void> {
   const first = m.tries++ === 0
   let o = atPriceById(id)!
   const r = keyOf(o.wallet)
-  /** It filled onto a position you had there, or took from one the other way round: what you set on that is looked for first. */
-  const onto = () => streamAccount(o.wallet)?.positions.some(p => p.symbol === o.symbol && (p.side !== openSide(o) || (p.created_at > 0 && p.created_at < o.first_ms! - 1_000)))
+  /** It filled onto a position you had there, or took from one the other way round, or what's there opened after it: what you set on that is looked for first. */
+  const onto = () => streamAccount(o.wallet)?.positions.some(p => p.symbol === o.symbol && (p.side !== openSide(o) || (p.created_at > 0 && p.created_at < o.first_ms! - 1_000) || !itsPosition(o, m, [p])))
   /** Nothing can stand yet that would do: not on a part, and no take profit where the exchange didn't take it with the order. Only when the live stream told of it: that one shows what else is there. */
   const blind = () => first && !m.kept && m.fills.size > 0 && r != null && (!isAll(o) || o.no_target === 1) && Date.now() - o.first_ms! < JUST_MS && !onto()
   if (blind() && !isAll(o)) {
@@ -337,9 +366,11 @@ async function guard(id: number, m: Mem): Promise<void> {
   const owed = o.no_target === 1 && lines.target != null && r != null && m.tries <= TARGET_TRIES
   let is: Standing = { stop: null, target: false }
   /** Looks for it, some moments apart, until it's there: then that's written down. `held`: the last look asks whether the position is still open, too. */
+  let asked = 0
   const seen = async (after: readonly number[], held: boolean) => {
     for (const [i, ms] of after.entries()) {
       await sleep(ms)
+      asked = Date.now()
       const has = await standing(o, m, held && i === after.length - 1)
       is = has.stop == null && is.stop === 'none' ? is : has
       const flat = is.stop === 'flat'
@@ -351,15 +382,24 @@ async function guard(id: number, m: Mem): Promise<void> {
   }
   /** Written down. More of it filled meanwhile, or it's over since: then it's looked at again right after. */
   const settled = (flat: boolean) => {
-    if (isSafe(o, flat ? null : (is.at ?? null), !flat && !is.target && lines.target != null && (m.plain || o.no_target === 1))) Object.assign(m, { flat, kept: !flat, bare: 0, tries: 0, next: 0 })
+    if (isSafe(o, flat ? null : (is.at ?? null), !flat && !is.target && lines.target != null && (m.plain || o.no_target === 1))) Object.assign(m, { flat, kept: flat ? 0 : asked, bare: 0, tries: 0, next: 0 })
     else m.next = 0
   }
   // What's attached to it takes a moment to show as working once all of it has filled. On a part nothing comes by itself.
   if (!blind() && (await seen(first && isAll(o) ? PACE.whole : [0], true))) return
   if (is.other) return void (m.next = Date.now() + 1_000)
+  // The exchange doesn't say, and its position had closed when that was last known, or got its stop after the last of it
+  // filled. What stands there by now can be another trade of yours, or have a stop you've moved: nothing is sent.
+  const has = Math.max(m.kept, m.given)
+  const rests = is.stop == null && (m.none > 0 || (has > 0 && has >= m.grew))
+  // A stop is there, and it's still owed its take profit: whose position that is hasn't been asked for that.
+  if (is.stop === 'yes') {
+    const own = await ownPosition(o, m)
+    if (!own?.p) return own?.gone ? settled(true) : void (m.next = Date.now() + 1_000)
+  }
   // A line of yours on its way is newer than these.
   if (moving(o.wallet, o.symbol)) return void (m.next = Date.now() + 1_000)
-  if (r) {
+  if (r && !rests) {
     // The stream has the price. Without it, that's a read the stop doesn't wait for.
     const mark = (await soon(pacPrices(3_000), 500))?.get(o.symbol)?.mark
     // A price of nothing is no price.
@@ -376,21 +416,20 @@ async function guard(id: number, m: Mem): Promise<void> {
         if (closed) return settled(true)
       }
     }
-    // Taken a moment ago, and the list doesn't answer: a second one could put it back over one you've moved since.
-    if (!yours && (is.stop != null || !m.given || Date.now() - m.given > GIVEN_MS)) {
+    if (!yours) {
       // One the price has already been past isn't a take profit any more.
       const target = lines.target != null && (!priced || lineAhead(o.side, 'target', Number(lines.target), mark)) ? lines.target : null
-      const said = await giveLines(o, r, { stop: lines.stop, target })
+      const said = await giveLines(o, m, r, { stop: lines.stop, target })
       if (said === 'taken' || said === 'plain') Object.assign(m, { given: Date.now(), plain: lines.target != null && (said === 'plain' || target == null) })
       // Whatever it said: the exchange's own list says whether it stands.
       if (await seen(said === 'taken' || said === 'plain' ? PACE.seen : PACE[said], false)) return
     }
   }
   // Some times one after another, then every ten seconds for two minutes, then each minute.
-  m.next = Date.now() + (r && m.tries < AT_ONCE ? 0 : r && m.tries < AT_ONCE + 12 ? 10_000 : 60_000)
+  m.next = Date.now() + (r && m.tries < AT_ONCE ? (rests ? 1_000 : 0) : r && m.tries < AT_ONCE + 12 ? 10_000 : 60_000)
   const long = Date.now() - m.bare > WARN_MS
   // Its lists don't answer, and nobody has seen a stop on that part.
-  if (is.stop == null && long && !m.kept && !isAll(o))
+  if (is.stop == null && long && !m.kept && !m.none && !isAll(o))
     notify(o.wallet, orderNotice({ id, symbol: o.symbol, bare: true, title: `Your ${o.symbol} ${o.side} may have no stop yet`, body: `Part of ${named(o).replace(/^Your/, 'your')} filled, and the exchange doesn’t say whether it has a stop. Nacvik keeps asking, and you can close the trade any time.` }))
   if (is.stop === 'none' && (!r || long)) {
     notify(o.wallet, orderNotice({ id, symbol: o.symbol, bare: true, title: `Your ${o.symbol} ${o.side} has no stop yet`, body: `${named(o)} filled, and ${r ? 'the exchange hasn’t taken a stop for it. Nacvik keeps trying, and you can close the trade any time.' : 'Nacvik has no key to set its stop with. Set one on pacifica.fi with this wallet, or close the trade there.'}` }))
@@ -441,7 +480,7 @@ async function look(o: AtPriceRow, m: Mem): Promise<void> {
     // believed when the exchange's own list says it too.
     // What filled has closed again: at its take profit, or by you somewhere else. The rest would open one again.
     if (!positions) return
-    if (!more && o.filled > 0 && !m.flat && !itsPosition(o, positions) && isGone(o, m) && !itsPosition(o, await allPositions(o.wallet))) Object.assign(m, { flat: true, kept: false })
+    if (!more && o.filled > 0 && !m.flat && !itsPosition(o, m, positions) && isGone(o, m, positions) && (await ownPosition(o, m))?.gone) Object.assign(m, { flat: true, kept: 0 })
     const other = !(filled > 0) && !(atPriceById(o.id)!.filled > 0) && positions.some(p => p.symbol === o.symbol)
     m.held = other ? m.held || Date.now() : 0
     if (other && Date.now() - m.held >= 5_000) {
@@ -547,7 +586,7 @@ async function find(o: AtPriceRow, m: Mem): Promise<void> {
   m.seek = Date.now() + 5_000
   if (++m.missed < 2) return
   // A position there since then can be what it opened: then its history is late, and says so soon.
-  const p = itsPosition(o, await allPositions(o.wallet))
+  const p = openThere(o, await allPositions(o.wallet))
   if (p && p.created_at >= o.sent_at! * 1000 - 5_000 && age < 900) return void (m.seek = Date.now() + 15_000)
   if (endAtPrice(o.id, 'failed', NEVER_THERE)) console.log(`${new Date().toISOString()} at a price: order ${o.id} never got there`)
 }
@@ -708,13 +747,17 @@ async function dayLook(wallet: string, d: Day): Promise<void> {
   const slack = Math.max(0.05, SLACK * (r?.day_start_equity ?? 0) * myLimitsNow(r?.mine ?? null, day).dailyPct)
   const first = await pastToday(wallet, await listOf(wallet, 10_000))
   if (first == null) return
-  if (first <= slack) return void Object.assign(d, { fits: as, over: 0 })
+  if (first.past <= slack) return void Object.assign(d, { fits: as, over: null })
   // Money on its way out leaves the balance before the exchange's own history says so, and looks like a loss until then. So
-  // one look past it is only noted, and what the next one finds, a minute on and on fresh answers, counts.
-  if (!d.over) return void (d.over = Date.now())
-  let past = await withPriority('user', () => pastToday(wallet, null, true))
-  if (past == null || bareOf(wallet, 60).length) return
-  d.over = 0
+  // one look past it is only noted. The next one, a minute on and on fresh answers, counts what both of them saw: what the
+  // day has fallen by since, or what has come at risk since, is new, and only noted too.
+  const note = (x: { past: number; pnl: number }) => ({ pnl: x.pnl, risk: x.past + x.pnl })
+  const was = d.over
+  if (was == null) return void (d.over = note(first))
+  const is = await withPriority('user', () => pastToday(wallet, null, true))
+  if (is == null || bareOf(wallet, 60).length) return
+  d.over = is.past > slack ? note(is) : null
+  let past = Math.min(was.risk, is.past + is.pnl) - Math.max(was.pnl, is.pnl)
   if (past <= slack) return
   const positions = await pacPositions(wallet)
   const rows = waitingFor(wallet)
@@ -748,7 +791,7 @@ export async function watchAtPrice(): Promise<void> {
           if (why) takeItBack(o.id, why)
         }
       }
-      const d = st.days.get(wallet) ?? { at: Date.now() - 45_000, run: null, fits: '', over: 0, markets: null, missing: [] }
+      const d = st.days.get(wallet) ?? { at: Date.now() - 45_000, run: null, fits: '', over: null, markets: null, missing: [] }
       st.days.set(wallet, d)
       if (r && waiting.length && !d.run && Date.now() - d.at >= Math.max(60_000, st.accounts * 3_000)) {
         d.at = Date.now()

@@ -50,6 +50,7 @@ export function partsOf(s: Strategy): Part[] {
     }
   }
   if (own?.stop) out.push({ words: `“${SAYS.stop(s).replace(/^S/, 's').replace(/[.]$/, '')}”`, s: { ...s, own: { ...own, stop: undefined } }, signal: false, more: 'It was further away each time, or the price had passed it.' })
+  if (own?.target) out.push({ words: `“${SAYS.target(s).replace(/^T/, 't').replace(/[.]$/, '')}”`, s: { ...s, own: { ...own, target: undefined } }, signal: false, more: own.target.level ? 'It was too near each time, or there was none.' : 'It was too near each time, or the price had passed it.' })
   if (s.withTrendOnly && s.entry !== 'trend') out.push({ words: `“${SAYS.trend({ withTrendOnly: true }).replace(/^O/, 'o').replace(/[.]$/, '')}”`, s: { ...s, withTrendOnly: false }, signal: false })
   return out
 }

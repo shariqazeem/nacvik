@@ -211,6 +211,27 @@ beforeEach(async () => {
   sent = []
 })
 
+test('your long closes and you open a short while its line is on the way: nothing of the long goes onto that, whether the list answers or not', async () => {
+  const [long] = positions
+  for (const answers of ['at once', 'the second time', 'never']) {
+    positions = [long]
+    openOrders = [child('SOL', 'ask', 'stop_loss', '69.4'), child('SOL', 'ask', 'take_profit', '73.2')]
+    account = { ...account, positions_count: 1 }
+    sent = []
+    meanwhile = () => {
+      positions = [{ ...long, side: 'ask', amount: '0.5', created_at: Date.now() }]
+      openOrders = [child('SOL', 'bid', 'stop_loss', '72')]
+      // A list that leaves one out is no answer.
+      account = { ...account, positions_count: answers === 'at once' ? 1 : 2 }
+      if (answers === 'the second time') reading = () => void (account = { ...account, positions_count: 1 })
+    }
+    const r = await moveTo({ stop: 70 })
+    assert.equal(r.status, 400)
+    assert.match(r.body.error!, answers !== 'never' ? /^Your SOL long has closed, so there’s no stop to move\.$/ : /^Your stop didn’t move\. The exchange can’t say right now whether your SOL long is still open\. Try again in a moment\.$/)
+    assert.deepEqual([stops(), takes(), sent.filter(x => x.url === '/positions/tpsl').length], [[72], [], 1])
+  }
+})
+
 test('a stop and a take profit given as prices go to the exchange as they stand', async () => {
   await tap({ action: 'close', symbol: 'SOL' })
   db().exec('DELETE FROM live_orders')
@@ -481,6 +502,37 @@ test('a list that leaves the stop out is looked at twice, and one it can’t sho
   db().exec('UPDATE live_moves SET at = at - 100, done_at = done_at - 100; UPDATE live_orders SET at = at - 100')
   positions = positions.map(p => ({ ...p, created_at: Number(p.created_at) - 100_000 }))
   assert.equal((await moveTo({ stop: 68 })).status, 200)
+})
+
+test('the other line goes out with every move, so where it stands is known for a while too', async () => {
+  // Its order was a while ago, and nothing of that is news any more.
+  db().exec('UPDATE live_orders SET at = at - 300')
+  positions = positions.map(p => ({ ...p, created_at: Number(p.created_at) - 300_000 }))
+  const without = (kind: string) => openOrders.filter(o => !o.order_type.startsWith(kind))
+  // You move the take profit, which puts the stop there anew. Lists from before that leave the stop out, and moving it
+  // further away right after is still held against your limit.
+  assert.equal((await moveTo({ target: 73 })).status, 200)
+  late = { list: without('stop'), reads: 2 }
+  await no({ stop: 68.5 }, /could lose \$2\.\d\d\. Your limit is \$2\.00/)
+  assert.deepEqual([stops(), takes()], [[69.4], [73]])
+  // The page shows it there as well, though its list hasn't got it.
+  late = { list: without('stop'), reads: 9 }
+  assert.deepEqual([(await view()).stop, (await view()).target], [69.4, 73])
+  late = null
+  // The other way round: a stop you move takes the take profit along that no list shows yet.
+  assert.equal((await moveTo({ stop: 69.6 })).status, 200)
+  db().exec('UPDATE live_moves SET at = at - 20, done_at = done_at - 20')
+  late = { list: without('take'), reads: 1 }
+  const before = sent.length
+  assert.deepEqual((await moveTo({ stop: 69.8 })).body, { stop: 69.8, target: 73 })
+  assert.equal(Number((sent[before].body.take_profit as { stop_price: string }).stop_price), 73)
+  assert.deepEqual([stops(), takes(), bare], [[69.8], [73], []])
+  // A minute on, one no list shows is one you took away.
+  openOrders = without('take')
+  db().exec('UPDATE live_moves SET at = at - 200, done_at = done_at - 200')
+  const later = sent.length
+  assert.deepEqual((await moveTo({ stop: 70 })).body, { stop: 70, target: null })
+  assert.equal(sent[later].body.take_profit, undefined)
 })
 
 test('a stop moving away and an order on another market count each other', async () => {

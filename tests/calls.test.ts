@@ -238,6 +238,43 @@ test('a stop the chart sets: a call has it there, is sized by the way to it, and
   assert.ok(passes(late).some(x => x.text === 'I passed on SOL: price is under where its stop would be.'), passes(late).map(x => x.text).join(' | '))
 })
 
+test('a take profit the chart sets: a call has it there, and passes when the price went past it', async () => {
+  const given = (w: string, n: number) => db().prepare('UPDATE agents SET learned = ? WHERE wallet = ?').run(JSON.stringify({ trades: 5, wins: 3, pnl: 4, best: [], mistakes: [], strategy: { ...strategy, stopPct: 0.02, targetPct: 0.3, own: { target: { long: { of: 'number', tf: '15m', n } } } }, needed: 0 }), w)
+  const w = 'CallsGoal11111111111111111111111111111111111'
+  agent(w, 1000)
+  given(w, MARK * 1.05)
+  let told: { targetPct?: number; stopPct?: number } = {}
+  const says = verdictDeps.callTrade
+  verdictDeps.callTrade = async (...a) => ((told = (a[0] as { strategy: typeof told }).strategy), says(...a))
+  try {
+    assert.equal(await trader.agentTick(w), 1)
+  } finally {
+    verdictDeps.callTrade = says
+  }
+  const [p] = positionsOf(w, 'agent', 'open')
+  assert.ok(Math.abs(p.target! / (MARK * 1.05) - 1) < 1e-9 && Math.abs(p.stop! / (MARK * 0.98) - 1) < 1e-9, `${p.stop} ${p.target}`)
+  assert.deepEqual([told.stopPct, told.targetPct], [0.02, 0.05])
+
+  // The price goes past it while Claude is thinking.
+  const late = 'CallsPast11111111111111111111111111111111111'
+  agent(late, 1000)
+  given(late, MARK * 1.01)
+  verdictDeps.callTrade = async (...a) => {
+    price = MARK * 1.011
+    await pacPrices(-Infinity)
+    return says(...a)
+  }
+  try {
+    assert.equal(await trader.agentTick(late), 0)
+  } finally {
+    verdictDeps.callTrade = says
+    price = MARK
+    await pacPrices(-Infinity)
+  }
+  assert.equal(positionsOf(late, 'agent', 'open').length, 0)
+  assert.ok(passes(late).some(x => x.text === 'I passed on SOL: price is over where its take profit would be.'), passes(late).map(x => x.text).join(' | '))
+})
+
 test('on $30 a call is Pacifica’s smallest SOL order, as its real trade would be', async () => {
   const w = 'CallsSmall111111111111111111111111111111111'
   agent(w, 30)

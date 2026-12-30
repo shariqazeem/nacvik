@@ -6,7 +6,7 @@ import { forgetVerdict } from '@/lib/agent/verdict'
 import { withPriority } from '@/lib/markets/pacbudget'
 import { needsOpened, streamAccount } from '@/lib/markets/pacstream'
 import { closeNotice, fillNotice, notify } from '@/lib/push/notify'
-import { addsUp, asItWas, atMost, endedWhole, firstFill, FOLLOW_SEC, GIVE_UP_SEC, neverFilled, NO_FILL, opened, openedBy, openedWith, settle, stillOpen, sum, tidy, type Settled } from './own'
+import { addsUp, asItWas, atMost, endedWhole, firstFill, FOLLOW_SEC, GIVE_UP_SEC, neverFilled, NO_FILL, opened, openedBy, openedByAnother, openedWith, settle, stillOpen, sum, surelyIts, tidy, type Settled } from './own'
 import { soon } from './history'
 import { pacOpenOrders, pacPositions, pacTrades, type PacOrder, type PacPosition, type PacTrade } from './pacifica'
 import { allPositions, CLOSED_IT, closePosition, hasStop, ItChangedError, NoKeyError, NoPositionError, NotItsError, UnseenCloseError, type CloseWhy } from './real'
@@ -33,8 +33,6 @@ const SETTLE_SEC = 20
 const UNFILLED_SEC = 600
 /** One seen open that a history with other fills in it still knows nothing of, this long after it was last seen: it was never its own. */
 const NEVER_SEC = 1_800
-/** An order fills within seconds: a position that opened later than this after it went out may be one you opened. */
-const SURE_SEC = 20
 /** The most fills one read gives, newest first: a full page may start after its opening fill, so it proves nothing. */
 const FILLS_PAGE = 1_000
 
@@ -179,9 +177,12 @@ async function readEnd(o: OrderRow, t: number, rest: boolean, positions: PacPosi
   // One never seen is given ten minutes to show up. One whose position or fill was seen most likely did fill, and an
   // empty answer says nothing about it, so it's asked again; but what was seen can have been yours, and then the history
   // goes on without it.
+  // And once other orders account for all that's open there, those were yours, and its own never filled.
+  const p = openOn(o, positions)
+  const yours = p != null && t - o.at >= NOFILL_SEC && openedByAnother(sentAs(o), fills, p)
   const since = t - Math.max(o.open_seen ?? 0, o.at)
   const late = o.open_seen == null && o.fill == null ? since <= UNFILLED_SEC : !fills.length || since <= NEVER_SEC
-  if (s === 'unfilled' && fills.length < FILLS_PAGE && (!late || neverFilled(sentAs(o), fills))) {
+  if (s === 'unfilled' && fills.length < FILLS_PAGE && (!late || yours || neverFilled(sentAs(o), fills))) {
     asked.delete(o.id)
     if (db().prepare("UPDATE live_orders SET closed_at = ?, close_reason = 'unfilled', fill = NULL WHERE id = ? AND closed_at IS NULL").run(t, o.id).changes === 1)
       step(o.wallet, 'real', 'place', `The exchange took my ${o.symbol} ${o.side} and never filled it, so there was no trade.`, { key: `o:${o.id}`, skipped: true, ref: { orderId: o.id, symbol: o.symbol } })
@@ -199,7 +200,7 @@ async function readEnd(o: OrderRow, t: number, rest: boolean, positions: PacPosi
  */
 async function itsOwn(o: OrderRow, p: PacPosition, read: Read): Promise<boolean> {
   if (o.pos_ms != null) return true
-  if (p.created_at / 1000 - o.at > SURE_SEC || Number(p.amount) !== Number(o.amount)) {
+  if (!surelyIts(o, p)) {
     const fills = await read()
     const end = fills ? endOf(o, fills) : 'unfilled'
     // Nothing of its own there: yours, when the history already shows what opened this position; else it may only be late.
@@ -375,8 +376,9 @@ async function closeIts(o: OrderRow, t: number, since: number, why: CloseWhy): P
   if (last?.is === 'done') return last.whole ? 'gone' : 'part'
   const fills = await watchDeps.fills(o).catch(() => null)
   const end = fills ? endOf(o, fills, true) : 'unfilled'
-  // One you opened on the same side moments after its own closed looks the same from its time alone; the fills tell.
-  if (fills && end !== 'unfilled' && !openedWith(sentAs(o), fills, p)) return 'gone'
+  // One you opened on the same side moments after its own closed, or was taken and never filled, looks the same from its
+  // time, and can have its size; the fills tell.
+  if (fills && openedByAnother(sentAs(o), fills, p)) return 'gone'
   const explained = fills != null && end !== 'unfilled' && addsUp(sentAs(o), fills, p, !last && t - since >= PRICE_SEC)
   // All the history shows of it has closed. That's all there was once it explains what's still open; before, some of its own can be in there.
   if (end !== 'unfilled' && end !== 'open') return !explained ? later : endedWhole(sentAs(o), fills!) ? 'gone' : 'part'

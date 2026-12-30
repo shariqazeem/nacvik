@@ -146,7 +146,7 @@ export type ActivityRow = {
 }
 
 /** Bump when the schema below changes: a running process (a dev server's hot reload) then runs it again once. */
-const SCHEMA = 14
+const SCHEMA = 15
 const g = globalThis as unknown as { __liveSchema?: number | boolean }
 
 function addColumn(table: string, column: string, spec: string) {
@@ -309,6 +309,8 @@ export function ensure() {
   addColumn('live_orders', 'leave_by', 'TEXT')
   addColumn('live_orders', 'leave_now', 'TEXT')
   addColumn('live_proposals', 'leave_by', 'TEXT')
+  // The other line of the trade, as it went out again with this one, or null when it had none.
+  addColumn('live_moves', 'beside', 'TEXT')
   // What a running test is waiting on, as of its last look (JSON TestNote), and when it looked.
   addColumn('live_tests', 'note', 'TEXT')
   addColumn('live_tests', 'note_at', 'INTEGER')
@@ -322,6 +324,15 @@ export function ensure() {
   db().exec("UPDATE live_accounts SET status = 'off' WHERE status IN ('on', 'paused');")
   if (keeps()) g.__liveSchema = SCHEMA
 }
+
+/**
+ * Where a line of a trade was last put from here, at this time (seconds) or since, as it was written: moved itself, or
+ * sent again beside the other one, as every move does (./real.ts, moveLine). `at`: when it was seen standing there.
+ */
+export const lastMove = (wallet: string, symbol: string, part: 'stop' | 'target', since: number) =>
+  db()
+    .prepare("SELECT CASE part WHEN ? THEN price ELSE beside END AS price, done_at AS at FROM live_moves WHERE wallet = ? AND symbol = ? AND (part = ? OR beside IS NOT NULL) AND state = 'sent' AND at >= ? ORDER BY id DESC LIMIT 1")
+    .get(part, wallet, symbol, part, since) as { price: string; at: number } | undefined
 
 export function accountRow(wallet: string): AccountRow | undefined {
   ensure()

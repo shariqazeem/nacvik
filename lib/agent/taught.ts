@@ -10,7 +10,7 @@ import { onYourClock, type Around } from './around'
 import { AGENT_LIMITS } from './limits'
 import { SAYS } from './lines'
 import { plainly } from './ownread'
-import { across, byWhen, CHART, clock, itself, LAST_MOST, LEAVE_AFTER, OF_DAY, OWN_MOST, ownSides, problemOf, saysWhen, spanWords, SPEC, stopProblemOf, timeOnly, type Own, type OwnCond, type OwnHours, type OwnLeave, type OwnOf, type OwnSide, type OwnStop, type OwnTf, type OwnValue } from './own'
+import { across, byWhen, CHART, clock, itself, LAST_MOST, LEAVE_AFTER, OF_DAY, OWN_MOST, ownSides, problemOf, saysWhen, spanWords, SPEC, leastTarget, lengthOf, placeProblemOf, stretchOf, STRETCHES, timeOnly, type Own, type OwnCond, type OwnHours, type OwnLeave, type OwnOf, type OwnPlace, type OwnSide, type OwnStop, type OwnTarget, type OwnTf, type OwnValue } from './own'
 import { PRACTICE_PER_DAY } from './pairrecord'
 import { setupOf, type SetupKey } from './setups'
 import { RANGE_H, RSI_LOW, rangeFrom, rsiFrom, type Way } from './ways'
@@ -119,6 +119,7 @@ const ONE_OF: Record<(typeof SAID)[number], (x: number) => string> = {
   stopPct: x => `A stop of ${n2(x)}%`,
   takeProfitPct: x => `A take profit of ${n2(x)}%`,
   takeProfitR: x => `A take profit of ${n2(x)} times the stop`,
+  leastR: x => `At least ${n2(x)} times the stop`,
   leverage: x => `${n2(x)}× leverage`,
   marginPct: x => `${n2(x)}% of the balance a trade`,
   waitMinutes: x => (x > 0 ? `A wait of ${spanWords(x)}` : 'No wait'),
@@ -260,11 +261,14 @@ export function ownOf(d: Pick<WordsDraft, 'entry' | 'conditions' | 'hours' | 'da
 
 /** Of how many candles "the last low" is the low when you didn't say. */
 const LAST_LOW = 10
-/** How far past its place a stop stands when you didn't say, in percent: just past a low, and past a level as wide as one is. At a line, a band or a price of yours it stands right there. */
+/** How far past its place a stop stands when you didn't say, in percent: just past a low, and past a level as wide as one is. At a line, a band or a price of yours it stands right there, and a take profit does anywhere. */
 const PAST = { low: 0.1, level: 0.25 }
 /** The lows and highs of candles, and of a day so far: the newest candle has its part in them. */
 const LOWS: readonly OwnOf[] = ['low', 'lowest', 'today-low']
 const HIGHS: readonly OwnOf[] = ['high', 'highest', 'today-high']
+const ENDS: readonly OwnOf[] = [...LOWS, ...HIGHS, 'yesterday-low', 'yesterday-high', ...STRETCHES]
+/** Lines that go on moving after a trade has opened. Its stop and its take profit don't. */
+const MOVES: readonly OwnOf[] = ['ema', 'sma', 'bollinger-upper', 'bollinger-middle', 'bollinger-lower', 'supertrend', 'cloud-top', 'cloud-bottom', 'conversion-line', 'base-line', 'vwap']
 /** How many candles back price went past something first, on the way to this trade: the low of "after a sweep of the low" is that far back at most. */
 function sweptBack(own: Own | undefined, side: 'long' | 'short', tf: OwnTf): number {
   const past = (c: OwnCond) => c.a.tf === tf && ['close', 'open', 'high', 'low'].includes(c.a.of) && (side === 'long' ? ['below', 'crosses-below'] : ['above', 'crosses-above']).includes(c.is)
@@ -276,15 +280,17 @@ function sweptBack(own: Own | undefined, side: 'long' | 'short', tf: OwnTf): num
 }
 
 /**
- * Your stop, when your words put it on the chart. A side you gave none for has the other's turned over: under the low for
- * a long is over the high for a short. `usual`: what it filled in for you. `no`: why it can't stand there.
+ * Your stop or your take profit, when your words put it on the chart. A side you gave none for has the other's turned
+ * over: under the low for a long is over the high for a short. `usual`: what it filled in for you. `no`: why it can't
+ * stand there.
  */
-export function stopOf(d: Pick<WordsDraft, 'stops'>, sides: readonly ('long' | 'short')[], own: Own | undefined, onePair: boolean): { at?: OwnStop; usual?: string; no?: LeftOut } {
-  const said = d.stops ?? []
+export function placeFrom(d: Pick<WordsDraft, 'lines'>, what: 'stop' | 'take profit', sides: readonly ('long' | 'short')[], own: Own | undefined, onePair: boolean): { at?: OwnPlace; usual?: string; no?: LeftOut } {
+  const stop = what === 'stop'
+  const said = (d.lines ?? []).filter(x => x.what === what)
   const one = said.find(x => sides.includes(x.side)) ?? said[0]
   if (!one) return {}
-  const no = (why: string) => ({ no: { what: cap(typed(one.said).replace(/[.,]+$/, '')).slice(0, 80) || 'Your stop', why } })
-  const at: OwnStop = {}
+  const no = (why: string) => ({ no: { what: cap(typed(one.said).replace(/[.,]+$/, '')).slice(0, 80) || `Your ${what}`, why } })
+  const at: OwnPlace = {}
   const level = one.at.of === 'nothing'
   if (level) at.level = true
   let [candles, swept] = [0, false]
@@ -295,26 +301,29 @@ export function stopOf(d: Pick<WordsDraft, 'stops'>, sides: readonly ('long' | '
     if (!its && read.of === 'number') return no(`That’s a price for the ${one.side}s, and it goes both ways.`)
     const v = its ? read : across(read)
     // Under a high it broke: the one from before the candle it goes in on, whose own high is never under its close.
-    if (!v.ago && (side === 'long' ? HIGHS : LOWS).includes(v.of)) v.ago = 1
+    if (stop && !v.ago && (side === 'long' ? HIGHS : LOWS).includes(v.of)) v.ago = 1
+    if (v.of === 'middle' && !from.at.length) candles = lengthOf(v)
     if ((v.of === 'lowest' || v.of === 'highest') && !from.at.length) {
-      const back = sweptBack(own, side, v.tf)
+      const back = stop ? sweptBack(own, side, v.tf) : 0
       swept ||= back > LAST_LOW
       v.n = Math.max(LAST_LOW, back > LAST_LOW ? Math.ceil(back / 12) * 12 : 0)
       candles = Math.max(candles, v.n)
     }
-    const why = stopProblemOf(v, { onePair })
+    const why = placeProblemOf(v, { onePair, name: what })
     if (why) return no(why)
     at[side] = v
   }
   const place = (at.long ?? at.short)?.of
-  const past = one.beyondIs !== 'not said' || place === 'atr' ? 0 : level ? PAST.level : [...LOWS, ...HIGHS, 'yesterday-low', 'yesterday-high'].includes(place!) ? PAST.low : 0
-  const beyond = past || (one.beyondIs === 'not said' || place === 'atr' ? 0 : one.beyond)
+  const [just, unsaid] = [one.beyondIs === 'just', one.beyondIs === 'not said']
+  const past = place === 'atr' || !(just || (unsaid && stop && (level || ENDS.includes(place!)))) ? 0 : level ? PAST.level : PAST.low
+  const beyond = past || (just || unsaid || place === 'atr' ? 0 : one.beyond)
   if (beyond < 0 || beyond > (one.beyondIs === 'atr' ? 10 : AGENT_LIMITS.stopPct[1] * 100)) return no('It isn’t clear how far past that.')
   if (beyond) at[one.beyondIs === 'atr' ? 'atr' : 'pad'] = beyond
-  const [low, both] = [at.long ? 'low' : 'high', at.long && at.short]
+  const [low, both, far] = [at.long ? 'low' : 'high', at.long && at.short, stop ? 'how far past it' : 'how far before it']
   const usual = [
     swept ? `It’s the ${both ? 'low or high' : low} of ${candles} candles, so the ${both ? 'one' : low} that came first is in it.` : null,
-    candles && !swept && past ? `You didn’t say how many candles, or how far past it: ${candles} and ${past}% are its usual.` : candles && !swept ? `You didn’t say how many candles: ${candles} is its usual.` : past ? `You didn’t say how far past it: ${past}% is its usual.` : null,
+    candles && !swept && past ? `You didn’t say how many candles, or ${far}: ${candles} and ${past}% are its usual.` : candles && !swept ? `You didn’t say how many candles: ${candles} is its usual.` : past ? `You didn’t say ${far}: ${past}% is its usual.` : null,
+    [at.long, at.short].some(v => v && MOVES.includes(v.of)) ? 'It’s set when the trade opens, and stays there.' : null,
   ].filter(Boolean)
   return { at, ...(usual.length ? { usual: usual.join(' ') } : {}) }
 }
@@ -322,7 +331,7 @@ export function stopOf(d: Pick<WordsDraft, 'stops'>, sides: readonly ('long' | '
 /** The one chart its conditions stand on, when it is one. A number is on none, what's of the day is the day's, and a move or a high names its own time. */
 function oneChart(own: Own | undefined): OwnTf | null {
   const all = [own?.long, own?.short, own?.leave?.long, own?.leave?.short].flatMap(s => s ?? []).flat()
-  const on = new Set([...all.flatMap(c => [c.a, ...(c.b ? [c.b] : [])]), own?.stop?.long, own?.stop?.short].filter(v => v != null).filter(v => !['number', 'change', 'highest', 'lowest'].includes(v.of) && !OF_DAY.includes(v.of)).map(v => v.tf))
+  const on = new Set([...all.flatMap(c => [c.a, ...(c.b ? [c.b] : [])]), own?.stop?.long, own?.stop?.short, own?.target?.long, own?.target?.short].filter(v => v != null).filter(v => !['number', 'change', 'highest', 'lowest', 'middle'].includes(v.of) && !OF_DAY.includes(v.of)).map(v => v.tf))
   return on.size === 1 ? [...on][0] : null
 }
 
@@ -365,16 +374,26 @@ export function strategyOf(d: WordsDraft, all: Market[], busy: Market[], words =
   const sides = (['long', 'short'] as const).filter(x => (entry === 'own' && when && (when.long || when.short) ? ownSides(when) : d.sides).includes(x))
   const both = sides.length ? sides : (['long', 'short'] as const)
   // Your stop's place on the chart. It says nothing of when to go in: with no way in left there's no strategy.
-  const { at, usual: placed, no: noPlace } = stopOf(d, both, when, only && markets.length === 1)
+  const { at, usual: placed, no: noPlace }: { at?: OwnStop; usual?: string; no?: LeftOut } = placeFrom(d, 'stop', both, when, only && markets.length === 1)
+  const { at: to, usual: goal, no: noGoal }: { at?: OwnTarget; usual?: string; no?: LeftOut } = placeFrom(d, 'take profit', both, when, only && markets.length === 1)
   if (noPlace) leftOut.push(noPlace)
-  const own = at && (when || entry !== 'own') ? { ...when, stop: at } : when
+  if (noGoal) leftOut.push(noGoal)
+  const own = (at || to) && (when || entry !== 'own') ? { ...when, ...(at ? { stop: at } : {}), ...(to ? { target: to } : {}) } : when
+  /** A stretch of the day it reads, on your clock, once: where it's first said. */
+  const clocked = (...vs: (OwnValue | undefined)[]): string | null => {
+    const its = [...new Map(vs.filter(v => v != null && STRETCHES.includes(v.of)).map(v => [stretchOf(v!).join(), stretchOf(v!)])).values()]
+    const on = onYourClock(its, around.ahead)
+    return on && !rules.some(r => r.note?.includes(on)) ? `${on} on your clock.` : null
+  }
+  const reads = (side: OwnSide | undefined) => (side ?? []).flat().flatMap(c => [c.a, c.b])
+  const stretch = clocked(...reads(own?.long), ...reads(own?.short))
   const heard = entry === 'reversal' ? num('rsi') : entry === 'breakout' ? num('hours') : null
   const rsi = entry === 'reversal' && heard != null ? rsiFrom(heard) : undefined
   const rangeH = entry === 'breakout' && heard != null ? rangeFrom(heard) : undefined
   const waysOwn = entry === 'reversal' ? rsi != null : entry === 'breakout' ? rangeH != null : true
   const kept = entry === 'reversal' ? heard == null || rsi === Math.round(heard) || rsi === 100 - Math.round(heard) : heard == null || rangeH === heard
   const closest = d.entryIs === 'the closest'
-  const filled = [usual.entering, cut ? `It looks back ${LAST_MOST} candles at most.` : null].filter(Boolean).join(' ') || undefined
+  const filled = [stretch, usual.entering, cut ? `It looks back ${LAST_MOST} candles at most.` : null].filter(Boolean).join(' ') || undefined
   // The candles are yours to name: when you didn't, it says which it took.
   const its = around.chart ?? '15m'
   const itsChart = d.chart === 'not named' && oneChart(own) === its ? `You named no chart, so it’s ${CHART[its]}${around.chart ? ' you have open' : ''}.` : null
@@ -389,7 +408,7 @@ export function strategyOf(d: WordsDraft, all: Market[], busy: Market[], words =
   if (hours) add('hours', hours, moved ? 'limit' : 'you', [yours && `${yours} on your clock.`, moved].filter(Boolean).join(' ') || undefined)
   const leave = SAYS.leave({ sides: [...both], own })
   const { after = 0 } = own?.leave ?? {}
-  if (leave) add('leave', leave, 'you', [usual.leaving, after % 15 ? `Past prices come in 15-minute candles, so there it leaves after ${spanWords(Math.ceil(after / 15) * 15)}.` : null].filter(Boolean).join(' ') || undefined)
+  if (leave) add('leave', leave, 'you', [clocked(...reads(own?.leave?.long), ...reads(own?.leave?.short)), usual.leaving, after % 15 ? `Past prices come in 15-minute candles, so there it leaves after ${spanWords(Math.ceil(after / 15) * 15)}.` : null].filter(Boolean).join(' ') || undefined)
 
   const saidAny = /\b(any|every|all)\s+(\w+\s+)?(pairs?|coins?|markets?|tokens?|perps?)\b/i.test(words)
   // Its real orders are checked against CoinGecko's price, so a pair without one (a stock, gold, oil) is practice only.
@@ -405,24 +424,27 @@ export function strategyOf(d: WordsDraft, all: Market[], busy: Market[], words =
 
   // The stop and the take profit: yours, or the basics' own; one given and not the other keeps the basics' two to one, or
   // the times you gave. A stop on the chart is as far as it is: the percent beside it is the furthest it may be, and a take
-  // profit of so many times the stop goes by each trade's own.
+  // profit of so many times the stop goes by each trade's own. The same for a take profit on the chart.
   const saidStop = num('stopPct')
   const saidPct = num('takeProfitPct')
-  const saidTimes = num('takeProfitR')
-  const stopPct = clamp(saidStop ?? (at ? AGENT_LIMITS.stopPct[1] : saidPct != null ? saidPct / (saidTimes ?? 2) : BASICS.stopPct), AGENT_LIMITS.stopPct)
-  const saidTarget = saidPct ?? (saidTimes != null ? stopPct * saidTimes : null)
-  if (saidPct != null && saidTimes != null && (at || Math.abs(saidPct - stopPct * saidTimes) > 5e-4)) leftOut.push({ what: ONE_OF.takeProfitR(saidTimes), why: `It holds one take profit, so it uses your ${pc(saidPct)}.` })
+  const saidTimes = num('takeProfitR') ?? (to ? null : num('leastR'))
+  if (to && num('leastR')) to.r = num('leastR')!
+  const stopPct = clamp(saidStop ?? (at ? AGENT_LIMITS.stopPct[1] : saidPct != null && !to ? saidPct / (saidTimes ?? 2) : BASICS.stopPct), AGENT_LIMITS.stopPct)
+  const saidTarget = saidPct ?? (saidTimes != null && !to ? stopPct * saidTimes : null)
+  if (to && saidTimes != null) leftOut.push({ what: ONE_OF.takeProfitR(saidTimes), why: 'It holds one take profit, so it goes by the chart.' })
+  else if (saidPct != null && saidTimes != null && (at || Math.abs(saidPct - stopPct * saidTimes) > 5e-4)) leftOut.push({ what: ONE_OF.takeProfitR(saidTimes), why: `It holds one take profit, so it uses your ${pc(saidPct)}.` })
   // With a way out of your own on every side it takes, and no take profit named, nothing closes it before that but the stop.
-  const itsWayOut = saidTarget == null && own?.leave != null && [...both].every(x => own.leave![x]?.length || own.leave!.after || own.leave!.at != null)
-  const targetPct = itsWayOut ? AGENT_LIMITS.targetPct[1] : clamp(saidTarget ?? (saidStop != null || at ? stopPct * 2 : BASICS.targetPct), AGENT_LIMITS.targetPct)
-  if (at && !itsWayOut && saidPct == null) at.r = saidTimes ?? 2
+  const itsWayOut = !to && saidTarget == null && own?.leave != null && [...both].every(x => own.leave![x]?.length || own.leave!.after || own.leave!.at != null)
+  const targetPct = itsWayOut || (to && saidPct == null) ? AGENT_LIMITS.targetPct[1] : clamp(saidTarget ?? (saidStop != null || at ? stopPct * 2 : BASICS.targetPct), AGENT_LIMITS.targetPct)
+  if (at && !to && !itsWayOut && saidPct == null) at.r = saidTimes ?? 2
   const alike = (a: number, b: number) => Math.abs(a - b) < 1e-6
   const bounds = ([lo, hi]: readonly [number, number]) => `${pc(lo)} to ${pc(hi)}`
   const farStop = saidStop != null && !alike(saidStop, stopPct) ? `You said ${pc(saidStop)}. Its stops are ${bounds(AGENT_LIMITS.stopPct)}.` : null
-  if (at) add('stop', SAYS.stop({ stopPct, sides: [...both], own }), farStop ? 'limit' : 'you', [itsChart && !rules.some(r => r.note?.includes(itsChart)) ? itsChart : null, placed, farStop, `Never nearer than ${pc(AGENT_LIMITS.stopPct[0])}. A trade that needs more than ${pc(stopPct)} is skipped.`].filter(Boolean).join(' '))
-  else add('stop', SAYS.stop({ stopPct }), saidStop == null ? 'basics' : farStop ? 'limit' : 'you', farStop ? farStop : saidStop == null && saidPct != null ? (saidTimes != null ? `Your take profit is ${n2(saidTimes)} times this.` : 'Half your take profit.') : undefined)
+  if (at) add('stop', SAYS.stop({ stopPct, sides: [...both], own }), farStop ? 'limit' : 'you', [itsChart && !rules.some(r => r.note?.includes(itsChart)) ? itsChart : null, clocked(at.long, at.short), placed, farStop, `Never nearer than ${pc(AGENT_LIMITS.stopPct[0])}. A trade that needs more than ${pc(stopPct)} is skipped.`].filter(Boolean).join(' '))
+  else add('stop', SAYS.stop({ stopPct }), saidStop == null ? 'basics' : farStop ? 'limit' : 'you', farStop ? farStop : saidStop == null && saidPct != null && !to ? (saidTimes != null ? `Your take profit is ${n2(saidTimes)} times this.` : 'Half your take profit.') : undefined)
   const times = saidTimes == null || saidPct != null ? null : saidTimes === 1 ? 'As far as your stop.' : `${n2(saidTimes)} times your stop.`
-  if (at?.r) add('target', SAYS.target({ targetPct, stopPct, own }), saidTimes == null ? 'basics' : 'you')
+  if (to) add('target', SAYS.target({ targetPct, stopPct, sides: [...both], own }), 'you', [itsChart && !rules.some(r => r.note?.includes(itsChart)) ? itsChart : null, clocked(to.long, to.short), goal, `A trade with less than ${pc(leastTarget(to))} to it is skipped.`].filter(Boolean).join(' '))
+  else if (at?.r) add('target', SAYS.target({ targetPct, stopPct, own }), saidTimes == null ? 'basics' : 'you')
   else add('target', SAYS.target({ targetPct }), saidTarget == null ? 'basics' : alike(saidTarget, targetPct) ? 'you' : 'limit', saidTarget != null && !alike(saidTarget, targetPct) ? `You said ${times ? `${n2(saidTimes!)} times your stop` : pc(saidTarget)}. Its take profits are ${bounds(AGENT_LIMITS.targetPct)}.` : times ? times : itsWayOut ? 'You said how it closes, so this is as far as it goes.' : saidTarget == null && saidStop != null ? 'Twice your stop.' : undefined)
 
   // Leverage: inside what its trades use, practice and real (3×), and the pairs' own, and low enough that the stop fills

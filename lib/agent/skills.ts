@@ -172,7 +172,7 @@ export function skillsFrom(closed: Position[], learned: Learned): Skill[] {
     const avgLoss = losers.length ? -sum(losers) / losers.length : null
     let line = `It watches how each of your trades ends. ${trades(Math.max(need, 1))}.`
     if (need === 0 && s) {
-      line = s.own?.stop ? `${SAYS.stop(s)} ${SAYS.target(s)}` : `Stop ${pct(s.stopPct)} away, take profit ${pct(s.targetPct)} away.`
+      line = s.own?.stop || s.own?.target ? `${SAYS.stop(s)} ${SAYS.target(s)}` : `Stop ${pct(s.stopPct)} away, take profit ${pct(s.targetPct)} away.`
       if (avgWin != null && avgLoss != null && avgLoss > 1.5 * avgWin) line += ` Your wins average ${dollars(avgWin)} and your losses ${dollars(avgLoss)}, so it lets winners reach the take profit.`
     }
     out.push({

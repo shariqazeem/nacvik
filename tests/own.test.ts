@@ -62,6 +62,8 @@ const macds = (c: Candle[]) => {
   const line = slow.map((y, i) => fast[i + 14] - y)
   return { line, signal: emas(line, 9) }
 }
+/** The usual stretch of the day: the first hour of the last day whose first hour is over. None while the next one is under way. */
+const firstHour = (T: number) => (T % DAY > 0 && T % DAY < 3_600_000 ? [] : m15.filter(x => x.ts >= Math.floor((T - 3_600_000) / DAY) * DAY && x.ts < Math.floor((T - 3_600_000) / DAY) * DAY + 3_600_000))
 const slowly: Record<Exclude<OwnOf, 'number'>, (c: Candle[], T: number) => number> = {
   close: c => c[c.length - 1].c,
   open: c => c[c.length - 1].o,
@@ -92,6 +94,7 @@ const slowly: Record<Exclude<OwnOf, 'number'>, (c: Candle[], T: number) => numbe
   'base-line': c => (Math.max(...c.slice(-26).map(x => x.h)) + Math.min(...c.slice(-26).map(x => x.l))) / 2,
   highest: c => Math.max(...c.slice(-20).map(x => x.h)),
   lowest: c => Math.min(...c.slice(-20).map(x => x.l)),
+  middle: c => (Math.max(...c.slice(-20).map(x => x.h)) + Math.min(...c.slice(-20).map(x => x.l))) / 2,
   vwap: (_c, T) => ((d: Candle[]) => d.reduce((s, x) => s + (x.v * (x.h + x.l + x.c)) / 3, 0) / d.reduce((s, x) => s + x.v, 0))(m15.filter(x => x.ts >= Math.floor((T - 1) / DAY) * DAY && x.ts < T)),
   'today-open': (_c, T) => m15.find(x => x.ts === Math.floor((T - 1) / DAY) * DAY)!.o,
   'today-high': (_c, T) => Math.max(...m15.filter(x => x.ts >= Math.floor((T - 1) / DAY) * DAY && x.ts < T).map(x => x.h)),
@@ -99,6 +102,8 @@ const slowly: Record<Exclude<OwnOf, 'number'>, (c: Candle[], T: number) => numbe
   'yesterday-high': (_c, T) => frames['1d'].find(x => x.ts === (Math.floor((T - 1) / DAY) - 1) * DAY)!.h,
   'yesterday-low': (_c, T) => frames['1d'].find(x => x.ts === (Math.floor((T - 1) / DAY) - 1) * DAY)!.l,
   'yesterday-close': (_c, T) => frames['1d'].find(x => x.ts === (Math.floor((T - 1) / DAY) - 1) * DAY)!.c,
+  'stretch-high': (_c, T) => Math.max(...firstHour(T).map(x => x.h)),
+  'stretch-low': (_c, T) => Math.min(...firstHour(T).map(x => x.l)),
   rsi: c => last(rsis(c, 14)),
   stochastic: c => avg([0, 1, 2].map(b => ((p: Candle[]) => (100 * (p[p.length - 1].c - Math.min(...p.map(x => x.l)))) / (Math.max(...p.map(x => x.h)) - Math.min(...p.map(x => x.l))))(c.slice(0, c.length - b).slice(-14)))),
   'stochastic-signal': (c, T) => avg([0, 1, 2].map(b => slowly.stochastic(c.slice(0, c.length - b), T))),
@@ -136,11 +141,15 @@ test('every value, worked out a second way over the whole history, at moments th
         const x = v(of, tf)
         const got = read.value(x, T)
         const want = slowly[of](closed(frameOf(x), T), T)
+        n++
+        if (!Number.isFinite(want)) {
+          assert.equal(got, null, `${of} ${tf} has none yet`)
+          continue
+        }
         assert.ok(got != null, `${of} ${tf} has no value`)
         // MACD is a small difference of two large averages: held to the price, not to itself.
         const size = SPEC[of].unit === 'macd' ? 100 : Math.max(1, Math.abs(want))
         assert.ok(Math.abs(got - want) / size < 1e-3, `${of} ${tf}: ${got}, not ${want}`)
-        n++
       }
   }
   assert.equal(n, (OWN_OF.length - 1) * 2 * at.length)

@@ -5,7 +5,7 @@ import { AGENT_LIMITS } from '@/lib/agent/limits'
 import { about, isChase, LINE_OF, stillTrue, type Key } from '@/lib/agent/lines'
 import { percentStop, percentTarget, withEnds } from '@/lib/agent/chartstop'
 import { sameStop, sameTarget } from '@/lib/agent/edit'
-import { endsOn, goesIn, mostWords, onlyStops, openWords, ownSides, stopWords, timesWords, whenWords, type Own } from '@/lib/agent/own'
+import { endsOn, goesIn, mostWords, onlyStops, openWords, ownSides, placeWords, timesWords, whenWords, type Own } from '@/lib/agent/own'
 import { asSentence } from '@/lib/agent/plain'
 import { RANGE_H, RSI_LOW, WAY_CHIP, WAYS, type WayOf } from '@/lib/agent/ways'
 import type { CoachRule } from '@/lib/client/agent'
@@ -70,8 +70,8 @@ const SAYS: Record<Key, (s: Numbers) => Said> = {
   sides: s => (s.sides.length > 1 ? ['It goes ', 'long and short', '.'] : ['It only goes ', s.sides[0], '.']),
   entry: entrySaid,
   trend: s => (s.withTrendOnly ? ['It goes ', 'only with', ' the 1-hour trend.'] : ['It goes ', 'with or against', ' the 1-hour trend.']),
-  stop: s => (s.own?.stop ? ['Its stop is ', stopWords(s.own.stop, s.sides), `. ${mostWords(s.own.stop, s.stopPct)}.`] : ['Its stop is ', share(s.stopPct), ' away.']),
-  target: s => (s.own?.stop?.r ? ['Its target is ', timesWords(s.own.stop.r), '.'] : ['Its target is ', share(s.targetPct), ' away.']),
+  stop: s => (s.own?.stop ? ['Its stop is ', placeWords(s.own.stop, s.sides), `. ${mostWords(s.own.stop, s.stopPct)}.`] : ['Its stop is ', share(s.stopPct), ' away.']),
+  target: s => (s.own?.target ? ['Its target is ', placeWords(s.own.target, s.sides, 'target'), s.own.target.r ? `, if that’s at least ${timesWords(s.own.target.r)}.` : '.'] : s.own?.stop?.r ? ['Its target is ', timesWords(s.own.stop.r), '.'] : ['Its target is ', share(s.targetPct), ' away.']),
   leverage: s => (s.leverage <= 1 ? ['It uses ', '1×', ', never more.'] : ['It uses ', `${s.leverage}×`, ' at most.']),
   wait: s => [`After a ${onlyStops(s) ? 'stop' : 'loss'} it waits `, waits(s.cooldownMin), '.'],
   where: s => [`${pairsOf(s)}, `, count(s.maxPerDay, 'trade'), ' a day at most.'],
@@ -269,7 +269,8 @@ function around(usual: number[], had: number[]) {
  * conditions you gave it, which go in on the sides they're for. A side with nothing but its stop to end it isn't one of them.
  */
 export function valuesOf(field: Field, at: Change, had: Change[], own?: Own): Value[] {
-  return valuesFor(field, at, had, own).filter(v => v.change.sides.every(x => endsOn(v.change.times ? own : own && { ...own, stop: undefined }, x, v.change.targetPct)) || same[field](v.change, at))
+  const kept = (c: Change) => own && { ...own, ...(c.times ? {} : { stop: undefined }), ...(c.toChart ? {} : { target: undefined }) }
+  return valuesFor(field, at, had, own).filter(v => v.change.sides.every(x => endsOn(kept(v.change), x, v.change.targetPct)) || same[field](v.change, at))
 }
 function valuesFor(field: Field, at: Change, had: Change[], own?: Own): Value[] {
   const all = [at, ...had]
@@ -290,7 +291,8 @@ function valuesFor(field: Field, at: Change, had: Change[], own?: Own): Value[] 
       ...around(STOPS, all.filter(c => !c.atChart).map(c => c.stopPct)).map(stopPct => ({ name: share(stopPct), change: percentStop(at, stopPct) })),
     ]
   const by = at.atChart ? all.find(c => c.times) : undefined
-  return [...(by ? [{ name: begin(timesWords(by.times!)), change: { ...at, times: by.times, targetPct: by.targetPct } }] : []), ...around(TARGETS, all.filter(c => !c.times).map(c => c.targetPct)).map(targetPct => ({ name: share(targetPct), change: percentTarget(at, targetPct) }))]
+  const to = own?.target ? all.find(c => c.toChart) : undefined
+  return [...(to ? [{ name: 'By the chart', change: at.toChart ? at : { ...percentTarget(at, to.targetPct), toChart: true as const } }] : by ? [{ name: begin(timesWords(by.times!)), change: { ...at, times: by.times, targetPct: by.targetPct } }] : []), ...around(TARGETS, all.filter(c => !c.times && !c.toChart).map(c => c.targetPct)).map(targetPct => ({ name: share(targetPct), change: percentTarget(at, targetPct) }))]
 }
 
 const same: Record<Field, (a: Change, b: Change) => boolean> = {
@@ -308,7 +310,7 @@ export const sameIn = (f: Field, a: Change, b: Change) => same[f](a, b)
 /** One rule of a change in a few words: "1.5%", "short only". */
 export function nameOf(field: Field, c: Change): string {
   if (field === 'entry' && c.entry === 'own') return 'on its signal'
-  if (field === 'stop' && c.atChart) return 'by the chart'
+  if ((field === 'stop' && c.atChart) || (field === 'target' && c.toChart)) return 'by the chart'
   if (field === 'target' && c.times) return timesWords(c.times)
   const n = valuesOf(field, c, []).find(v => same[field](v.change, c))!.name
   return /^\d/.test(n) ? n : n[0].toLowerCase() + n.slice(1).replace('rsi', 'RSI')
@@ -361,7 +363,7 @@ const WAS: Record<Field, (c: Change) => string> = {
   entry: c => `It went in ${({ level: 'at a level', trend: 'with the trend', breakout: 'on a breakout', reversal: 'when RSI turned', own: 'on its signal' } as const)[c.entry]}.`,
   trend: c => (c.withTrendOnly ? 'It only went with the trend.' : 'It went with or against the trend.'),
   stop: c => (c.atChart ? 'The chart set it.' : `It was ${share(c.stopPct)}.`),
-  target: c => `It was ${c.times ? timesWords(c.times) : share(c.targetPct)}.`,
+  target: c => (c.toChart ? 'The chart set it.' : `It was ${c.times ? timesWords(c.times) : share(c.targetPct)}.`),
 }
 
 /** Who changed a rule since it was written, in a few words and in full. */
