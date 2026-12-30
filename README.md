@@ -51,6 +51,7 @@ The code, the data and the results are in [`research/ready-rule`](research/ready
 | Nacvik's 0.03% fee, registered by Pacifica as builder code `NACVIK` | `fee_rate` in Pacifica's `GET /api/v1/builder/overview` |
 | How fast leverage liquidates: a 20× SOL long opened at midnight was gone the same day on 150 of 364 days | [`research/liquidation`](research/liquidation) |
 | The ready rule, tested on strategies with no edge | [`research/ready-rule`](research/ready-rule) |
+| What carries over from a trader's trades to their next ones: 37,596 real trades of 250 public accounts | [`research/habits`](research/habits) |
 
 **What isn't there yet.** Every real order so far is our own: 18 by 28 December, placed by hand. No agent has been unlocked yet, ours included: it's still learning, and its practice hasn't beaten luck.
 

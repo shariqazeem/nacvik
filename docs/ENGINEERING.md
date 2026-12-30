@@ -48,8 +48,8 @@ Come back after a while and the first thing beside the ring is what changed sinc
 
 **From your trades.** It needs five closed trades to write a strategy, and your Pacifica history counts from the moment you connect. The learner (`lib/agent/learn.ts`) is plain arithmetic, and it keeps two things apart:
 
-- *How you trade* comes from all of your trades, whatever they made: which ways you go, at a level or with the trend, how big, at what leverage, how far your stop. That is what a trader still does in their next trades.
-- *What cost you* becomes a rule only when it's more than luck, or a danger by itself: a liquidation, no stop, high leverage, a stop moved further away. To ask whether it's luck, as many of your own trades are picked by chance, in every way there is or two thousand times (`lib/agent/chance.ts`). When those do as badly more often than 1 time in 20, it says "That could be luck." and makes no rule of it. The worst of five pairs looks bad by luck five times as easily, and that's counted in.
+- *How you trade* comes from all of your trades, whatever they made: which ways you go, at a level or with the trend, how big, at what leverage, how far your stop. That is what a trader still does in their next trades ([`research/habits`](../research/habits)).
+- *What cost you* becomes a rule only when it's more than luck, or a danger by itself: a liquidation, no stop, high leverage, a stop moved further away. To ask whether it's luck, as many of your own trades are picked by chance, in every way there is or two thousand times (`lib/agent/chance.ts`). When those do as badly more often than 1 time in 20, it says "That could be luck." and makes no rule of it. The worst of five pairs looks bad by luck five times as easily, and that's counted in. The line keeps luck out of its rules. Whether they make money, its practice has to prove.
 
 Each finding has its dollars and the trades it came from, and so does every rule. When Claude writes the strategy it's told the same odds, it cites your trades by number, and our code works out the words from those trades, so a source can't be made up.
 
@@ -253,6 +253,7 @@ Each of these runs beside the marking and beside the others, so Claude thinking 
 | Nacvik's builder code `NACVIK` at 0.03%, registered by Pacifica on 7 Dec 2026 | `fee_rate` 0.0003 in Pacifica's `GET /api/v1/builder/overview` |
 | How fast leverage liquidates: a 20× SOL long opened at 00:00 UTC each day of the past year was liquidated the same day on 150 of 364 days, by the app's own liquidation maths on Pacifica's mark prices | [`research/liquidation`](../research/liquidation) |
 | The ready rule, tested on strategies with no edge | [`research/ready-rule`](../research/ready-rule) |
+| What carries over from a trader's trades to their next ones, on 37,596 real trades of 250 public accounts: how they trade does, whether it makes money hardly does | [`research/habits`](../research/habits) |
 
 ## What was built, and when
 

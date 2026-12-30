@@ -1,0 +1,76 @@
+248 accounts, 37,324 whole trades, 40% won
+
+with 20+ trades: {'accounts': 212, 'made_money': 45, 'beat_luck': 17, 'luck_alone_would_give': 10.6}
+with 50+ trades: {'accounts': 174, 'made_money': 26, 'beat_luck': 7, 'luck_alone_would_give': 8.7}
+first half and second half of their trades: {'made_money_first': 37, 'and_again': 0.405, 'lost_first': 144, 'then_made_money': 0.153}
+up after 5 trades: up in the next 40 27% (166 accounts); down before: 29% (175)
+up after 10 trades: up in the next 40 25% (152 accounts); down before: 31% (168)
+up after 20 trades: up in the next 40 23% (125 accounts); down before: 32% (153)
+up after 40 trades: up in the next 40 23% (84 accounts); down before: 33% (135)
+
+still true in their next 40 trades (1 = fully, 0 = not at all), after         5     10     20     40
+  how big                                                                  0.87   0.88   0.89   0.89   142 accounts at 40
+  whether they add to a trade                                              0.78   0.82   0.83   0.83   142 accounts at 40
+  whether they close in parts                                              0.69   0.78   0.76   0.73   142 accounts at 40
+  how much of it is on BTC                                                 0.73   0.77   0.79   0.80   142 accounts at 40
+  how long they hold                                                       0.67   0.71   0.78   0.78   142 accounts at 40
+  how far a trade goes, up or down                                         0.66   0.71   0.75   0.77   142 accounts at 40
+  how soon after a loss they are back in                                   0.64   0.70   0.76   0.80   140 accounts at 40
+  how often they go long                                                   0.58   0.60   0.69   0.74   142 accounts at 40
+  whether they buy what just rose                                          0.30   0.43   0.40   0.58   134 accounts at 40
+  how often they win                                                       0.53   0.61   0.63   0.65   142 accounts at 40
+  what a trade makes                                                       0.12   0.00   0.03  -0.09   142 accounts at 40
+  which side does better                                                   0.01  -0.01  -0.09  -0.05   125 accounts at 40
+
+lost in 10 trades: how often it lost again in the next 20, and how often the same thing lost for those it had not
+  one side lost while the other paid           61% (56% to 66%, 153 accounts)   others 63% (178)
+  the same, by more than luck                  60% (50% to 69%, 69 accounts)   others 63% (182)
+  one market lost                              68% (64% to 72%, 170 accounts)   others 65% (164)
+  back in within 15 minutes of a loss          63% (56% to 68%, 135 accounts)   others 66% (112)
+  half as big again, or more, after a loss     68% (60% to 75%, 88 accounts)   others 70% (65)
+  against the 1-hour trend                     60% (56% to 65%, 168 accounts)   others 66% (156)
+  with the 1-hour trend                        64% (58% to 68%, 160 accounts)   others 63% (147)
+  close to a level                             62% (57% to 66%, 174 accounts)   others 63% (152)
+lost in 20 trades: how often it lost again in the next 40, and how often the same thing lost for those it had not
+  one side lost while the other paid           68% (62% to 74%, 120 accounts)   others 66% (148)
+  the same, by more than luck                  70% (58% to 80%, 56 accounts)   others 66% (150)
+  one market lost                              67% (63% to 72%, 150 accounts)   others 70% (131)
+  back in within 15 minutes of a loss          66% (60% to 72%, 127 accounts)   others 69% (102)
+  half as big again, or more, after a loss     63% (55% to 71%, 96 accounts)   others 69% (71)
+  against the 1-hour trend                     62% (57% to 67%, 145 accounts)   others 70% (126)
+  with the 1-hour trend                        66% (60% to 71%, 142 accounts)   others 66% (122)
+  close to a level                             64% (58% to 69%, 147 accounts)   others 68% (121)
+lost in 40 trades: how often it lost again in the next 40, and how often the same thing lost for those it had not
+  one side lost while the other paid           72% (64% to 79%, 94 accounts)   others 64% (135)
+  the same, by more than luck                  60% (44% to 75%, 36 accounts)   others 66% (136)
+  one market lost                              68% (63% to 72%, 135 accounts)   others 69% (109)
+  back in within 15 minutes of a loss          64% (57% to 70%, 111 accounts)   others 72% (75)
+  half as big again, or more, after a loss     61% (52% to 69%, 84 accounts)   others 68% (61)
+  against the 1-hour trend                     59% (53% to 65%, 130 accounts)   others 71% (94)
+  with the 1-hour trend                        60% (54% to 66%, 121 accounts)   others 71% (94)
+  close to a level                             63% (56% to 69%, 128 accounts)   others 71% (87)
+
+liquidated, 10 trades then 20: again 34% (27% to 43%, 86 accounts)   others 16% (13% to 21%, 188)
+liquidated, 20 trades then 40: again 45% (35% to 55%, 67 accounts)   others 23% (18% to 29%, 154)
+liquidated, 40 trades then 40: again 47% (36% to 58%, 63 accounts)   others 19% (14% to 24%, 122)
+an average loss 1.5 times the average win, or more, 10 trades then 20: again 36% (31% to 41%, 161 accounts)   others 38% (34% to 43%, 174)
+an average loss 1.5 times the average win, or more, 20 trades then 40: again 28% (22% to 34%, 126 accounts)   others 34% (29% to 40%, 142)
+an average loss 1.5 times the average win, or more, 40 trades then 40: again 37% (29% to 45%, 89 accounts)   others 29% (23% to 35%, 118)
+liquidated: {"halves": {"liquidated_in_the_first": 67, "again_in_the_second": 0.642, "range": [0.522, 0.746], "not_in_the_first": 114, "in_the_second": 0.228, "their_range": [0.158, 0.307]}, "accounts_ever": 111, "more_than_once": 82, "trades": 777, "share_of_trades": 0.0208, "share_of_dollars_lost": 0.268, "against_their_usual_loss": 6.9, "below_zero": 104, "below_zero_without_them": 70} 
+
+exits taken from their own trades (held half an hour or more, 18,200 trades): what the next ones would have made more or less
+  10>20 take profit where trades of theirs that lost had been up to  +0.097% of the size a trade (+0.007 to +0.204), better for 53% of 123
+  10>20 take profit at their usual win                               +0.088% of the size a trade (+0.001 to +0.183), better for 50% of 144
+  10>20 stop at their usual loss                                     +0.040% of the size a trade (-0.054 to +0.133), better for 49% of 143
+  10>20 stop at twice their usual loss                               +0.042% of the size a trade (-0.025 to +0.110), better for 46% of 144
+  10>20 both: stop at their usual loss, take profit at twice that    +0.070% of the size a trade (-0.036 to +0.174), better for 50% of 143
+  20>40 take profit where trades of theirs that lost had been up to  +0.034% of the size a trade (-0.060 to +0.125), better for 49% of 86
+  20>40 take profit at their usual win                               +0.024% of the size a trade (-0.057 to +0.102), better for 51% of 102
+  20>40 stop at their usual loss                                     -0.002% of the size a trade (-0.086 to +0.081), better for 50% of 98
+  20>40 stop at twice their usual loss                               +0.009% of the size a trade (-0.056 to +0.073), better for 48% of 101
+  20>40 both: stop at their usual loss, take profit at twice that    +0.021% of the size a trade (-0.070 to +0.111), better for 56% of 98
+  40>40 take profit where trades of theirs that lost had been up to  +0.009% of the size a trade (-0.072 to +0.087), better for 47% of 72
+  40>40 take profit at their usual win                               +0.019% of the size a trade (-0.054 to +0.092), better for 57% of 82
+  40>40 stop at their usual loss                                     +0.049% of the size a trade (-0.058 to +0.150), better for 52% of 80
+  40>40 stop at twice their usual loss                               +0.045% of the size a trade (-0.034 to +0.132), better for 51% of 81
+  40>40 both: stop at their usual loss, take profit at twice that    +0.061% of the size a trade (-0.048 to +0.171), better for 56% of 80

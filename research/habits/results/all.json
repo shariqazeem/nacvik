@@ -1,0 +1,675 @@
+{
+ "accounts": 250,
+ "trades": 37596,
+ "who": {
+  "20": {
+   "accounts": 214,
+   "made_money": 45,
+   "beat_luck": 17,
+   "luck_alone_would_give": 10.7
+  },
+  "50": {
+   "accounts": 176,
+   "made_money": 26,
+   "beat_luck": 7,
+   "luck_alone_would_give": 8.8
+  },
+  "halves": {
+   "made_money_first": 38,
+   "and_again": 0.395,
+   "lost_first": 145,
+   "then_made_money": 0.152
+  },
+  "up_before": {
+   "5": {
+    "up_again": 0.275,
+    "range": [
+     0.232,
+     0.321
+    ],
+    "accounts": 168,
+    "after_being_down": 0.293,
+    "their_range": [
+     0.252,
+     0.334
+    ],
+    "their_accounts": 177
+   },
+   "10": {
+    "up_again": 0.245,
+    "range": [
+     0.203,
+     0.285
+    ],
+    "accounts": 153,
+    "after_being_down": 0.312,
+    "their_range": [
+     0.265,
+     0.358
+    ],
+    "their_accounts": 170
+   },
+   "20": {
+    "up_again": 0.232,
+    "range": [
+     0.179,
+     0.286
+    ],
+    "accounts": 125,
+    "after_being_down": 0.313,
+    "their_range": [
+     0.266,
+     0.363
+    ],
+    "their_accounts": 154
+   },
+   "40": {
+    "up_again": 0.226,
+    "range": [
+     0.163,
+     0.295
+    ],
+    "accounts": 84,
+    "after_being_down": 0.325,
+    "their_range": [
+     0.266,
+     0.383
+    ],
+    "their_accounts": 136
+   }
+  }
+ },
+ "style": {
+  "how big": [
+   0.87,
+   0.88,
+   0.89,
+   0.89
+  ],
+  "whether they add to a trade": [
+   0.78,
+   0.83,
+   0.84,
+   0.83
+  ],
+  "whether they close in parts": [
+   0.71,
+   0.79,
+   0.76,
+   0.73
+  ],
+  "how much of it is on BTC": [
+   0.74,
+   0.77,
+   0.79,
+   0.8
+  ],
+  "how long they hold": [
+   0.67,
+   0.71,
+   0.78,
+   0.78
+  ],
+  "how far a trade goes, up or down": [
+   0.66,
+   0.71,
+   0.75,
+   0.77
+  ],
+  "how soon after a loss they are back in": [
+   0.65,
+   0.71,
+   0.76,
+   0.8
+  ],
+  "how often they go long": [
+   0.58,
+   0.61,
+   0.69,
+   0.75
+  ],
+  "whether they buy what just rose": [
+   0.31,
+   0.44,
+   0.39,
+   0.58
+  ],
+  "how often they win": [
+   0.52,
+   0.6,
+   0.63,
+   0.65
+  ],
+  "what a trade makes": [
+   0.12,
+   0.01,
+   0.03,
+   -0.09
+  ],
+  "which side does better": [
+   0.03,
+   -0.0,
+   -0.09,
+   -0.05
+  ]
+ },
+ "habits": {
+  "one side lost while the other paid": {
+   "10>20": {
+    "again": 0.614,
+    "range": [
+     0.565,
+     0.665
+    ],
+    "accounts": 155,
+    "others": 0.625,
+    "others_accounts": 180
+   },
+   "20>40": {
+    "again": 0.678,
+    "range": [
+     0.62,
+     0.735
+    ],
+    "accounts": 121,
+    "others": 0.663,
+    "others_accounts": 149
+   },
+   "40>40": {
+    "again": 0.719,
+    "range": [
+     0.645,
+     0.791
+    ],
+    "accounts": 94,
+    "others": 0.641,
+    "others_accounts": 136
+   }
+  },
+  "the same, by more than luck": {
+   "10>20": {
+    "again": 0.596,
+    "range": [
+     0.501,
+     0.691
+    ],
+    "accounts": 69,
+    "others": 0.629,
+    "others_accounts": 184
+   },
+   "20>40": {
+    "again": 0.696,
+    "range": [
+     0.579,
+     0.804
+    ],
+    "accounts": 56,
+    "others": 0.667,
+    "others_accounts": 151
+   },
+   "40>40": {
+    "again": 0.597,
+    "range": [
+     0.444,
+     0.75
+    ],
+    "accounts": 36,
+    "others": 0.662,
+    "others_accounts": 137
+   }
+  },
+  "one market lost": {
+   "10>20": {
+    "again": 0.685,
+    "range": [
+     0.645,
+     0.725
+    ],
+    "accounts": 171,
+    "others": 0.649,
+    "others_accounts": 166
+   },
+   "20>40": {
+    "again": 0.672,
+    "range": [
+     0.625,
+     0.717
+    ],
+    "accounts": 151,
+    "others": 0.703,
+    "others_accounts": 131
+   },
+   "40>40": {
+    "again": 0.677,
+    "range": [
+     0.628,
+     0.724
+    ],
+    "accounts": 136,
+    "others": 0.686,
+    "others_accounts": 109
+   }
+  },
+  "back in within 15 minutes of a loss": {
+   "10>20": {
+    "again": 0.622,
+    "range": [
+     0.563,
+     0.675
+    ],
+    "accounts": 137,
+    "others": 0.662,
+    "others_accounts": 113
+   },
+   "20>40": {
+    "again": 0.656,
+    "range": [
+     0.593,
+     0.718
+    ],
+    "accounts": 128,
+    "others": 0.684,
+    "others_accounts": 103
+   },
+   "40>40": {
+    "again": 0.633,
+    "range": [
+     0.56,
+     0.703
+    ],
+    "accounts": 112,
+    "others": 0.72,
+    "others_accounts": 76
+   }
+  },
+  "half as big again, or more, after a loss": {
+   "10>20": {
+    "again": 0.67,
+    "range": [
+     0.596,
+     0.744
+    ],
+    "accounts": 90,
+    "others": 0.714,
+    "others_accounts": 67
+   },
+   "20>40": {
+    "again": 0.628,
+    "range": [
+     0.55,
+     0.705
+    ],
+    "accounts": 97,
+    "others": 0.686,
+    "others_accounts": 71
+   },
+   "40>40": {
+    "again": 0.609,
+    "range": [
+     0.527,
+     0.691
+    ],
+    "accounts": 85,
+    "others": 0.679,
+    "others_accounts": 61
+   }
+  },
+  "against the 1-hour trend": {
+   "10>20": {
+    "again": 0.602,
+    "range": [
+     0.555,
+     0.644
+    ],
+    "accounts": 170,
+    "others": 0.667,
+    "others_accounts": 158
+   },
+   "20>40": {
+    "again": 0.623,
+    "range": [
+     0.576,
+     0.671
+    ],
+    "accounts": 146,
+    "others": 0.701,
+    "others_accounts": 126
+   },
+   "40>40": {
+    "again": 0.591,
+    "range": [
+     0.531,
+     0.656
+    ],
+    "accounts": 131,
+    "others": 0.711,
+    "others_accounts": 94
+   }
+  },
+  "with the 1-hour trend": {
+   "10>20": {
+    "again": 0.63,
+    "range": [
+     0.581,
+     0.676
+    ],
+    "accounts": 162,
+    "others": 0.627,
+    "others_accounts": 149
+   },
+   "20>40": {
+    "again": 0.662,
+    "range": [
+     0.608,
+     0.712
+    ],
+    "accounts": 143,
+    "others": 0.658,
+    "others_accounts": 123
+   },
+   "40>40": {
+    "again": 0.606,
+    "range": [
+     0.544,
+     0.67
+    ],
+    "accounts": 122,
+    "others": 0.713,
+    "others_accounts": 94
+   }
+  },
+  "close to a level": {
+   "10>20": {
+    "again": 0.612,
+    "range": [
+     0.566,
+     0.66
+    ],
+    "accounts": 176,
+    "others": 0.627,
+    "others_accounts": 154
+   },
+   "20>40": {
+    "again": 0.64,
+    "range": [
+     0.586,
+     0.692
+    ],
+    "accounts": 148,
+    "others": 0.678,
+    "others_accounts": 121
+   },
+   "40>40": {
+    "again": 0.629,
+    "range": [
+     0.568,
+     0.692
+    ],
+    "accounts": 129,
+    "others": 0.712,
+    "others_accounts": 87
+   }
+  }
+ },
+ "comes_back": {
+  "liquidated": {
+   "10>20": {
+    "again": 0.345,
+    "range": [
+     0.271,
+     0.426
+    ],
+    "accounts": 86,
+    "others": 0.163,
+    "others_range": [
+     0.125,
+     0.204
+    ],
+    "others_accounts": 190
+   },
+   "20>40": {
+    "again": 0.451,
+    "range": [
+     0.346,
+     0.552
+    ],
+    "accounts": 67,
+    "others": 0.23,
+    "others_range": [
+     0.18,
+     0.285
+    ],
+    "others_accounts": 155
+   },
+   "40>40": {
+    "again": 0.472,
+    "range": [
+     0.359,
+     0.582
+    ],
+    "accounts": 63,
+    "others": 0.188,
+    "others_range": [
+     0.134,
+     0.244
+    ],
+    "others_accounts": 123
+   }
+  },
+  "an average loss 1.5 times the average win, or more": {
+   "10>20": {
+    "again": 0.359,
+    "range": [
+     0.312,
+     0.408
+    ],
+    "accounts": 163,
+    "others": 0.382,
+    "others_range": [
+     0.338,
+     0.426
+    ],
+    "others_accounts": 176
+   },
+   "20>40": {
+    "again": 0.279,
+    "range": [
+     0.218,
+     0.343
+    ],
+    "accounts": 127,
+    "others": 0.341,
+    "others_range": [
+     0.285,
+     0.402
+    ],
+    "others_accounts": 143
+   },
+   "40>40": {
+    "again": 0.365,
+    "range": [
+     0.282,
+     0.446
+    ],
+    "accounts": 90,
+    "others": 0.29,
+    "others_range": [
+     0.233,
+     0.351
+    ],
+    "others_accounts": 119
+   }
+  }
+ },
+ "liquidated": {
+  "halves": {
+   "liquidated_in_the_first": 67,
+   "again_in_the_second": 0.642,
+   "range": [
+    0.522,
+    0.746
+   ],
+   "not_in_the_first": 116,
+   "in_the_second": 0.224,
+   "their_range": [
+    0.147,
+    0.302
+   ]
+  },
+  "accounts_ever": 111,
+  "more_than_once": 82,
+  "trades": 777,
+  "share_of_trades": 0.0207,
+  "share_of_dollars_lost": 0.268,
+  "against_their_usual_loss": 6.9,
+  "below_zero": 104,
+  "below_zero_without_them": 70
+ },
+ "exits": {
+  "take profit where trades of theirs that lost had been up to": {
+   "10>20": {
+    "percent_a_trade": 0.097,
+    "range": [
+     0.007,
+     0.204
+    ],
+    "better_for": 0.528,
+    "accounts": 123
+   },
+   "20>40": {
+    "percent_a_trade": 0.034,
+    "range": [
+     -0.06,
+     0.125
+    ],
+    "better_for": 0.488,
+    "accounts": 86
+   },
+   "40>40": {
+    "percent_a_trade": 0.009,
+    "range": [
+     -0.072,
+     0.087
+    ],
+    "better_for": 0.472,
+    "accounts": 72
+   }
+  },
+  "take profit at their usual win": {
+   "10>20": {
+    "percent_a_trade": 0.087,
+    "range": [
+     -0.0,
+     0.186
+    ],
+    "better_for": 0.497,
+    "accounts": 145
+   },
+   "20>40": {
+    "percent_a_trade": 0.024,
+    "range": [
+     -0.053,
+     0.105
+    ],
+    "better_for": 0.505,
+    "accounts": 103
+   },
+   "40>40": {
+    "percent_a_trade": 0.019,
+    "range": [
+     -0.055,
+     0.091
+    ],
+    "better_for": 0.578,
+    "accounts": 83
+   }
+  },
+  "stop at their usual loss": {
+   "10>20": {
+    "percent_a_trade": 0.04,
+    "range": [
+     -0.058,
+     0.128
+    ],
+    "better_for": 0.493,
+    "accounts": 144
+   },
+   "20>40": {
+    "percent_a_trade": -0.002,
+    "range": [
+     -0.089,
+     0.077
+    ],
+    "better_for": 0.495,
+    "accounts": 99
+   },
+   "40>40": {
+    "percent_a_trade": 0.049,
+    "range": [
+     -0.051,
+     0.147
+    ],
+    "better_for": 0.531,
+    "accounts": 81
+   }
+  },
+  "stop at twice their usual loss": {
+   "10>20": {
+    "percent_a_trade": 0.042,
+    "range": [
+     -0.025,
+     0.113
+    ],
+    "better_for": 0.455,
+    "accounts": 145
+   },
+   "20>40": {
+    "percent_a_trade": 0.009,
+    "range": [
+     -0.053,
+     0.077
+    ],
+    "better_for": 0.48,
+    "accounts": 102
+   },
+   "40>40": {
+    "percent_a_trade": 0.044,
+    "range": [
+     -0.031,
+     0.136
+    ],
+    "better_for": 0.512,
+    "accounts": 82
+   }
+  },
+  "both: stop at their usual loss, take profit at twice that": {
+   "10>20": {
+    "percent_a_trade": 0.07,
+    "range": [
+     -0.035,
+     0.169
+    ],
+    "better_for": 0.507,
+    "accounts": 144
+   },
+   "20>40": {
+    "percent_a_trade": 0.021,
+    "range": [
+     -0.074,
+     0.107
+    ],
+    "better_for": 0.556,
+    "accounts": 99
+   },
+   "40>40": {
+    "percent_a_trade": 0.06,
+    "range": [
+     -0.043,
+     0.168
+    ],
+    "better_for": 0.568,
+    "accounts": 81
+   }
+  }
+ }
+}
