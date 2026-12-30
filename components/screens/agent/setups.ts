@@ -184,6 +184,6 @@ export function actOf(c: Choice, o: Now): Act {
   if (o.its === 'Trading') return { does: 'give', under: 'It stops trading your money until it’s ready on this', sure: 'Practise this, and stop trading' }
   if (o.testing) return { does: 'give', under: 'Its live test ends', sure: 'Practise this, and end the test' }
   if (o.its === 'Ready') return { does: 'give', under: 'It’s ready on another one. On this it starts again', sure: 'Practise this, and start again' }
-  if (loses(c.did)) return { does: 'give', under: 'Practice money only, while these 30 days are a loss', sure: null }
+  if (loses(c.did)) return { does: 'give', under: 'Practice money only, while it’s a loss', sure: null }
   return { does: 'give', under: o.practised ? `Its practice starts again, after ${count(o.practised, 'trade')}` : pace ? `Practice money first, ${pace}` : 'With practice money, on live prices', sure: null }
 }

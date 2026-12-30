@@ -92,7 +92,7 @@ export function Words() {
   // ---- giving it ----
   const testing = v.real.test != null && v.real.test.endedAt == null
   const counts = (mine.me?.agent.stats.trades ?? 0) > 0
-  const ends = !w.yours ? null : mine.its === 'Trading' ? 'It stops trading your money until it’s ready on this' : testing ? 'Its live test ends, and it practises this' : counts ? 'Its practice starts again on this' : 'It practises this, on live prices'
+  const ends = !w.yours ? null : mine.its === 'Trading' ? 'It stops trading until it’s ready' : testing ? 'Its live test ends' : counts ? 'Its practice starts again on this' : 'It practises this, on live prices'
   const give = async () => {
     if (!(await w.give())) return
     tell('It has your strategy. It’s practising it now.')
@@ -106,8 +106,7 @@ export function Words() {
   /** Without a wallet it's the first thing to press, where this browser can ring at all. Connecting one comes after it. */
   const first = nobody && !nothing && bell?.can === true && !bell.on
   /** Said before you turn it on: on many pairs at once a setup can come up all day long. */
-  const times = run?.times ? oftenWords(run.times) : null
-  const often = times && wholeWords(times)
+  const [often, brief] = [false, true].map(short => (run?.times ? wholeWords(oftenWords(run.times, short) ?? '') : ''))
   /** You changed your words: most likely your alert goes along, and it's the thing to press. */
   const along = first ? bell.move : null
   const rings = shown && bell?.can ? <Rings bell={bell} often={often}>{along ? <>Or <TextLink onPress={bell.turn}>set a second one</TextLink>, and keep both.</> : first && <>Or <TextLink onPress={v.connect}>connect a wallet</TextLink>, and your agent practises it.</>}</Rings> : null
@@ -152,7 +151,7 @@ export function Words() {
           Move my alert here
         </Btn>
       ) : first ? (
-        <Btn key="bell" onPress={bell.turn} doing="One moment" under={often ? `${often[0].toUpperCase()}${often.slice(1)}, no wallet needed` : 'Free, no wallet needed'}>
+        <Btn key="bell" onPress={bell.turn} doing="One moment" under={brief ? `${brief[0].toUpperCase()}${brief.slice(1)}, no wallet needed` : 'Free, no wallet needed'}>
           Alert me when it comes up
         </Btn>
       ) : (

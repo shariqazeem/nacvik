@@ -13,11 +13,11 @@ export type Times = { n: number; days: number }
 export const onPairs = (pairs: string[]): string => (pairs.length > 5 ? `on any of its ${pairs.length} pairs` : `on ${orList(pairs)}`)
 
 const so = (n: number, per: string) => (n === 1 ? `once ${per}` : n === 2 ? `twice ${per}` : `${n} times ${per}`)
-/** The end of a sentence: "about 20 times a day", "about twice a week", "3 times in the last 30 days". Null when it didn't. */
-export function oftenWords({ n, days }: Times): string | null {
+/** The end of a sentence: "about 20 times a day", "about twice a week", "3 times in the last 30 days". `brief`: "3 times in 30 days", under a button's words. Null when it didn't. */
+export function oftenWords({ n, days }: Times, brief = false): string | null {
   if (!n || days <= 0) return null
   const aDay = n / days
   if (aDay >= 0.8) return `about ${so(aDay >= 20 ? Math.round(aDay / 5) * 5 : Math.round(aDay), 'a day')}`
   const aWeek = aDay * 7
-  return aWeek >= 1.5 ? `about ${so(Math.round(aWeek), 'a week')}` : `${so(n, 'in')} the last ${days} days`
+  return aWeek >= 1.5 ? `about ${so(Math.round(aWeek), 'a week')}` : `${so(n, 'in')} ${brief ? '' : 'the last '}${days} days`
 }

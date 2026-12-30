@@ -160,12 +160,12 @@ test('the button: what it does, and what it takes away from you is asked once mo
   }
   // Its past 30 days have to be no loss before it can use your money (lib/agent/readiness.ts): said before you pick it.
   const lost = { ...a, did: did(Array.from({ length: 6 }, () => trade('SOL', -1))) }
-  assert.deepEqual(actOf(lost, o), { does: 'give', under: 'Practice money only, while these 30 days are a loss', sure: null })
+  assert.deepEqual(actOf(lost, o), { does: 'give', under: 'Practice money only, while it’s a loss', sure: null })
   assert.equal((actOf(lost, { ...o, account: false }) as { under: string }).under, 'Then your agent practises this')
   assert.equal((actOf({ ...a, did: did([trade('SOL', -1)]) }, o) as { under: string }).under, 'Practice money first, for months: it trades rarely')
   // Practice trades already behind it count for nothing on another one. What a losing one can never do is said before that.
   assert.deepEqual([1, 12].map(practised => (actOf(a, { ...o, practised }) as { under: string }).under), ['Its practice starts again, after 1 trade', 'Its practice starts again, after 12 trades'])
-  assert.equal((actOf(lost, { ...o, practised: 12 }) as { under: string }).under, 'Practice money only, while these 30 days are a loss')
+  assert.equal((actOf(lost, { ...o, practised: 12 }) as { under: string }).under, 'Practice money only, while it’s a loss')
 })
 
 test('what it goes by, by name, and by the ring what it does with it', () => {

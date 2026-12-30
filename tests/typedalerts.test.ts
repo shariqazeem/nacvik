@@ -935,4 +935,7 @@ test('how often it comes up is how often it would have rung', async () => {
     [3, 0, null],
   ]
   for (const [n, days, words] of says) assert.equal(oftenWords({ n, days }), words, `${n} in ${days}`)
+  // Under a button's words there's room for so much, on a phone 360 wide: about 38 letters.
+  assert.deepEqual([1, 2, 6, 7, 60].map(n => oftenWords({ n, days: 30 }, true)), ['once in 30 days', 'twice in 30 days', '6 times in 30 days', 'about twice a week', 'about twice a day'])
+  for (const days of [1, 7, 30, 38]) for (let n = 1; n <= 96 * days; n++) assert.ok(`${oftenWords({ n, days }, true)}, no wallet needed`.length <= 38, `${n} in ${days}: ${oftenWords({ n, days }, true)}`)
 })
